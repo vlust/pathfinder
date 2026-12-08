@@ -147,7 +147,7 @@ function printDrawings(one: {assembly: string; kind: string}) {
       return {title, svg: copy};
     };
     const drawn = [...canvas.children].filter(child => child.tagName !== "defs") as SVGGraphicsElement[];
-    if (one.kind !== "cabinet") return [cut("Board", drawn)].filter(Boolean);
+    if (one.kind !== "cabinet") return [cut("Board", drawn)].filter(one => one !== null);
     const faces = drawn.filter(child => child.matches("[data-face]"));
     return [
       cut(
@@ -155,7 +155,7 @@ function printDrawings(one: {assembly: string; kind: string}) {
         drawn.filter(child => !faces.includes(child)),
       ),
       ...faces.map(face => cut(FACE_NAMES[face.dataset.face || ""] || face.dataset.face || "", [face])),
-    ].filter(Boolean);
+    ].filter(one => one !== null);
   });
 }
 window.addEventListener("beforeprint", () => {

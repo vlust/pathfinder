@@ -36,7 +36,7 @@ function hidePreview() {
 }
 async function drawPreview(path: string, row: HTMLElement) {
   const ticket = ++previewTicket,
-    {merged: idx, current, old, changes} = S.indexes.value,
+    {merged: idx, current, old} = S.indexes.value,
     card = $("tree-preview"),
     canvas = $("tree-preview-canvas");
   const has = PF.instanceDomains(idx, path);
@@ -53,10 +53,10 @@ async function drawPreview(path: string, row: HTMLElement) {
   });
   card.hidden = false;
   const quiet = {
-    nets: new Set(),
-    ports: new Set(),
-    connections: new Set(),
-    instances: new Set(),
+    nets: new Set<string>(),
+    ports: new Set<string>(),
+    connections: new Set<string>(),
+    instances: new Set<string>(),
     followed: null,
     kind: "nets",
     snapshot: "current",
@@ -66,7 +66,6 @@ async function drawPreview(path: string, row: HTMLElement) {
       merged: idx,
       current,
       old,
-      changes,
       scope: path,
       domain: shown,
       domains: new Set([shown]),

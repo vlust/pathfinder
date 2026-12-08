@@ -108,15 +108,15 @@ function renderTrace() {
 // keeps its framing; another opens whole.
 async function drawTrace(trace: S.Trace) {
   const ticket = ++traceTicket,
-    {merged: idx, current, old, changes} = S.indexes.value,
+    {merged: idx, current, old} = S.indexes.value,
     canvas = $("trace-canvas");
   const projection = PF.projectTrace(idx, {ports: trace.ports, connections: trace.connections});
   const key = `${trace.kind}|${trace.id}|${trace.snapshot}`;
   const quiet = {
-    nets: new Set(),
-    ports: new Set(),
-    connections: new Set(),
-    instances: new Set(),
+    nets: new Set<string>(),
+    ports: new Set<string>(),
+    connections: new Set<string>(),
+    instances: new Set<string>(),
     followed: null,
     kind: "nets",
     snapshot: "current",
@@ -126,7 +126,6 @@ async function drawTrace(trace: S.Trace) {
       merged: idx,
       current,
       old,
-      changes,
       scope: projection.scope,
       domain: projection.domain,
       domains: new Set([projection.domain]),

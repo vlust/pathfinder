@@ -64,7 +64,7 @@ function assemblyWithLayout(path: string) {
   return null;
 }
 /** One schematic projection per build, scope and domain. */
-let projected: {key: unknown[]; value: unknown} | null = null;
+let projected: {key: unknown[]; value: PF.Schematic} | null = null;
 function projection() {
   const key = [indexes.value, scope.value, shownDomain.value, opened.value];
   if (!projected || key.some((one, n) => one !== projected?.key[n]))

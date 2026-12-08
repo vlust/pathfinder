@@ -350,7 +350,7 @@ export function forgetGone(has: (path: string) => boolean) {
 
 /** Draw a layout of another scope for print, from the same state, then the
  * view again as it was. */
-export function drawForPrint(assembly: string, cut: (canvas: SVGSVGElement) => unknown) {
+export function drawForPrint<T>(assembly: string, cut: (canvas: SVGSVGElement) => T): T {
   rememberViewport();
   const hidden = $("components").hidden;
   const printing = Object.create(ctx, {

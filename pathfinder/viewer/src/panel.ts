@@ -19,26 +19,51 @@
  * following a net on the plate shows the real wires that build it and the
  * way each one runs, and picking one of them follows that wire alone.
  */
-// @ts-nocheck
+import type {Context} from "./context.ts";
+import type {Estimate, JsonValue} from "./design.gen.ts";
+import type {Offered} from "./layout.ts";
+import type {MountingRecord, Selection} from "./state.ts";
 import * as PF from "./model.ts";
 import * as PFUI from "./ui.ts";
 import * as PFInspector from "./inspector.ts";
 import * as PFSchematic from "./schematic.ts";
 const {svg, activate, short, localName, CHANGES} = PFUI;
+const {drawPhysical} = PFInspector;
+
+/** Mounting hardware as a selection: what it is called, and the record of
+ * the layout it is drawn from. */
+/** The selection a piece of mounting hardware makes. */
+export type Mounting = Extract<Selection, {kind: "mounting"}>;
+// A box on the sheet, in drawing units.
+interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 // Drawing units per millimetre, and the sheet's margin around the plate.
 const SCALE = 3,
   MARGIN = 70;
 // The height a part that states none is drawn at, in mm.
 const NOMINAL = 40;
 
-const mmText = value => `${Math.round(value * 10) / 10} mm`;
-const partName = part =>
-  part
-    ? [part.manufacturer, part.designation || part.mpn].filter(Boolean).join(" ") || part.kind || "part"
-    : "no part stated";
+const mmText = (value: number) => `${Math.round(value * 10) / 10} mm`;
+// A field of a part record, as the words it is written in.
+const text = (value: JsonValue | undefined) => (value ? String(value) : "");
+// The fields of a part record; anything else a layout names a part by has none.
+const fieldsOf = (part: JsonValue): {[key: string]: JsonValue | undefined} =>
+  typeof part === "object" && part !== null && !Array.isArray(part) ? part : {};
+const partName = (part: JsonValue | undefined) => {
+  if (!part) return "no part stated";
+  const {manufacturer, designation, mpn, kind} = fieldsOf(part);
+  return [text(manufacturer), text(designation) || text(mpn)].filter(Boolean).join(" ") || text(kind) || "part";
+};
+// The entries of a layout's table, by name.
+const entries = <V>(table: {[key: string]: V | undefined} | undefined) =>
+  Object.entries(table || {}).filter((entry): entry is [string, V] => entry[1] !== undefined);
 // The colour a part is moulded in, from its part record. It says what the
 // part looks like and nothing about what it carries.
-const TINTS = {
+const TINTS: Record<string, string> = {
   gray: "gray",
   grey: "gray",
   "light gray": "gray",
@@ -48,27 +73,31 @@ const TINTS = {
   red: "red",
   green: "green",
 };
-const tint = part => TINTS[String(part?.colour || "").toLowerCase()] || "";
+const tint = (part: JsonValue | undefined) => TINTS[text(part && fieldsOf(part).colour).toLowerCase()] || "";
 
-function render(ctx, ticket, capability) {
+function render(ctx: Context, ticket: number, capability: Offered<"panel">) {
   const canvas = PFUI.$("canvas"),
     merged = capability.idx,
     scope = ctx.scope;
   const arranged = capability.arranged;
   const traced = ctx.highlight.snapshot === "previous" ? ctx.old : ctx.current;
   const sameSnapshot = traced === merged;
-  const focusedPort = canvas.contains(document.activeElement) ? document.activeElement.dataset.portId : null;
+  const focusedPort = canvas.contains(document.activeElement)
+    ? document.activeElement!.getAttribute("data-port-id")
+    : null;
+  // The domains drawn, asked of a port's.
+  const shown: ReadonlySet<string> = ctx.domains;
   canvas.replaceChildren();
   canvas.setAttribute("aria-label", `${capability.label} of ${scope}`);
 
   // The sheet is the plate, or where there is none, everything on it.
-  const placed = Object.entries(arranged.placed || {});
-  const rails = Object.entries(arranged.rails || {});
-  const ducts = Object.entries(arranged.ducts || {});
+  const placed = entries(arranged.placed);
+  const rails = entries(arranged.rails);
+  const ducts = entries(arranged.ducts);
   const items = arranged.items || [];
   const extent = {minX: 0, minY: 0, maxX: arranged.panel?.width || 0, maxY: arranged.panel?.height || 0};
   if (!arranged.panel) {
-    const grow = (x, y) => {
+    const grow = (x: number, y: number) => {
       extent.minX = Math.min(extent.minX, x);
       extent.maxX = Math.max(extent.maxX, x);
       extent.minY = Math.min(extent.minY, y);
@@ -87,8 +116,8 @@ function render(ctx, ticket, capability) {
   // The enclosure's faces stand to the right of the plate, one under the
   // other, each as seen from outside, at the same scale.
   const FACE_GAP = 80;
-  const faces = Object.entries(arranged.enclosure?.faces || {});
-  const faceAt = new Map();
+  const faces = entries(arranged.enclosure?.faces);
+  const faceAt = new Map<string, [number, number]>();
   {
     let y = extent.minY;
     for (const [name, face] of faces) {
@@ -100,19 +129,28 @@ function render(ctx, ticket, capability) {
       extent.maxY = Math.max(extent.maxY, y - FACE_GAP);
     }
   }
-  const X = x => (x - extent.minX) * SCALE + MARGIN,
-    Y = y => (y - extent.minY) * SCALE + MARGIN;
+  const X = (x: number) => (x - extent.minX) * SCALE + MARGIN,
+    Y = (y: number) => (y - extent.minY) * SCALE + MARGIN;
   ctx.setLayout({
     width: (extent.maxX - extent.minX) * SCALE + 2 * MARGIN,
     height: (extent.maxY - extent.minY) * SCALE + 2 * MARGIN,
   });
 
-  const chosen = (kind, id) => ctx.selected.kind === kind && ctx.selected.id === id;
-  const mounting = (id, what, record) => () => ctx.selectAspect({kind: "mounting", id, what, record, scope});
+  const chosen = (kind: Selection["kind"], id: string) => {
+    const selected = ctx.selected;
+    return selected.kind === kind && "id" in selected && selected.id === id;
+  };
+  const mounting = (id: string, what: string, record: MountingRecord) => () => {
+    const selection: Mounting = {kind: "mounting", id, what, record, scope};
+    ctx.selectAspect(selection);
+  };
   // The wires on the followed node, each the way the build routed it on
   // the plate, and the ducts they run in, which stand forward with them.
   const wires = sameSnapshot
-    ? (arranged.estimates || []).filter(one => one.route?.length > 1 && ctx.highlight.connections.has(one.conductor))
+    ? (arranged.estimates || []).filter(
+        (one): one is Estimate & {route: [number, number][]} =>
+          (one.route?.length ?? 0) > 1 && ctx.highlight.connections.has(one.conductor),
+      )
     : [];
   const ductsOnTrace = new Set(wires.flatMap(one => one.ducts || []));
 
@@ -213,7 +251,7 @@ function render(ctx, ticket, capability) {
   // A body at its size, or at a nominal size in a dashed outline. A part
   // that states no size at all has no shape to turn, so it is the nominal
   // square whatever its rotation.
-  const bodyRect = (at, width, height, rotation = 0) => {
+  const bodyRect = (at: [number, number], width?: number, height?: number, rotation = 0): Rect => {
     if (!width && !height) {
       const half = NOMINAL / 2;
       return {x: X(at[0] - half), y: Y(at[1] - half), width: NOMINAL * SCALE, height: NOMINAL * SCALE};
@@ -227,7 +265,7 @@ function render(ctx, ticket, capability) {
   };
   // Lettering a body has room for: across it when it is wide enough, up it
   // when it is a slice on a rail.
-  const caption = (group, box, name, type) => {
+  const caption = (group: Element, box: Rect, name: string, type: string) => {
     const upright = box.width < 46;
     if (upright) {
       const cx = box.x + box.width / 2,
@@ -287,21 +325,21 @@ function render(ctx, ticket, capability) {
 
   // Parts, then the bridges fitted into them on top.
   const order = [...placed].sort(([, a], [, b]) => (a.on?.length ? 1 : 0) - (b.on?.length ? 1 : 0));
-  const unsized = [];
+  const unsized: string[] = [];
   for (const [path, one] of order) {
     const instance = merged.instances.get(path);
     const identity = instance ? PF.identity(instance) : {type: "Missing"};
-    const part = instance?.aspects?.part;
-    const fitted = one.on?.length > 0;
+    const part = PF.aspects(instance).part;
+    const fitted = (one.on?.length ?? 0) > 0;
     const box = fitted
-      ? {x: X(one.at[0] - one.width / 2), y: Y(one.at[1]) - 6, width: one.width * SCALE, height: 12}
+      ? {x: X(one.at[0] - one.width! / 2), y: Y(one.at[1]) - 6, width: one.width! * SCALE, height: 12}
       : bodyRect(one.at, one.width, one.height, one.rotation);
     if (!fitted && one.width && !one.height) unsized.push(localName(path));
     const followed =
       sameSnapshot &&
       [...ctx.highlight.ports].some(id => {
         const port = traced?.ports.get(id);
-        return port && ctx.domains.has(port.domain) && PF.within(port.instance, path);
+        return port && shown.has(port.domain) && PF.within(port.instance, path);
       });
     const selected = chosen("instances", path);
     // A module placed on the plate is entered by a double click.
@@ -322,7 +360,7 @@ function render(ctx, ticket, capability) {
     group.appendChild(rect);
     // A face drawn to the same size as the body is the body seen from the
     // front, ports where they are: only then is it drawn in place.
-    const face = !fitted && PF.views(merged, path).find(view => !view.missing);
+    const face = !fitted && PF.views(merged, path).find((view): view is PF.ViewDef => !view.missing);
     const fits = face && one.width && one.height && Math.abs(face.width / face.height - one.width / one.height) < 0.02;
     if (fits) {
       const drawn = svg("svg", {
@@ -337,7 +375,7 @@ function render(ctx, ticket, capability) {
       // The face is the part seen from the front: a click on it selects the
       // part, and a click on one of its ports selects the part with
       // that port's node highlighted, so its row is marked.
-      PFInspector.drawPhysical(ctx, drawn, face, path, {
+      drawPhysical(ctx, drawn, face, path, {
         idx: merged,
         filterDomains: true,
         onPort: port => ctx.select("instances", path, port.net),
@@ -352,7 +390,8 @@ function render(ctx, ticket, capability) {
           short(localName(path), Math.max(3, Math.floor(box.width / 5))),
         ),
       );
-    } else if (!fitted) caption(group, box, localName(path), part?.designation || part?.mpn || identity.type);
+    } else if (!fitted)
+      caption(group, box, localName(path), text(part?.designation) || text(part?.mpn) || identity.type);
     const size =
       one.width && one.height
         ? `${mmText(one.width)} × ${mmText(one.height)}`
@@ -365,7 +404,7 @@ function render(ctx, ticket, capability) {
         {},
         `${path}\n${identity.type}\n${size}` +
           (one.rail ? `\non rail ${one.rail}${one.offset != null ? ` at ${mmText(one.offset)}` : ""}` : "") +
-          (fitted ? `\nfitted into ${one.on.map(localName).join(", ")}` : "") +
+          (fitted ? `\nfitted into ${one.on!.map(localName).join(", ")}` : "") +
           (CHANGES[ctx.mark("instances", path)] ? `\n${CHANGES[ctx.mark("instances", path)]}` : ""),
       ),
     );
@@ -376,7 +415,7 @@ function render(ctx, ticket, capability) {
   // from the terminal it lands on, into the duct, along it and out to the
   // other end, bending on the radius a wire takes. Its designator and the
   // length it covers sit on its longest run.
-  const labelled = [];
+  const labelled: {x: number; y: number}[] = [];
   for (const one of wires) {
     const id = one.conductor,
       points = one.route.map(([x, y]) => ({x: X(x), y: Y(y)}));
@@ -389,7 +428,7 @@ function render(ctx, ticket, capability) {
       `edge panel-wire highlight ${chosen("connections", id) ? "selected" : ""}`,
       PF.edgeColour(merged, {connections: [id]}),
     );
-    for (const end of [points[0], points.at(-1)])
+    for (const end of [points[0], points.at(-1)!])
       group.appendChild(svg("circle", {cx: end.x, cy: end.y, r: 1.4 * SCALE, class: "panel-wire-end"}));
     const longest = points
       .slice(1)
@@ -397,7 +436,7 @@ function render(ctx, ticket, capability) {
       .sort(([a, b], [c, e]) => Math.hypot(e.x - c.x, e.y - c.y) - Math.hypot(b.x - a.x, b.y - a.y))[0];
     // Wires running together share their longest run, so each label takes
     // the first place along it that no other label has taken.
-    const along = t => ({
+    const along = (t: number) => ({
       x: longest[0].x + (longest[1].x - longest[0].x) * t,
       y: longest[0].y + (longest[1].y - longest[0].y) * t,
     });
@@ -440,13 +479,13 @@ function render(ctx, ticket, capability) {
   // the followed node or wire stands forward with the face it is on, and
   // the rest of the face stands back: a wire to the door is not drawn on
   // the plate, but where it goes is still shown.
-  const onTrace = path =>
+  const onTrace = (path: string) =>
     sameSnapshot &&
     [...ctx.highlight.ports].some(id => {
       const port = traced?.ports.get(id);
-      return port && ctx.domains.has(port.domain) && PF.within(port.instance, path);
+      return port && shown.has(port.domain) && PF.within(port.instance, path);
     });
-  const FACE_NAMES = {
+  const FACE_NAMES: Record<string, string> = {
     door: "Door",
     back: "Back wall",
     left: "Left wall",
@@ -455,7 +494,7 @@ function render(ctx, ticket, capability) {
     bottom: "Bottom",
   };
   for (const [name, face] of faces) {
-    const [ox, oy] = faceAt.get(name);
+    const [ox, oy] = faceAt.get(name)!;
     const lit = new Set(
       face.items.filter(item => !item.part && merged.instances.has(item.id) && onTrace(item.id)).map(item => item.id),
     );
@@ -489,7 +528,7 @@ function render(ctx, ticket, capability) {
         rx: item.round ? box.width / 2 : 0,
         "data-on-face": item.id,
         class:
-          `box panel-part ${tint(item.part || instance?.aspects?.part)} ${item.nominal ? "unsized" : ""} ` +
+          `box panel-part ${tint(item.part || (instance ? PF.aspects(instance).part : undefined))} ${item.nominal ? "unsized" : ""} ` +
           (instance ? `${ctx.mark("instances", item.id)} ${chosen("instances", item.id) ? "selected" : ""}` : "") +
           (lit.has(item.id) ? " highlight" : ""),
       });
@@ -511,7 +550,7 @@ function render(ctx, ticket, capability) {
         held,
         box,
         label,
-        instance ? instance.aspects?.part?.designation || instance.aspects?.part?.mpn || "" : "",
+        instance ? text(PF.aspects(instance).part?.designation) || text(PF.aspects(instance).part?.mpn) || "" : "",
       );
     }
     canvas.appendChild(group);
@@ -528,7 +567,9 @@ function render(ctx, ticket, capability) {
     faces: faces.map(([name]) => name).join(" "),
   });
   if (focusedPort)
-    canvas.querySelector(`.pin-region[data-port-id="${CSS.escape(focusedPort)}"]`)?.focus({preventScroll: true});
+    canvas
+      .querySelector<SVGElement>(`.pin-region[data-port-id="${CSS.escape(focusedPort)}"]`)
+      ?.focus({preventScroll: true});
 }
 
 export {render, partName};

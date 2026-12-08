@@ -8,7 +8,7 @@
  * here touches the page.
  */
 import {computed, signal} from "@preact/signals";
-import type {Built, Comment, CommentTarget, Sheet} from "./design.gen.ts";
+import type {Built, Comment, CommentTarget, DuctUse, OnFace, RailItem, RailUse, Sheet} from "./design.gen.ts";
 import * as PF from "./model.ts";
 
 /** The question being asked of a scope. */
@@ -32,7 +32,14 @@ export type Domain = PF.Domain;
 export type Selection =
   | {kind: "none"}
   | {kind: "instances" | "ports" | "nets" | "connections" | "nodes" | "boundary"; id: string}
-  | {kind: "section" | "mounting"; id: string; scope: string};
+  | {kind: "section"; id: string; scope: string}
+  | {kind: "mounting"; id: string; scope: string; what: string; record: MountingRecord};
+/** Mounting hardware picked on a cabinet's plate, as the layout read it: a
+ * duct, a rail, or an item on a rail or on the plate. */
+export type MountingRecord =
+  | ({kind: "duct"; id: string} & DuctUse)
+  | ({kind: "rail"; id: string} & RailUse)
+  | ({kind: "item"} & (RailItem | Pick<OnFace, "id" | "part">));
 export type SelectionKind = Selection["kind"];
 export const NOTHING: Selection = {kind: "none"};
 

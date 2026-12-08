@@ -109,8 +109,7 @@ function anchor(): CommentTarget {
       return {kind: "section", harness: selected.scope, id: selected.id};
     case "mounting": {
       // The panel selects mounting hardware with the words it is named by.
-      const what = "what" in selected && typeof selected.what === "string" ? selected.what : selected.id;
-      return {kind: "mounting", scope: selected.scope, id: selected.id, what};
+      return {kind: "mounting", scope: selected.scope, id: selected.id, what: selected.what};
     }
     default:
       return instance(ctx.selectionPath() || ctx.scope, false);

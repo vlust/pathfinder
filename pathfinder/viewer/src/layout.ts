@@ -11,7 +11,8 @@
  * as on the P&ID, which is the picture of that hardware until a skid has
  * real positions; no distance there is a length.
  */
-// @ts-nocheck
+import type {Context} from "./context.ts";
+import type {Arrangement, Attached, BoardLayout, Body, Instance, Leg, Run, System} from "./design.gen.ts";
 import * as PF from "./model.ts";
 import * as PFUI from "./ui.ts";
 import * as PFSchematic from "./schematic.ts";
@@ -25,10 +26,122 @@ const HEADER = 62,
   ROW = 36,
   TAB = 13;
 
+/** How much of a layout the recorded data gives. */
+export type Availability = "ready" | "partial" | "unavailable";
+/** What a scope can show physically, which drawing answers it, and what
+ * that drawing is drawn from. */
+export type Capability = {availability: Availability; label?: string} & (
+  | {provider: "panel"; provenance: string; arranged: Arrangement; idx: PF.Index}
+  | {provider: "loom"; provenance: string; loom: PF.Loom; unplaced: Instance[]; idx: PF.Index}
+  | {provider: "component"; provenance: string; representation: PF.ViewDef; idx: PF.Index; loom?: undefined}
+  | {provider: "board"; provenance: string; board: BoardLayout; idx: PF.Index}
+  | {provider: "board"; reason: string; idx: PF.Index; board?: undefined}
+  | {provider: "interconnections"; system: System}
+  | {provider: "none"; reason: string}
+);
+/** A capability of one provider. */
+export type Offered<P extends Capability["provider"]> = Extract<Capability, {provider: P}>;
+
+// A point or a direction on the interconnect drawing.
+type Pt = [number, number];
+// A turn of a symbol: where a point of a w by h drawing goes, where a
+// direction points, how large the drawing stands, and its SVG matrix.
+interface Turn {
+  point(point: Pt, w: number, h: number): Pt;
+  dir(dir: Pt): Pt;
+  size(w: number, h: number): Pt;
+  matrix(w: number, h: number): string;
+}
+// A part's symbol on the interconnect drawing: its drawing, and where each
+// port's anchor stands on it.
+interface Shape {
+  def: Cabled;
+  name: string;
+  anchors: Map<string, Pt>;
+  domain: PF.Domain;
+}
+// A symbol that may state where a cable lands on it.
+type Cabled = PF.SymbolDef & {cables?: Record<string, Pt>};
+// One part of a symbol unit: its shape, turned and offset in the unit;
+// once the unit is framed, where its anchors and its cable stand in it.
+interface Member {
+  path: string;
+  shape: Shape;
+  turn: Turn;
+  offset: Pt;
+  attached?: Attached;
+  anchors?: Map<string, Pt>;
+  cable?: {at: Pt; outward: Pt; stated: boolean};
+  cabled?: boolean;
+}
+// A leg of a run, and the run it is a leg of.
+interface Plugged {
+  leg: Leg;
+  run: Run;
+}
+// A place on a unit a line ends at: an anchor of a symbol, a connector of
+// a body with the legs plugged into it, or the leads a leg lands as.
+interface Place {
+  id: string;
+  at?: Pt;
+  outward?: Pt;
+  edge?: Pt;
+  connector?: string;
+  legs?: Plugged[];
+  leg?: Leg;
+  run?: Run;
+}
+// What the interconnect drawing stands: a symbol with what is attached to
+// it, a body, a card, a leg that lands on nothing, or the point a bundle
+// splits at.
+type Unit = {id: string; ports: Place[]; width?: number; height?: number} & (
+  | {kind: "symbol"; members: Member[]}
+  | {kind: "body"; body: Body}
+  | {kind: "card"}
+  | {kind: "open"; leg: Leg; run: Run}
+  | {kind: "split"; run: Run; near: string}
+);
+// Where a leg of a run ends: the place, its leg, and the unit it is on.
+interface Landing {
+  id: string;
+  leg: Leg;
+  unit: string;
+  member?: string;
+  anchor?: Pt;
+}
+// An end of one line of a run: a leg's landing, or the point it splits at.
+type End = Landing | {id: string; unit: string; leg?: undefined};
+interface Line {
+  run: Run;
+  ends: Landing[];
+  pairs: [End, End][];
+}
+/** The interconnect drawing before it is laid out. */
+export interface Plan {
+  units: Map<string, Unit>;
+  lines: Line[];
+  memberOf: Map<string, Member>;
+}
+// The interconnect graph as ELK answers it: every node, port and label placed.
+interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+// ELK's answer: the graph laid out, or what stopped it. Its answer is the
+// graph it was given with every shape placed, which is what is read.
+type Answer = (Laid & {error?: undefined}) | {error: Error; children?: undefined};
+interface Laid extends Rect {
+  id: string;
+  children: (Rect & {id: string; ports?: (Rect & {id: string})[]})[];
+  edges?: {id: string; sections?: PFSchematic.Section[]; labels?: (Rect & {text: string})[]}[];
+}
+
 // What this scope can show physically, and what it cannot. `unavailable` is a
 // statement about the recorded data, never about the reader's right to ask:
 // the view stays selected and says what is missing.
-function capability(ctx, scope) {
+function capability(ctx: Pick<Context, "snapshotFor" | "merged">, scope: string): Capability {
   // An authored layout is a claim about where hardware sits. It outranks an
   // arrangement the viewer invented to make the boundaries readable.
   const idx = ctx.snapshotFor("instances", scope),
@@ -48,8 +161,8 @@ function capability(ctx, scope) {
   const loom = PF.loom(idx, scope);
   if (loom) {
     const placed = loom.points.filter(point => point.kind === "placement");
-    const unplaced = [];
-    const omitted = parent => {
+    const unplaced: Instance[] = [];
+    const omitted = (parent: string) => {
       for (const child of idx.design.instances.filter(one => one.parent === parent)) {
         if (
           placed.some(point => PF.within(child.path, point.instance)) ||
@@ -59,7 +172,7 @@ function capability(ctx, scope) {
           continue;
         // Placing one descendant does not place all its siblings. A placed
         // module, however, is one body whose contents stay inside it.
-        if (placed.some(point => PF.within(point.instance, child.path))) omitted(child.path);
+        if (placed.some(point => PF.within(point.instance!, child.path))) omitted(child.path);
         else unplaced.push(child);
       }
     };
@@ -75,8 +188,8 @@ function capability(ctx, scope) {
       idx,
     };
   }
-  const representation = PF.views(idx, scope).find(one => !one.missing);
-  if (instance.kind === "component" && representation)
+  const representation = PF.views(idx, scope).find((one): one is PF.ViewDef => !one.missing);
+  if (instance!.kind === "component" && representation)
     return {
       provider: "component",
       availability: "ready",
@@ -88,7 +201,7 @@ function capability(ctx, scope) {
   // A board is drawn as it is laid out, as pf-board read it back from its
   // KiCad file. One nobody has laid out yet is still a board: the view
   // stays offered and says how its layout is made.
-  if (instance.aspects?.assembly?.kind === "board") {
+  if (PF.aspects(instance).assembly?.kind === "board") {
     const board = idx.boards.get(scope);
     if (board)
       return {
@@ -119,7 +232,7 @@ function capability(ctx, scope) {
   // A harness is laid out on its formboard and nowhere else: without one,
   // where its conductors run is not recorded, and the schematic already
   // shows what they join.
-  if (instance.aspects?.assembly?.kind === "harness")
+  if (PF.aspects(instance).assembly?.kind === "harness")
     return {
       provider: "none",
       availability: "unavailable",
@@ -140,11 +253,11 @@ function capability(ctx, scope) {
   };
 }
 
-function render(ctx, ticket) {
+function render(ctx: Context, ticket: number) {
   const chosen = capability(ctx, ctx.scope);
   if (chosen.provider === "panel") return PFPanel.render(ctx, ticket, chosen);
   if (chosen.provider === "board") return PFBoard.render(ctx, ticket, chosen);
-  if (["loom", "component"].includes(chosen.provider)) return PFLoom.render(ctx, ticket, chosen);
+  if (chosen.provider === "loom" || chosen.provider === "component") return PFLoom.render(ctx, ticket, chosen);
   if (chosen.provider === "interconnections") return interconnections(ctx, ticket, chosen);
   // A scope with no layout is not offered Layout; a rebuild can still
   // leave one here, and then the sheet is empty.
@@ -158,7 +271,7 @@ function render(ctx, ticket) {
 // maps a point of a w by h drawing, an outward direction, and gives the
 // SVG matrix. The first that turns an attached part's anchor to face its
 // host's is the one used, so a part is turned only when it has to be.
-const TURNS = [
+const TURNS: Turn[] = [
   {point: ([x, y]) => [x, y], dir: ([dx, dy]) => [dx, dy], size: (w, h) => [w, h], matrix: () => "matrix(1 0 0 1 0 0)"},
   {
     point: ([x, y], w) => [w - x, y],
@@ -191,13 +304,13 @@ const TURNS = [
     matrix: w => `matrix(0 -1 1 0 0 ${w})`,
   },
 ];
-const OUTWARD = {WEST: [-1, 0], EAST: [1, 0], NORTH: [0, -1], SOUTH: [0, 1]};
-const sideOf = ([dx, dy]) => (dx < 0 ? "WEST" : dx > 0 ? "EAST" : dy < 0 ? "NORTH" : "SOUTH");
+const OUTWARD: Record<PF.Side, Pt> = {WEST: [-1, 0], EAST: [1, 0], NORTH: [0, -1], SOUTH: [0, 1]};
+const sideOf = ([dx, dy]: Pt): PF.Side => (dx < 0 ? "WEST" : dx > 0 ? "EAST" : dy < 0 ? "NORTH" : "SOUTH");
 
 // Where a cable lands on a symbol: the cable anchor it states, or else the
 // middle of its outline's top edge. A symbol needs no second drawing to
 // take a cable.
-function cablePoint(def) {
+function cablePoint(def: Pick<Cabled, "cables" | "width">): {at: Pt; stated: boolean} {
   const stated = Object.values(def.cables || {})[0];
   return stated ? {at: stated, stated: true} : {at: [def.width / 2, 0], stated: false};
 }
@@ -210,53 +323,54 @@ function cablePoint(def) {
 // turned so its port's anchor meets the other's. Bodies, and parts with no
 // symbol, are cards. Each run is one line, or one bundle that splits, with
 // an end on every leg pf-system folded.
-function planOf(idx, system) {
-  const symbols = new Map();
-  for (const domain of ["electrical", "fluidic"]) {
+function planOf(idx: PF.Index, system: System): Plan {
+  const symbols = new Map<string, Shape>();
+  for (const domain of PF.DOMAINS) {
     for (const box of PF.projectSchematic(idx, system.assembly, domain).boxes) {
       if (!box.instance || box.boundary || !box.symbol?.drawn || !system.parts.includes(box.id)) continue;
-      const anchors = new Map();
+      const anchors = new Map<string, Pt>();
+      const symbol = box.symbol;
       for (const socket of box.sockets)
-        for (const port of socket.ports) anchors.set(port, box.symbol.def.anchors[box.symbol.anchors.get(socket.id)]);
+        for (const port of socket.ports) anchors.set(port, symbol.def!.anchors[symbol.anchors!.get(socket.id)!]);
       // The P&ID's drawing wins: it is the picture of the hardware.
       if (domain === "fluidic" || !symbols.has(box.id))
-        symbols.set(box.id, {def: box.symbol.def, name: box.symbol.name, anchors, domain});
+        symbols.set(box.id, {def: symbol.def!, name: symbol.name, anchors, domain});
     }
   }
   const host = new Map(
     (system.attached || []).filter(one => symbols.has(one.part) && symbols.has(one.to)).map(one => [one.part, one]),
   );
-  const root = path => {
-    while (host.has(path)) path = host.get(path).to;
+  const root = (path: string) => {
+    while (host.has(path)) path = host.get(path)!.to;
     return path;
   };
   // Each unit: a symbol with what is attached to it, or a card.
-  const units = new Map();
-  const memberOf = new Map();
+  const units = new Map<string, Unit>();
+  const memberOf = new Map<string, Member>();
   for (const path of system.parts.filter(path => symbols.has(path) && !host.has(path))) {
-    const shape = symbols.get(path);
-    const member = {path, shape, turn: TURNS[0], offset: [0, 0]};
+    const shape = symbols.get(path)!;
+    const member: Member = {path, shape, turn: TURNS[0], offset: [0, 0]};
     units.set(path, {id: path, kind: "symbol", members: [member], ports: []});
     memberOf.set(path, member);
   }
   // Attached parts, nearest to their unit's root first.
-  const depth = path => {
+  const depth = (path: string) => {
     let n = 0;
     while (host.has(path)) {
-      path = host.get(path).to;
+      path = host.get(path)!.to;
       n++;
     }
     return n;
   };
   for (const path of [...host.keys()].sort((a, b) => depth(a) - depth(b))) {
-    const one = host.get(path),
+    const one = host.get(path)!,
       on = memberOf.get(one.to);
     if (!on) continue;
-    const shape = symbols.get(path),
+    const shape = symbols.get(path)!,
       mine = shape.anchors.get(one.port),
       theirs = on.shape.anchors.get(one.at);
     if (!mine || !theirs) continue;
-    const place = point => {
+    const place = (point: Pt): Pt => {
       const [w, h] = [on.shape.def.width, on.shape.def.height],
         [x, y] = on.turn.point(point, w, h);
       return [x + on.offset[0], y + on.offset[1]];
@@ -271,12 +385,14 @@ function planOf(idx, system) {
     const [w, h] = [shape.def.width, shape.def.height],
       at = place(theirs),
       turned = turn.point(mine, w, h);
-    const member = {path, shape, turn, offset: [at[0] - turned[0], at[1] - turned[1]], attached: one};
-    units.get(root(path)).members.push(member);
+    const member: Member = {path, shape, turn, offset: [at[0] - turned[0], at[1] - turned[1]], attached: one};
+    const unit = units.get(root(path))!;
+    if (unit.kind === "symbol") unit.members.push(member);
     memberOf.set(path, member);
   }
   // A unit's frame is the box around its members, from its own origin.
   for (const unit of units.values()) {
+    if (unit.kind !== "symbol") continue;
     const corners = unit.members.flatMap(member => {
       const [w, h] = member.turn.size(member.shape.def.width, member.shape.def.height);
       return [
@@ -291,7 +407,7 @@ function planOf(idx, system) {
   }
   // Where a point of a member's own drawing is in its unit, and which way
   // it faces there.
-  const inUnit = (member, point) => {
+  const inUnit = (member: Member, point: Pt): {at: Pt; outward: Pt} => {
     const [w, h] = [member.shape.def.width, member.shape.def.height],
       [x, y] = member.turn.point(point, w, h);
     return {
@@ -300,7 +416,7 @@ function planOf(idx, system) {
     };
   };
   for (const unit of units.values())
-    for (const member of unit.members) {
+    for (const member of unit.kind === "symbol" ? unit.members : []) {
       member.anchors = new Map([...member.shape.anchors].map(([port, point]) => [port, inUnit(member, point).at]));
       const cable = cablePoint(member.shape.def);
       member.cable = {...inUnit(member, cable.at), stated: cable.stated};
@@ -317,16 +433,16 @@ function planOf(idx, system) {
       });
   for (const path of system.parts.filter(path => !memberOf.has(path) && idx.instances.has(path)))
     units.set(path, {id: path, kind: "card", ports: []});
-  const unitOf = path => units.get(memberOf.has(path) ? root(path) : path);
+  const unitOf = (path: string) => units.get(memberOf.has(path) ? root(path) : path);
 
   // One line per run of two legs, a bundle for more; an end on every leg,
   // landing where the leg is.
-  const lines = system.runs.map(run => {
+  const lines = system.runs.map((run): Line => {
     const ends = run.legs
-      .map((leg, n) => {
+      .map((leg, n): Landing | null => {
         const id = `port:${run.id}#${n}`;
         if (!leg.on) {
-          const open = {id: `open:${run.id}#${n}`, kind: "open", leg, run, ports: [{id}]};
+          const open: Unit = {id: `open:${run.id}#${n}`, kind: "open", leg, run, ports: [{id}]};
           units.set(open.id, open);
           return {id, leg, unit: open.id};
         }
@@ -339,10 +455,10 @@ function planOf(idx, system) {
           const point =
             run.kind === "pipe" && leg.ports?.length
               ? {
-                  at: member.anchors.get(leg.ports[0]),
-                  outward: inUnit(member, member.shape.anchors.get(leg.ports[0])).outward,
+                  at: member.anchors!.get(leg.ports[0]),
+                  outward: inUnit(member, member.shape.anchors.get(leg.ports[0])!).outward,
                 }
-              : member.cable;
+              : member.cable!;
           if (!point.at) return null;
           if (point === member.cable) member.cabled = true;
           unit.ports.push({id, at: point.at, outward: point.outward});
@@ -351,13 +467,13 @@ function planOf(idx, system) {
         // A leg mated to a body's connector lands on that connector.
         const mated = leg.connector && unit.ports.find(port => port.connector === leg.connector);
         if (mated) {
-          mated.legs.push({leg, run});
+          mated.legs!.push({leg, run});
           return {id: mated.id, leg, unit: unit.id};
         }
         unit.ports.push({id, leg, run});
         return {id, leg, unit: unit.id};
       })
-      .filter(Boolean);
+      .filter((end): end is Landing => !!end);
     // A run of two legs is one line between them. A bundle of more leaves
     // from where pf-system says it does: its legs there meet at a point
     // beside that body, and from there it runs on to every other leg, so
@@ -366,16 +482,16 @@ function planOf(idx, system) {
     if (ends.length < 3) return {run, ends, pairs: ends.length === 2 ? [[ends[0], ends[1]]] : []};
     const from = ends.filter(end => end.leg.on && end.leg.on === run.from);
     const sources = from.length ? from : ends.slice(0, 1);
-    const split = {id: `split:${run.id}`, kind: "split", run, near: sources[0].unit, ports: []};
+    const split: Unit = {id: `split:${run.id}`, kind: "split", run, near: sources[0].unit, ports: []};
     units.set(split.id, split);
-    const point = name => {
+    const point = (name: string): End => {
       const port = {id: `${split.id}@${name}`};
       split.ports.push(port);
       return {id: port.id, unit: split.id};
     };
-    const pairs = [
-      ...sources.map(source => [source, point("in")]),
-      ...ends.filter(end => !sources.includes(end)).map(target => [point("out"), target]),
+    const pairs: [End, End][] = [
+      ...sources.map((source): [End, End] => [source, point("in")]),
+      ...ends.filter(end => !sources.includes(end)).map((target): [End, End] => [point("out"), target]),
     ];
     return {run, ends, pairs};
   });
@@ -388,7 +504,7 @@ function planOf(idx, system) {
 // or pipe and one bundle per harness, as pf-system derived and folded
 // them. Nothing on it is measured, and two marks near each other join
 // nothing.
-async function interconnections(ctx, ticket, chosen) {
+async function interconnections(ctx: Context, ticket: number, chosen: Offered<"interconnections">) {
   const idx = ctx.merged,
     system = chosen.system,
     scope = ctx.scope;
@@ -400,14 +516,14 @@ async function interconnections(ctx, ticket, chosen) {
   const seated = pid.boxes.length ? await PFSchematic.arrange(idx, pid, scope).catch(() => null) : null;
   if (ctx.stale(ticket)) return;
   const seats = new Map((seated?.layout.children || []).map(node => [node.id, node]));
-  const seat = new Map();
+  const seat = new Map<string, Pt>();
   for (const unit of plan.units.values()) {
     const at = unit.kind === "symbol" && seats.get(unit.id);
     if (at) seat.set(unit.id, [at.x + at.width / 2, at.y + at.height / 2]);
   }
   const below = Math.max(0, ...[...seats.values()].map(node => node.y + node.height)) + 260;
   // Everything else stands below them, under what it is joined to.
-  const neighbours = new Map();
+  const neighbours = new Map<string, string[]>();
   for (const line of plan.lines) {
     // A run's legs are neighbours; the point a bundle splits at is seated
     // from the body it leaves, below.
@@ -415,7 +531,7 @@ async function interconnections(ctx, ticket, chosen) {
     for (const id of ids) neighbours.set(id, [...(neighbours.get(id) || []), ...ids.filter(other => other !== id)]);
   }
   // A body a run leaves stands before where the run goes, in the flow.
-  const leaves = new Map();
+  const leaves = new Map<string, string[]>();
   for (const line of plan.lines)
     for (const end of line.ends)
       if (end.leg.on && end.leg.on === line.run.from && plan.units.get(end.unit)?.kind === "body")
@@ -429,13 +545,13 @@ async function interconnections(ctx, ticket, chosen) {
       // A bundle splits between the body it leaves and where it goes.
       if (unit.kind === "split") {
         const near = seat.get(unit.near),
-          far = (neighbours.get(unit.near) || []).map(id => seat.get(id)).filter(Boolean);
+          far = (neighbours.get(unit.near) || []).map(id => seat.get(id)).filter((at): at is Pt => !!at);
         if (near && far.length) seat.set(unit.id, [(near[0] + Math.min(...far.map(at => at[0]))) / 2, near[1]]);
         continue;
       }
-      const known = (neighbours.get(unit.id) || []).map(id => seat.get(id)).filter(Boolean);
+      const known = (neighbours.get(unit.id) || []).map(id => seat.get(id)).filter((at): at is Pt => !!at);
       if (!known.length) continue;
-      const ahead = (leaves.get(unit.id) || []).map(id => seat.get(id)).filter(Boolean);
+      const ahead = (leaves.get(unit.id) || []).map(id => seat.get(id)).filter((at): at is Pt => !!at);
       const x =
         ahead.length && ahead.length === known.length
           ? Math.min(...ahead.map(at => at[0])) - 360
@@ -450,7 +566,7 @@ async function interconnections(ctx, ticket, chosen) {
       spare += 240;
     }
 
-  const graph = {
+  const graph: ELK.ElkNode & {children: ELK.ElkNode[]; edges: ELK.ElkExtendedEdge[]} = {
     id: "layout",
     layoutOptions: {
       "elk.algorithm": "layered",
@@ -469,16 +585,18 @@ async function interconnections(ctx, ticket, chosen) {
     children: [],
     edges: [],
   };
-  const cards = [];
+  const cards: Unit[] = [];
   for (const unit of plan.units.values()) {
-    const [cx, cy] = seat.get(unit.id);
+    const [cx, cy] = seat.get(unit.id)!;
     if (unit.kind === "symbol") {
+      const [width, height] = [unit.width!, unit.height!];
       // Each port stands on the frame where its anchor faces out of it; a
       // stub runs in from there to an anchor inside the frame.
       const ports = unit.ports.map(port => {
-        const side = sideOf(port.outward),
-          [x, y] = port.at;
-        const edge = {WEST: [0, y], EAST: [unit.width, y], NORTH: [x, 0], SOUTH: [x, unit.height]}[side];
+        const side = sideOf(port.outward!),
+          [x, y] = port.at!;
+        const onFrame: Record<PF.Side, Pt> = {WEST: [0, y], EAST: [width, y], NORTH: [x, 0], SOUTH: [x, height]};
+        const edge = onFrame[side];
         port.edge = edge;
         return {
           id: port.id,
@@ -492,10 +610,10 @@ async function interconnections(ctx, ticket, chosen) {
       const captions = captionLines(idx, unit.members[0].path);
       graph.children.push({
         id: unit.id,
-        x: cx - unit.width / 2,
-        y: cy - unit.height / 2,
-        width: unit.width,
-        height: unit.height,
+        x: cx - width / 2,
+        y: cy - height / 2,
+        width,
+        height,
         layoutOptions: {
           "elk.portConstraints": "FIXED_POS",
           "elk.nodeLabels.placement": "OUTSIDE V_TOP H_CENTER",
@@ -563,7 +681,7 @@ async function interconnections(ctx, ticket, chosen) {
           "elk.spacing.labelNode": "8",
         },
         ports: unit.ports.map(port => ({id: port.id, width: 6, height: 6})),
-        labels: [{id: "caption", text: unit.leg.io, width: unit.leg.io.length * 6.4, height: 13}],
+        labels: [{id: "caption", text: unit.leg.io, width: unit.leg.io!.length * 6.4, height: 13}],
       });
     }
   }
@@ -583,11 +701,11 @@ async function interconnections(ctx, ticket, chosen) {
   // A card's marks stand in rows under its head, on the side the layouter
   // turned each to: it is laid out once to learn the sides, and again with
   // the rows fixed. ELK changes what it is given, so each pass has a copy.
-  const sided = await elk.layout(structuredClone(graph)).catch(error => ({error}));
+  const sided: Answer = await (elk.layout(structuredClone(graph)) as Promise<Laid>).catch((error: Error) => ({error}));
   if (ctx.stale(ticket)) return;
   // Each mark faces where the other end of its line stands.
   const centre = new Map((sided.children || []).map(node => [node.id, node.x + node.width / 2]));
-  const towards = new Map();
+  const towards = new Map<string, string[]>();
   for (const line of plan.lines)
     for (const [a, b] of line.pairs)
       for (const [own, other] of [
@@ -597,17 +715,17 @@ async function interconnections(ctx, ticket, chosen) {
         towards.set(own.id, [...(towards.get(own.id) || []), other.unit]);
   if (!sided.error)
     for (const unit of cards) {
-      const node = graph.children.find(one => one.id === unit.id),
-        arranged = sided.children.find(one => one.id === unit.id);
-      const east = port => {
-        const xs = (towards.get(port.id) || []).map(id => centre.get(id)).filter(x => x !== undefined);
-        if (xs.length) return xs.reduce((sum, x) => sum + x, 0) / xs.length > centre.get(unit.id);
-        const at = arranged.ports.find(one => one.id === port.id);
+      const node = graph.children.find(one => one.id === unit.id)!,
+        arranged = sided.children.find(one => one.id === unit.id)!;
+      const east = (port: ELK.ElkPort) => {
+        const xs = (towards.get(port.id) || []).map(id => centre.get(id)).filter((x): x is number => x !== undefined);
+        if (xs.length) return xs.reduce((sum, x) => sum + x, 0) / xs.length > centre.get(unit.id)!;
+        const at = arranged.ports!.find(one => one.id === port.id)!;
         return at.x + at.width / 2 > arranged.width / 2;
       };
       const rows = {west: 0, east: 0};
-      node.layoutOptions["elk.portConstraints"] = "FIXED_POS";
-      for (const port of node.ports) {
+      node.layoutOptions!["elk.portConstraints"] = "FIXED_POS";
+      for (const port of node.ports!) {
         const side = east(port) ? "east" : "west",
           row = rows[side]++;
         // A connector a run is plugged into has the plug standing out of
@@ -615,14 +733,16 @@ async function interconnections(ctx, ticket, chosen) {
         const plugged = unit.ports.find(one => one.id === port.id)?.legs?.length ? TAB : 2;
         Object.assign(port, {
           width: plugged,
-          x: side === "east" ? node.width : -plugged,
+          x: side === "east" ? node.width! : -plugged,
           y: HEADER + row * ROW - TAB / 2,
           layoutOptions: {"elk.port.side": side === "east" ? "EAST" : "WEST"},
         });
       }
       node.height = unit.height = Math.max(74, HEADER + Math.max(rows.west, rows.east) * ROW);
     }
-  const laid = sided.error ? sided : await elk.layout(structuredClone(graph)).catch(error => ({error}));
+  const laid: Answer = sided.error
+    ? sided
+    : await (elk.layout(structuredClone(graph)) as Promise<Laid>).catch((error: Error) => ({error}));
   if (ctx.stale(ticket)) return;
   if (laid.error) {
     console.error(laid.error);
@@ -640,40 +760,44 @@ async function interconnections(ctx, ticket, chosen) {
 }
 
 // What a part or a body is called above its drawing.
-const captionLines = (idx, path) => [short(localName(path), 28), PF.identity(idx.instances.get(path)).type];
+const captionLines = (idx: PF.Index, path: string) => [
+  short(localName(path), 28),
+  PF.identity(idx.instances.get(path)).type,
+];
 // What a line says: a run's designator, and a pipe's size beside it.
-const lineLabel = (idx, run) =>
+const lineLabel = (idx: PF.Index, run: Run) =>
   run.kind === "pipe" || run.kind === "conductor" ? PF.connectionLabel(idx, run.id) : run.designator;
 // What a leg is called where it lands on a body: the connector it is
 // mated to, or the leads.
-const placeName = (_idx, leg) =>
+const placeName = (_idx: PF.Index, leg: Leg | undefined) =>
   leg?.connector ? localName(leg.connector) : `${leg?.ports?.length || 0} lead${leg?.ports?.length === 1 ? "" : "s"}`;
 // What a place on a card is called: its connector, or the leads there.
-const portName = (idx, port) => (port.connector ? localName(port.connector) : placeName(idx, port.leg));
+const portName = (idx: PF.Index, port: Place) =>
+  port.connector ? localName(port.connector) : placeName(idx, port.leg);
 // A run is a cable or a harness, which is hardware, or one connection.
-const pickRun = (ctx, run) =>
+const pickRun = (ctx: Context, run: Run) =>
   ctx.pick(run.kind === "pipe" || run.kind === "conductor" ? "connections" : "instances", run.id);
-const runChosen = (ctx, run) =>
-  ctx.selected.id === run.id &&
-  ctx.selected.kind === (run.kind === "pipe" || run.kind === "conductor" ? "connections" : "instances");
+const runChosen = (ctx: Context, run: Run) =>
+  ctx.selected.kind === (run.kind === "pipe" || run.kind === "conductor" ? "connections" : "instances") &&
+  ctx.selected.id === run.id;
 
-function draw(ctx, plan, laid, _system) {
+function draw(ctx: Context, plan: Plan, laid: Laid, _system: System) {
   const canvas = PFUI.$("canvas"),
     idx = ctx.merged;
   canvas.replaceChildren();
   canvas.setAttribute("aria-label", `System interconnections of ${ctx.scope}`);
   const placed = new Map(laid.children.map(node => [node.id, node]));
-  const portAt = new Map();
+  const portAt = new Map<string, Pt>();
   for (const node of laid.children)
     for (const port of node.ports || [])
       portAt.set(port.id, [node.x + port.x + port.width / 2, node.y + port.y + port.height / 2]);
-  const stubs = new Map();
+  const stubs = new Map<string, Pt>();
   for (const unit of plan.units.values())
     if (unit.kind === "symbol") {
-      const node = placed.get(unit.id);
+      const node = placed.get(unit.id)!;
       for (const port of unit.ports) {
-        const at = [node.x + port.at[0], node.y + port.at[1]];
-        portAt.set(port.id, [node.x + port.edge[0], node.y + port.edge[1]]);
+        const at: Pt = [node.x + port.at![0], node.y + port.at![1]];
+        portAt.set(port.id, [node.x + port.edge![0], node.y + port.edge![1]]);
         // A line ends on the anchor itself, through a stub where the anchor
         // stands inside the unit's frame.
         stubs.set(port.id, at);
@@ -682,8 +806,8 @@ function draw(ctx, plan, laid, _system) {
   // Lines first, so the hardware they run between sits on top of them.
   // Where each line ends is kept, so the mark it ends at stands there.
   const routes = new Map((laid.edges || []).map(edge => [edge.id, edge]));
-  const ends = new Map(),
-    dirs = new Map();
+  const ends = new Map<string, Pt>(),
+    dirs = new Map<string, Pt>();
   for (const line of plan.lines) {
     const run = line.run;
     const traced = tracedIn(ctx, run);
@@ -699,20 +823,20 @@ function draw(ctx, plan, laid, _system) {
         (chosen ? " selected" : "") +
         (followed || chosen ? " on-trace" : ""),
     });
-    let caption = null;
+    let caption: (Rect & {text: string}) | null | undefined = null;
     // Followed conductors go over every leg of their run, so a trunk the
     // legs share never hides the way one of them takes.
-    const over = [];
-    const key = leg => (!leg ? "" : leg.connector || leg.on || `open:${leg.io}`);
-    line.pairs.forEach(([from, to], n) => {
+    const over: SVGElement[] = [];
+    const key = (leg: Leg | undefined) => (!leg ? "" : leg.connector || leg.on || `open:${leg.io}`);
+    for (const [n, [from, to]] of line.pairs.entries()) {
       const route = routes.get(`line:${run.id}#${n}`);
-      if (!route) return;
+      if (!route) continue;
       for (const section of route.sections || []) {
-        const points = [section.startPoint, ...(section.bendPoints || []), section.endPoint].map(p => [p.x, p.y]);
-        if (stubs.has(from.id)) points.unshift(stubs.get(from.id));
-        if (stubs.has(to.id)) points.push(stubs.get(to.id));
+        const points = [section.startPoint, ...(section.bendPoints || []), section.endPoint].map((p): Pt => [p.x, p.y]);
+        if (stubs.has(from.id)) points.unshift(stubs.get(from.id)!);
+        if (stubs.has(to.id)) points.push(stubs.get(to.id)!);
         ends.set(from.id, points[0]);
-        ends.set(to.id, points.at(-1));
+        ends.set(to.id, points.at(-1)!);
         // Which way the line arrives at each end, so a plug there lies along it.
         dirs.set(from.id, arriving([...points].reverse()));
         dirs.set(to.id, arriving(points));
@@ -725,13 +849,15 @@ function draw(ctx, plan, laid, _system) {
           "data-leg": key(from.leg),
           "data-leg-to": key(to.leg),
           "data-from": points[0].join(","),
-          "data-to": points.at(-1).join(","),
+          "data-to": points.at(-1)!.join(","),
         };
         // What is followed along this stretch: a conductor runs along the
         // legs its ends are in, so a harness that splits shows the way it
         // takes and no other.
         // A stretch the trace does not take stands back with everything else.
-        const along = traced.filter(id => [from.leg, to.leg].filter(Boolean).every(leg => onLeg(leg, id)));
+        const along = traced.filter(id =>
+          [from.leg, to.leg].filter((leg): leg is Leg => !!leg).every(leg => onLeg(leg, id)),
+        );
         const off = followed && !along.length ? "off-trace" : "";
         if (run.kind === "harness")
           group.append(
@@ -745,10 +871,15 @@ function draw(ctx, plan, laid, _system) {
         // The conductors inside, drawn as the harness view draws them.
         if (run.kind !== "pipe")
           over.push(
-            ...PFLoom.conductorsAlong(idx, points, along.map(id => idx.conductors.get(id)).filter(Boolean), {
-              band: 5,
-              round: run.kind === "harness" ? 14 : 8,
-            }),
+            ...PFLoom.conductorsAlong(
+              idx,
+              points,
+              along.map(id => idx.conductors.get(id)).filter((one): one is PF.IndexedConductor => !!one),
+              {
+                band: 5,
+                round: run.kind === "harness" ? 14 : 8,
+              },
+            ),
           );
         const hit = svg("path", {d, class: "carrier-hit"});
         activate(hit, () => pickRun(ctx, run));
@@ -757,7 +888,7 @@ function draw(ctx, plan, laid, _system) {
         group.appendChild(hit);
       }
       caption ||= route.labels?.[0];
-    });
+    }
     group.append(...over);
     if (caption) {
       // A harness is drawn as a jacket wider than a line: its name stands
@@ -778,7 +909,14 @@ function draw(ctx, plan, laid, _system) {
     }
     // What it is, and in words the domain its colour shows.
     const domains = [
-      ...new Set(run.connections.map(id => idx.nets.get(idx.connections.get(id)?.net)?.domain).filter(Boolean)),
+      ...new Set(
+        run.connections
+          .map(id => {
+            const net = idx.connections.get(id)?.net;
+            return net === undefined ? undefined : idx.nets.get(net)?.domain;
+          })
+          .filter(Boolean),
+      ),
     ];
     group.appendChild(
       svg(
@@ -806,7 +944,7 @@ function draw(ctx, plan, laid, _system) {
     for (const pair of line.pairs)
       for (const end of pair) {
         if (!end.leg?.plug || plan.units.get(end.unit)?.kind !== "symbol" || !portAt.has(end.id)) continue;
-        plugs.push(plugAt(ctx, end.leg, line.run, ends.get(end.id) || portAt.get(end.id), dirs.get(end.id)));
+        plugs.push(plugAt(ctx, end.leg, line.run, ends.get(end.id) || portAt.get(end.id)!, dirs.get(end.id)));
       }
   for (const unit of plan.units.values()) {
     const node = placed.get(unit.id);
@@ -857,18 +995,20 @@ function draw(ctx, plan, laid, _system) {
 
 // The conductors of a run that the trace follows, as the harness view
 // follows them: a part's pin, a conductor or a net selected anywhere.
-function tracedIn(ctx, run) {
-  return run.connections.filter(
-    id =>
-      ctx.highlight.connections.has(id) &&
-      ctx.domains.has(idx(ctx).nets.get(PF.netOf(idx(ctx), idx(ctx).conductors.get(id) || {}))?.domain || "electrical"),
-  );
+function tracedIn(ctx: Context, run: Run) {
+  const shown: ReadonlySet<string> = ctx.domains;
+  return run.connections.filter(id => {
+    if (!ctx.highlight.connections.has(id)) return false;
+    const one = idx(ctx).conductors.get(id),
+      net = one && PF.netOf(idx(ctx), one);
+    return shown.has((net && idx(ctx).nets.get(net)?.domain) || "electrical");
+  });
 }
 // Whether one of a conductor's ends is in a leg.
-const onLeg = (leg, id) => (leg.ends || []).some(end => end.startsWith(`${id}#`));
+const onLeg = (leg: Leg, id: string) => (leg.ends || []).some(end => end.startsWith(`${id}#`));
 // The direction a polyline arrives at its last point.
-function arriving(points) {
-  const end = points.at(-1);
+function arriving(points: Pt[]): Pt {
+  const end = points.at(-1)!;
   const from = [...points].reverse().find(p => Math.hypot(p[0] - end[0], p[1] - end[1]) > 0.5) || [end[0] - 1, end[1]];
   const length = Math.hypot(end[0] - from[0], end[1] - from[1]);
   return [(end[0] - from[0]) / length, (end[1] - from[1]) / length];
@@ -877,7 +1017,7 @@ function arriving(points) {
 // the system's narrower bundles: lying along the line it ends, its mating
 // end at `at`, marked where a followed conductor passes through it.
 const PLUG_SCALE = 0.65;
-function plugGlyph(at, dir = [1, 0], {carrying = false, chosen = false} = {}) {
+function plugGlyph(at: Pt, dir: Pt = [1, 0], {carrying = false, chosen = false} = {}) {
   const {art, glyph} = PFLoom.glyphArt("connector", dir, {followed: carrying, frameClass: chosen ? "selected" : ""});
   const tip = glyph.tip * PLUG_SCALE;
   const placed = svg("g", {
@@ -888,7 +1028,7 @@ function plugGlyph(at, dir = [1, 0], {carrying = false, chosen = false} = {}) {
 }
 // A run's own housing at one end: the plug mark at the point, its name
 // beside it, and one click selects it.
-function plugAt(ctx, leg, run, [x, y], dir = [1, 0]) {
+function plugAt(ctx: Context, leg: Leg, run: Run, [x, y]: Pt, dir: Pt = [1, 0]) {
   const chosen = ctx.selected.kind === "instances" && ctx.selected.id === leg.plug;
   const carrying = tracedIn(ctx, run).some(id => onLeg(leg, id));
   const group = svg("g", {
@@ -912,31 +1052,31 @@ function plugAt(ctx, leg, run, [x, y], dir = [1, 0]) {
         "text-anchor": upright ? "start" : "middle",
         class: "boundary-label",
       },
-      localName(leg.plug),
+      localName(leg.plug!),
     ),
-    svg("title", {}, `${localName(leg.plug)} · ${run.designator}'s plug${leg.on ? ` on ${localName(leg.on)}` : ""}`),
+    svg("title", {}, `${localName(leg.plug!)} · ${run.designator}'s plug${leg.on ? ` on ${localName(leg.on)}` : ""}`),
   );
-  activate(group, () => ctx.pick("instances", leg.plug));
+  activate(group, () => ctx.pick("instances", leg.plug!));
   return group;
 }
 
 // A symbol unit: each member painted as the Schematic paints its symbol,
 // turned as the unit needs it, and captioned above.
-function drawSymbols(ctx, unit, node, canvas) {
+function drawSymbols(ctx: Context, unit: Extract<Unit, {kind: "symbol"}>, node: Rect, canvas: Element) {
   for (const member of unit.members) {
     const path = member.path,
       selected = ctx.selected.kind === "instances" && ctx.selected.id === path;
     const followed = [...ctx.highlight.ports].some(id => idx(ctx).ports.get(id)?.instance === path);
     const [w, h] = [member.shape.def.width, member.shape.def.height];
     const origin = [node.x + member.offset[0], node.y + member.offset[1]];
-    const anchors = Object.fromEntries([...member.anchors].map(([port, [x, y]]) => [port, [node.x + x, node.y + y]]));
+    const anchors = Object.fromEntries([...member.anchors!].map(([port, [x, y]]) => [port, [node.x + x, node.y + y]]));
     const group = svg("g", {
       "data-part": path,
       "data-symbol": member.shape.name,
       "data-domain": member.shape.domain,
       "data-anchors": JSON.stringify(anchors),
-      "data-cable-anchor": JSON.stringify([node.x + member.cable.at[0], node.y + member.cable.at[1]]),
-      "data-cable-stated": String(member.cable.stated),
+      "data-cable-anchor": JSON.stringify([node.x + member.cable!.at[0], node.y + member.cable!.at[1]]),
+      "data-cable-stated": String(member.cable!.stated),
       class: followed || selected ? "on-trace" : "",
     });
     const [tw, th] = member.turn.size(w, h);
@@ -956,7 +1096,7 @@ function drawSymbols(ctx, unit, node, canvas) {
     const [title, type] = captionLines(idx(ctx), path);
     // The caption stands above the part, or below it where its cable and
     // plug come in from above, so neither covers the other.
-    const below = member.cabled && member.cable.outward?.[1] < -0.5;
+    const below = member.cabled && member.cable!.outward?.[1] < -0.5;
     const top = below ? origin[1] + th + 38 : origin[1] - 10,
       centre = origin[0] + tw / 2;
     for (const [n, line] of [title, type].entries()) {
@@ -979,16 +1119,23 @@ function drawSymbols(ctx, unit, node, canvas) {
     canvas.appendChild(group);
   }
 }
-const idx = ctx => ctx.merged;
+const idx = (ctx: Pick<Context, "merged">) => ctx.merged;
 
 // A body, or a part with no symbol: the card every sheet draws. Each
 // connector it is reached at is a receptacle inside its wall, named, and
 // where a run is plugged into it, the plug stands out of the wall, flange
 // home, as the loom draws it. Leads that land without a connector are one
 // mark, named by how many there are.
-function drawCard(ctx, unit, node, portAt, ends, canvas) {
+function drawCard(
+  ctx: Context,
+  unit: Unit,
+  node: Rect,
+  portAt: ReadonlyMap<string, Pt>,
+  ends: ReadonlyMap<string, Pt>,
+  canvas: Element,
+) {
   const path = unit.id,
-    instance = idx(ctx).instances.get(path),
+    instance = idx(ctx).instances.get(path)!,
     identity = PF.identity(instance);
   const selected = ctx.selected.kind === "instances" && ctx.selected.id === path;
   const followed = [...ctx.highlight.ports].some(id => PF.within(idx(ctx).ports.get(id)?.instance || "", path));
@@ -1021,7 +1168,7 @@ function drawCard(ctx, unit, node, portAt, ends, canvas) {
       east = at[0] - node.x > node.width / 2,
       wall = east ? node.width : 0,
       out = east ? 1 : -1;
-    const runs = port.connector ? port.legs.map(one => one.run) : [port.run];
+    const runs = port.connector ? port.legs!.map(one => one.run) : [port.run!];
     const end = ends.get(port.id) || at;
     const place = svg("g", {
       "data-place": port.connector || `${path}#leads`,
@@ -1034,9 +1181,9 @@ function drawCard(ctx, unit, node, portAt, ends, canvas) {
     // Each half of a mated pair is its own place to click, marked when it
     // is the one selected: the receptacle inside the wall is the body's
     // housing, the plug outside it the harness's.
-    const chosen = path => ctx.selected.kind === "instances" && ctx.selected.id === path;
+    const chosen = (path: string) => ctx.selected.kind === "instances" && ctx.selected.id === path;
     // Where a followed conductor plugs in, both halves are marked.
-    const carrying = (port.connector ? port.legs : port.leg ? [{leg: port.leg, run: port.run}] : []).some(
+    const carrying = (port.connector ? port.legs! : port.leg ? [{leg: port.leg, run: port.run!}] : []).some(
       ({leg, run}) => tracedIn(ctx, run).some(id => onLeg(leg, id)),
     );
     place.classList.toggle("carrying", carrying);
@@ -1047,8 +1194,8 @@ function drawCard(ctx, unit, node, portAt, ends, canvas) {
         ...mark("connector", inside, y),
       );
     } else place.append(...mark("leads", inside, y));
-    for (const {leg, run} of port.connector ? port.legs : []) {
-      const plugged = leg.plug && chosen(leg.plug);
+    for (const {leg, run} of port.connector ? port.legs! : []) {
+      const plugged = !!leg.plug && chosen(leg.plug);
       const plug = svg("g", {
         "data-plug": leg.plug || "",
         "data-run": run.id,
@@ -1059,7 +1206,7 @@ function drawCard(ctx, unit, node, portAt, ends, canvas) {
         plugGlyph([wall, y], [-out, 0], {carrying, chosen: plugged}).placed,
         svg("title", {}, `${leg.plug ? localName(leg.plug) : run.designator} · ${run.designator}'s plug`),
       );
-      if (leg.plug) activate(plug, () => ctx.pick("instances", leg.plug));
+      if (leg.plug) activate(plug, () => ctx.pick("instances", leg.plug!));
       group.appendChild(plug);
     }
     place.append(
@@ -1075,7 +1222,7 @@ function drawCard(ctx, unit, node, portAt, ends, canvas) {
           `${runs.length ? ` · ${runs.map(run => run.designator).join(", ")}` : " · nothing plugged in"}`,
       ),
     );
-    if (port.connector) activate(place, () => ctx.pick("instances", port.connector));
+    if (port.connector) activate(place, () => ctx.pick("instances", port.connector!));
     group.appendChild(place);
   }
   canvas.appendChild(group);
@@ -1089,7 +1236,7 @@ function drawCard(ctx, unit, node, portAt, ends, canvas) {
 // draws it: a pale shell with its dark flange pushed home against the
 // equipment's square. `wall` is the side the wall is on, or 0 for a mark
 // that is not a carrier's.
-function mark(kind, x, y, wall = 0) {
+function mark(kind: string, x: number, y: number, wall = 0): SVGElement[] {
   const half = TAB / 2;
   if (kind === "connector" && wall)
     return [

@@ -18,14 +18,62 @@
  * pointer is found by drawing each item in a colour that is its number,
  * off the screen, and reading the pixel.
  */
-// @ts-nocheck
+import type {Instance, Scene, SceneItem} from "./design.gen.ts";
 import * as PF from "./model.ts";
+import type {Selection} from "./state.ts";
 import * as PFUI from "./ui.ts";
+
+/** A point or a direction in the scene: x, y and z (up), in mm. */
+type Vec3 = [number, number, number];
+/** The box around something: its lowest corner and its highest. */
+type Bounds = [Vec3, Vec3];
+/** A colour as red, green and blue, each 0 to 1. */
+type Rgb = [number, number, number];
+/** Where the reader's camera stands: the point it turns about, how far
+ * off it is, and how it is turned. */
+interface Camera {
+  target: Vec3;
+  distance: number;
+  yaw: number;
+  pitch: number;
+}
+/** How an item is drawn now: lit on the trace, marked as selected, lifted
+ * under the pointer, and how far it steps back towards the ground. */
+interface Look {
+  lit: boolean;
+  marked: boolean;
+  hovered: boolean;
+  back: number;
+}
+/** Where an item stands on the screen, in client pixels, and its number. */
+interface Located {
+  x: number;
+  y: number;
+  item: number;
+}
+/** What is asked to be found on the screen: a part, or a node's copper. */
+interface Wanted {
+  instance?: string;
+  node?: string;
+}
+declare global {
+  interface HTMLCanvasElement {
+    /** Where a part, or a node's copper, is on a canvas a scene is drawn
+     * on: what a reader is pointed to, and what a test clicks. */
+    locate?: (where: Wanted) => Located | null;
+  }
+}
+// Node's, where the page's `atob` is missing: the tests decode there.
+declare const Buffer: {from(text: string, encoding: "base64"): Uint8Array};
+
 // --- Pure: decoding, cameras and colours, tested without a browser -------
 
 // A base64 array of little-endian numbers, as the build writes them.
-function decode(text, Type) {
-  let bytes;
+function decode<T>(
+  text: string,
+  Type: {new (buffer: ArrayBufferLike, byteOffset: number, length: number): T; BYTES_PER_ELEMENT: number},
+): T {
+  let bytes: Uint8Array;
   if (typeof atob === "function") {
     const raw = atob(text);
     bytes = new Uint8Array(raw.length);
@@ -35,34 +83,38 @@ function decode(text, Type) {
 }
 
 // 4 by 4 matrices, column-major, as WebGL takes them.
-function multiply(a, b) {
-  const out = new Array(16);
+function multiply(a: readonly number[], b: readonly number[]): number[] {
+  const out = new Array<number>(16);
   for (let c = 0; c < 4; c++)
     for (let r = 0; r < 4; r++)
       out[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
   return out;
 }
-function perspective(fovy, aspect, near, far) {
+function perspective(fovy: number, aspect: number, near: number, far: number): number[] {
   const f = 1 / Math.tan(fovy / 2),
     d = near - far;
   return [f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) / d, -1, 0, 0, (2 * far * near) / d, 0];
 }
-const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-const scale = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const unit = a => {
+const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const scale = (a: Vec3, k: number): Vec3 => [a[0] * k, a[1] * k, a[2] * k];
+const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a: Vec3, b: Vec3): Vec3 => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0],
+];
+const unit = (a: Vec3) => {
   const l = Math.hypot(...a) || 1;
   return scale(a, 1 / l);
 };
-function lookAt(eye, target, up) {
+function lookAt(eye: Vec3, target: Vec3, up: Vec3): number[] {
   const z = unit(sub(eye, target)),
     x = unit(cross(up, z)),
     y = cross(z, x);
   return [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, eye), -dot(y, eye), -dot(z, eye), 1];
 }
-const transformPoint = (m, [x, y, z]) => {
+const transformPoint = (m: readonly number[], [x, y, z]: readonly number[]): Vec3 => {
   const w = m[3] * x + m[7] * y + m[11] * z + m[15];
   return [
     (m[0] * x + m[4] * y + m[8] * z + m[12]) / w,
@@ -76,57 +128,57 @@ const transformPoint = (m, [x, y, z]) => {
 // `distance` is how far it stands. Its up is its own, so it never
 // turns over at the poles.
 const FOV = (30 * Math.PI) / 180;
-function camera({target, distance, yaw, pitch}) {
+function camera({target, distance, yaw, pitch}: Camera) {
   const cp = Math.cos(pitch),
     sp = Math.sin(pitch),
     cy = Math.cos(yaw),
     sy = Math.sin(yaw);
   const eye = add(target, scale([cp * cy, cp * sy, sp], distance));
-  const up = [-sp * cy, -sp * sy, cp];
+  const up: Vec3 = [-sp * cy, -sp * sy, cp];
   const forward = unit(sub(target, eye)),
     right = unit(cross(forward, up));
   return {eye, up, right, forward};
 }
 // The matrix from the scene to the screen, for a view `aspect` wide.
-function viewProjection(state, aspect, radius) {
+function viewProjection(state: Camera, aspect: number, radius: number): number[] {
   const {eye, up} = camera(state);
   const near = Math.max(state.distance / 100, 0.01),
     far = state.distance + 4 * Math.max(radius, 1);
   return multiply(perspective(FOV, aspect, near, far), lookAt(eye, state.target, up));
 }
 // The middle and the half-diagonal of the box `bounds` gives.
-function sphere(bounds) {
+function sphere(bounds: Bounds) {
   const [lo, hi] = bounds;
   return {centre: scale(add(lo, hi), 0.5), radius: Math.max(Math.hypot(...sub(hi, lo)) / 2, 1)};
 }
 // The views a reader asks for by name. Top reads the board as the Layout
 // does, its top edge up; bottom turns it over about its up-down axis, as
 // the Layout's back does; the rest stands off its front edge, raised.
-const PRESETS = {
+const PRESETS: Record<"top" | "bottom" | "reset", {yaw: number; pitch: number}> = {
   top: {yaw: -Math.PI / 2, pitch: Math.PI / 2},
   bottom: {yaw: Math.PI / 2, pitch: -Math.PI / 2},
   reset: {yaw: -Math.PI / 2 - 0.45, pitch: 0.62},
 };
 // A camera that shows the whole scene, from where `preset` looks.
-function fit(bounds, aspect, preset = PRESETS.reset) {
+function fit(bounds: Bounds, aspect: number, preset: {yaw: number; pitch: number} = PRESETS.reset): Camera {
   const {centre, radius} = sphere(bounds);
   const half = Math.min(FOV / 2, Math.atan(Math.tan(FOV / 2) * aspect));
   return {target: centre, distance: (radius / Math.sin(half)) * 0.86, yaw: preset.yaw, pitch: preset.pitch};
 }
 const PITCH = Math.PI / 2;
-function orbit(state, dx, dy) {
+function orbit(state: Camera, dx: number, dy: number): Camera {
   return {...state, yaw: state.yaw - dx * 0.008, pitch: Math.max(-PITCH, Math.min(PITCH, state.pitch + dy * 0.008))};
 }
 // Moving the scene with the pointer: `dx` and `dy` in pixels of a view
 // `height` pixels tall.
-function pan(state, dx, dy, height) {
+function pan(state: Camera, dx: number, dy: number, height: number): Camera {
   const {right, up} = camera(state),
     k = (2 * state.distance * Math.tan(FOV / 2)) / Math.max(height, 1);
   return {...state, target: add(state.target, add(scale(right, -dx * k), scale(up, dy * k)))};
 }
 // Zooming by `factor` towards the point under (nx, ny), in -1..1 across
 // the view: that point stays where it is.
-function zoom(state, factor, nx = 0, ny = 0, aspect = 1) {
+function zoom(state: Camera, factor: number, nx = 0, ny = 0, aspect = 1): Camera {
   const {right, up} = camera(state);
   const h = state.distance * Math.tan(FOV / 2),
     w = h * aspect;
@@ -136,18 +188,36 @@ function zoom(state, factor, nx = 0, ny = 0, aspect = 1) {
 
 // An item's number as a colour of the picking pass, and back: 0 is
 // nothing.
-const idColour = id => [(id & 255) / 255, ((id >> 8) & 255) / 255, ((id >> 16) & 255) / 255, 1];
-const idOf = (r, g, b) => r | (g << 8) | (b << 16);
+const idColour = (id: number): [number, number, number, number] => [
+  (id & 255) / 255,
+  ((id >> 8) & 255) / 255,
+  ((id >> 16) & 255) / 255,
+  1,
+];
+const idOf = (r: number, g: number, b: number) => r | (g << 8) | (b << 16);
 
 // How each item is drawn, from the shell's state: lit in the followed
 // node's ink when it is copper on a followed node, marked when it is a
 // part selected, and stepped back when something is followed and it is
 // not on it. `within(path, scope)` says whether a part is in what is
 // selected, so selecting a module marks every part of it.
-function looks(scene, {followed = new Set(), selected = null, hovered = -1, within = (a, b) => a === b}) {
+function looks(
+  scene: Pick<Scene, "items">,
+  {
+    followed = new Set(),
+    selected = null,
+    hovered = -1,
+    within = (a, b) => a === b,
+  }: {
+    followed?: ReadonlySet<string>;
+    selected?: string | null;
+    hovered?: number;
+    within?: (path: string, scope: string) => boolean;
+  },
+): Look[] {
   const following = followed.size > 0;
   return scene.items.map((item, n) => {
-    const lit = item.kind === "copper" && item.node && followed.has(item.node);
+    const lit = item.kind === "copper" && !!item.node && followed.has(item.node);
     const marked = !!(selected && item.instance && within(item.instance, selected));
     return {lit, marked, hovered: n === hovered, back: following && !lit ? (marked ? 0.45 : 0.78) : 0};
   });
@@ -156,18 +226,18 @@ function looks(scene, {followed = new Set(), selected = null, hovered = -1, with
 // The edges where a solid turns sharply, or ends: what a line drawing of
 // it would draw. Faces are matched by where their corners are, since a
 // mesh with flat normals repeats its corners for each face.
-function featureEdges(positions, indices, threshold = Math.cos((28 * Math.PI) / 180)) {
-  const key = i =>
+function featureEdges(positions: Float32Array, indices: Uint32Array, threshold = Math.cos((28 * Math.PI) / 180)) {
+  const key = (i: number) =>
     `${Math.round(positions[3 * i] * 1e4)},${Math.round(positions[3 * i + 1] * 1e4)},${Math.round(positions[3 * i + 2] * 1e4)}`;
-  const ids = new Map(),
+  const ids = new Map<string, number>(),
     corner = new Uint32Array(positions.length / 3);
   for (let i = 0; i < corner.length; i++) {
     const k = key(i);
     if (!ids.has(k)) ids.set(k, i);
-    corner[i] = ids.get(k);
+    corner[i] = ids.get(k)!;
   }
-  const p = i => [positions[3 * i], positions[3 * i + 1], positions[3 * i + 2]];
-  const edges = new Map();
+  const p = (i: number): Vec3 => [positions[3 * i], positions[3 * i + 1], positions[3 * i + 2]];
+  const edges = new Map<string, {u: number; v: number; normals: Vec3[]}>();
   for (let t = 0; t < indices.length; t += 3) {
     const [a, b, c] = [corner[indices[t]], corner[indices[t + 1]], corner[indices[t + 2]]];
     if (a === b || b === c || a === c) continue;
@@ -178,11 +248,12 @@ function featureEdges(positions, indices, threshold = Math.cos((28 * Math.PI) / 
       [c, a],
     ]) {
       const k = u < v ? `${u}|${v}` : `${v}|${u}`;
-      if (!edges.has(k)) edges.set(k, {u, v, normals: []});
-      edges.get(k).normals.push(normal);
+      let edge = edges.get(k);
+      if (!edge) edges.set(k, (edge = {u, v, normals: []}));
+      edge.normals.push(normal);
     }
   }
-  const out = [];
+  const out: number[] = [];
   for (const {u, v, normals} of edges.values()) {
     const sharp =
       normals.length === 1 || normals.some((one, i) => normals.slice(i + 1).some(other => dot(one, other) < threshold));
@@ -192,20 +263,21 @@ function featureEdges(positions, indices, threshold = Math.cos((28 * Math.PI) / 
 }
 
 // A colour of the page, as the stylesheet sets it, in 0..1.
-function cssColour(name, fallback = [0, 0, 0]) {
+// A computed colour has its three channels.
+function cssColour(name: string, fallback: Rgb = [0, 0, 0]): Rgb {
   if (typeof document === "undefined") return fallback;
   const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   const hex = value.match(/^#([0-9a-f]{6})$/i);
-  if (hex) return [0, 2, 4].map(i => parseInt(hex[1].slice(i, i + 2), 16) / 255);
+  if (hex) return [0, 2, 4].map(i => parseInt(hex[1].slice(i, i + 2), 16) / 255) as Rgb;
   const rgb = value.match(/rgba?\(([^)]+)\)/);
   return rgb
-    ? rgb[1]
+    ? (rgb[1]
         .split(",")
         .slice(0, 3)
-        .map(part => parseFloat(part) / 255)
+        .map(part => parseFloat(part) / 255) as Rgb)
     : fallback;
 }
-const mix = (a, b, t) => [0, 1, 2].map(i => a[i] * (1 - t) + b[i] * t);
+const mix = (a: Rgb, b: Rgb, t: number) => [0, 1, 2].map(i => a[i] * (1 - t) + b[i] * t) as Rgb;
 
 // --- The drawing ---------------------------------------------------------
 
@@ -234,27 +306,60 @@ const FRAGMENT = `#version 300 es
 // What a mesh is, decoded once however many views draw it: its triangles,
 // its box, and the edges a line drawing of it draws, found when first
 // drawn.
-const decoded = new WeakMap();
-function meshData(mesh) {
-  if (decoded.has(mesh)) return decoded.get(mesh);
+interface MeshData {
+  positions: Float32Array;
+  normals: Float32Array;
+  indices: Uint32Array;
+  box: Bounds;
+  edges: Float32Array | null;
+}
+const decoded = new WeakMap<Scene["meshes"][number], MeshData>();
+function meshData(mesh: Scene["meshes"][number]): MeshData {
+  const known = decoded.get(mesh);
+  if (known) return known;
   const positions = decode(mesh.positions, Float32Array),
     normals = decode(mesh.normals, Float32Array);
   const indices = decode(mesh.indices, Uint32Array);
-  const lo = [Infinity, Infinity, Infinity],
-    hi = [-Infinity, -Infinity, -Infinity];
+  const lo: Vec3 = [Infinity, Infinity, Infinity],
+    hi: Vec3 = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < positions.length; i += 3)
     for (let k = 0; k < 3; k++) {
       lo[k] = Math.min(lo[k], positions[i + k]);
       hi[k] = Math.max(hi[k], positions[i + k]);
     }
-  const data = {positions, normals, indices, box: [lo, hi], edges: null};
+  const data: MeshData = {positions, normals, indices, box: [lo, hi], edges: null};
   decoded.set(mesh, data);
   return data;
 }
+/** A mesh put on a drawing context: its triangles, and its feature edges
+ * as lines once they are first drawn. */
+interface GpuMesh {
+  vao: WebGLVertexArrayObject;
+  buffers: WebGLBuffer[];
+  count: number;
+  colour: Scene["meshes"][number]["color"];
+  data: MeshData;
+  edges: {vao: WebGLVertexArrayObject; buffer: WebGLBuffer; count: number} | null;
+}
+/** A scene's meshes on one context, by their number in the scene. */
+interface Gpu {
+  meshes: (GpuMesh | undefined)[];
+}
+/** What a canvas shows: some items of a scene, the box they stand in, the
+ * camera's key, how each is drawn now, and the matrix it was drawn with. */
+interface Shown {
+  scene: Scene;
+  items: readonly SceneItem[];
+  bounds: Bounds;
+  key: string;
+  styles: () => Partial<Look>[];
+  gpu: Gpu;
+  matrix?: number[];
+}
 // The box `items` stand in, from their meshes' boxes where they stand.
-function boundsOf(scene, items) {
-  const lo = [Infinity, Infinity, Infinity],
-    hi = [-Infinity, -Infinity, -Infinity];
+function boundsOf(scene: Scene, items: readonly SceneItem[]): Bounds {
+  const lo: Vec3 = [Infinity, Infinity, Infinity],
+    hi: Vec3 = [-Infinity, -Infinity, -Infinity];
   for (const item of items)
     for (const m of item.meshes) {
       const [a, b] = meshData(scene.meshes[m]).box;
@@ -285,17 +390,34 @@ function boundsOf(scene, items) {
 // them unless said) on it; `styles` says how each is drawn now; `pick`,
 // where given, is what a click on an item does and `hover` what pointing
 // at one does, and without them the canvas is only turned and zoomed.
-function viewport(canvas, {pick = null, hover = null} = {}) {
-  let gl = null,
-    program = null,
-    uniforms = null,
-    failed = null;
-  let shown = null; // {scene, items, bounds, key, styles, gpu}
-  let gpus = new WeakMap();
-  const cameras = new Map(); // the reader's camera, by what is shown
-  let picking = null,
+function viewport(
+  canvas: HTMLCanvasElement,
+  {
+    pick = null,
+    hover = null,
+  }: {
+    pick?: ((n: number) => void) | null;
+    hover?: ((event: PointerEvent | null, n: number, dragging?: boolean) => void) | null;
+  } = {},
+) {
+  let gl: WebGL2RenderingContext | null = null,
+    program: WebGLProgram | null = null,
+    uniforms: Record<string, WebGLUniformLocation | null> = {},
+    failed: string | null = null;
+  let shown: Shown | null = null;
+  let gpus = new WeakMap<Scene, Gpu>();
+  const cameras = new Map<string, Camera>(); // the reader's camera, by what is shown
+  let picking: {
+      buffer: WebGLFramebuffer;
+      colour: WebGLTexture;
+      depth: WebGLRenderbuffer;
+      width: number;
+      height: number;
+    } | null = null,
     pickStale = true,
     frame = 0;
+  // The context, for what runs only once `context()` has made it.
+  const live = () => gl!;
 
   function context() {
     if (gl || failed) return gl;
@@ -304,14 +426,15 @@ function viewport(canvas, {pick = null, hover = null} = {}) {
       failed = "This browser offers no WebGL2, which the 3D view is drawn with.";
       return null;
     }
-    const compile = (type, source) => {
-      const shader = gl.createShader(type);
+    const compile = (type: number, source: string) => {
+      const gl = live();
+      const shader = gl.createShader(type)!;
       gl.shaderSource(shader, source);
       gl.compileShader(shader);
-      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(String(gl.getShaderInfoLog(shader)));
       return shader;
     };
-    program = gl.createProgram();
+    program = gl.createProgram()!;
     gl.attachShader(program, compile(gl.VERTEX_SHADER, VERTEX));
     gl.attachShader(program, compile(gl.FRAGMENT_SHADER, FRAGMENT));
     gl.bindAttribLocation(program, 0, "position");
@@ -323,7 +446,10 @@ function viewport(canvas, {pick = null, hover = null} = {}) {
       return null;
     }
     uniforms = Object.fromEntries(
-      ["viewProjection", "model", "colour", "light", "shade"].map(name => [name, gl.getUniformLocation(program, name)]),
+      ["viewProjection", "model", "colour", "light", "shade"].map(name => [
+        name,
+        live().getUniformLocation(program!, name),
+      ]),
     );
     canvas.addEventListener("webglcontextlost", event => {
       event.preventDefault();
@@ -336,12 +462,15 @@ function viewport(canvas, {pick = null, hover = null} = {}) {
   }
   // A scene's meshes on this context, each put there the first time an
   // item drawn here needs it.
-  function gpuOf(scene) {
-    if (!gpus.has(scene)) gpus.set(scene, {meshes: []});
-    return gpus.get(scene);
+  function gpuOf(scene: Scene): Gpu {
+    let gpu = gpus.get(scene);
+    if (!gpu) gpus.set(scene, (gpu = {meshes: []}));
+    return gpu;
   }
-  function meshOf(gpu, scene, m) {
-    if (gpu.meshes[m]) return gpu.meshes[m];
+  function meshOf(gpu: Gpu, scene: Scene, m: number): GpuMesh {
+    const made = gpu.meshes[m];
+    if (made) return made;
+    const gl = live();
     const data = meshData(scene.meshes[m]);
     const vao = gl.createVertexArray(),
       buffers = [gl.createBuffer(), gl.createBuffer(), gl.createBuffer()];
@@ -349,7 +478,7 @@ function viewport(canvas, {pick = null, hover = null} = {}) {
     for (const [slot, values] of [
       [0, data.positions],
       [1, data.normals],
-    ]) {
+    ] as const) {
       gl.bindBuffer(gl.ARRAY_BUFFER, buffers[slot]);
       gl.bufferData(gl.ARRAY_BUFFER, values, gl.STATIC_DRAW);
       gl.enableVertexAttribArray(slot);
@@ -358,10 +487,11 @@ function viewport(canvas, {pick = null, hover = null} = {}) {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffers[2]);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, data.indices, gl.STATIC_DRAW);
     gl.bindVertexArray(null);
-    gpu.meshes[m] = {vao, buffers, count: data.indices.length, colour: scene.meshes[m].color, data, edges: null};
-    return gpu.meshes[m];
+    const mesh: GpuMesh = {vao, buffers, count: data.indices.length, colour: scene.meshes[m].color, data, edges: null};
+    gpu.meshes[m] = mesh;
+    return mesh;
   }
-  function release(scene) {
+  function release(scene: Scene) {
     const gpu = gpus.get(scene);
     if (!gpu || !gl) return;
     for (const mesh of gpu.meshes) {
@@ -377,8 +507,9 @@ function viewport(canvas, {pick = null, hover = null} = {}) {
   }
   // The feature edges of a mesh as lines on this context, made when first
   // drawn.
-  function edgesOf(mesh) {
+  function edgesOf(mesh: GpuMesh) {
     if (mesh.edges) return mesh.edges;
+    const gl = live();
     const lines = (mesh.data.edges ||= featureEdges(mesh.data.positions, mesh.data.indices));
     const vao = gl.createVertexArray(),
       buffer = gl.createBuffer();
@@ -406,11 +537,14 @@ function viewport(canvas, {pick = null, hover = null} = {}) {
     return [width, height];
   }
   const aspect = () => canvas.clientWidth / Math.max(canvas.clientHeight, 1);
-  function cameraOf() {
-    if (!cameras.has(shown.key)) cameras.set(shown.key, fit(shown.bounds, aspect()));
-    return cameras.get(shown.key);
+  // The camera of what is shown, which is asked for only while something is.
+  function cameraOf(): Camera {
+    const {key, bounds} = shown!;
+    let camera = cameras.get(key);
+    if (!camera) cameras.set(key, (camera = fit(bounds, aspect())));
+    return camera;
   }
-  function setCamera(next) {
+  function setCamera(next: Camera) {
     if (!shown) return;
     cameras.set(shown.key, next);
     pickStale = true;
@@ -428,14 +562,25 @@ function viewport(canvas, {pick = null, hover = null} = {}) {
   // `key`, which keeps the camera the reader left there. False where this
   // browser cannot draw it, with `failed` saying why.
   function show(
-    scene,
-    {items = scene.items, bounds = null, key = scene.assembly, styles = () => items.map(() => ({}))} = {},
+    scene: Scene,
+    {
+      items = scene.items,
+      bounds = null,
+      key = scene.assembly,
+      styles = () => items.map(() => ({})),
+    }: {
+      items?: readonly SceneItem[];
+      bounds?: Bounds | null;
+      key?: string;
+      styles?: () => Partial<Look>[];
+    } = {},
   ) {
     let ready = null;
     try {
       ready = context();
     } catch (error) {
-      failed = String(error.message || error);
+      // What making the context throws is an Error.
+      failed = String((error as Error).message || error);
     }
     if (!ready) {
       shown = null;
@@ -499,7 +644,7 @@ function viewport(canvas, {pick = null, hover = null} = {}) {
       } else gl.disable(gl.POLYGON_OFFSET_FILL);
       for (const m of item.meshes) {
         const mesh = meshOf(gpu, scene, m);
-        let colour = mesh.colour.slice(0, 3);
+        let colour = mesh.colour.slice(0, 3) as Rgb;
         if (look.lit) colour = followed;
         else {
           if (look.marked) colour = mix(colour, selectedInk, 0.3);
@@ -516,7 +661,8 @@ function viewport(canvas, {pick = null, hover = null} = {}) {
     // The body's edges as hairlines, so a dark board reads on a dark ground;
     // then each marked part's, over everything, in the ink of selection.
     gl.uniform1f(uniforms.shade, 0);
-    const lines = (n, ink) => {
+    const lines = (n: number, ink: Rgb) => {
+      const gl = live();
       const item = items[n];
       gl.uniformMatrix4fv(uniforms.model, false, item.transform);
       gl.uniform4f(uniforms.colour, ...ink, 1);
@@ -542,7 +688,9 @@ function viewport(canvas, {pick = null, hover = null} = {}) {
   // The picking pass: each item in the colour of its number, the body and
   // the marking in the colour of nothing, so a part is not picked through
   // the board. Drawn again only when the camera or the size has changed.
+  // Asked for only while something is shown on a live context.
   function pickPass() {
+    const gl = live();
     const [width, height] = size();
     if (!picking || picking.width !== width || picking.height !== height) {
       if (picking) {
@@ -550,9 +698,9 @@ function viewport(canvas, {pick = null, hover = null} = {}) {
         gl.deleteTexture(picking.colour);
         gl.deleteRenderbuffer(picking.depth);
       }
-      const buffer = gl.createFramebuffer(),
-        colour = gl.createTexture(),
-        depthBuffer = gl.createRenderbuffer();
+      const buffer = gl.createFramebuffer()!,
+        colour = gl.createTexture()!,
+        depthBuffer = gl.createRenderbuffer()!;
       gl.bindTexture(gl.TEXTURE_2D, colour);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
       gl.bindRenderbuffer(gl.RENDERBUFFER, depthBuffer);
@@ -565,7 +713,7 @@ function viewport(canvas, {pick = null, hover = null} = {}) {
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, picking.buffer);
     if (pickStale) {
-      const {scene, items, gpu} = shown,
+      const {scene, items, gpu} = shown!,
         view = cameraOf();
       gl.viewport(0, 0, width, height);
       gl.clearColor(0, 0, 0, 1);
@@ -576,7 +724,7 @@ function viewport(canvas, {pick = null, hover = null} = {}) {
       gl.uniformMatrix4fv(
         uniforms.viewProjection,
         false,
-        viewProjection(view, width / height, sphere(shown.bounds).radius),
+        viewProjection(view, width / height, sphere(shown!.bounds).radius),
       );
       gl.uniform1f(uniforms.shade, 0);
       items.forEach((item, n) => {
@@ -599,13 +747,15 @@ function viewport(canvas, {pick = null, hover = null} = {}) {
     }
   }
   // The item under a point of the screen, by its number, or -1.
-  function pickAt(clientX, clientY) {
+  function pickAt(clientX: number, clientY: number) {
     if (!shown || !gl) return -1;
     pickPass();
+    // The pass has made its buffer.
+    const {width, height} = picking!;
     const box = canvas.getBoundingClientRect();
-    const x = Math.floor(((clientX - box.left) / box.width) * picking.width);
-    const y = Math.floor((1 - (clientY - box.top) / box.height) * picking.height);
-    if (x < 0 || y < 0 || x >= picking.width || y >= picking.height) return -1;
+    const x = Math.floor(((clientX - box.left) / box.width) * width);
+    const y = Math.floor((1 - (clientY - box.top) / box.height) * height);
+    if (x < 0 || y < 0 || x >= width || y >= height) return -1;
     const pixel = new Uint8Array(4);
     gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -614,15 +764,15 @@ function viewport(canvas, {pick = null, hover = null} = {}) {
 
   // A camera that shows all of what is shown, from where it looks now or
   // from `preset`.
-  function fitTo(preset = null) {
+  function fitTo(preset: {yaw: number; pitch: number} | null = null) {
     if (shown) setCamera(fit(shown.bounds, aspect(), preset || cameraOf()));
   }
-  function zoomBy(factor) {
+  function zoomBy(factor: number) {
     if (shown) setCamera(zoom(cameraOf(), factor));
   }
   // Where an item stands on the screen: the middle of its box, in client
   // pixels.
-  function locate(match) {
+  function locate(match: (item: SceneItem) => unknown): Located | null {
     if (!shown?.matrix) return null;
     const box = canvas.getBoundingClientRect();
     const n = shown.items.findIndex(match);
@@ -638,9 +788,16 @@ function viewport(canvas, {pick = null, hover = null} = {}) {
   // right or middle button, or with shift, moves it, and the wheel zooms
   // about the pointer. A press that does not move is a click. On a touch
   // screen one finger turns and two pinch and move.
-  const pointers = new Map();
-  let drag = null,
-    hovering = null;
+  const pointers = new Map<number, {x: number; y: number}>();
+  let drag: {
+      x: number;
+      y: number;
+      moved: boolean;
+      pan: boolean;
+      button: number;
+      pinch?: {spread: number; middle: {x: number; y: number}} | null;
+    } | null = null,
+    hovering: PointerEvent | null = null;
   canvas.addEventListener("contextmenu", event => event.preventDefault());
   canvas.addEventListener("pointerdown", event => {
     if (!shown) return;
@@ -659,7 +816,8 @@ function viewport(canvas, {pick = null, hover = null} = {}) {
         pan: event.button === 1 || event.button === 2 || event.shiftKey,
         button: event.button,
       };
-    else drag = {...drag, moved: true, pinch: null};
+    // A second finger lands on the drag the first began.
+    else drag = {...drag!, moved: true, pinch: null};
     if (event.button === 1) event.preventDefault();
   });
   canvas.addEventListener("pointermove", event => {
@@ -678,7 +836,7 @@ function viewport(canvas, {pick = null, hover = null} = {}) {
       hovering = event;
       return;
     }
-    const last = pointers.get(event.pointerId);
+    const last = pointers.get(event.pointerId)!;
     const dx = event.clientX - last.x,
       dy = event.clientY - last.y;
     pointers.set(event.pointerId, {x: event.clientX, y: event.clientY});
@@ -701,7 +859,7 @@ function viewport(canvas, {pick = null, hover = null} = {}) {
     }
     setCamera(drag.pan ? pan(view, dx, dy, canvas.clientHeight) : orbit(view, dx, dy));
   });
-  const lift = event => {
+  const lift = (event: PointerEvent) => {
     if (!pointers.has(event.pointerId)) return;
     pointers.delete(event.pointerId);
     if (pointers.size) return;
@@ -733,10 +891,16 @@ function viewport(canvas, {pick = null, hover = null} = {}) {
     if (!shown) return;
     const view = cameraOf(),
       step = event.shiftKey ? 40 : 12;
-    const turns = {ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step]};
-    if (turns[event.key]) {
+    const turns: Record<string, [number, number] | undefined> = {
+      ArrowLeft: [-step, 0],
+      ArrowRight: [step, 0],
+      ArrowUp: [0, -step],
+      ArrowDown: [0, step],
+    };
+    const turn = turns[event.key];
+    if (turn) {
       event.preventDefault();
-      setCamera(orbit(view, ...turns[event.key]));
+      setCamera(orbit(view, ...turn));
     } else if (event.key === "+" || event.key === "=") setCamera(zoom(view, 1 / 1.25));
     else if (event.key === "-") setCamera(zoom(view, 1.25));
   });
@@ -775,27 +939,49 @@ function viewport(canvas, {pick = null, hover = null} = {}) {
 
 // --- The view ------------------------------------------------------------
 
-const available = (idx, scope) => !!idx.scenes?.has(scope);
+/** A canvas a scene is drawn on, and what it is asked. */
+type Viewport = ReturnType<typeof viewport>;
+/** What the 3D view reads of the shell. The viewer hands it the whole
+ * context; the library explorer, a part's footprint or solid as one
+ * scope. */
+export interface SceneContext {
+  readonly scope: string;
+  readonly merged: Pick<PF.Index, "scenes" | "ports" | "nodes" | "netNode"> & {
+    readonly instances: ReadonlyMap<string, Pick<Instance, "type">>;
+  };
+  readonly selected: Selection;
+  readonly highlight: {readonly nets: Iterable<string>};
+  finish(ticket: number, data?: Record<string, string>): void;
+  pick(kind: "instances", id: string): void;
+  clearSelection(): void;
+  followNet(net: string): void;
+  netLabel(net: string): string;
+}
+
+const available = (idx: Pick<PF.Index, "scenes">, scope: string) => !!idx.scenes?.has(scope);
 
 // The 3D view's canvas, made the first time it is drawn on. A part
 // picked selects its instance and copper follows its node; what is
 // under the pointer is lifted and said.
-let main = null,
-  ctxShown = null,
+let main: Viewport | null = null,
+  ctxShown: SceneContext | null = null,
   hovered = -1;
-const stageOf = () => document.getElementById("scene");
-function mainView() {
-  return (main ||= viewport(stageOf(), {
+// The page's 3D view is a canvas.
+const stageOf = () => document.getElementById("scene") as HTMLCanvasElement | null;
+// Made only on a page that has the 3D view.
+function mainView(): Viewport {
+  return (main ||= viewport(stageOf()!, {
     pick: act,
     hover(event, n, dragging) {
-      const tip = document.getElementById("view-tip");
+      // Every page with a 3D view has its tip.
+      const tip = document.getElementById("view-tip")!;
       if (dragging) {
         tip.hidden = true;
         return;
       }
       if (n !== hovered) {
         hovered = n;
-        main.request();
+        main!.request();
       }
       if (event) say(event, n);
       else tip.hidden = true;
@@ -803,8 +989,9 @@ function mainView() {
   }));
 }
 // The state each item is drawn in, from the shell's.
-function state(scene) {
-  const ctx = ctxShown,
+// Asked for only while the view shows a scene, so with its context.
+function state(scene: Scene) {
+  const ctx = ctxShown!,
     idx = ctx.merged;
   const selected =
     ctx.selected.kind === "instances" && ctx.selected.id !== scene.assembly
@@ -815,7 +1002,7 @@ function state(scene) {
   return looks(scene, {followed: PF.followedNodes(idx, ctx.highlight), selected, hovered, within: PF.within});
 }
 
-function render(ctx, ticket) {
+function render(ctx: SceneContext, ticket: number) {
   const {$} = PFUI;
   const view = mainView(),
     canvas = view.canvas,
@@ -843,7 +1030,7 @@ function render(ctx, ticket) {
 }
 
 // Fit, the three named views, and the scene's notes, tucked into a corner.
-function controls(_ctx, scene) {
+function controls(_ctx: SceneContext, scene: Scene) {
   const {$, el, button} = PFUI;
   const card = $("view-controls");
   const row = el("div", undefined, "view-controls-switch");
@@ -853,8 +1040,8 @@ function controls(_ctx, scene) {
     ["top", "Top", "Look down on the front"],
     ["bottom", "Bottom", "Turn it over and look at the back"],
     ["reset", "Reset", "Stand off the front edge, raised"],
-  ]) {
-    const choice = button(label, () => main.fit(PRESETS[name]), "view-controls-choice");
+  ] as const) {
+    const choice = button(label, () => main!.fit(PRESETS[name]), "view-controls-choice");
     choice.dataset.sceneControl = name;
     choice.title = title;
     row.appendChild(choice);
@@ -873,17 +1060,18 @@ function controls(_ctx, scene) {
   }
 }
 // The toolbar's zoom and fit act on the camera while this view is shown.
-const zoomBy = factor => main?.zoomBy(factor);
+const zoomBy = (factor: number) => main?.zoomBy(factor);
 const fitView = () => main?.fit();
 // Where an item stands on the screen: what a reader is pointed to, and
 // what a test clicks.
-const locate = where => main?.canvas.locate(where) || null;
+const locate = (where: Wanted) => main?.canvas.locate?.(where) || null;
 
 // What a pick does: a part selects its instance, copper follows its node,
 // anything else clears the selection.
-function act(n) {
-  const ctx = ctxShown,
-    item = main.shown?.items[n];
+// A pick is made only on a scene shown, so with its context.
+function act(n: number) {
+  const ctx = ctxShown!,
+    item = main!.shown?.items[n];
   if (!item) {
     ctx.clearSelection();
     return;
@@ -894,24 +1082,27 @@ function act(n) {
     if (net) ctx.followNet(net);
   }
 }
-function say(event, n) {
+function say(event: PointerEvent, n: number) {
   const tip = document.getElementById("view-tip");
   if (!tip) return;
-  const scene = main.shown?.scene,
-    item = main.shown?.items[n];
-  if (!item) {
+  const scene = main!.shown?.scene,
+    item = main!.shown?.items[n];
+  if (!item || !scene) {
     tip.hidden = true;
     return;
   }
-  const ctx = ctxShown,
+  const ctx = ctxShown!,
     idx = ctx.merged;
-  const below = path => (path.startsWith(`${scene.assembly}/`) ? path.slice(scene.assembly.length + 1) : path);
+  const below = (path: string) =>
+    path.startsWith(`${scene.assembly}/`) ? path.slice(scene.assembly.length + 1) : path;
   const lines =
     item.kind === "part"
-      ? [below(item.instance), idx.instances.get(item.instance)?.type || "Part"]
+      ? // A part is an instance.
+        [below(item.instance!), idx.instances.get(item.instance!)?.type || "Part"]
       : [
           (() => {
-            const net = PF.netOfNode(idx, item.node);
+            // Only copper on a node is pointed at.
+            const net = PF.netOfNode(idx, item.node!);
             return net ? ctx.netLabel(net) : item.node;
           })(),
           `Copper${item.layer ? ` · ${item.layer}` : ""}`,
@@ -921,7 +1112,7 @@ function say(event, n) {
   );
   tip.dataset.kind = item.kind;
   tip.hidden = false;
-  const drawing = tip.parentElement.getBoundingClientRect();
+  const drawing = tip.parentElement!.getBoundingClientRect();
   tip.style.left = `${Math.min(event.clientX - drawing.left + 14, drawing.width - tip.offsetWidth - 8)}px`;
   tip.style.top = `${Math.min(event.clientY - drawing.top + 16, drawing.height - tip.offsetHeight - 8)}px`;
 }
@@ -930,7 +1121,7 @@ if (typeof document !== "undefined" && stageOf()) mainView();
 // What the sidebar's view draws in 3D for an instance: a part, alone, as
 // it stands on its own footprint; or an assembly, the whole of its scene.
 // Null where the build made it no solid.
-function ownScene(idx, path) {
+function ownScene(idx: Pick<PF.Index, "scenes">, path: string): {scene: Scene; items: SceneItem[]} | null {
   for (const scene of idx.scenes?.values() || []) {
     if (scene.assembly === path) return {scene, items: scene.items};
     const items = scene.items.filter(item => item.kind === "part" && item.instance === path);

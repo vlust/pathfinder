@@ -725,7 +725,7 @@ const picture = computed(() => {
   const face = faces && record ? faces.find(one => one.id === S.faceChosen.value.get(record.path)) || faces[0] : null;
   const available = path && views ? PF.views(idx, path).filter((view): view is PF.ViewDef => !view.missing) : [];
   const chosen = face ? face.view : available[0] || null;
-  const solid: {scene: unknown; items: unknown} | null = path ? PFScene.ownScene(idx, path) : null;
+  const solid = path ? PFScene.ownScene(idx, path) : null;
   const has = {layout: !!laid || available.length > 0, "3d": !!solid};
   const shows = S.pictureShows.value;
   return {
@@ -830,7 +830,7 @@ function drawPicture({path, idx, face, laid, view, model}: Picture) {
     const solids = solidZone();
     solids.canvas.setAttribute("aria-label", `3D of ${path}`);
     frame.appendChild(solids.canvas);
-    if (solids.show(model.scene, {items: model.items, key: path})) {
+    if (solids.show(model.scene, {items: model.items, key: path ?? undefined})) {
       solids.draw();
       drawing = solids.canvas;
     } else solids.canvas.remove();
@@ -1989,9 +1989,9 @@ function carriesTable(idx: PF.Index, members: {path: string; kind: string; condu
 // Mounting hardware, a rail or a duct: a part, so it has a part's tabs,
 // and its pins and channels are dimmed, as it has none. The layout's
 // selection carries what it names and its record, read from the layout.
-type Mounting = Extract<S.Selection, {scope: string}> & {what?: string; record?: {part?: JsonObject}};
-function mounting(selected: Mounting): Shown {
-  const part = selected.record?.part || {};
+function mounting(selected: Extract<S.Selection, {kind: "mounting"}>): Shown {
+  const stated = selected.record.part;
+  const part: JsonObject = stated && typeof stated === "object" && !Array.isArray(stated) ? stated : {};
   const rows = Object.entries(part)
     .filter(([key]) => !["datasheet", "doc", "kind"].includes(key))
     .map(([key, value]): Fact => [key === "mpn" ? "part number" : key, quantity(value) || String(value)]);
@@ -1999,7 +1999,7 @@ function mounting(selected: Mounting): Shown {
     key: `mounting:${selected.id}`,
     lines: {
       name: selected.what,
-      type: PFPanel.partName(selected.record?.part),
+      type: PFPanel.partName(selected.record.part),
       where: where(selected.scope),
       purpose: "",
     },
@@ -2022,8 +2022,7 @@ function describe(): Shown | null {
   const selected = S.selected.value,
     idx = S.indexes.value.merged;
   if (selected.kind === "section" || selected.kind === "mounting") {
-    const kind: string = selected.kind;
-    return kind === "section" ? section(idx, selected.scope, selected.id) : mounting(selected);
+    return selected.kind === "section" ? section(idx, selected.scope, selected.id) : mounting(selected);
   }
   if (selected.kind === "connections") {
     const record = idx.connections.get(selected.id);

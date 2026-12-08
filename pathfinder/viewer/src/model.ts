@@ -1059,7 +1059,7 @@ const channelsIn = (idx: Index, path: string): Channel[] =>
 // The nodes being followed, by id: the node of every net the shell
 // highlights. A board's copper and a scene's solids name nodes, so this is
 // how they are lit with the trace the schematic draws.
-function followedNodes(idx: Index, highlight: {nets: Iterable<string>}): Set<string> {
+function followedNodes(idx: Pick<Index, "netNode">, highlight: {nets: Iterable<string>}): Set<string> {
   const nodes = new Set<string>();
   for (const net of highlight.nets) {
     const node = idx.netNode.get(net);
@@ -1068,7 +1068,7 @@ function followedNodes(idx: Index, highlight: {nets: Iterable<string>}): Set<str
   return nodes;
 }
 // The net a node is followed by: the one its id names, else its first.
-function netOfNode(idx: Index, node: string): string | null {
+function netOfNode(idx: Pick<Index, "nodes">, node: string): string | null {
   const record = idx.nodes.get(node);
   if (!record) return null;
   const own = node.replace(/^node:/, "");

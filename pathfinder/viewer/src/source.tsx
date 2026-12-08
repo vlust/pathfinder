@@ -28,17 +28,24 @@
 import {render as draw, type VNode} from "preact";
 import * as PFComments from "./comments.tsx";
 import {type Context, ctx as context} from "./context.ts";
-import type {Comment, Sheet} from "./design.gen.ts";
+import type {Comment, Instance, Sheet} from "./design.gen.ts";
 import {Icon, Picture} from "./pictures.tsx";
 import * as S from "./state.ts";
 import {$} from "./ui.ts";
 
 /** What Source reads of the page it is drawn in: the viewer's state, or
- * the library explorer's one type at a time. */
-export type SourceContext = Pick<
-  Context,
-  "scope" | "view" | "sources" | "merged" | "reportState" | "redraw" | "finish" | "setView" | "lastDrawing" | "pick"
->;
+ * the library explorer's one type at a time. The explorer has views of its
+ * own (a symbol), and no drawing to go back to. */
+export type SourceContext = Pick<Context, "scope" | "sources" | "redraw" | "finish"> &
+  Partial<Pick<Context, "setView" | "lastDrawing">> &
+  Reads & {view: string};
+/** Of the build, Source reads only which type each instance is, and it
+ * picks only instances. */
+interface Reads {
+  readonly merged: {readonly instances: ReadonlyMap<string, Pick<Instance, "type">>};
+  pick(kind: "instances", id: string): void;
+  reportState(scope: string, view: "source"): S.SourceState;
+}
 
 const KEYWORDS = new Set([
   "and",
@@ -155,12 +162,12 @@ function tokenized(sheet: Sheet) {
 }
 
 // The sheet of a module, where the build kept one.
-function sheetOf(ctx: Pick<Context, "scope" | "merged" | "sources">, path = ctx.scope): Sheet | null {
+function sheetOf(ctx: Pick<Context, "scope" | "sources"> & Reads, path = ctx.scope): Sheet | null {
   const type = ctx.merged.instances.get(path)?.type;
   return type ? ctx.sources[type] || null : null;
 }
-const available = (ctx: Pick<Context, "scope" | "merged" | "sources">, path: string) => !!sheetOf(ctx, path);
-const stateOf = (ctx: Pick<Context, "scope" | "reportState">) => ctx.reportState<S.SourceState>(ctx.scope, "source");
+const available = (ctx: Pick<Context, "scope" | "sources"> & Reads, path: string) => !!sheetOf(ctx, path);
+const stateOf = (ctx: Pick<SourceContext, "scope" | "reportState">) => ctx.reportState(ctx.scope, "source");
 // The file shown: one a name led to, or else the open module's sheet.
 function shown(ctx: SourceContext) {
   const file = stateOf(ctx).file;
@@ -200,7 +207,7 @@ let currentCtx: SourceContext | null = null;
 const holding = (event: KeyboardEvent) => $("report").toggleAttribute("data-following", event.ctrlKey || event.metaKey);
 // The page the + is being dragged on, to comment on the lines when let go.
 let dragCtx: SourceContext | null = null;
-function start(ctx: Pick<Context, "view" | "redraw">) {
+function start(ctx: Pick<SourceContext, "view" | "redraw">) {
   document.addEventListener("pointerup", () => {
     const drag = S.sourceDrag.value;
     if (!drag || !dragCtx) return;
@@ -697,7 +704,7 @@ function show(
   // into view, and no redraw after it puts back where it was scrolled.
   if (path) ctx.select("instances", path);
   const own = sheetOf(ctx, at.scope);
-  Object.assign(ctx.reportState<S.SourceState>(at.scope, "source"), {
+  Object.assign(ctx.reportState(at.scope, "source"), {
     lines: {from: at.from, to: at.to, anchor: at.from},
     file: at.file && at.file !== own?.file && ctx.sources[at.file] ? at.file : null,
     back: [],
@@ -708,6 +715,7 @@ function show(
 }
 // Back to the drawing last shown, with the instance selected.
 function showInDrawing(ctx: SourceContext, path: string) {
+  if (!ctx.setView || !ctx.lastDrawing) return;
   ctx.setView(ctx.lastDrawing);
   ctx.pick("instances", path);
 }

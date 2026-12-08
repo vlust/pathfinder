@@ -10,11 +10,45 @@
  * dimension shown is the authored length of a section, and no length is ever
  * read back out of the drawing.
  */
-// @ts-nocheck
+import type {Context} from "./context.ts";
+import type {Offered} from "./layout.ts";
 import * as PF from "./model.ts";
 import * as PFUI from "./ui.ts";
 import * as PFInspector from "./inspector.ts";
 const {svg, activate, short, localName, quantity, CHANGES, said} = PFUI;
+
+const {drawPhysical} = PFInspector;
+
+// A point or a direction on the sheet.
+type Pt = [number, number];
+// A node of the formboard where an instance is placed.
+type Placement = PF.LoomPoint & {kind: "placement"; instance: string};
+const isPlacement = (point: PF.LoomPoint): point is Placement => point.kind === "placement";
+// A placed body: its point, the face it shows and whose it is, and the
+// size it would like, the size it is drawn at, and the room it takes.
+interface Body {
+  point: Placement;
+  facePath: string;
+  representation: PF.ViewDef | undefined;
+  natural: Pt;
+  size: Pt;
+  extent: Pt;
+}
+// What a part's side view is drawn as.
+export type GlyphKind = "connector" | "ring" | "leads" | "splice" | "cable" | "sleeve" | "end" | "part";
+// A side view: the box around its art, how far it reaches, whether it is
+// centred on its point, and its art.
+interface Glyph {
+  box: [number, number, number, number];
+  tip: number;
+  centred?: boolean;
+  draw(sides?: Sides): SVGElement[];
+}
+// How many ends enter a splice on each side.
+interface Sides {
+  a: number;
+  b: number;
+}
 const MARGIN = 120,
   BAND = 8;
 // How much sheet a placed body would like: room for its name, and for its
@@ -27,14 +61,14 @@ const TITLE = 7.8,
 // The face a placement shows: its own, or the one component inside a wrapper
 // that has one. A wrapper keeps that component's real port IDs, so selection
 // and tracing reach the same ports they always did.
-function faceOf(merged, instance) {
+function faceOf(merged: PF.Index, instance: string): {facePath: string; representation: PF.ViewDef | undefined} {
   let facePath = instance;
-  let representation = PF.views(merged, facePath).find(one => !one.missing);
+  let representation = PF.views(merged, facePath).find((one): one is PF.ViewDef => !one.missing);
   if (!representation) {
     const faces = merged.design.instances
       .filter(one => one.path !== instance && PF.within(one.path, instance))
       .flatMap(one => {
-        const face = PF.views(merged, one.path).find(view => !view.missing);
+        const face = PF.views(merged, one.path).find((view): view is PF.ViewDef => !view.missing);
         return face ? [{path: one.path, face}] : [];
       });
     if (faces.length === 1) {
@@ -52,9 +86,10 @@ function faceOf(merged, instance) {
 // draws it small. So every body is measured against the room its neighbours
 // leave it, and gives up the axis where relief is cheapest. Nothing moves:
 // the coordinates are the authored arrangement, and that is what is drawn.
-function fit(bodies, spread) {
+function fit(bodies: Body[], spread: number) {
   const room = bodies.map(body => ({body, sx: 1, sy: 1}));
-  const span = (a, b, axis) => (a.body.extent[axis] + b.body.extent[axis]) / 2;
+  type Room = (typeof room)[number];
+  const span = (a: Room, b: Room, axis: number) => (a.body.extent[axis] + b.body.extent[axis]) / 2;
   for (let i = 0; i < room.length; i++)
     for (let j = i + 1; j < room.length; j++) {
       const a = room[i],
@@ -65,7 +100,7 @@ function fit(bodies, spread) {
       if (apart.some((distance, axis) => distance >= span(a, b, axis) + BODY.clear)) continue;
       const relief = apart.map((distance, axis) => Math.max(0, distance - BODY.clear) / span(a, b, axis));
       const axis = relief[0] >= relief[1] ? 0 : 1,
-        key = axis ? "sy" : "sx";
+        key: "sx" | "sy" = axis ? "sy" : "sx";
       a[key] = Math.min(a[key], relief[axis]);
       b[key] = Math.min(b[key], relief[axis]);
     }
@@ -76,26 +111,24 @@ function fit(bodies, spread) {
 // is tighter than the smallest body a reader could still name, the whole
 // coordinate space is spread until it fits — one factor for every placement,
 // which moves none of them relative to any other.
-function sized(merged, points) {
-  const bodies = points
-    .filter(point => point.kind === "placement")
-    .map(point => {
-      const {facePath, representation} = faceOf(merged, point.instance);
-      const natural = [
-        BODY.width,
-        representation ? (facePath === point.instance ? BODY.face : BODY.inner) : BODY.plain,
-      ];
-      const turn = ((point.rotation || 0) * Math.PI) / 180;
-      const [across, along] = [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))];
-      return {
-        point,
-        facePath,
-        representation,
-        natural,
-        size: natural,
-        extent: [natural[0] * across + natural[1] * along, natural[0] * along + natural[1] * across],
-      };
-    });
+function sized(merged: PF.Index, points: PF.LoomPoint[]) {
+  const bodies = points.filter(isPlacement).map((point): Body => {
+    const {facePath, representation} = faceOf(merged, point.instance);
+    const natural: Pt = [
+      BODY.width,
+      representation ? (facePath === point.instance ? BODY.face : BODY.inner) : BODY.plain,
+    ];
+    const turn = ((point.rotation || 0) * Math.PI) / 180;
+    const [across, along] = [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))];
+    return {
+      point,
+      facePath,
+      representation,
+      natural,
+      size: natural,
+      extent: [natural[0] * across + natural[1] * along, natural[0] * along + natural[1] * across],
+    };
+  });
   let spread = 1,
     room = fit(bodies, spread);
   const shortfall = Math.max(
@@ -125,7 +158,7 @@ function sized(merged, points) {
 // reaches, so the caption can sit just beyond it. The shape is chosen from
 // the part's recorded kind, which says what it is; nothing about it is
 // measured, and a part of no recognised kind is drawn as a plain body.
-const GLYPHS = {
+const GLYPHS: Record<GlyphKind, Glyph> = {
   connector: {
     box: [-6, -17, 26, 17],
     tip: 26,
@@ -160,7 +193,7 @@ const GLYPHS = {
     tip: 14,
     centred: true,
     draw: (info = {a: 1, b: 1}) => {
-      const leads = (count, from, to) =>
+      const leads = (count: number, from: number, to: number) =>
         Array.from({length: count}, (_, i) => {
           const dy = count === 1 ? 0 : -6 + (12 * i) / (count - 1);
           return svg("path", {
@@ -211,7 +244,21 @@ const GLYPHS = {
 // A part's side view, facing `dir`: the art, and the frame around it that
 // carries selection and the click. The system's Layout draws its plugs
 // with it, so a plug looks the same on the system as on its harness.
-function glyphArt(kind, dir, {shift = 0, sides, followed = false, frameClass = ""} = {}) {
+function glyphArt(
+  kind: GlyphKind,
+  dir: Pt,
+  {
+    shift = 0,
+    sides,
+    followed = false,
+    frameClass = "",
+  }: {
+    shift?: number;
+    sides?: Sides;
+    followed?: boolean;
+    frameClass?: string;
+  } = {},
+) {
   const glyph = GLYPHS[kind] || GLYPHS.part;
   const art = svg("g", {transform: `rotate(${(Math.atan2(dir[1], dir[0]) * 180) / Math.PI}) translate(${shift},0)`});
   const [x0, y0, x1, y1] = glyph.box,
@@ -231,15 +278,15 @@ function glyphArt(kind, dir, {shift = 0, sides, followed = false, frameClass = "
 }
 // A polyline moved sideways by `offset`, its corners mitred, so a
 // conductor keeps its place across the bundle round every bend.
-function offsetLine(points, offset) {
-  const unit = ([ax, ay], [bx, by]) => {
+function offsetLine(points: Pt[], offset: number): Pt[] {
+  const unit = ([ax, ay]: Pt, [bx, by]: Pt): Pt => {
     const l = Math.hypot(bx - ax, by - ay) || 1;
     return [(bx - ax) / l, (by - ay) / l];
   };
   return points.map((point, i) => {
     const before = i > 0 ? unit(points[i - 1], point) : null,
       after = i < points.length - 1 ? unit(point, points[i + 1]) : null;
-    const normals = [before, after].filter(Boolean).map(([dx, dy]) => [-dy, dx]);
+    const normals = [before, after].filter((one): one is Pt => !!one).map(([dx, dy]): Pt => [-dy, dx]);
     const [nx, ny] = normals.reduce(([a, b], [c, d]) => [a + c, b + d], [0, 0]);
     const length = Math.hypot(nx, ny) || 1,
       [mx, my] = [nx / length, ny / length];
@@ -251,8 +298,13 @@ function offsetLine(points, offset) {
 // width. They keep their own colour: a route does not recolour a
 // conductor, it only says where the conductor goes. The system's Layout
 // draws its harnesses with it, `band` narrower for its narrower bundles.
-function conductorsAlong(merged, points, conductors, {band = BAND, round = 0} = {}) {
-  const draw = line =>
+function conductorsAlong(
+  merged: PF.Index,
+  points: Pt[],
+  conductors: PF.IndexedConductor[],
+  {band = BAND, round = 0} = {},
+): SVGElement[] {
+  const draw = (line: Pt[]) =>
     round
       ? PFUI.roundedPath(
           line.map(([x, y]) => ({x, y})),
@@ -287,10 +339,10 @@ function conductorsAlong(merged, points, conductors, {band = BAND, round = 0} = 
     ];
   });
 }
-function glyphOf(merged, point, body) {
+function glyphOf(merged: PF.Index, point: Placement, body: Body): GlyphKind {
   const placed = merged.instances.get(point.instance);
   if (merged.conductors.has(point.instance)) return "end";
-  const kind = [PF.identity(placed).type, placed?.aspects?.part?.kind].filter(Boolean).join(" ").toLowerCase();
+  const kind = [PF.identity(placed).type, PF.aspects(placed).part?.kind].filter(Boolean).join(" ").toLowerCase();
   if (/splice/.test(kind)) return "splice";
   // A part with a mating face is a connector, whatever its kind's words
   // happen to contain ("pluggable" holds "lug").
@@ -303,12 +355,16 @@ function glyphOf(merged, point, body) {
 }
 // Which way a part faces: away from the run that reaches it. A part with no
 // run takes its authored rotation, and one between two runs lies along them.
-function facing(sections, point, at) {
+function facing(
+  sections: PF.LoomSection[],
+  point: PF.LoomPoint,
+  at: (point: PF.LoomPoint) => Pt,
+): {dir: Pt; inline: boolean} {
   const [x, y] = at(point);
   const toward = sections
     .filter(one => one.from && one.to && (one.from === point || one.to === point))
-    .map(one => {
-      const [ox, oy] = at(one.from === point ? one.to : one.from);
+    .map((one): Pt => {
+      const [ox, oy] = at(one.from === point ? one.to! : one.from!);
       const length = Math.hypot(x - ox, y - oy) || 1;
       return [(x - ox) / length, (y - oy) / length];
     });
@@ -321,19 +377,18 @@ function facing(sections, point, at) {
 // A breakout is the moulded boot where the bundle divides: a sleeve along
 // the run that goes straight through it, and a stub out along each leg that
 // leaves. Where no two runs line up, every leg gets a stub off a square hub.
-function boot(directions) {
-  let trunk = null,
+function boot(directions: Pt[]) {
+  let trunk: [number, number] | null = null,
     best = -0.6;
-  directions.forEach((a, i) =>
-    directions.slice(i + 1).forEach((b, j) => {
+  for (const [i, a] of directions.entries())
+    for (const [j, b] of directions.slice(i + 1).entries()) {
       const dot = a[0] * b[0] + a[1] * b[1];
       if (dot < best) {
         best = dot;
         trunk = [i, i + 1 + j];
       }
-    }),
-  );
-  const degrees = ([dx, dy]) => (Math.atan2(dy, dx) * 180) / Math.PI;
+    }
+  const degrees = ([dx, dy]: Pt) => (Math.atan2(dy, dx) * 180) / Math.PI;
   const parts = [];
   if (trunk) {
     const [a, b] = trunk.map(i => directions[i]);
@@ -348,19 +403,19 @@ function boot(directions) {
 // Where a breakout's name goes: beside the run that passes through it, on
 // the side fewer legs leave from, and along it away from those legs, so
 // the name lies on bare sheet rather than across a bundle.
-function branchCaption(directions, x, y) {
+function branchCaption(directions: Pt[], x: number, y: number) {
   const parts = boot(directions),
     trunk = parts[0];
   if (!directions.length) return {x, y: y + 30, "text-anchor": "middle"};
   const turn = (trunk.angle * Math.PI) / 180,
     u = [Math.cos(turn), Math.sin(turn)];
-  let n = [-u[1], u[0]];
+  let n: Pt = [-u[1], u[0]];
   if (n[1] < 0 || (n[1] === 0 && n[0] < 0)) n = [-n[0], -n[1]];
   const legs = directions.filter(d => Math.abs(d[0] * u[0] + d[1] * u[1]) < 0.95);
   const side = legs.filter(d => d[0] * n[0] + d[1] * n[1] > 0).length;
   if (side > legs.length - side) n = [-n[0], -n[1]];
   const pull = legs.reduce((sum, d) => sum + d[0] * u[0] + d[1] * u[1], 0);
-  const along = Math.abs(pull) < 0.1 ? [0, 0] : [-Math.sign(pull) * u[0], -Math.sign(pull) * u[1]];
+  const along: Pt = Math.abs(pull) < 0.1 ? [0, 0] : [-Math.sign(pull) * u[0], -Math.sign(pull) * u[1]];
   const [px, py] = [x + n[0] * 22 + along[0] * 12, y + n[1] * 22 + along[1] * 12];
   const anchor = along[0] > 0.3 ? "start" : along[0] < -0.3 ? "end" : "middle";
   return {x: px, y: py + (n[1] > 0.3 ? 8 : n[1] < -0.3 ? 0 : 4), "text-anchor": anchor};
@@ -368,13 +423,13 @@ function branchCaption(directions, x, y) {
 
 // Called by the Layout dispatch with the capability it already resolved, so
 // the sheet never has to decide whether it is the right drawing for a scope.
-function render(ctx, ticket, capability) {
+function render(ctx: Context, ticket: number, capability: Offered<"loom" | "component">) {
   const canvas = PFUI.$("canvas"),
     merged = capability.idx,
     scope = ctx.scope;
   const provider = capability.provider;
-  const loom = capability.loom || {
-    points: [{kind: "placement", instance: scope, at: [0, 0]}],
+  const loom: Pick<PF.Loom, "points" | "bounds" | "sections" | "routed" | "unrouted"> = capability.loom || {
+    points: [{id: scope, kind: "placement", instance: scope, at: [0, 0], label: null, labels: []}],
     bounds: {minX: 0, maxX: 0, minY: 0, maxY: 0},
     sections: [],
     routed: [],
@@ -382,7 +437,11 @@ function render(ctx, ticket, capability) {
   };
   const traced = ctx.highlight.snapshot === "previous" ? ctx.old : ctx.current;
   const sameSnapshot = traced === merged;
-  const focusedPort = canvas.contains(document.activeElement) ? document.activeElement.dataset.portId : null;
+  // The domains drawn, asked of anything a domain is read off.
+  const shown: ReadonlySet<string | undefined> = ctx.domains;
+  const focusedPort = canvas.contains(document.activeElement)
+    ? document.activeElement!.getAttribute("data-port-id")
+    : null;
   canvas.replaceChildren();
   canvas.setAttribute("aria-label", `${capability.label} of ${scope}`);
   const {bounds} = loom;
@@ -396,23 +455,29 @@ function render(ctx, ticket, capability) {
   const margin = routed ? MARGIN + 60 : MARGIN;
   const width = (bounds.maxX - bounds.minX) * spread + 2 * margin;
   const height = (bounds.maxY - bounds.minY) * spread + 2 * margin;
-  const at = point => [(point.at[0] - bounds.minX) * spread + margin, (point.at[1] - bounds.minY) * spread + margin];
+  const at = (point: PF.LoomPoint): Pt => [
+    (point.at[0] - bounds.minX) * spread + margin,
+    (point.at[1] - bounds.minY) * spread + margin,
+  ];
   ctx.setLayout({width: Math.max(width, 400), height: Math.max(height, 250)});
 
   // Sections first, so the hardware they run between sits on top of them.
-  const captions = [];
+  const captions: SVGGElement[] = [];
   for (const section of loom.sections) {
     if (!section.from || !section.to) continue;
     const [x1, y1] = at(section.from),
       [x2, y2] = at(section.to);
     const d = `M ${x1} ${y1} L ${x2} ${y2}`;
     const length = Math.hypot(x2 - x1, y2 - y1) || 1;
-    const normal = [-(y2 - y1) / length, (x2 - x1) / length];
+    const normal: Pt = [-(y2 - y1) / length, (x2 - x1) / length];
     const chosen = ctx.selected.kind === "section" && ctx.selected.id === section.id;
     // A disabled domain quietens its overlay; the bundle it runs inside is
     // physical and stays exactly where it is drawn.
     const carried = section.conductors.filter(one => sameSnapshot && ctx.highlight.connections.has(one.id));
-    const followed = carried.filter(one => ctx.domains.has(merged.nets.get(PF.netOf(merged, one))?.domain));
+    const followed = carried.filter(one => {
+      const net = PF.netOf(merged, one);
+      return shown.has(net === undefined ? undefined : merged.nets.get(net)?.domain);
+    });
     const group = svg("g", {
       "data-section": section.id,
       "data-carries": (section.carries || []).join(" "),
@@ -492,13 +557,13 @@ function render(ctx, ticket, capability) {
 
   for (const point of loom.points) {
     const [x, y] = at(point);
-    if (point.kind === "branch") {
+    if (!isPlacement(point)) {
       const chosen = false;
       const group = svg("g", {"data-branch": point.id});
       const directions = loom.sections
         .filter(one => one.from && one.to && (one.from === point || one.to === point))
-        .map(one => {
-          const [ox, oy] = at(one.from === point ? one.to : one.from),
+        .map((one): Pt => {
+          const [ox, oy] = at(one.from === point ? one.to! : one.from!),
             length = Math.hypot(ox - x, oy - y) || 1;
           return [(ox - x) / length, (oy - y) / length];
         });
@@ -550,13 +615,13 @@ function render(ctx, ticket, capability) {
         ? {type: record?.type ? record.type.slice(record.type.lastIndexOf(".") + 1) : PF.connectionKind(record, merged)}
         : {type: "Missing"};
     const named = end ? PF.connectionName(merged, point.instance) : localName(point.instance);
-    const pickPoint = id => (end ? ctx.pick("connections", point.instance) : ctx.pick("instances", id));
+    const pickPoint = (id: string) => (end ? ctx.pick("connections", point.instance) : ctx.pick("instances", id));
     const followed = [...ctx.highlight.ports].filter(id => {
       const port = (ctx.highlight.snapshot === "previous" ? ctx.old : ctx.current)?.ports.get(id);
-      return sameSnapshot && port && ctx.domains.has(port.domain) && PF.within(port.instance, point.instance);
+      return sameSnapshot && port && shown.has(port.domain) && PF.within(port.instance, point.instance);
     }).length;
     const selected = ctx.selected.kind === (end ? "connections" : "instances") && ctx.selected.id === point.instance;
-    const body = bodies.get(point);
+    const body = bodies.get(point)!;
     const {facePath, representation} = body;
     const [w, h] = body.size;
     if (routed) {
@@ -668,7 +733,7 @@ function render(ctx, ticket, capability) {
     // order a reader can spare it: the face goes before the type, and the
     // type before the name. Whatever is kept is cut to the width it has, so
     // the lettering stays inside the body it names.
-    const fits = (text, room, advance) => short(text, Math.max(3, Math.floor(room / advance)));
+    const fits = (text: string, room: number, advance: number) => short(text, Math.max(3, Math.floor(room / advance)));
     group.append(
       rect,
       svg("text", {x: 0, y: -h / 2 + 16, "text-anchor": "middle", class: "node-title"}, fits(named, w - 16, TITLE)),
@@ -703,7 +768,7 @@ function render(ctx, ticket, capability) {
         "aria-label": `${representation.label} of ${facePath}`,
         "data-representation": representation.id,
       });
-      PFInspector.drawPhysical(ctx, face, representation, facePath, {idx: merged, filterDomains: true});
+      drawPhysical(ctx, face, representation, facePath, {idx: merged, filterDomains: true});
       face.addEventListener("click", () => ctx.pick("instances", point.instance));
       face.appendChild(svg("title", {}, representation.source || "Authored component representation"));
       group.appendChild(face);
@@ -720,7 +785,9 @@ function render(ctx, ticket, capability) {
     sections: String(loom.sections.length),
   });
   if (focusedPort)
-    canvas.querySelector(`.pin-region[data-port-id="${CSS.escape(focusedPort)}"]`)?.focus({preventScroll: true});
+    canvas
+      .querySelector<SVGElement>(`.pin-region[data-port-id="${CSS.escape(focusedPort)}"]`)
+      ?.focus({preventScroll: true});
 }
 
 export {render, glyphArt, conductorsAlong, GLYPHS};

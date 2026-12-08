@@ -4,58 +4,240 @@
  * sits is the layout's subject, and the two never share a coordinate system — they share the
  * instances, ports, and conductors they are both drawings of.
  */
-// @ts-nocheck
+import type {Context} from "./context.ts";
+import type {Direction, Hints, Part, Port} from "./design.gen.ts";
+import type {SelectionKind} from "./state.ts";
 import * as PF from "./model.ts";
 import * as PFUI from "./ui.ts";
 import ELK from "../elk.bundled.cjs";
 const {svg, activate, short, localName, domainLabel, wrapText, roundedPath, cachedLayout, CHANGES, said, ticks, paint} =
   PFUI;
+
+/** What a sheet is drawn from. The page hands it the whole context; a
+ * module's sheet beside the tree and a trace hand it their own, with the
+ * canvas to draw on, their own projection, and no control to open a
+ * frame where the drawing cannot close one. */
+export interface SheetContext
+  extends Pick<
+    Context,
+    | "merged"
+    | "current"
+    | "old"
+    | "scope"
+    | "selected"
+    | "mark"
+    | "stateOf"
+    | "edgeState"
+    | "netLabel"
+    | "finish"
+    | "setLayout"
+    | "stale"
+  > {
+  // A trace is drawn in its own domain, which it names as a word.
+  domain: string;
+  domains: ReadonlySet<string>;
+  highlight: Highlight;
+  canvas?: Element;
+  projection(): PF.Projection & {domain: string};
+  pick(kind: SelectionKind, id: string): void;
+  select(kind: SelectionKind, id: string, net?: string | null): void;
+  toggleFrame?(path: string): void;
+}
+/** What is followed, as a sheet lights it. */
+export interface Highlight {
+  snapshot: string;
+  nets: ReadonlySet<string>;
+  ports: ReadonlySet<string>;
+  connections: ReadonlySet<string>;
+}
+
+type Point = {x: number; y: number};
+type LayoutOptions = Record<string, string>;
+/** A graph as the arranger hands it to ELK: boxes with their ports, the
+ * frames they stand in, and the lines between ports. */
+interface GraphLabel {
+  id?: string;
+  text: string;
+  width: number;
+  height: number;
+  layoutOptions?: LayoutOptions;
+}
+interface GraphPort {
+  id: string;
+  width: number;
+  height: number;
+  x?: number;
+  y?: number;
+  layoutOptions?: LayoutOptions;
+}
+interface GraphNode {
+  id: string;
+  width?: number;
+  height?: number;
+  // The module drawn open, or the function, a frame node stands for.
+  frame?: string;
+  function?: boolean;
+  children?: GraphNode[];
+  ports?: GraphPort[];
+  labels?: GraphLabel[];
+  edges?: GraphEdge[];
+  layoutOptions: LayoutOptions;
+}
+interface GraphEdge {
+  id: string;
+  sources: string[];
+  targets: string[];
+  labels?: GraphLabel[];
+}
+/** The same graph as ELK answers it: every shape placed, every line
+ * routed as sections of orthogonal points. */
+interface LaidLabel {
+  id?: string;
+  text?: string;
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+}
+interface LaidPort {
+  id: string;
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  // The side a parent net's tag stands on, where it was attached by hand.
+  parentSide?: PF.Side;
+}
+export interface LaidNode {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  frame?: string;
+  function?: boolean;
+  children?: LaidNode[];
+  ports?: LaidPort[];
+  labels?: LaidLabel[];
+  edges?: LaidEdge[];
+  layoutOptions?: LayoutOptions;
+}
+export interface Section {
+  startPoint: Point;
+  endPoint: Point;
+  bendPoints?: Point[];
+}
+export interface LaidEdge {
+  id: string;
+  sources?: string[];
+  targets?: string[];
+  container?: string;
+  sections?: Section[];
+  labels?: LaidLabel[];
+}
+/** A laid-out sheet in its own coordinates: the boxes, the frames, and
+ * every line. */
+export interface Sheet extends LaidNode {
+  children: LaidNode[];
+  edges: LaidEdge[];
+  frames: LaidNode[];
+}
+/** A join inside a part: two of its pins on its own net. */
+interface Join {
+  id: string;
+  net: string;
+  a: PF.Socket;
+  b: PF.Socket;
+}
+/** A box as the arranger reads it: what it is called, the lines under its
+ * name, how tall its head is, and the joins inside it. The size and the
+ * caption are set once it is placed. */
+export interface DrawnBox extends PF.Box {
+  identity: {type: string; purpose: string} | null;
+  purposeLines: string[];
+  headerHeight: number;
+  joins: Join[];
+  label?: string;
+  width?: number;
+  height?: number;
+  captionLines?: string[];
+  highlightCount?: number;
+}
+/** A parent net drawn as a tag beside the one pin it meets, rather than
+ * routed: the line, the io and the pin it joins, the side it stands on,
+ * and the room its label takes. */
+interface Attached {
+  edge: PF.Edge;
+  parent: PF.Socket;
+  pin: PF.Socket;
+  side: PF.Side;
+  label: string | null;
+  length: number;
+}
+/** A node that is a frame: a module drawn open, or a function. */
+interface FrameNode {
+  id: string;
+  frame: string;
+  function?: boolean;
+  children: GraphNode[];
+  layoutOptions: LayoutOptions;
+}
+/** A piece of a sheet laid out alone, and the frame it is drawn in. */
+type Piece = Omit<LaidNode, "frame"> & {frame?: FrameNode};
+/** A frame as the arranger reads it: a function's doc, wrapped. */
+type DrawnFrame = PF.Frame & {docLines?: string[]};
 // How far a wire's corner is eased, in drawing units: enough to read as a
 // bend in a conductor, small enough that neighbouring runs stay parallel.
 // A line bends on a wide easing, so it reads as a line against the square
 // cards it joins and never as the edge of one.
 const CORNER = 14;
-const round = value => Math.round(value * 100) / 100;
+const round = (value: number) => Math.round(value * 100) / 100;
 // A caption stacks a mono name over sans lines; the sans face stands taller
 // above its baseline, so the lines are spaced for it rather than for mono.
 const CAPTION_LINE = 15;
-const layOut = cachedLayout(new ELK());
+const elk = new ELK();
+// ELK answers the graph it is given with every shape in it placed.
+const layOut = cachedLayout({layout: (graph: GraphNode) => elk.layout(graph) as Promise<LaidNode>});
 // How wide a line of text is drawn in a class, so the layouter keeps the
 // room the caption takes and no more. A sheet not on screen measures
 // nothing, and a monospace estimate stands in.
-const measured = new Map();
-function textWidth(text, cls) {
+const measured = new Map<string, number>();
+function textWidth(text: string, cls: string): number {
   const key = `${cls}\n${text}`;
   if (!measured.has(key)) {
     const node = svg("text", {class: cls, visibility: "hidden"}, text);
-    document.getElementById("canvas").appendChild(node);
+    document.getElementById("canvas")!.appendChild(node);
     const width = node.getComputedTextLength();
     node.remove();
     if (!width) return String(text).length * 7.8;
     measured.set(key, width);
   }
-  return measured.get(key);
+  return measured.get(key)!;
 }
 const anchorSide = PF.anchorSide;
-const captionOf = box => `${box.identity.type}${box.identity.purpose ? ` · ${box.identity.purpose}` : ""}`;
+const captionOf = (box: DrawnBox) => {
+  const {type, purpose} = box.identity!;
+  return `${type}${purpose ? ` · ${purpose}` : ""}`;
+};
 // An interruption point: a flag as long as the net's name in it.
 const POINT = {height: 18, y: 9};
 // Where a net goes on from an interruption point: the other functions it
 // is in, an io of the sheet, a part that stands in no function.
-const goesOn = box => box.to.map(one => (one.kind === "io" ? `io ${one.name}` : one.name)).join(" · ");
+const goesOn = (box: PF.Box) =>
+  (box.to || []).map(one => (one.kind === "io" ? `io ${one.name}` : one.name)).join(" · ");
 // A function's frame: its name at the top and its doc under it, wrapped to
 // a measure the frame is made wide enough for, before its parts.
 const FUNCTION = {measure: 64, line: 14, head: 40};
-function functionNode(frame) {
-  const lines = [];
-  for (const paragraph of PF.paragraphs(frame.function.doc || "")) {
+function functionNode(frame: DrawnFrame): FrameNode {
+  const lines: string[] = [];
+  const {name, doc} = frame.function!;
+  for (const paragraph of PF.paragraphs(doc || "")) {
     if (lines.length) lines.push("");
     lines.push(...wrapText(paragraph, FUNCTION.measure));
   }
   frame.docLines = lines;
   const top = FUNCTION.head + lines.length * FUNCTION.line + (lines.length ? 18 : 8);
-  const width =
-    Math.max(textWidth(frame.function.name, "node-title"), ...lines.map(line => textWidth(line, "function-doc"))) + 48;
+  const width = Math.max(textWidth(name, "node-title"), ...lines.map(line => textWidth(line, "function-doc"))) + 48;
   return {
     id: `frame:${frame.id}`,
     frame: frame.id,
@@ -69,7 +251,7 @@ function functionNode(frame) {
   };
 }
 
-function renderDomainState(ctx) {
+function renderDomainState(ctx: SheetContext) {
   const label = ctx.domains.size === 1 ? `${domainLabel([...ctx.domains][0])} schematic` : "Schematic";
   (ctx.canvas || PFUI.$("canvas")).setAttribute("aria-label", `${label} of ${ctx.scope}`);
 }
@@ -82,7 +264,7 @@ function renderDomainState(ctx) {
 // ports that touch, a mate, are a dashed line: something joins them, and
 // it is no wire. Following, selection and comparison recolour the line as
 // they do any other connection.
-function paintWire(target, d, classes, colour, attrs = {}) {
+function paintWire(target: Element, d: string, classes: string, colour: PF.WireColour, attrs: PFUI.Attrs = {}) {
   if (colour.logical || colour.copper) {
     target.appendChild(
       svg("path", {d, class: `${classes} ${colour.logical ? "logical-link" : "copper-link"}`, ...attrs}),
@@ -136,30 +318,30 @@ function paintWire(target, d, classes, colour, attrs = {}) {
 // A pin's label sits on its row like a cell in a table, so the stub leaves
 // from the inner end of the label rather than from the frame, and the
 // spines stand in the room between the two columns of labels.
-function internalRoutes(box, placed, inset) {
+function internalRoutes(box: DrawnBox, placed: LaidNode, inset: (id: string) => number): Map<string, string> {
   const at = new Map(
-    (placed.ports || []).map(port => {
+    (placed.ports || []).map((port): [string, Point & {east: boolean}] => {
       const x = port.x + 3,
         east = x > placed.width / 2;
       return [port.id, {x: east ? x - inset(port.id) : x + inset(port.id), y: port.y + 3, east}];
     }),
   );
-  const column = east =>
+  const column = (east: boolean) =>
     Math.max(0, ...[...at.values()].filter(p => p.east === east).map(p => (east ? placed.width - p.x : p.x)));
   const [left, right] = [column(false), placed.width - column(true)];
-  const root = new Map(),
-    find = id => {
-      while (root.get(id) !== id) id = root.get(id);
+  const root = new Map<string, string>(),
+    find = (id: string) => {
+      while (root.get(id) !== id) id = root.get(id)!;
       return id;
     };
   for (const {a, b} of box.joins) {
     for (const id of [a.id, b.id]) if (!root.has(id)) root.set(id, id);
     root.set(find(a.id), find(b.id));
   }
-  const nodes = new Map();
+  const nodes = new Map<string, Point[]>();
   for (const id of root.keys()) {
     if (!nodes.has(find(id))) nodes.set(find(id), []);
-    if (at.has(id)) nodes.get(find(id)).push(at.get(id));
+    if (at.has(id)) nodes.get(find(id))!.push(at.get(id)!);
   }
   // A node whose pins share one row needs no spine: the stub is already the
   // whole connection, and bending it would only add a corner to a straight line.
@@ -169,8 +351,8 @@ function internalRoutes(box, placed, inset) {
   const spine = new Map(spread.map(([node], i) => [node, left + ((right - left) * (i + 1)) / (spread.length + 1)]));
   return new Map(
     box.joins.map(({id, a, b}) => {
-      const from = at.get(a.id),
-        to = at.get(b.id),
+      const from = at.get(a.id)!,
+        to = at.get(b.id)!,
         x = spine.get(find(a.id));
       return [
         id,
@@ -192,34 +374,42 @@ function internalRoutes(box, placed, inset) {
 // shared a run turn apart. Every other crossing is left as two plain lines:
 // the dot is the only mark, so its absence is already the statement that
 // nothing connects there.
-function crossings(routes, edgeMap) {
-  const sections = new Map(),
-    byNet = new Map(),
-    junctions = new Map();
+function crossings<E extends Pick<PF.Edge, "nets" | "domain">>(
+  routes: readonly LaidEdge[],
+  edgeMap: ReadonlyMap<string, E>,
+): {paths: Map<Section, string>; junctions: (Point & {edge: E})[]} {
+  // A straight piece of a route, and the line it is a piece of.
+  type Span = {a: Point; b: Point; horizontal: boolean; length: number};
+  type Segment = Span & {edge: E};
+  const sections = new Map<Section, Span[]>(),
+    byNet = new Map<string, Segment[]>(),
+    junctions = new Map<string, Point & {edge: E}>();
   for (const route of routes)
     for (const section of route.sections || []) {
       const points = [section.startPoint, ...(section.bendPoints || []), section.endPoint];
       const edge = edgeMap.get(route.id);
-      const spans = points.slice(1).map((b, i) => {
+      const spans = points.slice(1).map((b, i): Span => {
         const a = points[i];
-        return {a, b, horizontal: a.y === b.y, edge, length: Math.hypot(b.x - a.x, b.y - a.y)};
+        return {a, b, horizontal: a.y === b.y, length: Math.hypot(b.x - a.x, b.y - a.y)};
       });
       sections.set(section, spans);
-      for (const net of edge?.nets || []) {
-        const key = `${edge.domain}|${net}`;
-        if (!byNet.has(key)) byNet.set(key, []);
-        byNet.get(key).push(...spans.filter(s => s.length));
-      }
+      if (edge)
+        for (const net of edge.nets || []) {
+          const key = `${edge.domain}|${net}`;
+          if (!byNet.has(key)) byNet.set(key, []);
+          byNet.get(key)!.push(...spans.filter(s => s.length).map(s => ({...s, edge})));
+        }
     }
-  const inside = (n, a, b) => n >= Math.min(a, b) && n <= Math.max(a, b);
-  const on = (s, p) =>
+  const inside = (n: number, a: number, b: number) => n >= Math.min(a, b) && n <= Math.max(a, b);
+  const on = (s: Span, p: Point) =>
     s.horizontal ? p.y === s.a.y && inside(p.x, s.a.x, s.b.x) : p.x === s.a.x && inside(p.y, s.a.y, s.b.y);
-  const room = (s, p) => Math.min(Math.hypot(p.x - s.a.x, p.y - s.a.y), Math.hypot(p.x - s.b.x, p.y - s.b.y));
-  const away = (p, q) => (q.x > p.x ? "E" : q.x < p.x ? "W" : q.y > p.y ? "S" : "N");
+  const room = (s: Span, p: Point) =>
+    Math.min(Math.hypot(p.x - s.a.x, p.y - s.a.y), Math.hypot(p.x - s.b.x, p.y - s.b.y));
+  const away = (p: Point, q: Point) => (q.x > p.x ? "E" : q.x < p.x ? "W" : q.y > p.y ? "S" : "N");
   for (const segments of byNet.values()) {
     if (new Set(segments.map(s => s.edge)).size < 2) continue;
-    const points = new Map();
-    const add = p => points.set(`${p.x},${p.y}`, p);
+    const points = new Map<string, Point>();
+    const add = (p: Point) => points.set(`${p.x},${p.y}`, p);
     for (const s of segments) {
       add(s.a);
       add(s.b);
@@ -246,7 +436,7 @@ function crossings(routes, edgeMap) {
   // of either leg, so a jog stays a jog. At a junction it turns square: an
   // eased corner there would leave the dot as a curve that reads as the
   // wire passing it by.
-  const paths = new Map();
+  const paths = new Map<Section, string>();
   for (const [section, spans] of sections) {
     let d = `M${section.startPoint.x},${section.startPoint.y}`;
     spans.forEach((span, i) => {
@@ -259,7 +449,7 @@ function crossings(routes, edgeMap) {
         d += ` L${span.b.x},${span.b.y}`;
         return;
       }
-      const toward = (p, q, t) => ({
+      const toward = (p: Point, q: Point, t: number) => ({
         x: round(p.x + ((q.x - p.x) / Math.hypot(q.x - p.x, q.y - p.y)) * t),
         y: round(p.y + ((q.y - p.y) / Math.hypot(q.x - p.x, q.y - p.y)) * t),
       });
@@ -273,25 +463,33 @@ function crossings(routes, edgeMap) {
 }
 // The hints a sheet's file states for one domain, by the sheet the scope
 // was drawn from: its flow, its chains, its rows and columns.
-function hintsFor(merged, scope, domain) {
+function hintsFor(merged: PF.Index, scope: string, domain: string): Hints | null {
   const sheet = merged.instances.get(scope)?.type;
-  return merged.design.layouts?.flows?.[sheet]?.[domain] || null;
+  return merged.design.layouts?.flows?.[sheet as string]?.[domain] || null;
 }
-const ELK_DIRECTION = {right: "RIGHT", left: "LEFT", down: "DOWN", up: "UP"};
+// Which way a line runs, from its port's side: from west to east.
+const RANK: Partial<Record<PF.Side, number>> = {EAST: 1, WEST: -1};
+const ELK_DIRECTION: Record<Direction, string> = {right: "RIGHT", left: "LEFT", down: "DOWN", up: "UP"};
 // Where everything on one domain's sheet stands: the projection laid out
 // by ELK, from that domain's parts and lines only, in the flow its sheet's
 // hints state. A chain, and a group along the flow, is kept in order by an
 // edge nobody draws from each part to the next; a group across the flow is
 // kept in one layer, each part after the one before it. The Layout of a
 // system stands its process parts where this puts them on the P&ID.
-async function arrange(merged, projection, scope) {
-  const {boxes, edges, sockets} = projection;
+async function arrange(
+  merged: PF.Index,
+  projection: PF.Projection & {domain: string},
+  scope: string,
+): Promise<{layout: Sheet; boxes: DrawnBox[]; edges: PF.Edge[]; sockets: Map<string, PF.Socket>}> {
+  const {edges, sockets} = projection;
   const hints = scope ? hintsFor(merged, scope, projection.domain) : null;
-  const direction = ELK_DIRECTION[hints?.direction] || "RIGHT";
+  const direction = (hints?.direction && ELK_DIRECTION[hints.direction]) || "RIGHT";
   const horizontal = direction === "RIGHT" || direction === "LEFT";
-  const boxOf = name => boxes.find(box => !box.boundary && box.instance?.path === `${scope}/${name}`)?.id;
+  const boxOf = (name: string) =>
+    projection.boxes.find(box => !box.boundary && box.instance?.path === `${scope}/${name}`)?.id;
   const along = hints ? [...(hints.chains || []), ...((horizontal ? hints.rows : hints.columns) || [])] : [];
   const across = hints ? (horizontal ? hints.columns : hints.rows) || [] : [];
+  const both = (pair: (string | undefined)[]): pair is [string, string] => !!pair[0] && !!pair[1];
   const order = along
     .flatMap(group =>
       group
@@ -299,7 +497,7 @@ async function arrange(merged, projection, scope) {
         .slice(1)
         .map((id, n) => [boxOf(group[n]), id]),
     )
-    .filter(([a, b]) => a && b);
+    .filter(both);
   const stacked = new Map(
     across
       .flatMap(group =>
@@ -308,46 +506,47 @@ async function arrange(merged, projection, scope) {
           .slice(1)
           .map((id, n) => [id, boxOf(group[n])]),
       )
-      .filter(([a, b]) => a && b),
+      .filter(both),
   );
-  for (const box of boxes) {
-    box.identity = box.instance ? PF.identity(box.instance) : null;
+  const boxes = projection.boxes.map((box): DrawnBox => {
+    let identity = box.instance ? PF.identity(box.instance) : null;
     // A cable's box has no head: what it is, its designator and its
     // product, is read by selecting it, and the sheet keeps to what runs
     // through it. The identity still names it to the inspector and on hover.
     if (box.cable) {
-      const part = box.instance?.aspects?.part || {};
-      box.identity = {
-        type: [part.manufacturer, part.mpn].filter(Boolean).join(" ") || box.identity?.type || "Cable",
+      const part: Partial<Part> = PF.aspects(box.instance).part || {};
+      identity = {
+        type: [part.manufacturer, part.mpn].filter(Boolean).join(" ") || identity?.type || "Cable",
         purpose: "",
       };
     }
     // Circuit-only purposes belong in the inspector; the drawing already
     // names those nets on its wires (not again in terminal/ferrule captions).
     const circuitPurpose =
-      box.identity?.purpose &&
+      identity?.purpose &&
       box.sockets.some(socket =>
-        socket.nets.some(net => merged.nets.get(net)?.name?.split(".").at(-1) === box.identity.purpose),
+        socket.nets.some(net => merged.nets.get(net)?.name?.split(".").at(-1) === identity.purpose),
       );
-    box.purposeLines =
-      !box.boundary && !box.cable && box.identity?.purpose && !circuitPurpose ? wrapText(box.identity.purpose, 38) : [];
+    const purposeLines =
+      !box.boundary && !box.cable && identity?.purpose && !circuitPurpose ? wrapText(identity.purpose, 38) : [];
     // The head holds the designator, the type and the purpose lines, and
     // ends where the first port row begins.
     // A cable's rows have a margin above and below, which selects the cable.
-    box.headerHeight = box.cable ? 21 : 64 + box.purposeLines.length * 14;
+    let headerHeight = box.cable ? 21 : 64 + purposeLines.length * 14;
     // A part's own net joins its pins, so each pin finds the port drawn
     // for it; a port drawn only by net is found by the net it carries.
     // One net of several pins is drawn from its first pin to each of the
     // others: one junction, however many pins it has.
-    const socketFor = port =>
-      box.sockets.find(s => s.ports.includes(port)) ||
-      box.sockets.find(s => s.nets.includes(merged.ports.get(port)?.net));
-    box.joins =
+    const socketFor = (port: string) => {
+      const net = merged.ports.get(port)?.net;
+      return box.sockets.find(s => s.ports.includes(port)) || box.sockets.find(s => !!net && s.nets.includes(net));
+    };
+    const joins =
       !box.symbol?.drawn && box.instance?.kind === "component"
         ? [...merged.joins.keys()]
-            .filter(id => merged.nets.get(id).owner === box.id)
+            .filter(id => merged.nets.get(id)!.owner === box.id)
             .flatMap(id => {
-              const [first, ...others] = merged.nets.get(id).ports || [];
+              const [first, ...others] = merged.nets.get(id)!.ports || [];
               return others.map((port, i) => ({
                 id: others.length === 1 ? id : `${id}#${i + 1}`,
                 net: id,
@@ -355,61 +554,68 @@ async function arrange(merged, projection, scope) {
                 b: socketFor(port),
               }));
             })
-            .filter(join => join.a && join.b && join.a.id !== join.b.id)
+            .filter((join): join is Join => !!join.a && !!join.b && join.a.id !== join.b.id)
         : [];
-    if (box.joins.length) box.headerHeight += 12;
-  }
+    if (joins.length) headerHeight += 12;
+    return Object.assign(box, {identity, purposeLines, headerHeight, joins});
+  });
   // Ports face the box they connect to, so a wire leaves one side and
   // arrives on the other instead of doubling back around its own box. Which
   // side that is depends on placement, so the graph is laid out twice: once to
   // learn the order of the boxes, once with the ports turned to face it.
-  const partners = new Map();
+  const partners = new Map<string, string[]>();
   for (const edge of edges)
     for (const [own, other] of [
       [edge.a, edge.b],
       [edge.b, edge.a],
     ]) {
       if (!partners.has(own)) partners.set(own, []);
-      partners.get(own).push(sockets.get(other).box);
+      partners.get(own)!.push(sockets.get(other)!.box);
     }
   const fixedSides = PF.presentationSides(merged, boxes, edges, sockets);
   // A connector's sides, once the probe has placed what it meets.
-  const facing = new Map();
-  const fixed = id => facing.get(id) || fixedSides.get(id);
+  const facing = new Map<string, PF.Side>();
+  const fixed = (id: string) => facing.get(id) || fixedSides.get(id);
   // A harness's ports are grouped by the connector they are on, a flying
   // lead's by its cable, and a group stands together on the side that
   // faces what it plugs into: an umbilical has one end on each side, a
   // harness that splits has each group where its neighbour is. Nothing
   // is fixed: where the arranger cannot keep a side, it moves.
-  const matingPorts = path => {
-    const mating = merged.instances.get(path)?.aspects?.mating;
-    return new Set((mating?.faces || (mating ? [{ports: mating.face}] : [])).flatMap(face => face.ports || []));
+  const matingPorts = (path: string) => {
+    const mating = PF.aspects(merged.instances.get(path)).mating;
+    const faces = mating && "faces" in mating ? mating.faces : mating ? [{ports: mating.face}] : [];
+    return new Set(faces.flatMap(face => face.ports || []));
   };
-  const groupOf = new Map(),
-    onNet = new Map();
+  const groupOf = new Map<string, string>(),
+    onNet = new Map<string, Port[]>();
   for (const port of merged.design.ports) {
     if (!onNet.has(port.net)) onNet.set(port.net, []);
-    onNet.get(port.net).push(port);
+    onNet.get(port.net)!.push(port);
   }
   for (const box of boxes)
-    if (box.instance?.aspects?.assembly?.kind === "harness")
+    if (box.instance && PF.aspects(box.instance).assembly?.kind === "harness") {
+      const harness = box.instance.path;
       for (const socket of box.sockets) {
         // An io lands on a connector inside the harness: the part with a
         // mating face on the io's net. A socket drawn at a part's own port
         // is on that part.
         const inside = socket.nets
           .flatMap(net => onNet.get(net) || [])
-          .filter(port => port.instance !== box.instance.path && PF.within(port.instance, box.instance.path));
+          .filter(port => port.instance !== harness && PF.within(port.instance, harness));
         // At a connector's pins, its mating side and its wire side are two
         // groups: one meets the mate, the other leaves along its wires.
         const at =
           socket.ports.map(port => merged.ports.get(port)).find(Boolean) ||
-          inside.find(port => merged.instances.get(port.instance)?.aspects?.mating) ||
+          inside.find(port => PF.aspects(merged.instances.get(port.instance)).mating) ||
           inside[0];
-        const mating = at ? matingPorts(at.instance) : new Set();
+        const mating = at ? matingPorts(at.instance) : new Set<string>();
         const on = at && (mating.size && !mating.has(at.name) ? `${at.instance}#wires` : at.instance);
-        groupOf.set(socket.id, on || merged.conductors.get(socket.conductor)?.cable || socket.name.split(/[:.]/)[0]);
+        groupOf.set(
+          socket.id,
+          on || (socket.conductor && merged.conductors.get(socket.conductor)?.cable) || socket.name.split(/[:.]/)[0],
+        );
       }
+    }
   // Where a line meets a harness, neither end has a side of its own: the
   // harness's groups face their neighbours, and the neighbours face back.
   for (const edge of edges)
@@ -421,10 +627,12 @@ async function arrange(merged, projection, scope) {
   // housing where pf-system says it starts, and leave at every other, so
   // the arranger puts that end's neighbour on one side and the rest on the
   // other, as the system Layout draws the bundle.
-  const entered = new Set();
+  const entered = new Set<string>();
   for (const box of boxes)
     if (box.sockets.some(socket => groupOf.has(socket.id))) {
-      const run = [...merged.systems.values()].flatMap(one => one.runs || []).find(one => one.id === box.instance.path);
+      const run = [...merged.systems.values()]
+        .flatMap(one => one.runs || [])
+        .find(one => one.id === box.instance?.path);
       const entry = run?.legs.find(leg => leg.on && leg.on === run.from)?.plug;
       for (const socket of box.sockets) if (entry && groupOf.get(socket.id) === entry) entered.add(socket.id);
     }
@@ -434,21 +642,21 @@ async function arrange(merged, projection, scope) {
   // one whose pin has another line: that line arrives where the tag would
   // stand, and would run through it.
   const boundaryIds = new Set(boxes.filter(box => box.boundary).map(box => box.id));
-  const attached = new Map(),
-    attachedSockets = new Set();
-  const lines = id => edges.filter(e => e.a === id || e.b === id).length;
+  const attached = new Map<string, Attached>(),
+    attachedSockets = new Set<string>();
+  const lines = (id: string) => edges.filter(e => e.a === id || e.b === id).length;
   for (const edge of edges) {
-    const a = sockets.get(edge.a),
-      b = sockets.get(edge.b);
+    const a = sockets.get(edge.a)!,
+      b = sockets.get(edge.b)!;
     if (boundaryIds.has(a.box) === boundaryIds.has(b.box)) continue;
     const [parent, pin] = boundaryIds.has(a.box) ? [a, b] : [b, a],
       side = fixedSides.get(pin.id);
-    if (!["WEST", "EAST"].includes(side) || lines(parent.id) !== 1 || lines(pin.id) !== 1) continue;
+    if ((side !== "WEST" && side !== "EAST") || lines(parent.id) !== 1 || lines(pin.id) !== 1) continue;
     // The tag already names the parent net; a lead whose label names the same
     // field (`x10.fill_out` beside the tag `cab.fill_out`) only repeats it.
     // A core that is itself the lead keeps its label: the tag names the
     // net, and only the label says which cable it runs in.
-    const field = name => String(name).split(".").at(-1);
+    const field = (name: string) => String(name).split(".").at(-1);
     const label =
       edge.quiet ||
       (!edge.connections.length && (parent.name === edge.label || field(parent.name) === field(edge.label)))
@@ -461,21 +669,24 @@ async function arrange(merged, projection, scope) {
   // The side a tag stands on is the side its pin is drawn on, which a
   // connector's face can turn after the tags were chosen: a tag always
   // points out of its box, never across it.
-  const tagSide = item => {
+  const tagSide = (item: Attached) => {
     const now = fixed(item.pin.id);
     return now === "WEST" || now === "EAST" ? now : item.side;
   };
-  const mates = new Map();
+  const mates = new Map<string, string[]>();
   for (const edge of edges)
     for (const [own, other] of [
       [edge.a, edge.b],
       [edge.b, edge.a],
     ]) {
       if (!mates.has(own)) mates.set(own, []);
-      mates.get(own).push(other);
+      mates.get(own)!.push(other);
     }
-  function build(sides, tops) {
-    const graph = {
+  function build(
+    sides: Map<string, PF.Side> | null,
+    tops?: Map<string, number>,
+  ): GraphNode & {children: GraphNode[]; edges: GraphEdge[]} {
+    const graph: GraphNode & {children: GraphNode[]; edges: GraphEdge[]} = {
       id: "view",
       layoutOptions: {
         "elk.algorithm": "layered",
@@ -490,13 +701,14 @@ async function arrange(merged, projection, scope) {
     };
     // Where each pin stands in its box: a sheet's io are stacked in the
     // order of the pins they meet, so their lines do not cross on the way.
-    const pinY = new Map();
-    const meets = socket => {
+    const pinY = new Map<string, number>();
+    const meets = (socket: PF.Socket) => {
       const ys = (mates.get(socket.id) || [])
-        .map(id =>
-          tops?.has(sockets.get(id)?.box) && pinY.has(id) ? tops.get(sockets.get(id).box) + pinY.get(id) : null,
-        )
-        .filter(y => y !== null);
+        .map(id => {
+          const box = sockets.get(id)?.box;
+          return box !== undefined && tops?.has(box) && pinY.has(id) ? tops.get(box)! + pinY.get(id)! : null;
+        })
+        .filter((y): y is number => y !== null);
       return ys.length ? ys.reduce((a, b) => a + b, 0) / ys.length : Infinity;
     };
     for (const box of [...boxes.filter(one => !one.boundary), ...boxes.filter(one => one.boundary)]) {
@@ -541,10 +753,11 @@ async function arrange(merged, projection, scope) {
         // diagram does: the caption is its designator, its value as a
         // circuit diagram writes it (`14.7 kΩ 1%`, or a part number), and
         // what it is for; its type only where none of those is stated.
-        const value = box.instance.kind === "component" ? PF.valueOf(merged, box.instance) : "";
+        const instance = box.instance!;
+        const value = instance.kind === "component" ? PF.valueOf(merged, instance) : "";
         const caption = [
-          short(localName(box.instance.path), 32),
-          ...(value ? [short(value, 38)] : box.purposeLines.length ? [] : [box.identity.type]),
+          short(localName(instance.path), 32),
+          ...(value ? [short(value, 38)] : box.purposeLines.length ? [] : [box.identity!.type]),
           ...box.purposeLines,
         ];
         box.captionLines = caption;
@@ -570,7 +783,7 @@ async function arrange(merged, projection, scope) {
             },
           ],
           ports: box.sockets.map(socket => {
-            const [x, y] = symbol.anchors[box.symbol.anchors.get(socket.id)];
+            const [x, y] = symbol.anchors[box.symbol!.anchors!.get(socket.id)!];
             pinY.set(socket.id, y);
             return {
               id: socket.id,
@@ -584,7 +797,7 @@ async function arrange(merged, projection, scope) {
         });
         continue;
       }
-      const side = socket => fixed(socket.id) || sides?.get(socket.id) || "WEST";
+      const side = (socket: PF.Socket) => fixed(socket.id) || sides?.get(socket.id) || "WEST";
       // The two columns share one grid of rows. A pin on the right joined
       // inside the part to one on the left takes that pin's row, so the
       // join runs straight across instead of crossing other rows; the
@@ -596,17 +809,17 @@ async function arrange(merged, projection, scope) {
             (box.boundary && tops ? meets(a) - meets(b) : 0) ||
             (a.physicalName || a.name).localeCompare(b.physicalName || b.name, undefined, {numeric: true}),
         );
-      const rowOf = new Map(),
-        used = {WEST: new Set(), EAST: new Set()};
+      const rowOf = new Map<string, number>(),
+        used: Record<PF.Side, Set<number>> = {WEST: new Set(), EAST: new Set(), NORTH: new Set(), SOUTH: new Set()};
       // A cable's rows are its conductors, in its own order, both sides of
       // a conductor on one row.
       if (box.cable)
         for (const socket of order)
           rowOf.set(
             socket.id,
-            box.rows.findIndex(row => row.name === socket.row),
+            box.rows!.findIndex(row => row.name === socket.row),
           );
-      const take = (socket, row) => {
+      const take = (socket: PF.Socket, row: number) => {
         rowOf.set(socket.id, row);
         used[side(socket)].add(row);
       };
@@ -615,7 +828,7 @@ async function arrange(merged, projection, scope) {
       if (grouped)
         for (const one of ["WEST", "EAST"]) {
           let row = 0,
-            last = null;
+            last: string | null | undefined = null;
           const mine = order
             .filter(socket => side(socket) === one)
             .sort((a, b) =>
@@ -632,35 +845,37 @@ async function arrange(merged, projection, scope) {
       const level = box.boundary && tops && order.some(socket => meets(socket) !== Infinity);
       if (level) {
         let prev = -1,
-          base = null;
+          base: number | null = null;
         for (const socket of order) {
           const at = meets(socket);
           if (at !== Infinity && base === null) base = at - 24 * (prev + 1);
-          const row = at === Infinity ? prev + 1 : Math.max(prev + 1, Math.round((at - base) / 24));
+          const row = at === Infinity ? prev + 1 : Math.max(prev + 1, Math.round((at - base!) / 24));
           take(socket, row);
           prev = row;
         }
       }
       if (!box.cable && !grouped && !level)
         order.filter(socket => side(socket) === "WEST").forEach((socket, row) => take(socket, row));
-      const across = socket =>
+      const across = (socket: PF.Socket) =>
         box.joins
           .map(join => (join.a.id === socket.id ? join.b : join.b.id === socket.id ? join.a : null))
-          .find(other => other && side(other) === "WEST" && rowOf.has(other.id) && !used.EAST.has(rowOf.get(other.id)));
+          .find(
+            other => other && side(other) === "WEST" && rowOf.has(other.id) && !used.EAST.has(rowOf.get(other.id)!),
+          );
       const east = order.filter(socket => side(socket) === "EAST");
       if (!box.cable && !grouped && !level)
         for (const socket of east) {
           const other = across(socket);
-          if (other) take(socket, rowOf.get(other.id));
+          if (other) take(socket, rowOf.get(other.id)!);
         }
       for (const socket of east.filter(socket => !rowOf.has(socket.id))) {
         let row = 0;
         while (used.EAST.has(row)) row++;
         take(socket, row);
       }
-      const placed = order.map(socket => ({socket, side: side(socket), row: rowOf.get(socket.id)}));
+      const placed = order.map(socket => ({socket, side: side(socket), row: rowOf.get(socket.id)!}));
       const rows = Math.max(0, ...placed.map(p => p.row + 1));
-      const labelWidth = side =>
+      const labelWidth = (side: PF.Side) =>
         Math.max(
           0,
           ...placed.filter(p => p.side === side).map(p => Math.min((p.socket.label || p.socket.name).length, 28) * 6),
@@ -670,7 +885,7 @@ async function arrange(merged, projection, scope) {
         : box.junction
           ? 16
           : box.cable
-            ? Math.max(96, ...box.rows.map(row => row.name.length * 7 + 68))
+            ? Math.max(96, ...box.rows!.map(row => row.name.length * 7 + 68))
             : Math.max(
                 200,
                 labelWidth("WEST") +
@@ -716,7 +931,7 @@ async function arrange(merged, projection, scope) {
           id: `parent-space-${side}`,
           text: pins.map(item => item.parent.name).join("\n"),
           width,
-          height: child.height,
+          height: child.height!,
           layoutOptions: {"elk.nodeLabels.placement": `OUTSIDE V_CENTER H_${side === "WEST" ? "LEFT" : "RIGHT"}`},
         });
       }
@@ -727,10 +942,13 @@ async function arrange(merged, projection, scope) {
     order.forEach(([a, b], n) => graph.edges.push({id: `hint:${n}`, sources: [a], targets: [b]}));
     for (const child of graph.children)
       if (stacked.has(child.id))
-        child.layoutOptions["elk.layered.crossingMinimization.inLayerSuccOf"] = stacked.get(child.id);
+        child.layoutOptions["elk.layered.crossingMinimization.inLayerSuccOf"] = stacked.get(child.id)!;
     for (const edge of edges) {
       if (attached.has(edge.id)) continue;
-      const rank = id => ({EAST: 1, WEST: -1})[fixed(id)] || 0;
+      const rank = (id: string) => {
+        const side = fixed(id);
+        return (side && RANK[side]) || 0;
+      };
       let [source, target] = rank(edge.a) < rank(edge.b) ? [edge.b, edge.a] : [edge.a, edge.b];
       const own = [edge.a, edge.b].find(id => groupOf.has(id)),
         other = own === edge.a ? edge.b : edge.a;
@@ -746,14 +964,14 @@ async function arrange(merged, projection, scope) {
     }
     // The boxes keep the sheet's order: it is what the arranger starts from.
     const index = new Map(boxes.map((box, n) => [box.id, n]));
-    graph.children.sort((a, b) => index.get(a.id) - index.get(b.id));
+    graph.children.sort((a, b) => index.get(a.id)! - index.get(b.id)!);
     // A module drawn open is a frame around its children: a node the
     // layouter lays out with them inside, under a head for its name.
     const frames = projection.frames || [];
     if (frames.length) {
       graph.layoutOptions["elk.hierarchyHandling"] = "INCLUDE_CHILDREN";
       const nodes = new Map(
-        frames.map(frame => [
+        frames.map((frame): [string, FrameNode] => [
           frame.id,
           frame.function
             ? functionNode(frame)
@@ -765,13 +983,13 @@ async function arrange(merged, projection, scope) {
               },
         ]),
       );
-      const into = id => (id ? nodes.get(id).children : null);
-      const top = [];
+      const into = (id: string | null | undefined) => (id ? nodes.get(id)!.children : null);
+      const top: GraphNode[] = [];
       for (const child of graph.children) {
         const box = boxes.find(one => one.id === child.id);
         (into(box?.frame) || top).push(child);
       }
-      for (const frame of frames) (into(frame.frame) || top).push(nodes.get(frame.id));
+      for (const frame of frames) (into(frame.frame) || top).push(nodes.get(frame.id)!);
       graph.children = top;
     }
     return graph;
@@ -781,16 +999,16 @@ async function arrange(merged, projection, scope) {
       .then(flatten)
       .catch(() => null);
     const centre = new Map((probe?.children || []).map(child => [child.id, child.x + child.width / 2]));
-    const sides = new Map();
+    const sides = new Map<string, PF.Side>();
     for (const box of boxes) {
       // A group faces together: where its ports' neighbours are on average.
-      const members = socket =>
+      const members = (socket: PF.Socket) =>
         groupOf.has(socket.id) ? box.sockets.filter(one => groupOf.get(one.id) === groupOf.get(socket.id)) : [socket];
       for (const socket of box.sockets) {
         const seen = members(socket)
           .flatMap(one => partners.get(one.id) || [])
           .map(id => centre.get(id))
-          .filter(x => x !== undefined);
+          .filter((x): x is number => x !== undefined);
         const towards = seen.length ? seen.reduce((a, b) => a + b, 0) / seen.length : Infinity;
         sides.set(socket.id, towards >= (centre.get(box.id) ?? 0) ? "EAST" : "WEST");
       }
@@ -802,12 +1020,16 @@ async function arrange(merged, projection, scope) {
       if (box.boundary || box.cable || box.symbol?.drawn || box.instance?.kind !== "component") continue;
       const face = matingPorts(box.instance.path);
       if (!face.size) continue;
-      const onFace = socket => socket.ports.some(port => face.has(merged.ports.get(port)?.name));
-      const mean = list => {
+      const onFace = (socket: PF.Socket) =>
+        socket.ports.some(port => {
+          const name = merged.ports.get(port)?.name;
+          return name !== undefined && face.has(name);
+        });
+      const mean = (list: PF.Socket[]) => {
         const xs = list
           .flatMap(socket => partners.get(socket.id) || [])
           .map(id => centre.get(id))
-          .filter(x => x !== undefined);
+          .filter((x): x is number => x !== undefined);
         return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
       };
       const own = centre.get(box.id) ?? 0;
@@ -829,7 +1051,7 @@ async function arrange(merged, projection, scope) {
     for (const box of boxes)
       if (box.boundary)
         for (const socket of box.sockets) {
-          const seen = new Set((mates.get(socket.id) || []).map(id => facing.get(id)).filter(Boolean));
+          const seen = new Set((mates.get(socket.id) || []).map(id => facing.get(id)).filter(side => !!side));
           if (seen.size === 1) facing.set(socket.id, [...seen][0] === "WEST" ? "EAST" : "WEST");
         }
     const tops = new Map((probe?.children || []).map(child => [child.id, child.y]));
@@ -837,8 +1059,8 @@ async function arrange(merged, projection, scope) {
     for (const item of attached.values()) {
       const {edge, parent, pin, label, length} = item,
         side = tagSide(item);
-      const node = layout.children.find(node => node.id === pin.box),
-        port = node.ports.find(port => port.id === pin.id);
+      const node = layout.children.find(node => node.id === pin.box)!,
+        port = node.ports!.find(port => port.id === pin.id)!;
       const start = {x: node.x + port.x + 3, y: node.y + port.y + 3};
       const end = {x: start.x + (side === "WEST" ? -length : length), y: start.y};
       let boundary = layout.children.find(node => node.id === parent.box);
@@ -846,7 +1068,7 @@ async function arrange(merged, projection, scope) {
         boundary = {id: parent.box, x: 0, y: 0, width: 0, height: 0, ports: []};
         layout.children.push(boundary);
       }
-      boundary.ports.push({id: parent.id, x: end.x - boundary.x - 3, y: end.y - boundary.y - 3, parentSide: side});
+      boundary.ports!.push({id: parent.id, x: end.x - boundary.x - 3, y: end.y - boundary.y - 3, parentSide: side});
       (layout.edges ||= []).push({
         id: edge.id,
         sections: [{startPoint: start, endPoint: end}],
@@ -862,11 +1084,11 @@ async function arrange(merged, projection, scope) {
 // What stands in no function is one more piece, first. A sheet with no
 // function is laid out whole.
 const PAGE = {gap: 60, margin: 35, ratio: 1.6};
-async function inPieces(graph) {
-  const framed = graph.children.filter(child => child.function);
+async function inPieces(graph: GraphNode & {children: GraphNode[]; edges: GraphEdge[]}): Promise<LaidNode> {
+  const framed = graph.children.filter((child): child is FrameNode => !!child.function);
   if (!framed.length) return layOut(graph);
-  const pieceOf = new Map();
-  const mark = (node, piece) => {
+  const pieceOf = new Map<string, string>();
+  const mark = (node: GraphNode, piece: string) => {
     pieceOf.set(node.id, piece);
     for (const port of node.ports || []) pieceOf.set(port.id, piece);
     for (const child of node.children || []) mark(child, piece);
@@ -874,28 +1096,29 @@ async function inPieces(graph) {
   const loose = graph.children.filter(child => !child.function);
   for (const child of loose) mark(child, "loose");
   for (const frame of framed) for (const child of frame.children) mark(child, frame.id);
-  const edgesOf = piece =>
+  const edgesOf = (piece: string) =>
     graph.edges.filter(edge => pieceOf.get(edge.sources[0]) === piece && pieceOf.get(edge.targets[0]) === piece);
+  const jobs: {id: string; children: GraphNode[]; frame?: FrameNode; layoutOptions: LayoutOptions}[] = [
+    ...(loose.length
+      ? [
+          {
+            id: "loose",
+            children: loose,
+            layoutOptions: {...graph.layoutOptions, "elk.padding": "[top=0,left=0,bottom=0,right=0]"},
+          },
+        ]
+      : []),
+    // A frame's least size is kept here, after its layout: given to the
+    // layouter, it would centre the drawing in the frame by a fraction.
+    ...framed.map(frame => ({
+      id: frame.id,
+      children: frame.children,
+      frame,
+      layoutOptions: {...graph.layoutOptions, "elk.padding": frame.layoutOptions["elk.padding"]},
+    })),
+  ];
   const pieces = await Promise.all(
-    [
-      ...(loose.length
-        ? [
-            {
-              id: "loose",
-              children: loose,
-              layoutOptions: {...graph.layoutOptions, "elk.padding": "[top=0,left=0,bottom=0,right=0]"},
-            },
-          ]
-        : []),
-      // A frame's least size is kept here, after its layout: given to the
-      // layouter, it would centre the drawing in the frame by a fraction.
-      ...framed.map(frame => ({
-        id: frame.id,
-        children: frame.children,
-        frame,
-        layoutOptions: {...graph.layoutOptions, "elk.padding": frame.layoutOptions["elk.padding"]},
-      })),
-    ].map(async piece => {
+    jobs.map(async (piece): Promise<Piece> => {
       const done = await layOut({
         id: piece.id,
         layoutOptions: piece.layoutOptions,
@@ -903,7 +1126,7 @@ async function inPieces(graph) {
         edges: edgesOf(piece.id),
       });
       const least = String(piece.frame?.layoutOptions["elk.nodeSize.minimum"] || "(0,0)")
-        .match(/[\d.]+/g)
+        .match(/[\d.]+/g)!
         .map(Number);
       // Whole units, so a frame's offset adds nothing to the decimals of
       // the points inside it.
@@ -922,7 +1145,7 @@ async function inPieces(graph) {
     y = PAGE.margin,
     row = 0,
     width = 0,
-    line = [];
+    line: Piece[] = [];
   // A frame stands in the middle of its row's height, so a short one
   // beside a tall one does not hang from the top. Whole units still.
   const centre = () => {
@@ -943,9 +1166,10 @@ async function inPieces(graph) {
     width = Math.max(width, x - PAGE.gap);
   }
   centre();
-  const shift = (point, dx, dy) => point && {...point, x: point.x + dx, y: point.y + dy};
-  const children = [],
-    edges = [];
+  const shift = <P extends Point>(point: P, dx: number, dy: number) =>
+    point && {...point, x: point.x + dx, y: point.y + dy};
+  const children: LaidNode[] = [],
+    edges: LaidEdge[] = [];
   for (const piece of pieces) {
     if (piece.frame) {
       children.push({
@@ -959,13 +1183,13 @@ async function inPieces(graph) {
       edges.push(
         ...(piece.edges || []).map(edge => ({
           ...edge,
-          container: edge.container === piece.id || !edge.container ? piece.frame.id : edge.container,
+          container: edge.container === piece.id || !edge.container ? piece.frame!.id : edge.container,
         })),
       );
       continue;
     }
     // What stands in no function keeps the sheet's own coordinates.
-    children.push(...piece.children.map(child => ({...child, x: child.x + piece.x, y: child.y + piece.y})));
+    children.push(...piece.children!.map(child => ({...child, x: child.x + piece.x, y: child.y + piece.y})));
     edges.push(
       ...(piece.edges || []).map(edge =>
         edge.container && edge.container !== piece.id
@@ -989,13 +1213,13 @@ async function inPieces(graph) {
 // What ELK answers for a sheet with frames, in the sheet's own
 // coordinates: every box with its place on the sheet, every frame with
 // its own, and each line where its container puts it.
-function flatten(layout) {
-  const at = new Map([[layout.id, [0, 0]]]),
-    children = [],
-    frames = [];
-  const walk = (node, [x, y]) => {
+function flatten(layout: LaidNode): Sheet {
+  const at = new Map<string, [number, number]>([[layout.id, [0, 0]]]),
+    children: LaidNode[] = [],
+    frames: LaidNode[] = [];
+  const walk = (node: LaidNode, [x, y]: [number, number]) => {
     for (const child of node.children || []) {
-      const here = [x + child.x, y + child.y];
+      const here: [number, number] = [x + child.x, y + child.y];
       at.set(child.id, here);
       if (child.frame) {
         frames.push({...child, x: here[0], y: here[1], children: undefined});
@@ -1004,9 +1228,10 @@ function flatten(layout) {
     }
   };
   walk(layout, [0, 0]);
-  const shift = (point, [dx, dy]) => point && {...point, x: point.x + dx, y: point.y + dy};
+  const shift = <P extends Point>(point: P, [dx, dy]: [number, number]) =>
+    point && {...point, x: point.x + dx, y: point.y + dy};
   const edges = (layout.edges || []).map(edge => {
-    const by = at.get(edge.container) || [0, 0];
+    const by = (edge.container !== undefined && at.get(edge.container)) || [0, 0];
     if (!by[0] && !by[1]) return edge;
     return {
       ...edge,
@@ -1021,13 +1246,13 @@ function flatten(layout) {
   });
   return {...layout, children, edges, frames};
 }
-async function render(ctx, ticket) {
+async function render(ctx: SheetContext, ticket: number) {
   // One domain's sheet, laid out from that domain's parts and lines only:
   // what the projection holds is what is arranged and what is drawn.
   const merged = ctx.merged,
     domain = ctx.domain,
     active = new Set([domain]);
-  const shows = socket => socket.domain === domain;
+  const shows = (socket: PF.Socket | undefined) => socket!.domain === domain;
   const projection = ctx.projection();
   renderDomainState(ctx);
   const {mark, stateOf, edgeState} = ctx;
@@ -1043,7 +1268,7 @@ async function render(ctx, ticket) {
             const port = (ctx.highlight.snapshot === "previous" ? ctx.old : ctx.current)?.ports.get(id);
             return (
               port &&
-              PF.within(port.instance, box.instance.path) &&
+              PF.within(port.instance, box.instance!.path) &&
               active.has(port.domain) &&
               (!boundaryNets || boundaryNets.has(port.net))
             );
@@ -1056,22 +1281,23 @@ async function render(ctx, ticket) {
     canvas.replaceChildren();
     // Frames first: a module drawn open stands behind its children, and
     // so does a function, its name and its doc at the top.
-    const framesById = new Map((projection.frames || []).map(frame => [frame.id, frame]));
+    const framesById = new Map<string, DrawnFrame>((projection.frames || []).map(frame => [frame.id, frame]));
     for (const frame of layout.frames || []) {
-      const job = framesById.get(frame.frame);
+      const job = framesById.get(frame.frame!);
       if (job?.function) {
         const group = svg("g", {
           transform: `translate(${frame.x},${frame.y})`,
           "data-function": job.function.name,
           class: "function",
         });
-        const head = FUNCTION.head + job.docLines.length * FUNCTION.line + (job.docLines.length ? 6 : -4);
+        const docLines = job.docLines!;
+        const head = FUNCTION.head + docLines.length * FUNCTION.line + (docLines.length ? 6 : -4);
         group.append(
           svg("rect", {width: frame.width, height: frame.height, class: "function-frame"}),
           svg("path", {d: `M0,${head} H${frame.width}`, class: "function-rule"}),
           svg("text", {x: 16, y: 25, class: "node-title function-title"}, job.function.name),
         );
-        job.docLines.forEach((line, i) =>
+        docLines.forEach((line, i) =>
           group.appendChild(
             svg("text", {x: 16, y: FUNCTION.head + 8 + i * FUNCTION.line, class: "function-doc"}, line),
           ),
@@ -1080,7 +1306,7 @@ async function render(ctx, ticket) {
         canvas.appendChild(group);
         continue;
       }
-      const path = frame.frame,
+      const path = frame.frame!,
         instance = merged.instances.get(path),
         identity = PF.identity(instance);
       const chosen = ctx.selected.kind === "instances" && ctx.selected.id === path;
@@ -1119,25 +1345,25 @@ async function render(ctx, ticket) {
     const crossing = crossings(routes, edgeMap);
     // A line is on the focus when it builds one of the followed nets or is
     // one, and it is the subject when it, or the net it is, was chosen.
-    const carrying = edge =>
+    const carrying = (edge: PF.Edge) =>
       edge.connections.some(id => ctx.highlight.connections.has(id)) ||
       edge.nets.some(id => ctx.highlight.nets.has(id));
     // A line is one connection, or one net where nothing is built: a click
     // selects that, and follows the wire it is, else its node.
-    const pickEdge = edge =>
+    const pickEdge = (edge: PF.Edge) =>
       edge.connections.length ? ctx.pick("connections", edge.connections[0]) : ctx.pick("nets", edge.nets[0]);
-    const chosen = edge =>
+    const chosen = (edge: PF.Edge) =>
       (ctx.selected.kind === "connections" && edge.connections.includes(ctx.selected.id)) ||
       (ctx.selected.kind === "nets" && !edge.connections.length && edge.nets.includes(ctx.selected.id));
-    const onEdgeFocus = edge => carrying(edge) || chosen(edge);
-    const edgeClasses = edge =>
+    const onEdgeFocus = (edge: PF.Edge) => carrying(edge) || chosen(edge);
+    const edgeClasses = (edge: PF.Edge) =>
       `edge ${edge.domain} ${edgeState(edge)} ${carrying(edge) ? "highlight" : ""} ${chosen(edge) ? "selected" : ""}`;
     // A connection on the focus is drawn after the ones that are not, so it
     // runs over its neighbours instead of under them. Order is the only way
     // to say that on a sheet where every wire is the same kind of object.
-    const raised = [];
+    const raised: SVGGElement[] = [];
     for (const route of routes) {
-      const edge = edgeMap.get(route.id),
+      const edge = edgeMap.get(route.id)!,
         state = edgeState(edge);
       const onFocus = onEdgeFocus(edge);
       const group = svg("g", {
@@ -1149,7 +1375,7 @@ async function render(ctx, ticket) {
       const ink = svg("g");
       group.appendChild(ink);
       for (const section of route.sections || []) {
-        const d = crossing.paths.get(section),
+        const d = crossing.paths.get(section)!,
           classes = edgeClasses(edge);
         if (edge.domain === "electrical") paintWire(ink, d, classes, PF.edgeColour(merged, edge, ctx.scope));
         else ink.append(svg("path", {d, class: classes}));
@@ -1164,7 +1390,7 @@ async function render(ctx, ticket) {
       }
       // What the line's look says, in words: nothing built on it, a
       // colour nobody stated, what a comparison found.
-      const look = edge.domain === "electrical" ? PF.edgeColour(merged, edge, ctx.scope) : {};
+      const look: Partial<PF.WireColour> = edge.domain === "electrical" ? PF.edgeColour(merged, edge, ctx.scope) : {};
       const net = PF.words(edge.domain).net;
       const what = edge.connections.length
         ? PF.connectionKind(merged.conductors.get(edge.connections[0]), merged)
@@ -1195,7 +1421,7 @@ async function render(ctx, ticket) {
     // stand forward with them rather than as one layer of their own.
     const marks = svg("g", {class: "crossing-marks"});
     const raisedMarks = svg("g", {class: "crossing-marks on-trace"});
-    const layerFor = edge => (onEdgeFocus(edge) ? raisedMarks : marks);
+    const layerFor = (edge: PF.Edge) => (onEdgeFocus(edge) ? raisedMarks : marks);
     for (const junction of crossing.junctions) {
       const colour = junction.edge.domain === "electrical" ? PF.edgeColour(merged, junction.edge, ctx.scope) : null;
       const dot = svg("circle", {
@@ -1212,7 +1438,7 @@ async function render(ctx, ticket) {
     canvas.append(marks, raisedMarks);
     const boxMap = new Map(boxes.map(box => [box.id, box]));
     for (const placed of layout.children || []) {
-      const box = boxMap.get(placed.id),
+      const box = boxMap.get(placed.id)!,
         path = box.instance?.path;
       const count = box.highlightCount,
         symbol = box.symbol?.drawn ? box.symbol.def : null;
@@ -1228,7 +1454,7 @@ async function render(ctx, ticket) {
       const group = svg("g", {
         transform: `translate(${placed.x},${placed.y})`,
         "data-instance": box.id,
-        "data-symbol": symbol ? box.symbol.name : "",
+        "data-symbol": symbol ? box.symbol!.name : "",
         class: onFocus ? "on-trace" : "",
         ...(box.instance?.kind === "module" && !box.boundary && !PF.fromLibrary(box.instance)
           ? {"data-open": path}
@@ -1267,7 +1493,7 @@ async function render(ctx, ticket) {
               `${socket.name}\nContinues in ${goesOn(box)}\n${socket.nets.map(ctx.netLabel).join("\n")}`,
             ),
           );
-          activate(point, () => ctx.pick("nets", box.net));
+          activate(point, () => ctx.pick("nets", box.net!));
           group.appendChild(point);
         }
         canvas.appendChild(group);
@@ -1276,7 +1502,7 @@ async function render(ctx, ticket) {
       if (box.boundary) {
         for (const p of placed.ports || []) {
           if (!shows(sockets.get(p.id))) continue;
-          const socket = sockets.get(p.id),
+          const socket = sockets.get(p.id)!,
             x = p.x + 3,
             y = p.y + 3,
             east = p.parentSide ? p.parentSide === "WEST" : x > placed.width / 2,
@@ -1317,13 +1543,13 @@ async function render(ctx, ticket) {
             width: placed.width,
             height: frameHeight,
             rx: 0,
-            class: `box ${symbol ? "symbol-frame" : box.instance?.aspects?.assembly ? "assembly" : ""} ${box.boundary ? "boundary" : ""} ${mark("instances", path)} ${count && !symbol ? "highlight" : ""} ${selected.kind === "instances" && selected.id === path && (box.boundary ? selected.boundary === box.id : !selected.boundary) ? "selected" : ""}`,
+            class: `box ${symbol ? "symbol-frame" : box.instance?.aspects?.assembly ? "assembly" : ""} ${box.boundary ? "boundary" : ""} ${mark("instances", path!)} ${count && !symbol ? "highlight" : ""} ${selected.kind === "instances" && selected.id === path ? "selected" : ""}`,
           });
       if (rect && path) {
         activate(rect, () => ctx.pick("instances", path));
         rect.setAttribute(
           "aria-label",
-          `${path} · ${box.boundary ? `${box.field} connections to parent` : box.identity.type}`,
+          `${path} · ${box.boundary ? `${box.field} connections to parent` : box.identity!.type}`,
         );
       }
       if (rect) group.appendChild(rect);
@@ -1331,40 +1557,40 @@ async function render(ctx, ticket) {
       // control goes on last, over the head band a highlight fills.
       const opener =
         ctx.toggleFrame && box.instance?.kind === "module" && !box.boundary && !PF.fromLibrary(box.instance)
-          ? toggle(ctx, path, false, placed.width - 26, 8)
+          ? toggle(ctx, path!, false, placed.width - 26, 8)
           : null;
       // Pins of one node share their spine, so a followed or changed link
       // is drawn over the quiet ones rather than under them.
       // How far into the box a pin's label reaches, which is where its
       // internal connection begins.
-      const labelOf = socket => short(socket.label || socket.name, 28);
-      const routes = internalRoutes(box, placed, id => 18 + labelOf(sockets.get(id)).length * 6);
-      const attention = ({net}) => (mark("nets", net) ? 1 : 0) + (ctx.highlight.nets.has(net) ? 2 : 0);
+      const labelOf = (socket: PF.Socket) => short(socket.label || socket.name, 28);
+      const routes = internalRoutes(box, placed, id => 18 + labelOf(sockets.get(id)!).length * 6);
+      const attention = ({net}: Join) => (mark("nets", net) ? 1 : 0) + (ctx.highlight.nets.has(net) ? 2 : 0);
       // A join inside a part is drawn in the part's ink.
-      const colour = null;
+      const colour: PF.WireColour | null = null;
       for (const {id, net, a, b} of [...box.joins]
         .filter(join => shows(join.a))
         .sort((x, y) => attention(x) - attention(y))) {
-        const d = routes.get(id);
+        const d = routes.get(id)!;
         const wire = svg("path", {
           d,
           class: `edge internal-connection ${a.domain} ${mark("nets", net)} ${ctx.highlight.nets.has(net) ? "highlight" : ""}`,
           "data-net-id": net,
           "data-join": id,
         });
-        const hit = svg("path", {d, class: "edge-hit", "aria-label": `${box.identity.type} · ${a.name} to ${b.name}`});
-        activate(hit, () => ctx.pick("instances", path));
+        const hit = svg("path", {d, class: "edge-hit", "aria-label": `${box.identity!.type} · ${a.name} to ${b.name}`});
+        activate(hit, () => ctx.pick("instances", path!));
         if (colour && a.domain === "electrical") {
-          paintWire(group, d, wire.getAttribute("class"), colour, {"data-net-id": net, "data-join": id});
+          paintWire(group, d, wire.getAttribute("class")!, colour, {"data-net-id": net, "data-join": id});
           group.appendChild(hit);
         } else group.append(wire, hit);
       }
       if (symbol) {
-        paint(symbol, group, `${mark("instances", path)} ${count && box.sockets.length <= 2 ? "highlight" : ""}`);
+        paint(symbol, group, `${mark("instances", path!)} ${count && box.sockets.length <= 2 ? "highlight" : ""}`);
         const caption = captionOf(box),
           label = placed.labels?.find(l => l.id === "caption");
         const at = {x: (label?.x ?? 0) + (label?.width ?? placed.width) / 2, y: (label?.y ?? -40) + 12};
-        box.captionLines.forEach((line, i) => {
+        box.captionLines!.forEach((line, i) => {
           const text = svg(
             "text",
             {
@@ -1375,16 +1601,16 @@ async function render(ctx, ticket) {
             },
             line,
           );
-          text.addEventListener("click", () => ctx.pick("instances", path));
+          text.addEventListener("click", () => ctx.pick("instances", path!));
           group.appendChild(text);
         });
         group.appendChild(
-          svg("title", {}, said(path, caption, `Drawn as ${box.symbol.name}`, CHANGES[mark("instances", path)])),
+          svg("title", {}, said(path!, caption, `Drawn as ${box.symbol!.name}`, CHANGES[mark("instances", path!)])),
         );
       } else if (box.cable) {
         group.append(
           svg("path", {class: "card-ticks", d: ticks(placed.width, frameHeight)}),
-          svg("title", {}, said(path, box.identity.type, null, CHANGES[mark("instances", path)])),
+          svg("title", {}, said(path!, box.identity!.type, null, CHANGES[mark("instances", path!)])),
         );
       } else if (!box.junction) {
         // The head sits just inside the frame so the frame stays one
@@ -1400,19 +1626,19 @@ async function render(ctx, ticket) {
           svg("path", {class: "node-rule", d: `M0,${band} H${w}`}),
         );
         if (!box.boundary) group.appendChild(svg("path", {class: "card-ticks", d: ticks(w, frameHeight)}));
-        const subtitle = box.boundary ? `${localName(path)} · ${box.field}` : box.identity.type;
+        const subtitle = box.boundary ? `${localName(path!)} · ${box.field}` : box.identity!.type;
         group.append(
           svg(
             "text",
             {x: 12, y: 24, class: "node-title"},
-            short(box.boundary ? `${box.field} · to parent` : localName(path), 28),
+            short(box.boundary ? `${box.field} · to parent` : localName(path!), 28),
           ),
           svg(
             "text",
             {x: 12, y: 43, class: "node-subtitle"},
-            short(`${subtitle}${mark("instances", path) ? ` · ${mark("instances", path)}` : ""}`, 37),
+            short(`${subtitle}${mark("instances", path!) ? ` · ${mark("instances", path!)}` : ""}`, 37),
           ),
-          svg("title", {}, said(path, subtitle, box.identity.purpose, CHANGES[mark("instances", path)])),
+          svg("title", {}, said(path!, subtitle, box.identity!.purpose, CHANGES[mark("instances", path!)])),
         );
         box.purposeLines.forEach((line, i) =>
           group.appendChild(svg("text", {x: 12, y: 61 + i * 14, class: "node-subtitle node-purpose"}, line)),
@@ -1431,7 +1657,6 @@ async function render(ctx, ticket) {
             ),
           );
       if (box.junction) {
-        const colour = null;
         const active = box.sockets.some(socket => socket.nets.some(n => ctx.highlight.nets.has(n)));
         const state = stateOf(
           "nets",
@@ -1442,13 +1667,14 @@ async function render(ctx, ticket) {
           cy: placed.height / 2,
           r: 4,
           class: `junction-dot ${box.sockets[0]?.domain || ""} ${state} ${active ? "highlight" : ""} ${box.instance && selected.kind === "instances" && selected.id === path ? "selected" : ""}`,
-          ...(colour?.inks && !state ? {style: `fill:${colour.inks[0]}`} : {}),
         });
         // A part drawn as a junction is still a part: its dot selects it.
         if (box.instance) {
-          activate(dot, () => ctx.pick("instances", path));
+          activate(dot, () => ctx.pick("instances", path!));
           dot.setAttribute("aria-label", `${path} · ${box.identity?.type || "junction"}`);
-          dot.appendChild(svg("title", {}, `${localName(path)}${box.identity?.type ? ` · ${box.identity.type}` : ""}`));
+          dot.appendChild(
+            svg("title", {}, `${localName(path!)}${box.identity?.type ? ` · ${box.identity.type}` : ""}`),
+          );
         }
         group.appendChild(dot);
       }
@@ -1460,7 +1686,7 @@ async function render(ctx, ticket) {
       }
       for (const p of placed.ports || []) {
         if (!shows(sockets.get(p.id))) continue;
-        const socket = sockets.get(p.id),
+        const socket = sockets.get(p.id)!,
           active = socket.nets.some(n => ctx.highlight.nets.has(n));
         const [x, y] = [p.x + 3, p.y + 3],
           east = x > placed.width / 2;
@@ -1520,16 +1746,17 @@ async function render(ctx, ticket) {
             NORTH: {x: x + 7, y: y + 13, "text-anchor": "start"},
             SOUTH: {x: x + 7, y: y - 7, "text-anchor": "start"},
           }[side];
-          const contactLabel = box.instance.kind === "component" ? socket.physicalName || socket.name : text;
+          const contactLabel = box.instance!.kind === "component" ? socket.physicalName || socket.name : text;
           // A place made by mounting, a bridge shaft or a rail foot, is
           // drawn by the shape itself and has no marking to print; nor is
           // a pin of a drawing that writes its own names and numbers, or
           // whose shape says which pin is which.
-          const built = merged.design.types?.[box.instance.type]?.construction || [];
-          if (
-            symbol.labels !== false &&
-            (!socket.ports.length || !socket.ports.every(port => built.includes(merged.ports.get(port)?.name)))
-          )
+          const built = PF.typeRecord(merged.design, box.instance!.type)?.construction || [];
+          const marked = (port: string) => {
+            const name = merged.ports.get(port)?.name;
+            return name !== undefined && built.includes(name);
+          };
+          if (symbol.labels !== false && (!socket.ports.length || !socket.ports.every(marked)))
             group.appendChild(svg("text", {...label, class: "socket-label anchor-label"}, short(contactLabel, 28)));
         } else if (!box.junction)
           group.appendChild(
@@ -1552,15 +1779,15 @@ async function render(ctx, ticket) {
     // own colour, the screen dashed; its id inside the cable sits on the
     // line; a twisted pair is marked where its two rows cross. A row is
     // that conductor, to click and to follow.
-    function drawCable(box, placed, group) {
+    function drawCable(box: DrawnBox, placed: LaidNode, group: SVGGElement) {
       const at = new Map(
         (placed.ports || []).map(port => [`${sockets.get(port.id)?.row}#${sockets.get(port.id)?.end}`, port.y + 3]),
       );
       const centre = placed.width / 2,
         twist = 14;
-      const rowsOf = box.rows
-        .map(row => ({...row, y: at.get(`${row.name}#a`) ?? at.get(`${row.name}#b`)}))
-        .filter(row => row.y !== undefined);
+      const rowsOf = box
+        .rows!.map(row => ({...row, y: at.get(`${row.name}#a`) ?? at.get(`${row.name}#b`)}))
+        .filter((row): row is PF.CableRow & {y: number} => row.y !== undefined);
       for (const [n, row] of rowsOf.entries()) {
         const one = merged.conductors.get(row.id),
           chosenRow = ctx.selected.kind === "connections" && ctx.selected.id === row.id;
@@ -1596,7 +1823,7 @@ async function render(ctx, ticket) {
             svg("path", {
               d: `M ${x0} ${row.y} C ${x0 + twist / 2} ${row.y}, ${x0 + twist / 2} ${y2}, ${x1} ${y2} M ${x0} ${y2} C ${x0 + twist / 2} ${y2}, ${x0 + twist / 2} ${row.y}, ${x1} ${row.y}`,
               class: `cable-twist`,
-              "data-pair": row.pair,
+              "data-pair": String(row.pair),
             }),
           );
         }
@@ -1607,7 +1834,7 @@ async function render(ctx, ticket) {
           height: 24,
           class: `socket row cable-row-hit ${followed ? "highlight" : ""}`,
           "data-conductor": row.id,
-          "aria-label": `${localName(box.cable)} ${row.name}`,
+          "aria-label": `${localName(box.cable!)} ${row.name}`,
         });
         activate(hit, () => ctx.pick("connections", row.id));
         hit.appendChild(
@@ -1631,7 +1858,7 @@ async function render(ctx, ticket) {
 }
 // The one control that opens or closes one module's box in place. It
 // changes what this sheet draws and nothing else: no selection, no file.
-function toggle(ctx, path, open, x, y) {
+function toggle(ctx: Pick<SheetContext, "toggleFrame">, path: string, open: boolean, x: number, y: number) {
   const control = svg("g", {
     class: "frame-toggle",
     "data-frame-toggle": path,
@@ -1644,9 +1871,9 @@ function toggle(ctx, path, open, x, y) {
     svg("title", {}, `${open ? "Close" : "Open"} ${localName(path)} in place`),
   );
   control.setAttribute("aria-label", `${open ? "Close" : "Open"} ${path} in place`);
-  activate(control, event => {
+  activate(control, (event?: Event) => {
     event?.stopPropagation?.();
-    ctx.toggleFrame(path);
+    ctx.toggleFrame!(path);
   });
   return control;
 }
