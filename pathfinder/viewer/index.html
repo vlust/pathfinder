@@ -48,14 +48,8 @@
   <div id="tree-preview" aria-hidden="true" hidden><div class="tree-preview-head"></div><div class="tree-preview-sheet"><svg id="tree-preview-canvas" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet"></svg></div></div>
   <dialog id="trace" aria-labelledby="trace-name" data-shows="drawing"><div class="trace-head"></div>
     <div id="trace-table"></div><div id="trace-drawing" hidden><svg id="trace-canvas" xmlns="http://www.w3.org/2000/svg" role="img" preserveAspectRatio="xMidYMid meet"></svg></div></dialog>
-  <dialog id="comments" aria-labelledby="comments-name"><div class="trace-head"><span id="comments-name">Comments</span>
-    <button id="comments-filter" type="button"></button><button id="comments-close" type="button">Close</button></div>
-    <ul id="comments-list"></ul>
-    <div id="comments-status" role="status" hidden></div>
-    <div class="comments-foot"><button id="comments-t3" type="button" hidden></button><button id="comments-copy" type="button"></button></div></dialog>
-  <dialog id="comment-composer" aria-labelledby="composer-head"><div class="trace-head" id="composer-head">Comment on&nbsp;<span id="composer-on"></span></div>
-    <textarea id="composer-text" rows="6" aria-label="Comment" placeholder="What should change, or what do you want to know?"></textarea>
-    <div class="comments-foot"><span id="composer-status" role="status"></span><button id="composer-cancel" type="button">Cancel</button><button id="composer-save" type="button">Save</button><button id="composer-start" class="primary" type="button" title="Save, and start a T3 Code thread on it (Ctrl+Enter)">Save and start in T3</button></div></dialog>
+  <dialog id="comments" aria-labelledby="comments-name"></dialog>
+  <dialog id="comment-composer" aria-labelledby="composer-head"></dialog>
   <script type="application/json" id="design">__PF_DESIGN_JSON__</script>
   <script type="application/json" id="previous">__PF_PREVIOUS_JSON__</script>
   <script type="application/json" id="sources">__PF_SOURCES_JSON__</script>

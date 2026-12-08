@@ -8,7 +8,7 @@
  * here touches the page.
  */
 import {computed, signal} from "@preact/signals";
-import type {Built, Comment, Sheet} from "./design.gen.ts";
+import type {Built, Comment, CommentTarget, Sheet} from "./design.gen.ts";
 import * as PF from "./model.ts";
 
 /** The question being asked of a scope. */
@@ -138,7 +138,9 @@ export interface Served {
   version: number;
   file?: string | null;
   comments: Comment[];
-  sessions?: {t3?: boolean; agent?: boolean};
+  /** Where a T3 Code thread is started, where `pf watch --t3` allows
+   * one, and the agent a copied command starts. */
+  sessions?: {t3?: "here" | "worktree" | null; agent?: string};
 }
 export const served = signal<Served | null>(null);
 /** The trace dialog: whether it is open, and whether it draws or lists. */
@@ -163,14 +165,26 @@ export interface ValidationState {
   top: number;
   left: number;
 }
+/** Lines of a sheet picked in Source: from the first to the last, the one
+ * a shift-click extends from, and the column a name led to. */
+export interface SourceLines {
+  from: number;
+  to: number;
+  anchor: number;
+  column?: number;
+}
 export interface SourceState {
   top: number;
   left: number;
-  lines: [number, number] | null;
+  lines: SourceLines | null;
+  /** Bring the lines picked into view when the sheet is drawn next. */
   reveal: boolean;
+  /** A file a name led to, or null for the open module's own sheet. */
   file: string | null;
-  back: unknown[];
-  composing: unknown;
+  /** Where each name followed was read: what Back returns to. */
+  back: {file: string | null; lines: SourceLines | null; top: number}[];
+  /** The comment being written under lines, and what is typed in it. */
+  composing: {file: string; from: number; to: number; draft: string; focus: boolean} | null;
 }
 export interface BomState {
   sort: string;
@@ -201,3 +215,50 @@ export const shownDomain = computed<Domain>(() => {
 export const shownDomains = computed<ReadonlySet<Domain>>(() =>
   view.value === "schematic" ? new Set([shownDomain.value]) : new Set(PF.DOMAINS),
 );
+
+// --- The sidebar ----------------------------------------------------------------
+// What the reader chose in the sidebar. Each is the reader's, not the
+// selection's, and carries over to the next selection.
+
+/** The first tab of a selection, whatever it is called (Pinout, IO,
+ * Ends, Connections, Carries): the tab of what the selection is made of. */
+export const FIRST_TAB = "first";
+/** The tab the reader chose last, and the selection it was chosen on: a
+ * tab is kept where it has something to show, and a dimmed one only for
+ * the selection it was pressed on. */
+export const sidebarTab = signal<{tab: string; on: string | null}>({tab: FIRST_TAB, on: null});
+/** What the sidebar's picture shows: the layout or the 3D. */
+export const pictureShows = signal<"layout" | "3d">("layout");
+/** The face of a part the reader chose, by part. */
+export const faceChosen = signal<ReadonlyMap<string, string>>(new Map());
+/** The rows whose node's other signals are listed under them, by row. */
+export const signalsListed = signal<ReadonlySet<string>>(new Set());
+/** The groups of a table the reader closed, by part and group. */
+export const groupsClosed = signal<ReadonlySet<string>>(new Set());
+
+// --- Source and comments -----------------------------------------------------
+/** The lines the + beside a number is being dragged over, in a file of
+ * Source: picked as it goes, and commented on where it is let go. */
+export const sourceDrag = signal<{file: string; from: number; to: number} | null>(null);
+/** What Source said last, of a file it opened in the reader's editor, and
+ * of the comment being written under lines. The view drawn again says
+ * nothing until it is asked again. */
+export const sourceSaid = signal("");
+export const writerSaid = signal("");
+/** Whether the list of comments is open. */
+export const commentsOpen = signal(false);
+/** What the comment being written in the composer is about, while it is
+ * open; what is typed in it, and what it said of the last try to save. */
+export const composing = signal<CommentTarget | null>(null);
+export const composerText = signal("");
+export const composerSaid = signal("");
+/** Whether the list shows the resolved comments too. */
+export const showResolved = signal(false);
+/** The comments chosen in the list for a session, by id. */
+export const checkedComments = signal<ReadonlySet<number>>(new Set());
+/** The session the list started last, or why it could not. */
+export type SessionStarted =
+  | {via: "t3"; thread: string; link?: string | null}
+  | {via: "command"; command: string; copied: boolean}
+  | {via: "error"; error: string};
+export const lastSession = signal<SessionStarted | null>(null);

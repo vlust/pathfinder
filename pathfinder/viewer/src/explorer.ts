@@ -39,7 +39,7 @@
 import * as PFUI from "./ui.ts";
 import * as PFBoard from "./board.ts";
 import * as PFScene from "./scene.ts";
-import * as PFSource from "./source.ts";
+import * as PFSource from "./source.tsx";
 const {$, el, svg, icon, paint, paintView, picture} = PFUI;
 const VIEWS = [
   ["symbol", "Symbol"],

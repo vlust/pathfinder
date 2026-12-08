@@ -9,10 +9,10 @@ import * as Actions from "./actions.ts";
 import {followedLabel} from "./bars.tsx";
 import {ctx} from "./context.ts";
 import type {Instance} from "./design.gen.ts";
-import * as PFInspector from "./inspector.ts";
 import * as PF from "./model.ts";
 import {Icon} from "./pictures.tsx";
 import * as PFSchematic from "./schematic.ts";
+import {TraceTable} from "./sidebar.tsx";
 import * as S from "./state.ts";
 import {$, framed} from "./ui.ts";
 
@@ -96,7 +96,7 @@ function renderTrace() {
   dialog.dataset.shows = shows;
   $("trace-table").hidden = shows !== "table";
   $("trace-drawing").hidden = shows !== "drawing";
-  if (shows === "table") $("trace-table").replaceChildren(PFInspector.traceTable(ctx, [...trace.ports]));
+  if (shows === "table") render(<TraceTable ids={[...trace.ports]} />, $("trace-table"));
   else drawTrace(trace);
 }
 // The trace as a drawing: only the hardware on it, each part with only

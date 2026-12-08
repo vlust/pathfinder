@@ -1,42 +1,135 @@
-/* Inclusive material reports over each snapshot's real Part instances. */
-// @ts-nocheck
+/* Inclusive material reports over each snapshot's real Part instances.
+ *
+ * Everything here is a reading of the build: what is bought, by which
+ * assembly, and how it changed. The table that shows it is
+ * bom-report.tsx.
+ */
+import type {JsonValue, Part, Quantity} from "./design.gen.ts";
 import * as PF from "./model.ts";
-import * as PFUI from "./ui.ts";
-const model = typeof PF !== "undefined" ? PF : require("./model.js");
-const cache = new WeakMap();
-const relative = (path, scope) =>
+
+/** One thing bought: an instance with a part, a conductor or a pipe with
+ * one, a termination's part, or a piece of mounting hardware. */
+export interface Item {
+  /** Where it is found and filtered: an instance path or a connection id. */
+  path: string;
+  /** The assembly whose bill it is on. */
+  assembly: string;
+  part: Part;
+  tag: string;
+  /** A termination's part: the ends it finishes, and the port it is made at. */
+  termination?: {label: string; form: string; ends: string[]; at: string | null; fittedAt: string | null};
+  /** Mounting hardware: its name in the layout, and where it sits there. */
+  mounting?: {label: string; where: string};
+  domains: string[];
+  /** Its length in millimetres, where one is recorded. */
+  length: number | null;
+}
+/** What a row adds up to in one snapshot. */
+export interface Summary {
+  quantity: number;
+  instances: string[];
+  terminations: string[];
+  mounted: string[];
+  items: Item[];
+  total_length: Quantity | null;
+  known_length: Quantity | null;
+  missing_lengths: number;
+}
+/** One part of one assembly: how it is bought, and what it adds up to. */
+export interface Row extends Summary {
+  id: string;
+  assembly: string;
+  part: Part;
+  termination: boolean;
+  mounting: boolean;
+}
+/** A scope's bill in one snapshot. */
+export interface Snapshot {
+  fullCount: number;
+  count: number;
+  mountingCount: number;
+  terminationCount: number;
+  neutralCount: number;
+  rows: Row[];
+}
+/** One part of one assembly in both snapshots, and the difference. */
+export interface ReportRow {
+  id: string;
+  assembly: string;
+  part: Part;
+  termination: boolean;
+  mounting: boolean;
+  current: Summary;
+  previous: Summary;
+  delta: number;
+  lengthDelta: number | null;
+  changed: boolean;
+}
+/** A scope's bill, compared with the build before where there is one. */
+export interface Report {
+  scope: string;
+  comparison: boolean;
+  current: Snapshot;
+  previous: Snapshot;
+  rows: ReportRow[];
+}
+/** How the table is ordered: by which column, and which way. */
+export interface Order {
+  sort?: string;
+  descending?: boolean;
+}
+
+/** The domains a reading is in: a list or a set of them. */
+export type Domains = readonly string[] | ReadonlySet<string>;
+
+const cache = new WeakMap<PF.Index, Item[]>();
+/** A path as read from the scope: `.` for the scope itself. */
+export const relative = (path: string, scope: string) =>
   path === scope ? "." : path.startsWith(`${scope}/`) ? path.slice(scope.length + 1) : path;
-const lengthOf = instance => {
-  const value = instance.attributes?.length;
-  return value?.unit === "mm" && Number.isFinite(value.value) ? value.value : null;
+// A value written as a quantity: an object with a value, and perhaps a unit.
+const isQuantity = (value: unknown): value is {value: unknown; unit?: unknown} =>
+  !!value && typeof value === "object" && "value" in value;
+const lengthOf = (record: {attributes?: {[key: string]: JsonValue | undefined}}) => {
+  const value = record.attributes?.length;
+  return isQuantity(value) && value.unit === "mm" && typeof value.value === "number" && Number.isFinite(value.value)
+    ? value.value
+    : null;
 };
-function inventory(idx) {
-  if (cache.has(idx)) return cache.get(idx);
-  const domains = new Map([...idx.instances.keys()].map(path => [path, new Set()]));
-  const add = (path, domain) => {
-    if (!model.DOMAINS.includes(domain)) return;
+// A part as the build writes it is a JSON record; a part list may hold
+// anything JSON, and what is not a record is still a part of the bill.
+const partOf = (value: JsonValue | undefined) => value as Part;
+
+/** Everything bought in the build, each by the assembly that buys it. */
+export function inventory(idx: PF.Index): Item[] {
+  const known = cache.get(idx);
+  if (known) return known;
+  const domains = new Map([...idx.instances.keys()].map(path => [path, new Set<string>()]));
+  const add = (from: string | null | undefined, domain: string | undefined) => {
+    if (!domain || !(PF.DOMAINS as readonly string[]).includes(domain)) return;
+    let path = from;
     while (path && domains.has(path)) {
-      domains.get(path).add(domain);
-      path = idx.instances.get(path).parent;
+      domains.get(path)?.add(domain);
+      path = idx.instances.get(path)?.parent;
     }
   };
+  const domainOf = (net: string | null | undefined) => (net ? idx.nets.get(net)?.domain : undefined);
   for (const port of idx.ports.values()) add(port.instance, port.domain);
   // A cable has no ports: it carries the domain of the nets its conductors build.
-  for (const one of idx.conductors.values()) if (one.cable) add(one.cable, idx.nets.get(model.netOf(idx, one))?.domain);
-  for (const id of idx.joins.keys()) add(idx.nets.get(id).owner, idx.nets.get(id).domain);
+  for (const one of idx.conductors.values()) if (one.cable) add(one.cable, domainOf(PF.netOf(idx, one)));
+  for (const id of idx.joins.keys()) add(idx.nets.get(id)?.owner, domainOf(id));
   for (const instance of idx.instances.values())
-    for (const net of Object.values(instance.io || {})) add(instance.path, idx.nets.get(net)?.domain);
-  const items = [...idx.instances.values()]
-    .filter(instance => instance.aspects?.part != null)
+    for (const net of Object.values(instance.io || {})) add(instance.path, domainOf(net));
+  const items: Item[] = [...idx.instances.values()]
+    .filter(instance => PF.aspects(instance).part != null)
     .map(instance => {
       let owner = instance;
-      while (!owner.aspects?.assembly && owner.parent) owner = idx.instances.get(owner.parent);
+      while (!PF.aspects(owner).assembly && owner.parent) owner = idx.instances.get(owner.parent) ?? owner;
       return {
         path: instance.path,
         assembly: owner.path,
-        part: instance.aspects.part,
-        tag: instance.attributes?.tag || instance.path.split("/").at(-1),
-        domains: [...domains.get(instance.path)].sort(),
+        part: PF.aspects(instance).part as Part,
+        tag: String(instance.attributes?.tag || instance.path.split("/").at(-1)),
+        domains: [...(domains.get(instance.path) ?? [])].sort(),
         length: lengthOf(instance),
       };
     });
@@ -46,13 +139,13 @@ function inventory(idx) {
   for (const connection of idx.connections.values()) {
     if (connection.cable || connection.aspects?.part == null) continue;
     let owner = idx.instances.get(connection.owner);
-    while (owner && !owner.aspects?.assembly && owner.parent) owner = idx.instances.get(owner.parent);
-    const domain = idx.nets.get(connection.net)?.domain;
+    while (owner && !PF.aspects(owner).assembly && owner.parent) owner = idx.instances.get(owner.parent);
+    const domain = domainOf(connection.net);
     items.push({
       path: connection.id,
       assembly: owner?.path || connection.owner,
-      part: connection.aspects.part,
-      tag: model.connectionName(idx, connection.id),
+      part: partOf(connection.aspects.part),
+      tag: PF.connectionName(idx, connection.id),
       domains: domain ? [domain] : [],
       length: lengthOf(connection),
     });
@@ -63,7 +156,7 @@ function inventory(idx) {
   // of its first end, which is where it is found and filtered.
   // The one point each conductor end lands on, where it lands on one: where
   // a ferrule stated before its ends were landed ends up.
-  const landing = new Map();
+  const landing = new Map<string, string>();
   for (const conductor of idx.conductors.values())
     for (const end of [conductor.a, conductor.b])
       if (end?.lands?.length === 1) landing.set(`${conductor.id}#${end.name}`, end.lands[0]);
@@ -81,81 +174,88 @@ function inventory(idx) {
       items.push({
         path,
         assembly: termination.assembly,
-        part,
+        part: partOf(part),
         tag: label,
-        termination: {label, form: termination.form, ends, at, fittedAt},
-        domains: domains.has(path) ? [...domains.get(path)].sort() : [],
+        termination: {label, form: termination.form, ends, at, fittedAt: fittedAt ?? null},
+        domains: [...(domains.get(path) ?? [])].sort(),
         length: null,
       });
   }
   // Mounting hardware is on the bill of the assembly whose layout places
   // it, and is no instance either: a rail or a duct by its cut length, a
   // bracket by where it sits. Each is named by its place in the layout.
-  const mm = value => `${Math.round(value * 10) / 10} mm`;
+  const mm = (value: number) => `${Math.round(value * 10) / 10} mm`;
   for (const arranged of idx.design.derived?.arrangements || []) {
-    const add = (part, label, where, length = null) =>
-      part &&
-      items.push({
-        path: arranged.assembly,
-        assembly: arranged.assembly,
-        part,
-        tag: label,
-        mounting: {label, where},
-        domains: [],
-        length,
-      });
+    const add = (part: JsonValue | undefined, label: string, where: string, length: number | null = null) => {
+      if (part)
+        items.push({
+          path: arranged.assembly,
+          assembly: arranged.assembly,
+          part: partOf(part),
+          tag: label,
+          mounting: {label, where},
+          domains: [],
+          length,
+        });
+    };
     for (const [id, rail] of Object.entries(arranged.rails || {}))
-      add(rail.part, `rail ${id}`, `${mm(rail.length)} cut`, rail.length);
+      if (rail) add(rail.part, `rail ${id}`, `${mm(rail.length)} cut`, rail.length);
     for (const [id, duct] of Object.entries(arranged.ducts || {}))
-      add(duct.part, `duct ${id}`, `${mm(duct.length)} cut`, Math.round(duct.length * 10) / 10);
+      if (duct) add(duct.part, `duct ${id}`, `${mm(duct.length)} cut`, Math.round(duct.length * 10) / 10);
     for (const item of arranged.items || []) add(item.part, item.id, `on rail ${item.rail} at ${mm(item.offset)}`);
   }
   cache.set(idx, items);
   return items;
 }
-const visible = (item, domains) => !item.domains.length || item.domains.some(domain => domains.has(domain));
-function summarize(items) {
+const visible = (item: Item, domains: ReadonlySet<string>) =>
+  !item.domains.length || item.domains.some(domain => domains.has(domain));
+function summarize(items: Item[]): Summary {
   const measured = items.filter(item => item.length !== null);
-  const known = measured.reduce((sum, item) => sum + item.length, 0);
+  const known = measured.reduce((sum, item) => sum + (item.length ?? 0), 0);
   return {
     quantity: items.length,
     instances: items.filter(item => !item.termination && !item.mounting).map(item => item.path),
-    terminations: items.filter(item => item.termination).map(item => item.termination.label),
-    mounted: items.filter(item => item.mounting).map(item => item.mounting.label),
+    terminations: items.flatMap(item => (item.termination ? [item.termination.label] : [])),
+    mounted: items.flatMap(item => (item.mounting ? [item.mounting.label] : [])),
     items,
     total_length: items.length && measured.length === items.length ? {value: known, unit: "mm"} : null,
     known_length: measured.length ? {value: known, unit: "mm"} : null,
     missing_lengths: items.length - measured.length,
   };
 }
-function snapshot(idx, scope, domains = model.DOMAINS) {
-  const active = model.domainSet(domains);
-  const all = idx ? inventory(idx).filter(item => model.within(item.path, scope)) : [];
+/** The scope's bill in one build, in the domains shown: a row per part
+ * of each assembly. */
+export function snapshot(idx: PF.Index | null | undefined, scope: string, domains: Domains = PF.DOMAINS): Snapshot {
+  const active: ReadonlySet<string> = PF.domainSet(domains);
+  const all = idx ? inventory(idx).filter(item => PF.within(item.path, scope)) : [];
   const items = all.filter(item => visible(item, active)),
-    groups = new Map();
+    groups = new Map<string, Omit<Row, keyof Summary> & {items: Item[]}>();
   // Parts finishing conductor ends are a row of their own beside the same
   // part recorded as an instance: one is fitted, the other is stocked.
   for (const item of items) {
-    const id = model.stable([
+    const id = PF.stable([
       scope,
       item.assembly,
       item.part,
       ...(item.termination ? ["termination"] : []),
       ...(item.mounting ? ["mounting"] : []),
     ]);
-    if (!groups.has(id))
-      groups.set(id, {
+    let group = groups.get(id);
+    if (!group) {
+      group = {
         id,
         assembly: item.assembly,
         part: item.part,
         termination: !!item.termination,
         mounting: !!item.mounting,
         items: [],
-      });
-    groups.get(id).items.push(item);
+      };
+      groups.set(id, group);
+    }
+    group.items.push(item);
   }
-  const order = item => item.termination?.label ?? item.mounting?.label ?? item.path;
-  const instance = item => !item.termination && !item.mounting;
+  const order = (item: Item) => item.termination?.label ?? item.mounting?.label ?? item.path;
+  const instance = (item: Item) => !item.termination && !item.mounting;
   return {
     fullCount: all.filter(instance).length,
     count: items.filter(instance).length,
@@ -172,24 +272,28 @@ function snapshot(idx, scope, domains = model.DOMAINS) {
     })),
   };
 }
-const title = part => [part.manufacturer, part.mpn, part.kind].filter(Boolean).join(" · ") || "Recorded part";
-// What is ordered, named the way a buyer reads it: the maker and the part
-// number, else what kind of part it is.
-const named = part => [part.manufacturer, part.mpn].filter(Boolean).join(" ") || part.kind || "Recorded part";
-// A part's record as fields, each value under its key: a quantity with its
-// unit, a list joined, a record's own values under its key and theirs.
-// What kind of part it is comes first, then its series and its size, then
-// the rest by name. The maker and the part number are its heading, and its
-// prose and datasheet describe it rather than specify it.
+/** A part by its maker, its number and its kind. */
+export const title = (part: Part) =>
+  [part.manufacturer, part.mpn, part.kind].filter(Boolean).join(" · ") || "Recorded part";
+/** What is ordered, named the way a buyer reads it: the maker and the
+ * part number, else what kind of part it is. */
+export const named = (part: Part) =>
+  [part.manufacturer, part.mpn].filter(Boolean).join(" ") || String(part.kind || "Recorded part");
+// What kind of part it is comes first, then its series and its size.
 const FIRST = ["kind", "series", "width", "height", "depth", "length"];
-function fields(part) {
-  const out = [];
-  const value = item => {
-    if (item && typeof item === "object" && "value" in item) return `${item.value} ${item.unit || ""}`.trim();
+/** A part's record as fields, each value under its key: a quantity with
+ * its unit, a list joined, a record's own values under its key and
+ * theirs. What kind of part it is comes first, then its series and its
+ * size, then the rest by name. The maker and the part number are its
+ * heading, and its prose and datasheet describe it rather than specify it. */
+export function fields(part: Part): [string, string][] {
+  const out: [string, string][] = [];
+  const value = (item: JsonValue | undefined): string | null => {
+    if (isQuantity(item)) return `${item.value} ${item.unit || ""}`.trim();
     if (Array.isArray(item) && item.every(one => one === null || typeof one !== "object")) return item.join(", ");
-    return item === null || typeof item === "object" ? null : String(item);
+    return item === null || item === undefined || typeof item === "object" ? null : String(item);
   };
-  const add = (key, item) => {
+  const add = (key: string, item: JsonValue | undefined) => {
     const text = value(item);
     if (text !== null) {
       if (text !== "") out.push([key, text]);
@@ -206,63 +310,85 @@ function fields(part) {
 // A catalogue part carries its prose and its datasheet link with it. Both
 // describe the part and neither specifies it, so a row and its export state
 // what is ordered; the whole record stays in the selection panel.
-const specification = ({doc, datasheet, ...ordered}) => model.stable(ordered);
-function report(current, previous, scope, domains = model.DOMAINS) {
+const specification = ({doc: _doc, datasheet: _datasheet, ...ordered}: Part) => PF.stable(ordered);
+/** The scope's bill in this build and the one before, row by row. */
+export function report(
+  current: PF.Index | null | undefined,
+  previous: PF.Index | null | undefined,
+  scope: string,
+  domains: Domains = PF.DOMAINS,
+): Report {
   const now = snapshot(current, scope, domains),
     before = snapshot(previous, scope, domains);
-  const rows = new Map(),
-    empty = () => summarize([]);
+  const rows = new Map<string, ReportRow>();
   for (const [name, data] of [
     ["previous", before],
     ["current", now],
-  ])
+  ] as const)
     for (const item of data.rows) {
-      if (!rows.has(item.id))
-        rows.set(item.id, {
+      let row = rows.get(item.id);
+      if (!row) {
+        row = {
           id: item.id,
           assembly: item.assembly,
           part: item.part,
           termination: item.termination,
           mounting: item.mounting,
-          current: empty(),
-          previous: empty(),
-        });
-      rows.get(item.id)[name] = item;
+          current: summarize([]),
+          previous: summarize([]),
+          delta: 0,
+          lengthDelta: null,
+          changed: false,
+        };
+        rows.set(item.id, row);
+      }
+      row[name] = item;
     }
   for (const row of rows.values()) {
     row.delta = row.current.quantity - row.previous.quantity;
-    const length = value => (value.quantity ? (value.total_length?.value ?? null) : 0);
+    const length = (value: Summary) => (value.quantity ? (value.total_length?.value ?? null) : 0);
     const a = length(row.current),
       b = length(row.previous);
     row.lengthDelta = a !== null && b !== null ? a - b : null;
-    row.changed = model.stable(row.current.items) !== model.stable(row.previous.items);
+    row.changed = PF.stable(row.current.items) !== PF.stable(row.previous.items);
   }
   return {scope, comparison: !!previous, current: now, previous: before, rows: [...rows.values()]};
 }
-function ordered(report, state = {}) {
-  const key = row =>
+/** The rows as the table lists them: by assembly, then by the column
+ * sorted on, an unrecorded value last. */
+export function ordered(data: Report, state: Order = {}): ReportRow[] {
+  const key = (row: ReportRow): string | number | null =>
     state.sort === "quantity"
       ? row.current.quantity
       : state.sort === "length"
         ? (row.current.total_length?.value ?? null)
         : title(row.part);
-  return [...report.rows].sort((a, b) => {
+  return [...data.rows].sort((a, b) => {
     const group = a.assembly.localeCompare(b.assembly);
     if (group) return group;
     const x = key(a),
       y = key(b);
     const order =
-      x === null ? (y === null ? 0 : 1) : y === null ? -1 : typeof x === "number" ? x - y : x.localeCompare(y);
+      x === null
+        ? y === null
+          ? 0
+          : 1
+        : y === null
+          ? -1
+          : typeof x === "number" && typeof y === "number"
+            ? x - y
+            : String(x).localeCompare(String(y));
     return (state.descending ? -order : order) || a.id.localeCompare(b.id);
   });
 }
 // Quote all cells and neutralize spreadsheet formula prefixes in authored text.
-const cell = value => {
+const cell = (value: string | number | null | undefined) => {
   let text = value == null ? "" : String(value);
   if (typeof value === "string" && /^[\s]*[=+\-@]/.test(text)) text = `'${text}`;
   return `"${text.replaceAll('"', '""')}"`;
 };
-function csv(data, rows) {
+/** The rows shown, as a spreadsheet reads them. */
+export function csv(data: Report, rows: ReportRow[]): string {
   const header = [
     "Assembly",
     "Part",
@@ -293,7 +419,7 @@ function csv(data, rows) {
         [...current.items, ...previous.items].flatMap(item => (item.domains.length ? item.domains : ["unclassified"])),
       ),
     ].sort();
-    const values = [
+    const values: (string | number | null | undefined)[] = [
       row.assembly,
       title(row.part),
       specification(row.part),
@@ -309,8 +435,7 @@ function csv(data, rows) {
         .join("; "),
       current.terminations.join("; "),
       current.items
-        .filter(item => item.mounting)
-        .map(item => `${item.mounting.label}: ${item.mounting.where}`)
+        .flatMap(item => (item.mounting ? [`${item.mounting.label}: ${item.mounting.where}`] : []))
         .join("; "),
     ];
     if (data.comparison)
@@ -325,141 +450,18 @@ function csv(data, rows) {
   });
   return `${[header, ...records].map(row => row.map(cell).join(",")).join("\r\n")}\r\n`;
 }
-const lengthText = value =>
+/** A summary's material length, in words where none is recorded. */
+export const lengthText = (value: Summary) =>
   value.total_length
     ? `${value.total_length.value} mm`
     : value.known_length
       ? `${value.known_length.value} mm known; ${value.missing_lengths} unrecorded`
       : "Not recorded";
-const deltaText = number => (number > 0 ? `+${number}` : String(number));
-// A termination read from where the reader stands: its ends, and the
-// port it is made at.
-const ends = (termination, scope) => {
+/** A difference with its sign. */
+export const deltaText = (number: number) => (number > 0 ? `+${number}` : String(number));
+/** A termination read from where the reader stands: its ends, and the
+ * port it is made at. */
+export const ends = (termination: NonNullable<Item["termination"]>, scope: string) => {
   const shown = termination.ends.map(end => relative(end, scope)).join(" + ");
   return termination.at ? `${shown} at ${relative(termination.at, scope)}` : shown;
 };
-// One table for the scope: a heading row per assembly, a row per part.
-// The sortable columns sort on a click and reverse on the next.
-const SORTS = [
-  ["part", "Part"],
-  ["quantity", "Quantity"],
-  ["length", "Material length"],
-];
-function render(ctx, ticket) {
-  const {$, el, button} = PFUI,
-    host = $("report"),
-    state = ctx.reportState();
-  const focused = host.contains(document.activeElement) ? document.activeElement.dataset.reportFocus : null;
-  const data = report(ctx.current, ctx.old, ctx.scope);
-  const rows = ordered(data, state);
-  host.replaceChildren();
-  host.setAttribute("aria-label", `Bill of materials of ${ctx.scope}`);
-  const controls = el("div", undefined, "report-controls");
-  const download = button(
-    "Export CSV",
-    () => {
-      const url = URL.createObjectURL(new Blob([csv(data, rows)], {type: "text/csv;charset=utf-8"}));
-      const link = el("a");
-      link.href = url;
-      link.download = `${ctx.scope.replaceAll("/", "-")}-bom.csv`;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    },
-    "report-action",
-  );
-  download.dataset.reportFocus = "export";
-  controls.append(download);
-  host.appendChild(controls);
-  const table = el("table", undefined, "bom-table"),
-    head = el("thead"),
-    header = el("tr");
-  for (const [key, name] of SORTS) {
-    const cell = el("th");
-    cell.scope = "col";
-    const sort = button(
-      name + (state.sort === key ? (state.descending ? " ↓" : " ↑") : ""),
-      () => ctx.updateReport(state.sort === key ? {descending: !state.descending} : {sort: key, descending: false}),
-      "column-sort",
-    );
-    sort.dataset.reportFocus = `sort-${key}`;
-    sort.dataset.sort = key;
-    cell.appendChild(sort);
-    header.appendChild(cell);
-  }
-  if (data.comparison)
-    for (const name of ["Previous", "Δ quantity", "Previous length", "Δ length"]) {
-      const cell = el("th", name);
-      cell.scope = "col";
-      header.appendChild(cell);
-    }
-  head.appendChild(header);
-  table.appendChild(head);
-  const groups = new Map();
-  for (const row of rows) {
-    if (!groups.has(row.assembly)) groups.set(row.assembly, []);
-    groups.get(row.assembly).push(row);
-  }
-  for (const [assembly, items] of groups) {
-    const body = el("tbody");
-    body.dataset.assembly = assembly;
-    const group = el("tr", undefined, "bom-group"),
-      heading = el("th", relative(assembly, ctx.scope));
-    heading.colSpan = data.comparison ? 7 : 3;
-    heading.scope = "rowgroup";
-    group.appendChild(heading);
-    body.appendChild(group);
-    for (const row of items) {
-      const tr = el("tr");
-      tr.dataset.bomRow = row.id;
-      const name = el("td");
-      const facts = el("dl", undefined, "bom-fields");
-      for (const [key, text] of fields(row.part)) {
-        const field = el("div", undefined, "bom-field");
-        field.dataset.field = key;
-        field.append(el("dt", key), el("dd", text));
-        facts.appendChild(field);
-      }
-      if (typeof row.part.datasheet === "string" && /^https?:\/\//.test(row.part.datasheet)) {
-        const field = el("div", undefined, "bom-field"),
-          anchor = el("a", "Datasheet", "datasheet-link");
-        anchor.href = row.part.datasheet;
-        anchor.target = "_blank";
-        anchor.rel = "noopener noreferrer";
-        field.appendChild(anchor);
-        facts.appendChild(field);
-      }
-      name.append(el("div", named(row.part), "bom-title"), facts);
-      const sources = row.current.quantity ? row.current.items : row.previous.items;
-      const where = el("div", undefined, "bom-sources");
-      if (row.termination) where.textContent = sources.map(item => ends(item.termination, ctx.scope)).join(", ");
-      else if (row.mounting) where.textContent = sources.map(item => item.mounting.label).join(", ");
-      else
-        sources.forEach((item, n) => {
-          if (n) where.append(", ");
-          const kind = ctx.merged.connections.has(item.path) ? "connections" : "instances";
-          const label =
-            kind === "connections" ? model.connectionName(ctx.merged, item.path) : relative(item.path, ctx.scope);
-          const one = button(label, () => ctx.select(kind, item.path), "link");
-          one.dataset.bomInstance = item.path;
-          where.appendChild(one);
-        });
-      name.appendChild(where);
-      tr.append(name, el("td", String(row.current.quantity)), el("td", lengthText(row.current)));
-      if (data.comparison)
-        tr.append(
-          el("td", String(row.previous.quantity)),
-          el("td", deltaText(row.delta)),
-          el("td", lengthText(row.previous)),
-          el("td", row.lengthDelta === null ? "Not recorded" : `${deltaText(row.lengthDelta)} mm`),
-        );
-      body.appendChild(tr);
-    }
-    table.appendChild(body);
-  }
-  host.appendChild(table);
-  host.scrollTo(state.left, state.top);
-  if (focused) host.querySelector(`[data-report-focus="${CSS.escape(focused)}"]`)?.focus({preventScroll: true});
-  ctx.finish(ticket, {provider: "bom", availability: "ready", rows: String(rows.length)});
-}
-
-export {inventory, snapshot, report, ordered, csv, render, title, fields};

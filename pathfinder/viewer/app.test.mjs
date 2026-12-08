@@ -2486,9 +2486,9 @@ test('a comment on a part and on lines of a sheet starts a T3 Code thread, or a 
     // What is typed, and where, outlasts the view drawn again when a comment
     // changes elsewhere.
     await page.keyboard.type('Half a thought');
-    const before=await writing.elementHandle();
+    const before=await page.locator('#canvas').getAttribute('data-render');
     await page.evaluate(()=>fetch('comments/1',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:'Is K1 rated for the load?'})}));
-    await page.waitForFunction(old=>!old.isConnected,before,{timeout:10000});
+    await page.waitForFunction(old=>document.getElementById('canvas').dataset.render!==old,before,{timeout:10000});
     assert.equal(await page.locator('.source-write').inputValue(),'Half a thought');
     await focused();
     await page.keyboard.type(' more');

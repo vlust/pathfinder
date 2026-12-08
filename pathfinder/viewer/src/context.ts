@@ -10,7 +10,7 @@ import * as Actions from "./actions.ts";
 import * as PFLayout from "./layout.ts";
 import * as PF from "./model.ts";
 import * as PFScene from "./scene.ts";
-import * as PFSource from "./source.ts";
+import * as PFSource from "./source.tsx";
 import {
   build,
   followed,

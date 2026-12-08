@@ -6,19 +6,18 @@
  * bar, the sidebar), and keeps the build fresh. Everything shown is drawn
  * from the state (state.ts), which only actions (actions.ts) change.
  */
-import {effect, untracked} from "@preact/signals";
-import {Fragment, h, render} from "preact";
+import {effect} from "@preact/signals";
 import * as Actions from "./actions.ts";
 import * as Browser from "./browser.tsx";
 import * as Canvas from "./canvas.ts";
-import * as PFComments from "./comments.ts";
+import * as PFComments from "./comments.tsx";
 import {ctx, offered} from "./context.ts";
 import type {Built} from "./design.gen.ts";
-import * as PFInspector from "./inspector.ts";
 import * as PF from "./model.ts";
 import * as PFPrint from "./print.ts";
 import * as Shell from "./shell.ts";
-import * as PFSource from "./source.ts";
+import * as PFSource from "./source.tsx";
+import * as Sidebar from "./sidebar.tsx";
 import * as S from "./state.ts";
 import * as PFUI from "./ui.ts";
 
@@ -69,33 +68,9 @@ ctx.pick = (kind, id) => {
 };
 
 // --- The page's parts ------------------------------------------------------------------
-PFInspector.start();
+Sidebar.start();
 Browser.start();
 Shell.start();
-// The sidebar shows the selection; the rows on the followed node are
-// marked without drawing it again.
-// The controls on what the sidebar names, at its name line's end: drawn
-// into a slot of their own, let go of when the sidebar is drawn again.
-let actionSlot: HTMLElement | null = null;
-ctx.redetail = () => {
-  if (actionSlot) render(null, actionSlot);
-  actionSlot = null;
-  PFInspector.render(ctx);
-  const head = document.querySelector('#identity [data-line="name"] .identity-actions');
-  if (!head) return;
-  actionSlot = document.createElement("span");
-  actionSlot.style.display = "contents";
-  head.append(actionSlot);
-  render(h(Fragment, null, h(PFSource.SourceAction, null), h(PFComments.CommentAction, null)), actionSlot);
-};
-effect(() => {
-  void [S.selected.value, S.scope.value, S.view.value, S.opened.value, S.indexes.value, S.build.value.sources];
-  untracked(ctx.redetail);
-});
-effect(() => {
-  void S.followed.value;
-  untracked(() => PFInspector.refreshHighlight(ctx));
-});
 PFComments.start(ctx);
 PFSource.start(ctx);
 Canvas.install();

@@ -4,7 +4,7 @@
  */
 import * as Actions from "./actions.ts";
 import * as Canvas from "./canvas.ts";
-import * as PFComments from "./comments.ts";
+import * as PFComments from "./comments.tsx";
 import {ctx, offered} from "./context.ts";
 import * as PF from "./model.ts";
 import * as S from "./state.ts";

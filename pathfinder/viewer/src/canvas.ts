@@ -11,18 +11,18 @@
 import {effect, untracked} from "@preact/signals";
 import * as Actions from "./actions.ts";
 import {ctx} from "./context.ts";
-import * as PFBom from "./bom.ts";
+import * as BomReport from "./bom-report.tsx";
 import * as PFLayout from "./layout.ts";
 import * as PF from "./model.ts";
 import * as PFScene from "./scene.ts";
 import * as PFSchematic from "./schematic.ts";
-import * as PFSource from "./source.ts";
+import * as PFSource from "./source.tsx";
 import * as S from "./state.ts";
 import * as PFUI from "./ui.ts";
-import * as PFValidation from "./validation.ts";
+import * as ValidationReport from "./validation-report.tsx";
 
 const {$} = PFUI;
-const reportProviders = {bom: PFBom, source: PFSource, validation: PFValidation};
+const reportProviders = {bom: BomReport, source: PFSource, validation: ValidationReport};
 const isReport = (name = S.view.value) => S.REPORTS.has(name);
 
 const MIN_ZOOM = 0.1,
