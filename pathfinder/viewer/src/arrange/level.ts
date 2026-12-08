@@ -11,7 +11,10 @@
  *    from where its wire goes still gets a proper loop.
  * 3. Order across the flow: layer sweeps that put each box where the pins
  *    it meets want it (barycentres of pin positions, not of boxes), kept
- *    only where they cross fewer wires.
+ *    only where they cross fewer wires. A net crosses a rank as one line,
+ *    as a bus; the order with the net parted, or with a loop's two ends
+ *    pulled together, is drawn too and kept where its routes cross fewer
+ *    wires for few more bends.
  * 4. Places across the flow: network simplex again (Gansner's placement),
  *    every connected pair pulled level with its pin, which makes most wires
  *    exactly straight, and long wires straighter than short ones.
@@ -92,6 +95,10 @@ interface Element {
   order: number;
   /** A place in the rank's order nothing may change. */
   fixed?: number;
+  /** The net a wire's own point in a rank carries. */
+  net?: string | null;
+  /** Merged into its neighbour of the same net, and no longer drawn. */
+  gone?: boolean;
 }
 interface Attach {
   element: number;
@@ -193,11 +200,12 @@ export function layLevel(level: Level): LaidLevel {
     }
     const from = channelOf(start),
       to = channelOf(end);
-    // A wire's own point in each rank it crosses. Wires of one net share
-    // it: one net crosses a rank as one line, as a bus is drawn, and its
-    // wires join it and leave it where they must.
+    // A wire's own point in each rank it crosses. The ranks are ordered
+    // with the points of one net in a rank as one, so that a net crosses a
+    // rank as one line, as a bus is drawn; and with each wire's point free,
+    // so that a net's wires part where they go different ways.
     const dummy = (layer: number) => {
-      const key = wire.net !== null ? `${wire.net}|${layer}` : `#${w}|${layer}`;
+      const key = `#${w}|${layer}`;
       let at = dummies.get(key);
       if (at === undefined) {
         at = elements.length;
@@ -209,6 +217,7 @@ export function layLevel(level: Level): LaidLevel {
           top: 0,
           bottom: 0,
           order: elements.length,
+          net: wire.net,
         });
       }
       return at;
@@ -254,17 +263,22 @@ export function layLevel(level: Level): LaidLevel {
   const at = (attach: Attach) => estimate[attach.element] + attach.offset;
   // What each element is pulled to by its neighbours in the layer before
   // (from the left) or after.
+  // Whether the two ends of a loop, a wire that leaves and comes back into
+  // one side of a rank, pull on each other as well.
+  let loops = false;
   const partners = (channel: number, own: Dir) => {
     const pulls = new Map<number, number[]>();
-    for (const visit of byChannel.get(channel) || [])
+    for (const visit of byChannel.get(channel) || []) {
+      const loop = loops && visit.attaches.every(a => a.dir === own);
       for (const mine of visit.attaches) {
         if (mine.dir !== own) continue;
         for (const other of visit.attaches)
-          if (other.dir !== own) {
+          if (loop ? other !== mine && other.element !== mine.element : other.dir !== own) {
             if (!pulls.has(mine.element)) pulls.set(mine.element, []);
             pulls.get(mine.element)!.push(at(other) - mine.offset);
           }
       }
+    }
     return pulls;
   };
   const stackOf = new Map<number, number[]>();
@@ -430,283 +444,423 @@ export function layLevel(level: Level): LaidLevel {
       gather(layer);
     }
   };
-  let best: number[][] = [],
-    fewest = Infinity;
-  // The order a sheet drawn before keeps, and how many wires it crosses.
-  let kept: {order: number[][]; crossings: number} | null = null;
-  const seeds = nodes.some(node => node.previous) ? [true, false] : [false];
-  for (const seed of seeds) {
-    if (!seed) fewest = Infinity;
-    start(seed);
-    let current = crossings();
-    if (current < fewest) {
-      fewest = current;
-      best = snapshot();
-    }
-    let idle = 0;
-    for (let round = 0; round < 24 && idle < 4 && fewest > 0; round++) {
-      sweep(round % 2 !== 1);
+  // Each wire's own point in a rank, and the point its net shares there.
+  const own = visits.map(visit => visit.attaches.map(attach => attach.element));
+  const shared = new Map<number, number>();
+  {
+    const first = new Map<string, number>();
+    elements.forEach((element, e) => {
+      if (element.node !== undefined || element.border || element.net == null) return;
+      const key = `${element.net}|${element.layer}`;
+      if (!first.has(key)) first.set(key, e);
+      shared.set(e, first.get(key)!);
+    });
+  }
+  const mode = (bus: boolean) => {
+    visits.forEach((visit, v) =>
+      visit.attaches.forEach((attach, i) => {
+        attach.element = bus ? (shared.get(own[v][i]) ?? own[v][i]) : own[v][i];
+      }),
+    );
+    for (const layer of layers) layer.length = 0;
+    elements.forEach((element, e) => {
+      if (!bus || (shared.get(e) ?? e) === e) layers[element.layer].push(e);
+    });
+    for (const layer of layers) pack(layer);
+  };
+  const order = () => {
+    let best: number[][] = [],
+      fewest = Infinity;
+    // The order a sheet drawn before keeps, and how many wires it crosses.
+    let kept: {order: number[][]; crossings: number} | null = null;
+    const seeds = nodes.some(node => node.previous) ? [true, false] : [false];
+    for (const seed of seeds) {
+      if (!seed) fewest = Infinity;
+      start(seed);
+      let current = crossings();
+      if (current < fewest) {
+        fewest = current;
+        best = snapshot();
+      }
+      let idle = 0;
+      for (let round = 0; round < 24 && idle < 4 && fewest > 0; round++) {
+        sweep(round % 2 !== 1);
+        current = crossings();
+        if (current < fewest) {
+          fewest = current;
+          best = snapshot();
+          idle = 0;
+        } else idle++;
+      }
+      restore(best);
+      transpose();
       current = crossings();
       if (current < fewest) {
         fewest = current;
         best = snapshot();
-        idle = 0;
-      } else idle++;
-    }
-    restore(best);
-    transpose();
-    current = crossings();
-    if (current < fewest) {
-      fewest = current;
-      best = snapshot();
-    }
-    if (seed) kept = {order: best, crossings: fewest};
-  }
-  // A sheet that was drawn before keeps its order unless a fresh one
-  // crosses clearly fewer wires: a drawing that jumps on every small edit
-  // costs the reader more than a crossing or two.
-  if (kept && fewest > kept.crossings - Math.max(2, kept.crossings / 10)) best = kept.order;
-  restore(best);
-  // --- 4. Places across the flow ------------------------------------------
-  const lp = new Programme();
-  for (let e = 0; e < elements.length; e++) lp.variable();
-  for (const layer of layers)
-    for (let i = 1; i < layer.length; i++) {
-      const a = layer[i - 1],
-        b = layer[i];
-      lp.atLeast(a, b, elements[a].height + elements[a].bottom + gapBetween(a, b) + elements[b].top);
-    }
-  const real = (e: number) => elements[e].node !== undefined;
-  for (const visit of visits) {
-    const left = visit.attaches.filter(a => a.dir === "L"),
-      right = visit.attaches.filter(a => a.dir === "R");
-    for (const l of left)
-      for (const r of right) {
-        const weight = real(l.element) && real(r.element) ? 1 : real(l.element) || real(r.element) ? 2 : 8;
-        lp.near(l.element, r.element, l.offset - r.offset, weight);
       }
-    // A loop back into one channel only asks to be short.
-    if (!left.length || !right.length) {
-      const [a, b] = visit.attaches;
-      lp.near(a.element, b.element, a.offset - b.offset, 0.25);
+      if (seed) kept = {order: best, crossings: fewest};
     }
-  }
-  for (const row of level.rows)
-    for (let i = 1; i < row.length; i++) {
-      const a = nodeElement[row[i - 1]],
-        b = nodeElement[row[i]];
-      lp.near(a, b, (elements[a].height - elements[b].height) / 2, 4);
-    }
-  const ys = lp.solve();
-  let least = Infinity;
-  for (let e = 0; e < elements.length; e++) least = Math.min(least, ys[e] - elements[e].top);
-  const y = elements.map((_, e) => Math.round(ys[e] - least));
-  const yOf = (a: Attach) => y[a.element] + a.offset;
-  // --- 5. Routes --------------------------------------------------------
-  interface Trunk {
-    visits: Visit[];
-    lo: number;
-    hi: number;
-    left: number[];
-    right: number[];
-    track: number;
-    x: number;
-  }
-  const trunksOf = new Map<number, Trunk[]>();
-  const trunkOfVisit = new Map<Visit, Trunk>();
-  const close = (a: number, b: number) => Math.abs(a - b) < 0.5;
-  for (const [channel, list] of byChannel) {
-    // Visits of one net whose runs meet are one trunk.
-    const root = list.map((_, i) => i);
-    const find = (i: number): number => (root[i] === i ? i : (root[i] = find(root[i])));
-    const range = (v: Visit) => {
-      const ys = v.attaches.map(yOf);
-      return [Math.min(...ys), Math.max(...ys)];
-    };
-    const ranges = list.map(range);
-    for (let i = 0; i < list.length; i++)
-      for (let j = i + 1; j < list.length; j++) {
-        const net = wires[list[i].wire].net;
-        if (net === null || net !== wires[list[j].wire].net) continue;
-        if (ranges[i][0] <= ranges[j][1] + 0.5 && ranges[j][0] <= ranges[i][1] + 0.5) root[find(i)] = find(j);
-      }
-    const groups = new Map<number, Trunk>();
-    list.forEach((visit, i) => {
-      const r = find(i);
-      if (!groups.has(r))
-        groups.set(r, {visits: [], lo: Infinity, hi: -Infinity, left: [], right: [], track: -1, x: 0});
-      const trunk = groups.get(r)!;
-      trunk.visits.push(visit);
-      trunk.lo = Math.min(trunk.lo, ranges[i][0]);
-      trunk.hi = Math.max(trunk.hi, ranges[i][1]);
-      for (const a of visit.attaches) {
-        const list = a.dir === "L" ? trunk.left : trunk.right;
-        if (!list.some(one => close(one, yOf(a)))) list.push(yOf(a));
-      }
-      trunkOfVisit.set(visit, trunk);
-    });
-    trunksOf.set(channel, [...groups.values()]);
-  }
-  // Tracks: an order of the trunks that crosses least, then the lowest
-  // track each can take beside those it runs alongside.
-  const tracksIn = new Map<number, number>();
-  for (const [channel, trunks] of trunksOf) {
-    const tall = trunks.filter(t => t.hi - t.lo > 0.5);
-    const inside = (y: number, t: Trunk) => y > t.lo + 0.5 && y < t.hi - 0.5;
-    const cost = (a: Trunk, b: Trunk) =>
-      a.right.filter(y => inside(y, b)).length + b.left.filter(y => inside(y, a)).length;
-    const overlap = (a: Trunk, b: Trunk) => a.lo <= b.hi + spacing.wire / 2 && b.lo <= a.hi + spacing.wire / 2;
-    const edges: {from: number; to: number; weight: number}[] = [];
-    for (let i = 0; i < tall.length; i++)
-      for (let j = i + 1; j < tall.length; j++) {
-        const a = tall[i],
-          b = tall[j];
-        if (!overlap(a, b)) continue;
-        // A wire entering one trunk level with a wire leaving the other
-        // would run on top of it: that order is not a choice.
-        const must = (p: Trunk, q: Trunk) => p.left.some(y => q.right.some(z => close(y, z)));
-        if (must(a, b)) edges.push({from: i, to: j, weight: 1e6});
-        if (must(b, a)) edges.push({from: j, to: i, weight: 1e6});
-        const ab = cost(a, b),
-          ba = cost(b, a);
-        if (ab < ba) edges.push({from: i, to: j, weight: ba - ab});
-        else if (ba < ab) edges.push({from: j, to: i, weight: ab - ba});
-      }
-    // Ties go by height: a trunk higher up stands to the left, as wires
-    // that leave a column in order and turn down do not cross.
-    const sequence = greedyOrder(tall.length, edges);
-    let tracks = 0;
-    sequence.forEach((t, i) => {
-      let track = 0;
-      for (const u of sequence.slice(0, i)) if (overlap(tall[t], tall[u])) track = Math.max(track, tall[u].track + 1);
-      tall[t].track = track;
-      tracks = Math.max(tracks, track + 1);
-    });
-    tracksIn.set(channel, tracks);
-  }
-  // Names on wires: each beside the pin its wire leaves, in the zone of the
-  // channel between that pin's rank and the first track.
-  const zone = new Map<string, number>();
-  const labelled: {wire: number; attach: Attach; channel: number}[] = [];
-  wires.forEach((wire, w) => {
-    if (!wire.label) return;
-    for (const visit of wireVisits[w])
-      for (const a of visit.attaches)
-        if (a.pin === wire.label.at) {
-          labelled.push({wire: w, attach: a, channel: visit.channel});
-          const key = `${visit.channel}${a.dir}`;
-          zone.set(key, Math.max(zone.get(key) || 0, wire.label.width + 12));
-        }
-  });
-  // Ranks and channels along the flow.
-  const layerWidth = layers.map(layer => Math.max(0, ...layer.map(e => elements[e].width)));
-  const channelLeft = new Map<number, number>(),
-    channelWidth = new Map<number, number>();
-  const layerX: number[] = [];
-  let x = 0;
-  for (let c = -1; c < count; c++) {
-    const tracks = tracksIn.get(c) || 0;
-    const zones = (zone.get(`${c}L`) || 0) + (zone.get(`${c}R`) || 0);
-    const inner = c >= 0 && c < count - 1;
-    const pad = spacing.boxWire;
-    let width = zones + (tracks ? 2 * pad + (tracks - 1) * spacing.wire : 0);
-    if (inner) width = Math.max(width, spacing.rank);
-    if (c === 0 && hasWest) width = Math.max(width, level.border?.west || 0);
-    if (c === count - 2 && hasEast) width = Math.max(width, level.border?.east || 0);
-    if (!inner && (tracks || zones)) width = Math.max(width, pad);
-    width = Math.ceil(width);
-    channelLeft.set(c, x);
-    channelWidth.set(c, width);
-    x += width;
-    if (c + 1 < count) {
-      layerX[c + 1] = x;
-      x += Math.ceil(layerWidth[c + 1]);
-    }
-  }
-  const width = x;
-  // Each trunk's x: its track, after the names on the left of the channel.
-  for (const [channel, trunks] of trunksOf) {
-    const tracks = tracksIn.get(channel) || 0;
-    const room = channelWidth.get(channel)! - (zone.get(`${channel}L`) || 0) - (zone.get(`${channel}R`) || 0);
-    const first = channelLeft.get(channel)! + (zone.get(`${channel}L`) || 0) + (room - (tracks - 1) * spacing.wire) / 2;
-    for (const trunk of trunks) trunk.x = trunk.track < 0 ? NaN : Math.round(first + trunk.track * spacing.wire);
-  }
-  const nodeAt: Point[] = nodes.map((node, i) => {
-    const e = nodeElement[i],
-      layer = elements[e].layer;
-    return {
-      x: Math.round(layerX[layer] + (layerWidth[layer] - elements[e].width) / 2 + node.margin.left),
-      y: y[e],
-    };
-  });
-  // Where a pin's wire ends, and where it meets the side of its box.
-  const ends = (p: number): Point[] => {
-    const pin = pins[p];
-    if (pin.node === "west") return [{x: 0, y: y[borderElement.get(p)!]}];
-    if (pin.node === "east") return [{x: width, y: y[borderElement.get(p)!]}];
-    const node = nodeAt[pin.node],
-      own = nodes[pin.node];
-    const real = {x: node.x + pin.x, y: node.y + pin.realY};
-    const side = {x: node.x + (pin.side === "E" ? own.width : 0), y: node.y + pin.y};
-    return close(real.y, side.y) ? [real, side] : [real, {x: real.x, y: side.y}, side];
+    // A sheet that was drawn before keeps its order unless a fresh one
+    // crosses clearly fewer wires: a drawing that jumps on every small edit
+    // costs the reader more than a crossing or two.
+    if (kept && fewest > kept.crossings - Math.max(2, kept.crossings / 10)) return kept;
+    return {order: best, crossings: fewest};
   };
-  const routes = new Map<string, Point[]>();
-  wires.forEach((wire, w) => {
-    const list = wireVisits[w];
-    const first = list[0].entry.pin!,
-      last = list[list.length - 1].exit.pin!;
-    const points: Point[] = [...ends(first)];
-    for (const visit of list) {
-      const trunk = trunkOfVisit.get(visit)!;
-      const from = yOf(visit.entry),
-        to = yOf(visit.exit);
-      if (!Number.isNaN(trunk.x)) points.push({x: trunk.x, y: from}, {x: trunk.x, y: to});
+  // Wires of one net side by side in a rank cross it as one line, and a
+  // point no wire stands on any more is gone.
+  const settle = () => {
+    const alias = new Map<number, number>();
+    for (const layer of layers) {
+      for (let i = 1; i < layer.length; i++) {
+        const a = elements[layer[i - 1]],
+          b = elements[layer[i]];
+        if (a.node !== undefined || b.node !== undefined || a.border || b.border) continue;
+        if (a.net == null || a.net !== b.net) continue;
+        alias.set(layer[i], alias.get(layer[i - 1]) ?? layer[i - 1]);
+      }
+      const kept = layer.filter(e => !alias.has(e));
+      layer.splice(0, layer.length, ...kept);
     }
-    points.push(...ends(last).reverse());
-    const route = simplify(points);
-    routes.set(wire.id, reversed[w] ? route.reverse() : route);
-  });
-  const labels = new Map<string, Rect>();
-  for (const {wire, attach, channel} of labelled) {
-    const {width: w, height: h} = wires[wire].label!;
-    const left = channelLeft.get(channel)!,
-      right = left + channelWidth.get(channel)!;
-    labels.set(wires[wire].id, {
-      x: Math.round(attach.dir === "L" ? left + 6 : right - 6 - w),
-      y: yOf(attach) - h - 1,
-      width: w,
-      height: h,
+    for (const visit of visits)
+      for (const attach of visit.attaches) attach.element = alias.get(attach.element) ?? attach.element;
+    const placed = new Set(layers.flat());
+    elements.forEach((element, e) => {
+      element.gone = !placed.has(e);
     });
+  };
+  // The bus is drawn first. Where it crosses wires, other orders are drawn
+  // too: the net parted into its wires, and a loop's two ends pulled
+  // together. One is kept only if, as routed, it crosses fewer wires: the
+  // count between ranks only estimates what the routes cross. Pulling a
+  // loop together inside a frame reshuffles the pins at its border, which
+  // this level cannot weigh against the wires outside, so a frame with
+  // border pins keeps its loops apart.
+  const bends = (laid: LaidLevel) =>
+    [...laid.wires.values()].reduce((n, points) => n + Math.max(0, points.length - 2), 0);
+  mode(true);
+  const first = order();
+  restore(first.order);
+  settle();
+  const base = draw();
+  if (!first.crossings) return base;
+  const baseCrossings = drawnCrossings(base.wires),
+    baseBends = bends(base);
+  const drawn = [{laid: base, crossings: baseCrossings, bends: baseBends}];
+  const parts = shared.size > new Set(shared.values()).size;
+  const looped =
+    !hasWest &&
+    !hasEast &&
+    visits.some(
+      visit =>
+        visit.attaches.every(a => a.dir === visit.attaches[0].dir) &&
+        visit.attaches.every(a => elements[a.element].node !== undefined),
+    );
+  for (const [bus, pull] of [
+    [false, false],
+    [true, true],
+    [false, true],
+  ]) {
+    if ((!bus && !parts) || (pull && !looped)) continue;
+    loops = pull;
+    mode(bus);
+    const other = order();
+    loops = false;
+    if (other.crossings >= first.crossings) continue;
+    restore(other.order);
+    settle();
+    const laid = draw();
+    const crossings = drawnCrossings(laid.wires),
+      turns = bends(laid);
+    // Two more bends cost more than the crossing they save.
+    if (crossings >= baseCrossings || turns - baseBends >= 2 * (baseCrossings - crossings)) continue;
+    drawn.push({laid, crossings, bends: turns});
   }
-  // Junctions: where a trunk branches, three ways or four.
-  const junctions: (Point & {wire: string})[] = [];
-  for (const trunks of trunksOf.values())
-    for (const trunk of trunks) {
-      if (Number.isNaN(trunk.x)) continue;
-      const levels: number[] = [];
-      for (const y of [...trunk.left, ...trunk.right]) if (!levels.some(one => close(one, y))) levels.push(y);
-      for (const level of levels) {
-        const ways =
-          (trunk.left.some(y => close(y, level)) ? 1 : 0) +
-          (trunk.right.some(y => close(y, level)) ? 1 : 0) +
-          (level > trunk.lo + 0.5 ? 1 : 0) +
-          (level < trunk.hi - 0.5 ? 1 : 0);
-        if (ways < 3) continue;
-        // The dot belongs to the wire that runs on through it.
-        const through =
-          trunk.visits.find(v => {
-            const a = yOf(v.entry),
-              b = yOf(v.exit);
-            return Math.min(a, b) < level - 0.5 && Math.max(a, b) > level + 0.5;
-          }) || trunk.visits.find(v => close(yOf(v.entry), level) || close(yOf(v.exit), level))!;
-        junctions.push({x: trunk.x, y: level, wire: wires[through.wire].id});
+  const fewest = (a: (typeof drawn)[0], b: (typeof drawn)[0]) => a.crossings - b.crossings || a.bends - b.bends;
+  const best = drawn.toSorted(fewest)[0];
+  if (!nodes.some(node => node.previous)) return best.laid;
+  // A sheet drawn before keeps the order closest to the one it had, as the
+  // sweeps do, unless another crosses clearly fewer wires: a net that parts
+  // on one edit and joins on the next moves every box around it.
+  const turned = (laid: LaidLevel) => {
+    let count = 0;
+    for (let i = 0; i < nodes.length; i++)
+      for (let j = i + 1; j < nodes.length; j++) {
+        const p = nodes[i].previous,
+          q = nodes[j].previous;
+        if (!p || !q || elements[nodeElement[i]].layer !== elements[nodeElement[j]].layer) continue;
+        if (Math.sign(p.across - q.across) !== Math.sign(laid.nodes[i].y - laid.nodes[j].y)) count++;
+      }
+    return count;
+  };
+  const closest = drawn
+    .map(one => ({...one, turned: turned(one.laid)}))
+    .toSorted((a, b) => a.turned - b.turned || fewest(a, b))[0];
+  return best.crossings < closest.crossings - Math.max(2, closest.crossings / 10) ? best.laid : closest.laid;
+  function draw(): LaidLevel {
+    // --- 4. Places across the flow ------------------------------------------
+    const lp = new Programme();
+    for (let e = 0; e < elements.length; e++) lp.variable();
+    for (const layer of layers)
+      for (let i = 1; i < layer.length; i++) {
+        const a = layer[i - 1],
+          b = layer[i];
+        lp.atLeast(a, b, elements[a].height + elements[a].bottom + gapBetween(a, b) + elements[b].top);
+      }
+    const real = (e: number) => elements[e].node !== undefined;
+    for (const visit of visits) {
+      const left = visit.attaches.filter(a => a.dir === "L"),
+        right = visit.attaches.filter(a => a.dir === "R");
+      for (const l of left)
+        for (const r of right) {
+          const weight = real(l.element) && real(r.element) ? 1 : real(l.element) || real(r.element) ? 2 : 8;
+          lp.near(l.element, r.element, l.offset - r.offset, weight);
+        }
+      // A loop back into one channel only asks to be short.
+      if (!left.length || !right.length) {
+        const [a, b] = visit.attaches;
+        lp.near(a.element, b.element, a.offset - b.offset, 0.25);
       }
     }
-  let height = 0;
-  for (let e = 0; e < elements.length; e++) height = Math.max(height, y[e] + elements[e].height + elements[e].bottom);
-  const borders = new Map<number, number>();
-  for (const [p, e] of borderElement) borders.set(p, y[e]);
-  return {width, height, nodes: nodeAt, borders, wires: routes, labels, junctions, ranks: nodeRank};
+    for (const row of level.rows)
+      for (let i = 1; i < row.length; i++) {
+        const a = nodeElement[row[i - 1]],
+          b = nodeElement[row[i]];
+        lp.near(a, b, (elements[a].height - elements[b].height) / 2, 4);
+      }
+    const ys = lp.solve();
+    let least = Infinity;
+    for (let e = 0; e < elements.length; e++) if (!elements[e].gone) least = Math.min(least, ys[e] - elements[e].top);
+    const y = elements.map((_, e) => Math.round(ys[e] - least));
+    const yOf = (a: Attach) => y[a.element] + a.offset;
+    // --- 5. Routes --------------------------------------------------------
+    interface Trunk {
+      visits: Visit[];
+      lo: number;
+      hi: number;
+      left: number[];
+      right: number[];
+      track: number;
+      x: number;
+    }
+    const trunksOf = new Map<number, Trunk[]>();
+    const trunkOfVisit = new Map<Visit, Trunk>();
+    const close = (a: number, b: number) => Math.abs(a - b) < 0.5;
+    for (const [channel, list] of byChannel) {
+      // Visits of one net whose runs meet are one trunk.
+      const root = list.map((_, i) => i);
+      const find = (i: number): number => (root[i] === i ? i : (root[i] = find(root[i])));
+      const range = (v: Visit) => {
+        const ys = v.attaches.map(yOf);
+        return [Math.min(...ys), Math.max(...ys)];
+      };
+      const ranges = list.map(range);
+      for (let i = 0; i < list.length; i++)
+        for (let j = i + 1; j < list.length; j++) {
+          const net = wires[list[i].wire].net;
+          if (net === null || net !== wires[list[j].wire].net) continue;
+          if (ranges[i][0] <= ranges[j][1] + 0.5 && ranges[j][0] <= ranges[i][1] + 0.5) root[find(i)] = find(j);
+        }
+      const groups = new Map<number, Trunk>();
+      list.forEach((visit, i) => {
+        const r = find(i);
+        if (!groups.has(r))
+          groups.set(r, {visits: [], lo: Infinity, hi: -Infinity, left: [], right: [], track: -1, x: 0});
+        const trunk = groups.get(r)!;
+        trunk.visits.push(visit);
+        trunk.lo = Math.min(trunk.lo, ranges[i][0]);
+        trunk.hi = Math.max(trunk.hi, ranges[i][1]);
+        for (const a of visit.attaches) {
+          const list = a.dir === "L" ? trunk.left : trunk.right;
+          if (!list.some(one => close(one, yOf(a)))) list.push(yOf(a));
+        }
+        trunkOfVisit.set(visit, trunk);
+      });
+      trunksOf.set(channel, [...groups.values()]);
+    }
+    // Tracks: an order of the trunks that crosses least, then the lowest
+    // track each can take beside those it runs alongside.
+    const tracksIn = new Map<number, number>();
+    for (const [channel, trunks] of trunksOf) {
+      const tall = trunks.filter(t => t.hi - t.lo > 0.5);
+      const inside = (y: number, t: Trunk) => y > t.lo + 0.5 && y < t.hi - 0.5;
+      const cost = (a: Trunk, b: Trunk) =>
+        a.right.filter(y => inside(y, b)).length + b.left.filter(y => inside(y, a)).length;
+      const overlap = (a: Trunk, b: Trunk) => a.lo <= b.hi + spacing.wire / 2 && b.lo <= a.hi + spacing.wire / 2;
+      const edges: {from: number; to: number; weight: number}[] = [];
+      for (let i = 0; i < tall.length; i++)
+        for (let j = i + 1; j < tall.length; j++) {
+          const a = tall[i],
+            b = tall[j];
+          if (!overlap(a, b)) continue;
+          // A wire entering one trunk level with a wire leaving the other
+          // would run on top of it: that order is not a choice.
+          const must = (p: Trunk, q: Trunk) => p.left.some(y => q.right.some(z => close(y, z)));
+          if (must(a, b)) edges.push({from: i, to: j, weight: 1e6});
+          if (must(b, a)) edges.push({from: j, to: i, weight: 1e6});
+          const ab = cost(a, b),
+            ba = cost(b, a);
+          if (ab < ba) edges.push({from: i, to: j, weight: ba - ab});
+          else if (ba < ab) edges.push({from: j, to: i, weight: ab - ba});
+        }
+      // Ties go by height: a trunk higher up stands to the left, as wires
+      // that leave a column in order and turn down do not cross.
+      const sequence = greedyOrder(tall.length, edges);
+      let tracks = 0;
+      sequence.forEach((t, i) => {
+        let track = 0;
+        for (const u of sequence.slice(0, i)) if (overlap(tall[t], tall[u])) track = Math.max(track, tall[u].track + 1);
+        tall[t].track = track;
+        tracks = Math.max(tracks, track + 1);
+      });
+      tracksIn.set(channel, tracks);
+    }
+    // Names on wires: each beside the pin its wire leaves, in the zone of the
+    // channel between that pin's rank and the first track.
+    const zone = new Map<string, number>();
+    const labelled: {wire: number; attach: Attach; channel: number}[] = [];
+    wires.forEach((wire, w) => {
+      if (!wire.label) return;
+      for (const visit of wireVisits[w])
+        for (const a of visit.attaches)
+          if (a.pin === wire.label.at) {
+            labelled.push({wire: w, attach: a, channel: visit.channel});
+            const key = `${visit.channel}${a.dir}`;
+            zone.set(key, Math.max(zone.get(key) || 0, wire.label.width + 12));
+          }
+    });
+    // Ranks and channels along the flow.
+    const layerWidth = layers.map(layer => Math.max(0, ...layer.map(e => elements[e].width)));
+    const channelLeft = new Map<number, number>(),
+      channelWidth = new Map<number, number>();
+    const layerX: number[] = [];
+    let x = 0;
+    for (let c = -1; c < count; c++) {
+      const tracks = tracksIn.get(c) || 0;
+      const zones = (zone.get(`${c}L`) || 0) + (zone.get(`${c}R`) || 0);
+      const inner = c >= 0 && c < count - 1;
+      const pad = spacing.boxWire;
+      let width = zones + (tracks ? 2 * pad + (tracks - 1) * spacing.wire : 0);
+      if (inner) width = Math.max(width, spacing.rank);
+      if (c === 0 && hasWest) width = Math.max(width, level.border?.west || 0);
+      if (c === count - 2 && hasEast) width = Math.max(width, level.border?.east || 0);
+      if (!inner && (tracks || zones)) width = Math.max(width, pad);
+      width = Math.ceil(width);
+      channelLeft.set(c, x);
+      channelWidth.set(c, width);
+      x += width;
+      if (c + 1 < count) {
+        layerX[c + 1] = x;
+        x += Math.ceil(layerWidth[c + 1]);
+      }
+    }
+    const width = x;
+    // Each trunk's x: its track, after the names on the left of the channel.
+    for (const [channel, trunks] of trunksOf) {
+      const tracks = tracksIn.get(channel) || 0;
+      const room = channelWidth.get(channel)! - (zone.get(`${channel}L`) || 0) - (zone.get(`${channel}R`) || 0);
+      const first =
+        channelLeft.get(channel)! + (zone.get(`${channel}L`) || 0) + (room - (tracks - 1) * spacing.wire) / 2;
+      for (const trunk of trunks) trunk.x = trunk.track < 0 ? NaN : Math.round(first + trunk.track * spacing.wire);
+    }
+    const nodeAt: Point[] = nodes.map((node, i) => {
+      const e = nodeElement[i],
+        layer = elements[e].layer;
+      return {
+        x: Math.round(layerX[layer] + (layerWidth[layer] - elements[e].width) / 2 + node.margin.left),
+        y: y[e],
+      };
+    });
+    // Where a pin's wire ends, and where it meets the side of its box.
+    const ends = (p: number): Point[] => {
+      const pin = pins[p];
+      if (pin.node === "west") return [{x: 0, y: y[borderElement.get(p)!]}];
+      if (pin.node === "east") return [{x: width, y: y[borderElement.get(p)!]}];
+      const node = nodeAt[pin.node],
+        own = nodes[pin.node];
+      const real = {x: node.x + pin.x, y: node.y + pin.realY};
+      const side = {x: node.x + (pin.side === "E" ? own.width : 0), y: node.y + pin.y};
+      return close(real.y, side.y) ? [real, side] : [real, {x: real.x, y: side.y}, side];
+    };
+    const routes = new Map<string, Point[]>();
+    wires.forEach((wire, w) => {
+      const list = wireVisits[w];
+      const first = list[0].entry.pin!,
+        last = list[list.length - 1].exit.pin!;
+      const points: Point[] = [...ends(first)];
+      for (const visit of list) {
+        const trunk = trunkOfVisit.get(visit)!;
+        const from = yOf(visit.entry),
+          to = yOf(visit.exit);
+        if (!Number.isNaN(trunk.x)) points.push({x: trunk.x, y: from}, {x: trunk.x, y: to});
+      }
+      points.push(...ends(last).reverse());
+      const route = simplify(points);
+      routes.set(wire.id, reversed[w] ? route.reverse() : route);
+    });
+    const labels = new Map<string, Rect>();
+    for (const {wire, attach, channel} of labelled) {
+      const {width: w, height: h} = wires[wire].label!;
+      const left = channelLeft.get(channel)!,
+        right = left + channelWidth.get(channel)!;
+      labels.set(wires[wire].id, {
+        x: Math.round(attach.dir === "L" ? left + 6 : right - 6 - w),
+        y: yOf(attach) - h - 1,
+        width: w,
+        height: h,
+      });
+    }
+    // Junctions: where a trunk branches, three ways or four.
+    const junctions: (Point & {wire: string})[] = [];
+    for (const trunks of trunksOf.values())
+      for (const trunk of trunks) {
+        if (Number.isNaN(trunk.x)) continue;
+        const levels: number[] = [];
+        for (const y of [...trunk.left, ...trunk.right]) if (!levels.some(one => close(one, y))) levels.push(y);
+        for (const level of levels) {
+          const ways =
+            (trunk.left.some(y => close(y, level)) ? 1 : 0) +
+            (trunk.right.some(y => close(y, level)) ? 1 : 0) +
+            (level > trunk.lo + 0.5 ? 1 : 0) +
+            (level < trunk.hi - 0.5 ? 1 : 0);
+          if (ways < 3) continue;
+          // The dot belongs to the wire that runs on through it.
+          const through =
+            trunk.visits.find(v => {
+              const a = yOf(v.entry),
+                b = yOf(v.exit);
+              return Math.min(a, b) < level - 0.5 && Math.max(a, b) > level + 0.5;
+            }) || trunk.visits.find(v => close(yOf(v.entry), level) || close(yOf(v.exit), level))!;
+          junctions.push({x: trunk.x, y: level, wire: wires[through.wire].id});
+        }
+      }
+    let height = 0;
+    for (let e = 0; e < elements.length; e++)
+      if (!elements[e].gone) height = Math.max(height, y[e] + elements[e].height + elements[e].bottom);
+    const borders = new Map<number, number>();
+    for (const [p, e] of borderElement) borders.set(p, y[e]);
+    return {width, height, nodes: nodeAt, borders, wires: routes, labels, junctions, ranks: nodeRank};
+  }
+  // Where the routes of two different nets cross, each point once.
+  function drawnCrossings(routes: Map<string, Point[]>): number {
+    const netOf = new Map(wires.map((wire, w) => [wire.id, wire.net ?? `#${w}`]));
+    const across: {x: number; lo: number; hi: number; net: string}[] = [],
+      along: {y: number; lo: number; hi: number; net: string}[] = [];
+    for (const [id, points] of routes)
+      for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1],
+          b = points[i];
+        const net = netOf.get(id)!;
+        if (Math.abs(a.x - b.x) < 0.5) across.push({x: a.x, lo: Math.min(a.y, b.y), hi: Math.max(a.y, b.y), net});
+        else if (Math.abs(a.y - b.y) < 0.5) along.push({y: a.y, lo: Math.min(a.x, b.x), hi: Math.max(a.x, b.x), net});
+      }
+    const seen = new Set<string>();
+    for (const v of across)
+      for (const h of along)
+        if (v.net !== h.net && v.x > h.lo + 0.5 && v.x < h.hi - 0.5 && h.y > v.lo + 0.5 && h.y < v.hi - 0.5)
+          seen.add(`${Math.round(v.x)},${Math.round(h.y)}`);
+    return seen.size;
+  }
 }
 
 /** A polyline with its repeated points and straight-through corners gone. */

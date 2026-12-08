@@ -176,6 +176,38 @@ test('a net shares its runs, and where it parts the junction is known', () => {
   assert.equal(xs.size, 1, 'one trunk');
 });
 
+test('a net parts across a rank where running as one line would cross wires', () => {
+  // S feeds T1 at the top and T3 below, past the boxes in the middle rank
+  // that feed T1 to T3. As one line through the middle rank, the net would
+  // branch beside T and cross the wires into it; parted, each wire passes
+  // the middle rank where its end is.
+  const east = id => ({id, side: 'EAST'}), west = id => ({id, side: 'WEST'});
+  const drawing = arrange({
+    boxes: [
+      part('S', [east('S.n')]),
+      part('M1', [east('M1.o')]), part('M2', [east('M2.o')]), part('M3', [east('M3.o')]),
+      part('T1', [west('T1.n'), west('T1.x')]), part('T2', [west('T2.x')]), part('T3', [west('T3.x'), west('T3.n')]),
+    ],
+    wires: [
+      wire('a', 'S.n', 'T1.n', 'n'), wire('b', 'S.n', 'T3.n', 'n'),
+      wire('1', 'M1.o', 'T1.x'), wire('2', 'M2.o', 'T2.x'), wire('3', 'M3.o', 'T3.x'),
+    ],
+    hints: {chains: [['S', 'M1'], ['S', 'M2'], ['S', 'M3']]},
+  });
+  const middle = drawing.boxes.get('M1').x;
+  assert.ok(drawing.junctions.length === 1 && drawing.junctions[0].x < middle, 'the net branches before the middle rank');
+  const runs = id => {
+    const points = drawing.wires.get(id).points;
+    return points.slice(1).map((p, i) => [points[i], p]);
+  };
+  const cross = ([a, b], [c, d]) =>
+    a.y === b.y && c.x === d.x &&
+    Math.min(a.x, b.x) < c.x && c.x < Math.max(a.x, b.x) && Math.min(c.y, d.y) < a.y && a.y < Math.max(c.y, d.y);
+  for (const n of ['a', 'b'])
+    for (const other of ['1', '2', '3'])
+      for (const p of runs(n)) for (const q of runs(other)) assert.ok(!cross(p, q) && !cross(q, p), `${n} crosses ${other}`);
+});
+
 test('pins drawn on one point leave on one row', () => {
   // A chip's two ground pins on one point of its bottom edge are one place
   // to the wiring: they leave on one row, not on a row each.
