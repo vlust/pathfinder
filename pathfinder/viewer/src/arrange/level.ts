@@ -306,14 +306,32 @@ export function layLevel(level: Level): LaidLevel {
   // Crossings between two ranks, by counting inversions (Barth, Mutzel and
   // Jünger): the wires sorted by where they leave, each crossing every wire
   // before it that arrives lower.
+  // A loop, both of whose ends are on one side of the channel, crosses each
+  // wire that meets that side between its ends, and each loop on that side
+  // whose ends interleave with its own.
   const crossingsIn = (channel: number) => {
     const pairs: [number, number][] = [];
+    const loops: {L: [number, number][]; R: [number, number][]} = {L: [], R: []};
     for (const visit of byChannel.get(channel) || []) {
       const left = visit.attaches.find(a => a.dir === "L"),
         right = visit.attaches.find(a => a.dir === "R");
       if (left && right) pairs.push([at(left), at(right)]);
+      else {
+        const ys = visit.attaches.map(at);
+        loops[visit.attaches[0].dir].push([Math.min(...ys), Math.max(...ys)]);
+      }
     }
-    if (pairs.length < 2) return 0;
+    let looped = 0;
+    for (const dir of ["L", "R"] as const)
+      loops[dir].forEach(([lo, hi], i) => {
+        for (const pair of pairs) {
+          const y = dir === "L" ? pair[0] : pair[1];
+          if (y > lo + 0.5 && y < hi - 0.5) looped++;
+        }
+        for (const [lo2, hi2] of loops[dir].slice(i + 1))
+          if ((lo < lo2 && lo2 < hi && hi < hi2) || (lo2 < lo && lo < hi2 && hi2 < hi)) looped++;
+      });
+    if (pairs.length < 2) return looped;
     pairs.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
     const values = [...new Set(pairs.map(p => p[1]))].sort((x, y) => x - y);
     const rankOf = new Map(values.map((v, i) => [v, i + 1]));
@@ -328,7 +346,7 @@ export function layLevel(level: Level): LaidLevel {
       for (let i = r; i < tree.length; i += i & -i) tree[i]++;
       seen++;
     }
-    return total;
+    return total + looped;
   };
   const crossings = () => {
     let total = 0;

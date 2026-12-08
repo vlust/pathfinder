@@ -704,10 +704,12 @@ async function arrange(
     // Every box as the arranger reads it: its pins, which of them have a
     // side already, and the shape it takes once all of them do.
     const graphBoxes: Arrange.Box[] = [];
-    const tagsOn = (box: string, side: PF.Side) =>
-      [...attached.values()].filter(item => item.pin.box === box && item.side === side);
-    const tagRoom = (box: string, side: PF.Side) =>
-      Math.max(0, ...tagsOn(box, side).map(item => item.length + item.parent.name.length * 6.5 + 18));
+    // A tag stands on the side its pin was turned to, where the arranger
+    // has turned it.
+    const tagsOn = (box: string, side: PF.Side, sides?: ReadonlyMap<string, PF.Side>) =>
+      [...attached.values()].filter(item => item.pin.box === box && (sides?.get(item.pin.id) ?? item.side) === side);
+    const tagRoom = (box: string, side: PF.Side, sides?: ReadonlyMap<string, PF.Side>) =>
+      Math.max(0, ...tagsOn(box, side, sides).map(item => item.length + item.parent.name.length * 6.5 + 18));
     const ioOf = new Map<string, string>();
     // A side is fixed only where the part itself fixes it: its symbol, its
     // cable's ends, the nets inside it. Every other pin turns to face what
@@ -811,10 +813,22 @@ async function arrange(
         });
       const readAcross = face.size > 0 && box.sockets.some(onFace) && !box.sockets.every(onFace);
       const shown = box.sockets.filter(socket => !attachedSockets.has(socket.id));
+      // A cable reads from end a to end b, and what can turn turns to meet
+      // it. Only a cable between parts that cannot turn, a symbol's pins, a
+      // box's terminals, turns itself where they stand the other way round:
+      // its two ends turn as one, so it never doubles back on itself.
+      const turns = !!box.cable;
+      const ends: [string, string][] = turns ? [["end:a", "end:b"]] : [];
       graphBoxes.push({
         id: box.id,
         frame: box.frame,
         pins: shown.map(socket => {
+          if (turns)
+            return {
+              id: socket.id,
+              group: `end:${socket.end === "b" ? "b" : "a"}`,
+              prefer: socket.end === "b" ? ("EAST" as const) : ("WEST" as const),
+            };
           if (readAcross) return {id: socket.id, group: onFace(socket) ? "face" : "wires"};
           if (groupOf.has(socket.id))
             return {
@@ -824,9 +838,17 @@ async function arrange(
             };
           return {id: socket.id, side: box.junction ? undefined : ownSides.get(socket.id)};
         }),
-        ...(readAcross ? {apart: [["face", "wires"]] as [string, string][]} : {}),
+        ...(readAcross ? {apart: [["face", "wires"]] as [string, string][]} : turns ? {apart: ends} : {}),
         shape: sides => cardShape(box, shown, sides),
       });
+    }
+    // A cable that meets anything that turns keeps its reading.
+    const fixedPin = new Map(graphBoxes.flatMap(one => one.pins.map(pin => [pin.id, !!pin.side] as const)));
+    for (const one of graphBoxes) {
+      if (!one.apart?.some(([a]) => a === "end:a")) continue;
+      if (one.pins.every(pin => (mates.get(pin.id) || []).every(other => fixedPin.get(other)))) continue;
+      one.pins = one.pins.map(pin => ({id: pin.id, side: ownSides.get(pin.id)}));
+      one.apart = undefined;
     }
     // The rows of a card, once each of its pins has a side.
     function cardShape(box: DrawnBox, shown: PF.Socket[], sides: ReadonlyMap<string, PF.Side>): Arrange.Shape {
@@ -909,7 +931,7 @@ async function arrange(
         width,
         height,
         pins: new Map(placed.map(({socket, side, row}) => [socket.id, {side, at: box.headerHeight + row * 24 + 3}])),
-        margin: {left: tagRoom(box.id, "WEST"), right: tagRoom(box.id, "EAST")},
+        margin: {left: tagRoom(box.id, "WEST", sides), right: tagRoom(box.id, "EAST", sides)},
       };
     }
     const named = (group: string[]) => group.map(boxOf).filter((id): id is string => !!id);

@@ -37,7 +37,7 @@ export interface SideProblem {
 
 /** The way every pin's wire leaves its box, and each box's rank along the
  * flow as the sides were settled. */
-export function decideSides(problem: SideProblem): {flow: Flow[]; ranks: number[]} {
+export function decideSides(problem: SideProblem): {flow: Flow[]; ranks: number[]; against: number} {
   const {pins, wires} = problem;
   // Pins that turn together are one choice.
   const choiceOf = new Map<string, number>();
@@ -65,7 +65,7 @@ export function decideSides(problem: SideProblem): {flow: Flow[]; ranks: number[
     const fixed = pins[p].fixed;
     if (fixed === "W" || fixed === "E") return fixed;
     const c = choices[choiceOf.get(`pin:${p}`)!];
-    return c.side ?? c.prefer;
+    return c.side;
   };
   const wiresOf: number[][] = pins.map(() => []);
   wires.forEach((wire, w) => {
@@ -73,60 +73,88 @@ export function decideSides(problem: SideProblem): {flow: Flow[]; ranks: number[
     wiresOf[wire.b].push(w);
   });
   const weights = netWeights(wires);
-  let ranks: number[] = [];
-  for (let round = 0; round < 6; round++) {
-    const forward: {from: number; to: number; weight: number}[] = [],
-      near: {a: number; b: number; weight: number}[] = [];
+  // Settled from a start: each choice facing the way it prefers, or every
+  // free pin open, so that only the fixed pins rank the first round.
+  const settle = (seeded: boolean) => {
+    for (const choice of choices) choice.side = seeded ? choice.prefer : undefined;
+    let ranks: number[] = [];
+    for (let round = 0; round < 6; round++) {
+      const forward: {from: number; to: number; weight: number}[] = [],
+        near: {a: number; b: number; weight: number}[] = [];
+      wires.forEach((wire, w) => {
+        const weight = weights[w];
+        const sa = sideOf(wire.a),
+          sb = sideOf(wire.b);
+        const ba = pins[wire.a].box,
+          bb = pins[wire.b].box;
+        if (ba === bb) return;
+        if ((sa === "E" && sb !== "E") || (sa === undefined && sb === "W")) forward.push({from: ba, to: bb, weight});
+        else if ((sa === "W" && sb !== "W") || (sa === undefined && sb === "E"))
+          forward.push({from: bb, to: ba, weight});
+        else if (sa === undefined && sb === undefined) forward.push({from: ba, to: bb, weight});
+        else near.push({a: ba, b: bb, weight});
+      });
+      ranks = rank({count: problem.boxes, forward, near, chains: problem.chains, stacks: problem.stacks});
+      let changed = false;
+      // How strongly a choice's pins are pulled east (positive) or west.
+      const pull = (c: number) => {
+        let sum = 0;
+        for (const p of choices[c].pins)
+          for (const w of wiresOf[p]) {
+            const other = wires[w].a === p ? wires[w].b : wires[w].a;
+            sum += weights[w] * Math.sign(ranks[pins[other].box] - ranks[pins[p].box]);
+            // A pin also leans to face the pin it meets: where that one faces
+            // east this one wants to stand east of it, facing west. Where the
+            // ranks tie, which a wire between two pins on one side asks for,
+            // this is what turns them apart.
+            const there = sideOf(other);
+            if (there) sum += weights[w] * (there === "E" ? -0.75 : 0.75);
+          }
+        return sum;
+      };
+      choices.forEach((choice, c) => {
+        let score = pull(c);
+        if (choice.apart !== undefined) score -= pull(choice.apart);
+        const side: Flow = score > 0 ? "E" : score < 0 ? "W" : (choice.side ?? choice.prefer ?? "E");
+        if (side !== choice.side) {
+          choice.side = side;
+          changed = true;
+        }
+      });
+      // Groups that face apart are turned as a pair: the first decides.
+      choices.forEach(choice => {
+        if (choice.apart === undefined) return;
+        const other = choices[choice.apart];
+        const want: Flow = choice.side === "E" ? "W" : "E";
+        if (other.side !== want && choices.indexOf(choice) < choice.apart) {
+          other.side = want;
+          changed = true;
+        }
+      });
+      if (!changed && round) break;
+    }
+    // How long the wiring is, in ranks, a wire that runs back against the
+    // flow or along one side counting as two more.
+    let against = 0;
     wires.forEach((wire, w) => {
-      const weight = weights[w];
-      const sa = sideOf(wire.a),
-        sb = sideOf(wire.b);
       const ba = pins[wire.a].box,
         bb = pins[wire.b].box;
       if (ba === bb) return;
-      if ((sa === "E" && sb !== "E") || (sa === undefined && sb === "W")) forward.push({from: ba, to: bb, weight});
-      else if ((sa === "W" && sb !== "W") || (sa === undefined && sb === "E")) forward.push({from: bb, to: ba, weight});
-      else if (sa === undefined && sb === undefined) forward.push({from: ba, to: bb, weight});
-      else near.push({a: ba, b: bb, weight});
+      const sa = sideOf(wire.a),
+        sb = sideOf(wire.b);
+      const ahead =
+        (sa === "E" && sb === "W" && ranks[ba] < ranks[bb]) || (sa === "W" && sb === "E" && ranks[ba] > ranks[bb]);
+      against += weights[w] * (Math.abs(ranks[ba] - ranks[bb]) + (ahead ? 0 : 2));
     });
-    ranks = rank({count: problem.boxes, forward, near, chains: problem.chains, stacks: problem.stacks});
-    let changed = false;
-    // How strongly a choice's pins are pulled east (positive) or west.
-    const pull = (c: number) => {
-      let sum = 0;
-      for (const p of choices[c].pins)
-        for (const w of wiresOf[p]) {
-          const other = wires[w].a === p ? wires[w].b : wires[w].a;
-          sum += weights[w] * Math.sign(ranks[pins[other].box] - ranks[pins[p].box]);
-          // A pin also leans to face the pin it meets: where that one faces
-          // east this one wants to stand east of it, facing west. Where the
-          // ranks tie, which a wire between two pins on one side asks for,
-          // this is what turns them apart.
-          const there = sideOf(other);
-          if (there) sum += weights[w] * (there === "E" ? -0.75 : 0.75);
-        }
-      return sum;
-    };
-    choices.forEach((choice, c) => {
-      let score = pull(c);
-      if (choice.apart !== undefined) score -= pull(choice.apart);
-      const side: Flow = score > 0 ? "E" : score < 0 ? "W" : (choice.side ?? choice.prefer ?? "E");
-      if (side !== choice.side) {
-        choice.side = side;
-        changed = true;
-      }
-    });
-    // Groups that face apart are turned as a pair: the first decides.
-    choices.forEach(choice => {
-      if (choice.apart === undefined) return;
-      const other = choices[choice.apart];
-      const want: Flow = choice.side === "E" ? "W" : "E";
-      if (other.side !== want && choices.indexOf(choice) < choice.apart) {
-        other.side = want;
-        changed = true;
-      }
-    });
-    if (!changed && round) break;
-  }
-  return {flow: pins.map((_, p) => sideOf(p) ?? "E"), ranks};
+    return {flow: pins.map((_, p) => sideOf(p) ?? "E"), ranks, against};
+  };
+  // Where pins prefer a side (a cable read from end a, a harness entered
+  // where it starts) the arrangement starts from those sides; but a start
+  // can hold the sides in a corner, where a chain of free parts all turn
+  // back together, so the sides are settled from no start as well, and the
+  // one that runs less of the wiring back wins.
+  const seeded = settle(true);
+  if (!choices.some(choice => choice.prefer)) return seeded;
+  const open = settle(false);
+  return open.against < seeded.against - 1e-9 ? open : settle(true);
 }
