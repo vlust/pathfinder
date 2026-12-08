@@ -49,7 +49,15 @@ described layout always wins over a solver's choice.
   `cargo test --locked --manifest-path pathfinder/Cargo.toml --workspace -j 2`,
   and clippy with `-D warnings`.
 - Browser tests need `PF_BROWSER` set to a Chrome.
-- The viewer is compiled into `pf`: rebuild `pf-cli` after editing
-  `pathfinder/viewer/`.
+- The viewer is TypeScript in `pathfinder/viewer/src/` (Preact, signals,
+  UI SDK). Run `npm ci` in `pathfinder/viewer` once; `pf-build`'s build
+  script bundles it into `pf`, so rebuild `pf-cli` after editing it.
+  `npm run check` typechecks and lints, `npm run format` formats, and
+  `npm test` runs the browser suites.
+- `viewer/src/design.gen.ts` is generated from the Rust types: after
+  changing a serialized type, run
+  `PF_UPDATE_TYPES=1 cargo test -p pf-cli types -j 2`.
+- `pf mcp` gives an agent the viewer the person has open under `pf watch`
+  (see `.mcp.json`): show what you mean there, and read what they picked.
 - `PF_UPDATE_GOLDEN=1` regenerates the conformance goldens; only for an
   intended change, and say in the pull request what changed.
