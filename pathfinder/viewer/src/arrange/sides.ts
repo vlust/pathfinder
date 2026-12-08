@@ -73,6 +73,10 @@ export function decideSides(problem: SideProblem): {flow: Flow[]; ranks: number[
     wiresOf[wire.b].push(w);
   });
   const weights = netWeights(wires);
+  const stackOf = new Map<number, number>();
+  problem.stacks.forEach((stack, n) => {
+    for (const box of stack) stackOf.set(box, n);
+  });
   // Settled from a start: each choice facing the way it prefers, or every
   // free pin open, so that only the fixed pins rank the first round.
   const settle = (seeded: boolean) => {
@@ -106,9 +110,15 @@ export function decideSides(problem: SideProblem): {flow: Flow[]; ranks: number[
             // A pin also leans to face the pin it meets: where that one faces
             // east this one wants to stand east of it, facing west. Where the
             // ranks tie, which a wire between two pins on one side asks for,
-            // this is what turns them apart.
+            // this is what turns them apart. Two boxes of one stack are the
+            // exception: a wire between them runs along the channel beside
+            // the stack, so they face the same way.
             const there = sideOf(other);
-            if (there) sum += weights[w] * (there === "E" ? -0.75 : 0.75);
+            const along =
+              pins[other].box !== pins[p].box &&
+              stackOf.has(pins[p].box) &&
+              stackOf.get(pins[p].box) === stackOf.get(pins[other].box);
+            if (there) sum += weights[w] * (there === "E" ? -0.75 : 0.75) * (along ? -1 : 1);
           }
         return sum;
       };

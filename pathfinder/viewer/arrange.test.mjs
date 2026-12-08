@@ -223,6 +223,43 @@ test('a stack hint stands boxes in one rank, in its order', () => {
   assert.ok(top.y < bottom.y);
 });
 
+test('a stack stands together: nothing the wires pull between its boxes stands there', () => {
+  const drawing = arrange({
+    boxes: [
+      part('src', ['s.1', 's.2', 's.3'].map(id => ({id, side: 'EAST'}))),
+      part('top', [{id: 't.i', side: 'WEST'}]),
+      part('mid', [{id: 'm.i', side: 'WEST'}]),
+      part('bottom', [{id: 'b.i', side: 'WEST'}]),
+    ],
+    // The middle wire pulls mid between top and bottom.
+    wires: [wire('1', 's.1', 't.i'), wire('2', 's.2', 'm.i'), wire('3', 's.3', 'b.i')],
+    hints: {stacks: [['top', 'bottom']]},
+  });
+  const [top, mid, bottom] = ['top', 'mid', 'bottom'].map(id => drawing.boxes.get(id));
+  assert.equal(centre(top).x, centre(mid).x, 'all three stand in one rank');
+  assert.ok(top.y < bottom.y);
+  assert.ok(mid.y > bottom.y || mid.y < top.y, 'mid stands outside the stack');
+});
+
+test('a wire between two boxes of one stack leaves both on one side, to run along it', () => {
+  // A bar and the two terminals it joins, stacked: its wires run in the
+  // channel beside them, not around either.
+  const {flow} = decideSides({
+    boxes: 3,
+    pins: [
+      {id: 'bar.1', box: 0, group: 'bar'},
+      {id: 'bar.2', box: 0, group: 'bar'},
+      {id: 'x1.slot', box: 1, fixed: 'S'},
+      {id: 'x2.slot', box: 2, fixed: 'S'},
+    ],
+    apart: [],
+    wires: [{a: 0, b: 2, net: 'bar'}, {a: 1, b: 3, net: 'bar'}],
+    chains: [],
+    stacks: [[0, 1, 2]],
+  });
+  assert.equal(new Set(flow).size, 1, flow.join(' '));
+});
+
 test('a flow down puts each rank below the one before', () => {
   const drawing = arrange({
     direction: 'down',

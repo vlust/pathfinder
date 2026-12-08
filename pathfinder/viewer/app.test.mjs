@@ -2865,7 +2865,8 @@ test('a net\'s lines branch only at a dot, and meet it square',async()=>{
         if (op==='Q') { eased.push({x:n[0],y:n[1]}); points.push({x:n[0],y:n[1]},{x:n[2],y:n[3]}); }
         else points.push({x:n[0],y:n[1]});
       }
-      return {id:group.dataset.edgeId,nets:group.dataset.nets.split(' '),points,eased};
+      // A bridge is one conductor: its comb branches as one net.
+      return {id:group.dataset.edgeId,nets:group.dataset.bridge?[`bridge:${group.dataset.bridge}`]:group.dataset.nets.split(' '),points,eased};
     });
     const dots=[...document.querySelectorAll('#canvas circle.junction-dot')].filter(dot=>!dot.closest('g[data-instance]'))
       .map(dot=>`${dot.cx.baseVal.value},${dot.cy.baseVal.value}`);

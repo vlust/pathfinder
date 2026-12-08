@@ -135,6 +135,8 @@ export interface LaidEdge {
   container?: string;
   sections?: Section[];
   labels?: LaidLabel[];
+  /** The bridge a wire is one leg of, which its comb runs along. */
+  bridge?: string;
 }
 /** A laid-out sheet in its own coordinates: the boxes, the frames, and
  * every line. */
@@ -934,14 +936,76 @@ async function arrange(
         margin: {left: tagRoom(box.id, "WEST", sides), right: tagRoom(box.id, "EAST", sides)},
       };
     }
-    const named = (group: string[]) => group.map(boxOf).filter((id): id is string => !!id);
-    const flowHints = hints
-      ? {
-          chains: (hints.chains || []).map(named),
-          rows: ((horizontal ? hints.rows : hints.columns) || []).map(named),
-          stacks: ((horizontal ? hints.columns : hints.rows) || []).map(named),
+    // A bridge, a jumper bar or a comb pushed into a row of terminals, is
+    // one conductor that plugs into each terminal's bridge slot: the parts
+    // it joins stand side by side on the rail, in the order of its places,
+    // and it is drawn so. They stand in one column, nothing between them,
+    // and its wires are one net, which runs along them as a comb, named
+    // once for the part it is: each wire's own name is only its slot's.
+    const slot = (socket: PF.Socket) =>
+      socket.ports.some(port => {
+        const one = merged.ports.get(port);
+        return !!one && merged.mounted(one);
+      });
+    const edgesAt = new Map<string, PF.Edge[]>();
+    for (const edge of edges)
+      if (!attached.has(edge.id))
+        for (const end of [edge.a, edge.b]) {
+          const box = sockets.get(end)!.box;
+          if (!edgesAt.has(box)) edgesAt.set(box, []);
+          edgesAt.get(box)!.push(edge);
         }
-      : undefined;
+    const far = (edge: PF.Edge, box: string) => sockets.get(sockets.get(edge.a)!.box === box ? edge.b : edge.a)!;
+    const near = (edge: PF.Edge, box: string) => sockets.get(sockets.get(edge.a)!.box === box ? edge.a : edge.b)!;
+    const isBridge = (box: DrawnBox) =>
+      !box.boundary &&
+      (box.junction || box.joins.length > 0) &&
+      (edgesAt.get(box.id) || []).length > 1 &&
+      (edgesAt.get(box.id) || []).every(edge => far(edge, box.id).box !== box.id && slot(far(edge, box.id)));
+    const bridges = new Set(boxes.filter(isBridge).map(box => box.id));
+    const bridgeNet = new Map<string, string>();
+    const bridgeName = new Map<string, string>();
+    const strips: string[][] = [];
+    const walked = new Set<string>();
+    const byPlace = (box: string) =>
+      [...(edgesAt.get(box) || [])].sort((a, b) =>
+        (near(a, box).physicalName || near(a, box).name).localeCompare(
+          near(b, box).physicalName || near(b, box).name,
+          undefined,
+          {numeric: true},
+        ),
+      );
+    for (const first of bridges) {
+      if (walked.has(first)) continue;
+      const strip: string[] = [];
+      const walk = (bridge: string) => {
+        walked.add(bridge);
+        strip.push(bridge);
+        const ends = byPlace(bridge);
+        for (const edge of ends) bridgeNet.set(edge.id, `bridge|${first}`);
+        const part = boxes.find(box => box.id === bridge);
+        if (part?.junction && part.instance && ends.length) bridgeName.set(ends[0].id, localName(part.instance.path));
+        for (const edge of ends) {
+          const there = far(edge, bridge).box;
+          if (!bridges.has(there) && !strip.includes(there)) strip.push(there);
+        }
+        for (const edge of ends) {
+          const there = far(edge, bridge).box;
+          if (bridges.has(there) && !walked.has(there)) walk(there);
+        }
+      };
+      walk(first);
+      if (strip.length > 2) strips.push(strip);
+    }
+    // A bar's places all reach along the strip, so they face one way.
+    for (const one of graphBoxes)
+      if (bridges.has(one.id)) one.pins = one.pins.map(pin => ({id: pin.id, group: "bridge"}));
+    const named = (group: string[]) => group.map(boxOf).filter((id): id is string => !!id);
+    const flowHints = {
+      chains: (hints?.chains || []).map(named),
+      rows: ((horizontal ? hints?.rows : hints?.columns) || []).map(named),
+      stacks: [...((horizontal ? hints?.columns : hints?.rows) || []).map(named), ...strips],
+    };
     const frames: Arrange.Frame[] = (projection.frames || []).map(frame => {
       if (!frame.function)
         return {id: frame.id, frame: frame.frame, padding: {top: 52, left: 24, bottom: 24, right: 24}};
@@ -967,8 +1031,12 @@ async function arrange(
           id: edge.id,
           a: edge.a,
           b: edge.b,
-          net: edge.nets.length ? `${edge.domain}|${[...edge.nets].sort().join(",")}` : undefined,
-          ...(edge.quiet ? {} : {label: {width: Math.min(edge.label.length, 42) * 6, height: 14}}),
+          net:
+            bridgeNet.get(edge.id) ||
+            (edge.nets.length ? `${edge.domain}|${[...edge.nets].sort().join(",")}` : undefined),
+          ...((bridgeNet.has(edge.id) ? !bridgeName.has(edge.id) : edge.quiet)
+            ? {}
+            : {label: {width: Math.min((bridgeName.get(edge.id) || edge.label).length, 42) * 6, height: 14}}),
         })),
       hints: flowHints,
       previous: remembered.get(memoryKey),
@@ -1030,7 +1098,8 @@ async function arrange(
             bendPoints: wire.points.slice(1, -1).map(p => shiftBy(p, MARGIN)),
           },
         ],
-        labels: wire.label ? [{x: wire.label.x + MARGIN, y: wire.label.y + MARGIN}] : [],
+        labels: wire.label ? [{x: wire.label.x + MARGIN, y: wire.label.y + MARGIN, text: bridgeName.get(id)}] : [],
+        ...(bridgeNet.has(id) ? {bridge: bridgeNet.get(id)!.slice("bridge|".length)} : {}),
       })),
       frames: (projection.frames || [])
         .filter(frame => drawing.frames.has(frame.id))
@@ -1754,6 +1823,9 @@ async function render(ctx: SheetContext, ticket: number) {
     // runs over its neighbours instead of under them. Order is the only way
     // to say that on a sheet where every wire is the same kind of object.
     const raised: SVGGElement[] = [];
+    // Wires of one net that leave one pin share where their name is
+    // written: it is written there once.
+    const written = new Set<string>();
     for (const route of routes) {
       const edge = edgeMap.get(route.id)!,
         state = edgeState(edge);
@@ -1762,6 +1834,7 @@ async function render(ctx: SheetContext, ticket: number) {
         "data-edge-id": edge.id,
         "data-connections": edge.connections.join(" "),
         "data-nets": edge.nets.join(" "),
+        ...(route.bridge ? {"data-bridge": route.bridge} : {}),
         class: onFocus ? "on-trace" : "",
       });
       const ink = svg("g");
@@ -1776,7 +1849,10 @@ async function render(ctx: SheetContext, ticket: number) {
         group.appendChild(hit);
       }
       for (const label of route.labels || []) {
-        const text = svg("text", {x: label.x, y: label.y + 11, class: "edge-label"}, short(edge.label));
+        const place = `${label.text || short(edge.label)}@${Math.round(label.x)},${Math.round(label.y)}`;
+        if (written.has(place)) continue;
+        written.add(place);
+        const text = svg("text", {x: label.x, y: label.y + 11, class: "edge-label"}, label.text || short(edge.label));
         text.addEventListener("click", () => pickEdge(edge));
         group.appendChild(text);
       }
@@ -2164,6 +2240,10 @@ async function render(ctx: SheetContext, ticket: number) {
             ),
           );
       }
+      // The lines of a junction meet on its dot, where its ports are too:
+      // the dot, which selects the part, stays on top of them.
+      const dot = box.junction && group.querySelector(":scope > circle.junction-dot");
+      if (dot) group.appendChild(dot);
       if (opener) group.appendChild(opener);
       canvas.appendChild(group);
     }

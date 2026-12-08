@@ -273,6 +273,19 @@ export function layLevel(level: Level): LaidLevel {
     const members = stack.map(v => nodeElement[v]);
     for (const e of members) stackOf.set(e, members);
   }
+  // A stack stands together where its first member stands, in the order
+  // the sheet wrote it in.
+  const gather = (layer: number[]) => {
+    const seen = new Set<number[]>();
+    for (let i = 0; i < layer.length; i++) {
+      const stack = stackOf.get(layer[i]);
+      if (!stack || seen.has(stack)) continue;
+      seen.add(stack);
+      const rest = layer.filter(e => !stack.includes(e));
+      layer.splice(0, layer.length, ...rest.slice(0, i), ...stack, ...rest.slice(i));
+    }
+    pack(layer);
+  };
   const sortLayer = (k: number, pulls: Map<number, number[]>) => {
     const layer = layers[k];
     const key = new Map<number, number>();
@@ -289,19 +302,19 @@ export function layLevel(level: Level): LaidLevel {
             : estimate[e] + centre,
       );
     }
-    layer.sort((a, b) => key.get(a)! - key.get(b)! || elements[a].order - elements[b].order);
-    // A stack keeps the order the sheet wrote it in.
-    const seen = new Set<number[]>();
-    for (const e of layer) {
-      const stack = stackOf.get(e);
-      if (!stack || seen.has(stack)) continue;
-      seen.add(stack);
-      const places = layer.map((one, i) => (stack.includes(one) ? i : -1)).filter(i => i >= 0);
-      places.forEach((place, i) => {
-        layer[place] = stack[i];
-      });
+    // A stack stands together, at where its members pull on the whole.
+    for (const stack of new Set(layer.map(e => stackOf.get(e)).filter(one => !!one))) {
+      const mean = stack!.reduce((s, e) => s + key.get(e)!, 0) / stack!.length;
+      for (const e of stack!) key.set(e, mean);
     }
-    pack(layer);
+    layer.sort(
+      (a, b) =>
+        key.get(a)! - key.get(b)! ||
+        (stackOf.get(a) ? elements[stackOf.get(a)![0]].order : elements[a].order) -
+          (stackOf.get(b) ? elements[stackOf.get(b)![0]].order : elements[b].order) ||
+        elements[a].order - elements[b].order,
+    );
+    gather(layer);
   };
   // Crossings between two ranks, by counting inversions (Barth, Mutzel and
   // Jünger): the wires sorted by where they leave, each crossing every wire
@@ -364,7 +377,7 @@ export function layLevel(level: Level): LaidLevel {
         for (let i = 0; i + 1 < layer.length; i++) {
           const a = layer[i],
             b = layer[i + 1];
-          if (stackOf.get(a) && stackOf.get(a) === stackOf.get(b)) continue;
+          if (stackOf.get(a) || stackOf.get(b)) continue;
           if (elements[a].fixed !== undefined || elements[b].fixed !== undefined) continue;
           const before = crossingsIn(k - 1) + crossingsIn(k);
           layer[i] = b;
@@ -405,7 +418,7 @@ export function layLevel(level: Level): LaidLevel {
           (elements[a].fixed ?? prev(a) ?? Infinity) - (elements[b].fixed ?? prev(b) ?? Infinity) ||
           elements[a].order - elements[b].order,
       );
-      pack(layer);
+      gather(layer);
       if (!k) continue;
       sortLayer(k, partners(k - 1, "R"));
       if (!seeded) continue;
@@ -415,7 +428,7 @@ export function layLevel(level: Level): LaidLevel {
       places.forEach((place, i) => {
         layer[place] = known[i];
       });
-      pack(layer);
+      gather(layer);
     }
   };
   let best: number[][] = [],
