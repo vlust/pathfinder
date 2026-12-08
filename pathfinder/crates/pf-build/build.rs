@@ -16,6 +16,7 @@ fn main() {
         "package-lock.json",
         "theme.css",
         "viewer.css",
+        "workspace.css",
         "../std/domains.json",
     ] {
         println!("cargo::rerun-if-changed={}", viewer.join(input).display());

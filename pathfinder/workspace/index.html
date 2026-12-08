@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pathfinder</title>
+  <link rel="icon" type="image/svg+xml" href="__PF_ICON__">
+  <style>
+    __PF_FONTS_CSS__
+    __PF_WORKSPACE_CSS__
+  </style>
+  <script>
+    try {
+      if (localStorage.getItem("pf-theme") === "light") document.documentElement.dataset.theme = "light";
+    } catch (_) { /* Storage is optional. */ }
+  </script>
+</head>
+<body>
+  <div id="workspace"></div>
+  <script>__PF_WORKSPACE_JS__</script>
+</body>
+</html>

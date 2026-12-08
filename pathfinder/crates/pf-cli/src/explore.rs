@@ -57,10 +57,8 @@ pub fn serve(
         root.hash(&mut hash);
         hash.finish()
     }));
-    fs::create_dir_all(&output)?;
-    fs::write(output.join("index.html"), pf_build::render_explorer())?;
     let mut version = 0u64;
-    let name = publish(&root, &output, version)?.unwrap_or_else(|| "the library".to_owned());
+    let name = prepare(&root, &output)?.unwrap_or_else(|| "the library".to_owned());
     // The editor finds a file as a sheet in the library's directory would.
     let editor = Editor::find(editor, &root.join("_"), &output);
     let local = serve::Local {
@@ -87,9 +85,16 @@ pub fn serve(
     }
 }
 
+/// Write the explorer's page and what it first reads into `output`.
+pub(crate) fn prepare(root: &Path, output: &Path) -> Result<Option<String>, Box<dyn Error>> {
+    fs::create_dir_all(output)?;
+    fs::write(output.join("index.html"), pf_build::render_explorer())?;
+    publish(root, output, 0)
+}
+
 /// What the library is made of now: its sheets and the files they read,
 /// and every file it keeps under `datasheets/`.
-fn scan(root: &Path, output: &Path) -> BTreeMap<PathBuf, u64> {
+pub(crate) fn scan(root: &Path, output: &Path) -> BTreeMap<PathBuf, u64> {
     let mut files = BTreeMap::new();
     let _ = watch::snapshot(root, output, &mut files);
     for manifest in ["pathfinder.json", pf_eval::sources::LOCAL_MANIFEST] {
@@ -129,7 +134,11 @@ fn datasheets(root: &Path) -> BTreeMap<String, Vec<String>> {
 
 /// Write what the page reads for the library as it is now; the status last,
 /// so a page that sees the new version finds the files it names written.
-fn publish(root: &Path, output: &Path, version: u64) -> Result<Option<String>, Box<dyn Error>> {
+pub(crate) fn publish(
+    root: &Path,
+    output: &Path,
+    version: u64,
+) -> Result<Option<String>, Box<dyn Error>> {
     let mut name = None;
     let status = match pf_eval::catalogue::library(root) {
         Ok(library) => {

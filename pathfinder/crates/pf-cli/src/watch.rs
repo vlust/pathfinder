@@ -28,7 +28,8 @@ pub(crate) fn snapshot(
         if kind.is_dir() {
             let name = entry.file_name();
             let name = name.to_string_lossy();
-            if name != ".git" && name != "target" {
+            // A package's dependencies hold no sheet, and are many files.
+            if name != ".git" && name != "target" && name != "node_modules" {
                 snapshot(&path, output, files)?;
             }
         } else if path.extension().is_some_and(|ext| ext == "star")

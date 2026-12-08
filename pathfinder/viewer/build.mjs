@@ -1,6 +1,7 @@
-// Bundle the viewer and the library explorer, each into one script, and
-// their shared look into one stylesheet: what `pf-build` inlines into the
-// self-contained pages it writes. `node build.mjs [outdir]`, `dist` by
+// Bundle the viewer, the library explorer and the workspace, each into one
+// script, the look the viewer and the explorer share into one stylesheet,
+// and the workspace's own on the same tokens into another: what `pf-build`
+// inlines into the self-contained pages it writes. `node build.mjs [outdir]`, `dist` by
 // default; `cargo build` runs it from pf-build's build script.
 //
 // `node build.mjs --watch` (`npm run dev`) rebundles into `dist` on every
@@ -26,7 +27,11 @@ const shared = {
 const builds = await Promise.all([
   context({
     ...shared,
-    entryPoints: {viewer: `${here}/src/app.ts`, explorer: `${here}/src/explorer.ts`},
+    entryPoints: {
+      viewer: `${here}/src/app.ts`,
+      explorer: `${here}/src/explorer.ts`,
+      workspace: `${here}/src/workspace/app.tsx`,
+    },
     outdir: out,
     format: "iife",
     platform: "browser",
@@ -37,6 +42,11 @@ const builds = await Promise.all([
     ...shared,
     stdin: {contents: '@import "./theme.css";\n@import "./viewer.css";\n', resolveDir: here, loader: "css"},
     outfile: `${out}/viewer.css`,
+  }),
+  context({
+    ...shared,
+    stdin: {contents: '@import "./theme.css";\n@import "./workspace.css";\n', resolveDir: here, loader: "css"},
+    outfile: `${out}/workspace.css`,
   }),
 ]);
 if (watch) {

@@ -13,6 +13,8 @@ const TEMPLATE: &str = include_str!("../../../viewer/index.html");
 const VIEWER_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/viewer/viewer.css"));
 const VIEWER_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/viewer/viewer.js"));
 const EXPLORER_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/viewer/explorer.js"));
+const WORKSPACE_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/viewer/workspace.js"));
+const WORKSPACE_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/viewer/workspace.css"));
 // The viewer's two typefaces, vendored beside it under the SIL Open Font
 // License 1.1 (viewer/fonts/LICENSE-*.txt), so the page needs no network.
 const RED_HAT_MONO: &[u8] = include_bytes!("../../../viewer/fonts/red-hat-mono.woff2");
@@ -21,6 +23,7 @@ const HANKEN_GROTESK: &[u8] = include_bytes!("../../../viewer/fonts/hanken-grote
 // copy, since it is published without this crate.
 const ICON: &str = include_str!("../../../viewer/icon.svg");
 const EXPLORER: &str = include_str!("../../../explorer/index.html");
+const WORKSPACE: &str = include_str!("../../../workspace/index.html");
 
 /// The variable that names a viewer directory (`pathfinder/viewer`) to
 /// assemble pages from instead of the viewer this binary was built with.
@@ -273,6 +276,32 @@ pub fn render_explorer() -> String {
     ];
     viewer
         .explorer
+        .split_inclusive('\n')
+        .map(|line| {
+            for (token, value) in replacements {
+                if line.contains(token) {
+                    return line.replacen(token, value, 1);
+                }
+            }
+            line.to_owned()
+        })
+        .collect()
+}
+
+/// The workspace's page: the rail of environments and the frames each
+/// design's viewer and each library's explorer are shown in, read live
+/// from what `pf develop` serves beside it. Like the explorer's, it carries no
+/// data of its own.
+pub fn render_workspace() -> String {
+    let fonts = fonts_css();
+    let icon = icon_url();
+    let replacements = [
+        ("__PF_ICON__", icon.as_str()),
+        ("__PF_FONTS_CSS__", fonts.as_str()),
+        ("__PF_WORKSPACE_CSS__", WORKSPACE_CSS),
+        ("__PF_WORKSPACE_JS__", WORKSPACE_JS),
+    ];
+    WORKSPACE
         .split_inclusive('\n')
         .map(|line| {
             for (token, value) in replacements {
