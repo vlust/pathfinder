@@ -1273,4 +1273,7 @@ hr { border:0; border-top:1px solid var(--line); margin:1.3rem 0; }
   /* The page scrolls instead: past its end is paper, not the seams' colour. */
   body { background:var(--paper); }
   main { min-height:600px; } #components { min-height:450px; }
+  /* The sidebar is as tall as what it holds, so the tabs keep a page's
+     height rather than flexing to none under the identity. */
+  #tabs { flex:none !important; min-height:360px !important; }
 }
