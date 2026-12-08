@@ -178,14 +178,19 @@ export function arrange(graph: Graph): Drawing {
     // A north or south pin's wire runs up or down to a row of its own, then
     // along it to the channel on the side it leaves by. Rows are stacked so
     // that runs to one side never cross each other, and never share a row.
+    // Pins drawn on one point (a package's several ground pins on one
+    // anchor) are one place to the wiring, and leave on one row.
     const exits = new Map<string, LevelPin>();
     for (const end of ["N", "S"] as const) {
       const here = [...pins.values()].filter(pin => pin.side === end);
       const out = (pin: CanonPin) => flow[pinIndex.get(pin.id)!] ?? "E";
       const west = here.filter(pin => out(pin) === "W").sort((a, b) => a.at - b.at);
       const east = here.filter(pin => out(pin) === "E").sort((a, b) => b.at - a.at);
-      [...west, ...east].forEach((pin, row) => {
-        const lift = (row + 1) * ROW;
+      const rowOf = new Map<string, number>();
+      for (const pin of [...west, ...east]) {
+        const point = `${out(pin)}|${pin.at}|${pin.depth}`;
+        if (!rowOf.has(point)) rowOf.set(point, rowOf.size);
+        const lift = (rowOf.get(point)! + 1) * ROW;
         exits.set(pin.id, {
           id: pin.id,
           node: b,
@@ -194,10 +199,10 @@ export function arrange(graph: Graph): Drawing {
           realY: end === "N" ? pin.depth : height - pin.depth,
           y: end === "N" ? -lift : height + lift,
         });
-      });
-      if (west.length + east.length) {
-        if (end === "N") margin.top += (west.length + east.length) * ROW + 4;
-        else margin.bottom += (west.length + east.length) * ROW + 4;
+      }
+      if (rowOf.size) {
+        if (end === "N") margin.top += rowOf.size * ROW + 4;
+        else margin.bottom += rowOf.size * ROW + 4;
       }
     }
     for (const pin of pins.values())

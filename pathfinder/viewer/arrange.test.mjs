@@ -176,6 +176,30 @@ test('a net shares its runs, and where it parts the junction is known', () => {
   assert.equal(xs.size, 1, 'one trunk');
 });
 
+test('pins drawn on one point leave on one row', () => {
+  // A chip's two ground pins on one point of its bottom edge are one place
+  // to the wiring: they leave on one row, not on a row each.
+  const box = (id, width, height, pins) => ({
+    id, frame: null,
+    pins: [...pins.keys()].map(pin => ({id: pin, side: pins.get(pin).side})),
+    shape: () => ({width, height, pins}),
+  });
+  const drawing = arrange({
+    boxes: [
+      box('U', 60, 60, new Map([
+        ['U.g1', {side: 'SOUTH', at: 30}], ['U.g2', {side: 'SOUTH', at: 30}], ['U.o', {side: 'EAST', at: 20}],
+      ])),
+      box('G', 40, 30, new Map([['G.i', {side: 'WEST', at: 15}]])),
+      box('L', 40, 30, new Map([['L.i', {side: 'WEST', at: 15}]])),
+    ],
+    wires: [wire('g1', 'U.g1', 'G.i', 'gnd'), wire('g2', 'U.g2', 'G.i', 'gnd'), wire('o', 'U.o', 'L.i')],
+  });
+  const [g1, g2] = ['g1', 'g2'].map(id => drawing.wires.get(id).points);
+  assert.deepEqual(g1, g2);
+  const u = drawing.boxes.get('U');
+  assert.ok(u.margin.bottom < 20, `one row below U, not ${u.margin.bottom}px`);
+});
+
 test('a frame holds its boxes, and wires cross its edge', () => {
   const drawing = arrange({
     frames: [{id: 'F', padding: {top: 30, right: 12, bottom: 12, left: 12}}],
