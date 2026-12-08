@@ -505,8 +505,10 @@ async function arrange(
   // label space on the hardware node, then draw a straight lead after layout.
   // Shared parent nets keep their routed branches and junctions, and so does
   // one whose pin has another line: that line arrives where the tag would
-  // stand, and would run through it.
+  // stand, and would run through it. A tee's pins all stand on its one
+  // point, so a tag beside any of them stands on the tee's other lines.
   const boundaryIds = new Set(boxes.filter(box => box.boundary).map(box => box.id));
+  const junctionIds = new Set(boxes.filter(box => box.junction).map(box => box.id));
   const attached = new Map<string, Attached>(),
     attachedSockets = new Set<string>();
   const lines = (id: string) => edges.filter(e => e.a === id || e.b === id).length;
@@ -517,6 +519,7 @@ async function arrange(
     const [parent, pin] = boundaryIds.has(a.box) ? [a, b] : [b, a],
       side = fixedSides.get(pin.id);
     if ((side !== "WEST" && side !== "EAST") || lines(parent.id) !== 1 || lines(pin.id) !== 1) continue;
+    if (junctionIds.has(pin.box)) continue;
     // The tag already names the parent net; a lead whose label names the same
     // field (`x10.fill_out` beside the tag `cab.fill_out`) only repeats it.
     // A core that is itself the lead keeps its label: the tag names the
