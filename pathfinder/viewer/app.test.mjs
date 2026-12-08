@@ -215,6 +215,7 @@ before(async()=>{
   const solids=join(temp,'solids-source');
   mkdirSync(solids,{recursive:true});
   cpSync(join(root,'pathfinder/tests/fixtures/step/2002-1204_HI.stp'),join(solids,'2002-1204.stp'));
+  cpSync(join(root,'pathfinder/tests/fixtures/step/cd-40x60-120.stp'),join(solids,'duct.stp'));
   writeFileSync(join(solids,'broken.stp'),'ISO-10303-21;\nnot a model\n');
   writeFileSync(join(solids,'parts.star'),[
     'load("@pf/components.star", "ComponentType", "OnRail", "Solid")',
@@ -224,11 +225,15 @@ before(async()=>{
     '    mount = OnRail(mm(24)))',
     'Broken = ComponentType("t.Broken", pins = {"p": "1"},',
     '    part = Part(kind = "through-terminal-block", width = mm(5.2), height = mm(48.45)),',
-    '    solid = Solid("broken.stp"), mount = OnRail(mm(24)))'].join('\n'));
+    '    solid = Solid("broken.stp"), mount = OnRail(mm(24)))',
+    'DUCT = Part(kind = "wiring-duct", width = mm(40), depth = mm(60), solid = Solid("duct.stp"))',
+    'END = Part(kind = "end-bracket", width = mm(5.2), height = mm(48.45),',
+    '    solid = Solid("2002-1204.stp", right = (0, 0, 1), up = (1, 0, 0), origin = (mm(-28.55), mm(0), mm(0))))'].join('\n'));
   writeFileSync(join(solids,'cabinet.star'),'load("parts.star", "Block", "Broken")\nfeed = Net("FEED")\n'+
     'x1 = Block("X1", p = feed)\nx2 = Block("X2", p = feed)\nx3 = Broken("X3", p = feed)\n');
-  writeFileSync(join(solids,'cabinet.layout.star'),'load("@pf/layout.star", "Panel", "Rail", "Row")\n'+
-    'Panel(Rail(Row(x1, x2, x3, ends = None)))\nCabinet(name = "CAB")\n');
+  writeFileSync(join(solids,'cabinet.layout.star'),'load("@pf/layout.star", "LayoutPolicy", "Panel", "Rail", "Row")\n'+
+    'load("parts.star", "DUCT", "END")\n'+
+    'Panel(Rail(Row(x1, x2, x3)))\nCabinet(name = "CAB", layout = LayoutPolicy(duct = DUCT, end = END))\n');
   execFileSync(pf,['build',join(solids,'cabinet.star'),'-o',join(temp,'solids')]);
   browser=await chromium.launch({headless:true, ...(process.env.PF_BROWSER ? {executablePath:process.env.PF_BROWSER} : {})});
 });
@@ -5463,19 +5468,34 @@ test('a rack stands in 3D as its elevation places it, and a part picked there is
   assert.deepEqual(errors,[]);await page.close();
 });
 
-// A part whose type has a solid is drawn as its maker's model seen from the
-// front, the outline the build projected, where its body is; one whose
-// model does not read stays its box.
-test('a part with a solid is drawn as its model seen from the front, in its body',async()=>{
+// Something whose part states a solid is drawn as its maker's model seen
+// from the front, as the build projected it, where its body is: a part, and
+// mounting hardware, an end bracket and a duct cut to its length. Its
+// silhouette is filled and hides what is behind it, the rail under a block;
+// one whose model does not read stays its box.
+test('a part with a solid is drawn as its model seen from the front, in its body, hiding what is behind it',async()=>{
   const {page,errors}=await open('solids');
   await view(page,'layout');
-  assert.deepEqual(await page.locator('#canvas [data-outline]').evaluateAll(all=>all.map(one=>one.closest('[data-placed]').dataset.placed)),
+  assert.deepEqual(await page.locator('#canvas [data-placed] [data-solid]').evaluateAll(all=>all.map(one=>one.closest('[data-placed]').dataset.placed)),
     ['cabinet/X1','cabinet/X2']);
-  assert.equal(await page.locator('#canvas [data-placed="cabinet/X3"] [data-outline]').count(),0);
-  assert.match(await page.locator('#canvas [data-placed="cabinet/X1"] rect').getAttribute('class'),/outlined/);
+  assert.equal(await page.locator('#canvas [data-placed="cabinet/X3"] [data-solid]').count(),0);
+  assert.match(await page.locator('#canvas [data-placed="cabinet/X1"] rect').getAttribute('class'),/modelled/);
+  // The brackets and every duct are their models too.
+  assert.equal(await page.locator('#canvas [data-item] [data-solid]').count(),2);
+  assert.equal(await page.locator('#canvas [data-duct] [data-solid]').count(),
+    await page.locator('#canvas [data-duct]').count());
+  // A block's silhouette is filled opaque with the sheet, and drawn after
+  // the rail it stands on.
+  const fill=await page.locator('#canvas [data-placed="cabinet/X1"] .panel-silhouette').evaluate(one=>
+    ({fill:getComputedStyle(one).fill,opacity:getComputedStyle(one).fillOpacity}));
+  assert.notEqual(fill.fill,'none');assert.equal(fill.opacity,'1');
+  assert.equal(await page.evaluate(()=>{
+    const rail=document.querySelector('#canvas [data-rail]'), block=document.querySelector('#canvas [data-placed="cabinet/X1"]');
+    return !!(rail.compareDocumentPosition(block)&Node.DOCUMENT_POSITION_FOLLOWING);
+  }),true);
   // The outline fills the body it stands for: 5.2 by 48.45 mm, both.
   const boxes=await page.locator('#canvas [data-placed="cabinet/X1"]').evaluate(group=>{
-    const r=group.querySelector('rect').getBoundingClientRect(), p=group.querySelector('[data-outline]').getBoundingClientRect();
+    const r=group.querySelector('rect').getBoundingClientRect(), p=group.querySelector('.panel-outline').getBoundingClientRect();
     return {r:[r.left,r.top,r.right,r.bottom],p:[p.left,p.top,p.right,p.bottom],scale:r.height/48.45};
   });
   boxes.r.forEach((v,n)=>assert.ok(Math.abs(v-boxes.p[n])<boxes.scale*.1,`${boxes.r} ${boxes.p}`));

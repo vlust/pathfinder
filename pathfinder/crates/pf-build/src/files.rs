@@ -47,16 +47,18 @@ pub struct Layouts {
     /// copper and the same embedded models again.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub boards: BTreeMap<String, String>,
-    /// Each part type's front view, by the type, for the types whose parts
-    /// state a `solid`: the visible edges of its maker's model, seen as the
-    /// part stands on its carrier ([`pf_scene::front`]). Input, like a
-    /// layout: what the model was when the build read it, so a saved build
-    /// draws the same outline.
+    /// Each solid's front view, by its file, each with the frame it was
+    /// seen in: a part type's, or a library part's that is mounting
+    /// hardware, a rail, a duct, an end bracket. The visible edges of its
+    /// maker's model and its silhouette, seen as the part stands on its
+    /// carrier ([`pf_scene::front`]). Input, like a layout: what the model
+    /// was when the build read it, so a saved build draws the same outline.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub views: BTreeMap<String, pf_scene::FrontView>,
-    /// The same types' models as triangles, which a rack's scene stands
-    /// them in. Read with the build and not kept with it: a saved build
-    /// draws them as boxes, and its scene says so.
+    pub views: BTreeMap<String, Vec<SolidView>>,
+    /// The same solids' models as triangles, by [`pf_aspects::Solid::key`],
+    /// which a rack's scene stands them in. Read with the build and not
+    /// kept with it: a saved build draws them as boxes, and its scene says
+    /// so.
     #[serde(skip)]
     pub models: BTreeMap<String, pf_scene::Model>,
 }
@@ -368,11 +370,51 @@ pub(crate) fn absent(diagnostics: &mut Vec<Diagnostic>, file: String, messages: 
     }));
 }
 
-/// The front view of each type of `design` whose parts state a solid, by the
-/// type, from the model the solid names, found as `load()` would find it
-/// from `origin`; the model itself as triangles, by the type; and each
-/// model that could not be read or seen, as a warning at its file. A part
-/// of such a type is drawn as its box.
+/// A model's front view, and the frame it was seen in: a solid's file is
+/// stated with one frame in one place and another elsewhere, and each is
+/// its own view.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SolidView {
+    pub right: [f64; 3],
+    pub up: [f64; 3],
+    /// The model point at the part's origin, in mm.
+    pub origin: [f64; 3],
+    /// Not flattened: serde buffers a flattened field, and the exact
+    /// numbers the workspace keeps do not read back from the buffer.
+    pub view: pf_scene::FrontView,
+}
+
+/// Every solid `value` states anywhere in it, with what states it: a part
+/// type's `solid` aspect, or a `solid` a library's `Part` record carries,
+/// a rail, a duct, an end bracket, a rack's panel.
+fn stated_solids(value: &Value, by: &str, into: &mut Vec<(pf_aspects::Solid, String)>) {
+    match value {
+        Value::Object(fields) => {
+            let by = (fields.get("designation").or(fields.get("mpn")))
+                .and_then(Value::as_str)
+                .filter(|_| fields.contains_key("kind"))
+                .unwrap_or(by);
+            if let Some(solid) = fields.get("solid").filter(|s| s.get("file").is_some()) {
+                if let Ok(solid) = pf_aspects::Solid::try_from(solid) {
+                    into.push((solid, by.to_owned()));
+                }
+            }
+            for (key, inner) in fields {
+                if key != "solid" {
+                    stated_solids(inner, by, into);
+                }
+            }
+        }
+        Value::Array(items) => items.iter().for_each(|item| stated_solids(item, by, into)),
+        _ => {}
+    }
+}
+
+/// The front view of every solid `design` and `parts` state, by its file,
+/// from the model it names, found as `load()` would find it from `origin`;
+/// the model itself as triangles, by [`pf_aspects::Solid::key`]; and each
+/// model that could not be read or seen, as a warning at its file. What
+/// states such a solid is drawn as its box.
 ///
 /// A model is read and projected once per file, as it is on disk, and
 /// placing: `pf watch` builds again on every change, and a model that did
@@ -380,10 +422,11 @@ pub(crate) fn absent(diagnostics: &mut Vec<Diagnostic>, file: String, messages: 
 #[allow(clippy::type_complexity)]
 pub(crate) fn views(
     design: &Design,
+    parts: &BTreeMap<String, Value>,
     roots: &pf_eval::ModuleRoots,
     origin: &std::path::Path,
 ) -> (
-    BTreeMap<String, pf_scene::FrontView>,
+    BTreeMap<String, Vec<SolidView>>,
     BTreeMap<String, pf_scene::Model>,
     Vec<Diagnostic>,
 ) {
@@ -392,20 +435,28 @@ pub(crate) fn views(
     type Seen = Result<(pf_scene::FrontView, pf_scene::Model), String>;
     static READ: OnceLock<Mutex<HashMap<String, Seen>>> = OnceLock::new();
     let read = READ.get_or_init(Default::default);
-    let mut views = BTreeMap::new();
+    let mut stated = vec![];
+    for instance in &design.instances {
+        let by = instance.ty.as_deref().unwrap_or(&instance.path);
+        for value in instance.aspects.values() {
+            stated_solids(value, by, &mut stated);
+        }
+        // A part type's own solid is an aspect of the instance.
+        if let Ok(Some(solid)) = aspect::<pf_aspects::Solid>(instance, "solid") {
+            stated.push((solid, by.to_owned()));
+        }
+    }
+    for (name, part) in parts {
+        stated_solids(part, name, &mut stated);
+    }
+    let mut views: BTreeMap<String, Vec<SolidView>> = BTreeMap::new();
     let mut models = BTreeMap::new();
     let mut unread = vec![];
     let mut done = std::collections::BTreeSet::new();
-    for instance in &design.instances {
-        let Some(ty) = instance.ty.as_deref() else {
-            continue;
-        };
-        if !done.insert(ty) {
+    for (solid, by) in stated {
+        if !done.insert(solid.key()) {
             continue;
         }
-        let Ok(Some(solid)) = aspect::<pf_aspects::Solid>(instance, "solid") else {
-            continue;
-        };
         let warn = |message: String| Diagnostic {
             level: pf_eval::Level::Warning,
             at: solid.file.clone(),
@@ -415,7 +466,7 @@ pub(crate) fn views(
             Ok(path) => path,
             Err(error) => {
                 unread.push(warn(format!(
-                    "{ty} names a solid that is not found: {error}"
+                    "{by} names a solid that is not found: {error}"
                 )));
                 continue;
             }
@@ -441,11 +492,19 @@ pub(crate) fn views(
         });
         match seen {
             Ok((view, model)) => {
-                views.insert(ty.to_owned(), view);
-                models.insert(ty.to_owned(), model);
+                views
+                    .entry(solid.file.clone())
+                    .or_default()
+                    .push(SolidView {
+                        right: solid.right,
+                        up: solid.up,
+                        origin: solid.origin,
+                        view,
+                    });
+                models.insert(solid.key(), model);
             }
             Err(error) => unread.push(warn(format!(
-                "{ty}'s solid is not drawn, and its parts are drawn as boxes: {error}"
+                "{by}'s solid is not drawn, and what states it is drawn as a box: {error}"
             ))),
         }
     }

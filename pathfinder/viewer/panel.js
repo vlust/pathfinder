@@ -111,6 +111,34 @@ const PFPanel = (() => {
       height: (extent.maxY - extent.minY) * SCALE + 2 * MARGIN});
 
     const chosen = (kind, id) => ctx.selected.kind === kind && ctx.selected.id === id;
+    // A solid's front view as the build projected it, in its part's frame
+    // with y up, drawn with the frame's origin at `origin` on the sheet:
+    // its silhouette filled, so what is behind it is hidden, faintly in the
+    // colour it is moulded in, and its edges over it. Something bought by
+    // length is cut to `length` along its x, or stretched to it where its
+    // model is shorter; `up` turns it a quarter, its x up the sheet, and
+    // `rotation` turns it clockwise about `about`.
+    let clips = 0;
+    const drawSolid = (group, seen, origin, {length = null, up = false, rotation = 0, about = null, part = null} = {}) => {
+      const right = seen.bounds[2];
+      const stretch = length && right > 0 && length > right ? length / right : 1;
+      const transform = `${rotation ? `rotate(${rotation} ${about[0]} ${about[1]}) ` : ""}` +
+        `translate(${X(origin[0])} ${Y(origin[1])})${up ? " rotate(-90)" : ""} scale(${SCALE * stretch} ${-SCALE})`;
+      const drawn = svg("g", {transform, class: "panel-solid", "data-solid": ""});
+      if (length && stretch === 1) {
+        const id = `panel-cut-${++clips}`;
+        const clip = svg("clipPath", {id});
+        clip.appendChild(svg("rect", {x: -1000, y: -1000, width: length + 1000, height: 3000}));
+        drawn.appendChild(clip);
+        drawn.setAttribute("clip-path", `url(#${id})`);
+      }
+      drawn.append(svg("path", {d: seen.fill, class: "panel-silhouette", "fill-rule": "evenodd"}),
+        svg("path", {d: seen.fill, class: `panel-silhouette-tint ${tint(part)}`, "fill-rule": "evenodd"}),
+        svg("path", {d: seen.path, class: "panel-outline", "vector-effect": "non-scaling-stroke"}));
+      group.appendChild(drawn);
+      return drawn;
+    };
+    const seenOf = solid => PF.solidView(merged.design, solid);
     const mounting = (id, what, record) => () => ctx.selectAspect({kind: "mounting", id, what, record, scope});
     // The wires on the followed node, each the way the build routed it on
     // the plate, and the ducts they run in, which stand forward with them.
@@ -172,9 +200,18 @@ const PFPanel = (() => {
       const box = horizontal ? [x0, y0 - half, x1 - x0, duct.width] : [x0 - half, y0, duct.width, y1 - y0];
       const group = svg("g", {"data-duct": id, class: `panel-duct-group ${chosen("mounting", `duct:${id}`) ? "selected" : ""} ` +
         `${ductsOnTrace.has(id) ? "on-trace" : ""}`});
-      const rect = svg("rect", {x: X(box[0]), y: Y(box[1]), width: box[2] * SCALE, height: box[3] * SCALE, class: "panel-duct"});
+      const seen = seenOf(duct.part?.solid);
+      const rect = svg("rect", {x: X(box[0]), y: Y(box[1]), width: box[2] * SCALE, height: box[3] * SCALE,
+        class: `panel-duct ${seen ? "modelled" : ""}`});
       group.appendChild(rect);
-      // A slot every 12.5 mm along each wall, as a slotted duct is cut.
+      // Its model, where its part has one: along the duct from its start.
+      // Its body stays over it, unpainted, to be picked and to show it picked.
+      if (seen) {
+        drawSolid(group, seen, horizontal ? [x0, duct.from[1] + half] : [duct.from[0] + half, y1],
+          {length: duct.length, up: !horizontal, part: duct.part});
+        group.appendChild(rect);
+      }
+      // Else a slot every 12.5 mm along each wall, as a slotted duct is cut.
       const along = horizontal ? box[2] : box[3];
       const fingers = [];
       for (let at = 6.25; at < along; at += 12.5) {
@@ -184,7 +221,7 @@ const PFPanel = (() => {
           ? `M ${X(ax)} ${Y(ay)} v ${depth * SCALE} M ${X(ax)} ${Y(ay + duct.width)} v ${-depth * SCALE}`
           : `M ${X(ax)} ${Y(ay)} h ${depth * SCALE} M ${X(ax + duct.width)} ${Y(ay)} h ${-depth * SCALE}`);
       }
-      group.appendChild(svg("path", {d: fingers.join(" "), class: "panel-duct-slot"}));
+      if (!seen) group.appendChild(svg("path", {d: fingers.join(" "), class: "panel-duct-slot"}));
       group.appendChild(svg("text", {x: X(box[0]) + 6, y: Y(box[1] + box[3] / 2) + 4, class: "panel-label quiet"},
         `${id} · ${partName(duct.part)} · ${mmText(duct.length)}`));
       group.appendChild(svg("title", {}, `Duct ${id}\n${partName(duct.part)}\n${mmText(duct.width)} wide, ${mmText(duct.length)} cut`));
@@ -197,13 +234,21 @@ const PFPanel = (() => {
     for (const [id, rail] of rails) {
       const half = rail.profile / 2;
       const group = svg("g", {"data-rail": id, class: `panel-rail-group ${chosen("mounting", `rail:${id}`) ? "selected" : ""}`});
+      const seen = seenOf(rail.part?.solid);
       const rect = svg("rect", {x: X(rail.at[0]), y: Y(rail.at[1] - half), width: rail.length * SCALE,
-        height: rail.profile * SCALE, class: "panel-rail"});
+        height: rail.profile * SCALE, class: `panel-rail ${seen ? "modelled" : ""}`});
       group.appendChild(rect);
-      const slots = [];
-      for (let at = 5; at + 15 <= rail.length; at += 25)
-        slots.push(`M ${X(rail.at[0] + at)} ${Y(rail.at[1])} h ${15 * SCALE}`);
-      group.appendChild(svg("path", {d: slots.join(" "), class: "panel-rail-slot"}));
+      // Its model cut to its length, where its part has one; else the
+      // slots of a perforated profile.
+      if (seen) {
+        drawSolid(group, seen, [rail.at[0], rail.at[1] + half], {length: rail.length, part: rail.part});
+        group.appendChild(rect);
+      } else {
+        const slots = [];
+        for (let at = 5; at + 15 <= rail.length; at += 25)
+          slots.push(`M ${X(rail.at[0] + at)} ${Y(rail.at[1])} h ${15 * SCALE}`);
+        group.appendChild(svg("path", {d: slots.join(" "), class: "panel-rail-slot"}));
+      }
       group.appendChild(svg("text", {x: X(rail.at[0] + rail.length) + 6, y: Y(rail.at[1]) + 4, class: "panel-label quiet"},
         `${id} · ${mmText(rail.length)}${rail.used != null ? ` · ${mmText(rail.used)} used` : ""}`));
       group.appendChild(svg("title", {}, `Rail ${id}\n${partName(rail.part)}\n${mmText(rail.length)} cut`));
@@ -247,10 +292,15 @@ const PFPanel = (() => {
       const box = bodyRect(item.at, item.width, item.height);
       const id = `item:${item.id}`;
       const group = svg("g", {"data-item": item.id, class: `panel-item-group ${chosen("mounting", id) ? "selected" : ""}`});
-      const rect = svg("rect", {...box, class: `panel-item ${tint(item.part)}`});
+      const seen = item.width && item.height && seenOf(item.part?.solid);
+      const rect = svg("rect", {...box, class: `panel-item ${tint(item.part)} ${seen ? "modelled" : ""}`});
       activate(rect, mounting(id, item.id, {kind: "item", ...item}));
       rect.setAttribute("aria-label", `${item.id} · ${partName(item.part)}`);
       group.append(rect, svg("title", {}, `${item.id} · ${partName(item.part)}\non rail ${item.rail} at ${mmText(item.offset)}`));
+      if (seen) {
+        drawSolid(group, seen, [item.at[0] - item.width / 2, item.at[1] + item.height / 2], {part: item.part});
+        group.appendChild(rect);
+      }
       canvas.appendChild(group);
     }
 
@@ -274,23 +324,21 @@ const PFPanel = (() => {
       // A part whose type has a solid is drawn as its maker's model seen
       // from the front, as the build projected it, in the part's frame:
       // its origin the body's bottom left corner, y up.
-      const outline = !fitted && one.width && one.height && instance && merged.design.layouts?.views?.[instance.type];
+      const outline = !fitted && one.width && one.height && instance && seenOf(instance.aspects?.solid);
       // A module placed on the plate is entered by a double click.
       const group = svg("g", {"data-placed": path, ...(instance?.kind === "module" ? {"data-open": path} : {}),
         class: `panel-body ${fitted ? "fitted" : ""} ${followed || selected ? "on-trace" : ""}`});
       const rect = svg("rect", {...box, rx: 0,
         class: `box panel-part ${tint(part)} ${fitted ? "bridge" : ""} ${one.width && one.height || fitted ? "" : "unsized"} ` +
-          `${outline ? "outlined" : ""} ` +
+          `${outline ? "modelled" : ""} ` +
           `${ctx.mark("instances", path)} ${followed ? "highlight" : ""} ${selected ? "selected" : ""}`});
       activate(rect, () => ctx.pick("instances", path));
       rect.setAttribute("aria-label", `${path} · ${identity.type}`);
       group.appendChild(rect);
       if (outline) {
-        const [cx, cy] = [X(one.at[0]), Y(one.at[1])];
-        group.appendChild(svg("path", {d: outline.path, class: "panel-outline", "data-outline": instance.type,
-          "vector-effect": "non-scaling-stroke",
-          transform: `${one.rotation ? `rotate(${one.rotation} ${cx} ${cy}) ` : ""}` +
-            `translate(${cx - one.width * SCALE / 2} ${cy + one.height * SCALE / 2}) scale(${SCALE} ${-SCALE})`}));
+        drawSolid(group, outline, [one.at[0] - one.width / 2, one.at[1] + one.height / 2],
+          {rotation: one.rotation, about: [X(one.at[0]), Y(one.at[1])], part});
+        group.appendChild(rect);
       }
       // A face drawn to the same size as the body is the body seen from the
       // front, ports where they are: only then is it drawn in place.
