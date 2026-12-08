@@ -1,29 +1,18 @@
 //! The built file a person opens: one self-contained page, the viewer with
 //! the build inlined, that needs no network and no file beside it.
+use std::borrow::Cow;
+use std::hash::{Hash, Hasher};
+use std::path::{Path, PathBuf};
+
 use crate::Built;
 
 const TEMPLATE: &str = include_str!("../../../viewer/index.html");
-/// The look every page shares, the viewer's and the library explorer's.
-pub(crate) const THEME: &str = include_str!("../../../viewer/theme.css");
-/// The viewer's components, which the library explorer wears too.
-const VIEWER_CSS: &str = include_str!("../../../viewer/viewer.css");
-const APP: &str = include_str!("../../../viewer/app.js");
-const MODEL: &str = include_str!("../../../viewer/model.js");
-const UI: &str = include_str!("../../../viewer/ui.js");
-const INSPECTOR: &str = include_str!("../../../viewer/inspector.js");
-const SCHEMATIC: &str = include_str!("../../../viewer/schematic.js");
-const LOOM: &str = include_str!("../../../viewer/loom.js");
-const LAYOUT: &str = include_str!("../../../viewer/layout.js");
-const PANEL: &str = include_str!("../../../viewer/panel.js");
-const BOARD: &str = include_str!("../../../viewer/board.js");
-const SCENE: &str = include_str!("../../../viewer/scene.js");
-const VALIDATION: &str = include_str!("../../../viewer/validation.js");
-const BOM: &str = include_str!("../../../viewer/bom.js");
-const SOURCE: &str = include_str!("../../../viewer/source.js");
-const COMMENTS: &str = include_str!("../../../viewer/comments.js");
-const PRINT: &str = include_str!("../../../viewer/print.js");
-const ELK_LICENSE: &str = include_str!("../../../viewer/ELK-LICENSE.md");
-const ELK: &str = include_str!("../../../viewer/elk.bundled.js");
+// The viewer and the library explorer, each bundled into one script, and
+// the look they share into one stylesheet, by `viewer/build.mjs`, which this
+// crate's build script runs.
+const VIEWER_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/viewer/viewer.css"));
+const VIEWER_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/viewer/viewer.js"));
+const EXPLORER_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/viewer/explorer.js"));
 // The viewer's two typefaces, vendored beside it under the SIL Open Font
 // License 1.1 (viewer/fonts/LICENSE-*.txt), so the page needs no network.
 const RED_HAT_MONO: &[u8] = include_bytes!("../../../viewer/fonts/red-hat-mono.woff2");
@@ -32,7 +21,111 @@ const HANKEN_GROTESK: &[u8] = include_bytes!("../../../viewer/fonts/hanken-grote
 // copy, since it is published without this crate.
 const ICON: &str = include_str!("../../../viewer/icon.svg");
 const EXPLORER: &str = include_str!("../../../explorer/index.html");
-const EXPLORER_JS: &str = include_str!("../../../explorer/explorer.js");
+
+/// The variable that names a viewer directory (`pathfinder/viewer`) to
+/// assemble pages from instead of the viewer this binary was built with.
+pub const VIEWER_DIR: &str = "PF_VIEWER";
+
+/// The files a page is assembled from. A `pf` binary carries the viewer it
+/// was built with; with [`VIEWER_DIR`] set they are read from that directory
+/// on every build, its page templates as they are and its scripts from
+/// `dist/`, where `npm run dev` rebundles them on every save. A change to the
+/// viewer then needs no rebuilt `pf`, and `pf watch` reloads the page on it.
+struct Viewer {
+    template: Cow<'static, str>,
+    explorer: Cow<'static, str>,
+    css: Cow<'static, str>,
+    js: Cow<'static, str>,
+    explorer_js: Cow<'static, str>,
+}
+
+impl Viewer {
+    fn bundled() -> Viewer {
+        Viewer {
+            template: TEMPLATE.into(),
+            explorer: EXPLORER.into(),
+            css: VIEWER_CSS.into(),
+            js: VIEWER_JS.into(),
+            explorer_js: EXPLORER_JS.into(),
+        }
+    }
+
+    fn current() -> Viewer {
+        let Some(dir) = viewer_dir() else {
+            return Viewer::bundled();
+        };
+        let [template, explorer, css, js, explorer_js] = viewer_paths(&dir);
+        let read = |path: &PathBuf| {
+            std::fs::read_to_string(path)
+                .map(Cow::Owned)
+                .map_err(|error| format!("{}: {error}", path.display()))
+        };
+        let read = || -> Result<Viewer, String> {
+            Ok(Viewer {
+                template: read(&template)?,
+                explorer: read(&explorer)?,
+                css: read(&css)?,
+                js: read(&js)?,
+                explorer_js: read(&explorer_js)?,
+            })
+        };
+        read().unwrap_or_else(|error| {
+            eprintln!(
+                "warning: {VIEWER_DIR} names a viewer that cannot be read ({error}); \
+                 run `npm run dev` there. The viewer built into pf is used."
+            );
+            Viewer::bundled()
+        })
+    }
+}
+
+fn viewer_dir() -> Option<PathBuf> {
+    std::env::var_os(VIEWER_DIR)
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+}
+
+fn viewer_paths(dir: &Path) -> [PathBuf; 5] {
+    [
+        dir.join("index.html"),
+        dir.join("../explorer/index.html"),
+        dir.join("dist/viewer.css"),
+        dir.join("dist/viewer.js"),
+        dir.join("dist/explorer.js"),
+    ]
+}
+
+/// The files of the viewer [`VIEWER_DIR`] names, for `pf watch` to rebuild
+/// the page when one changes; none when pages use the built-in viewer.
+pub fn viewer_files() -> Vec<PathBuf> {
+    viewer_dir().map_or_else(Vec::new, |dir| viewer_paths(&dir).into())
+}
+
+/// What tells one viewer from another, so a page served live can tell that
+/// the page it was loaded from has a new viewer and reload.
+pub fn viewer_revision() -> String {
+    Viewer::current().revision()
+}
+
+impl Viewer {
+    /// A page carries its viewer's revision (`<meta name="pf-viewer">`), and
+    /// the build status names the current one: they differ when the page
+    /// was assembled with a viewer that has since changed.
+    fn revision(&self) -> String {
+        let viewer = self;
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        for file in [
+            &viewer.template,
+            &viewer.explorer,
+            &viewer.css,
+            &viewer.js,
+            &viewer.explorer_js,
+        ] {
+            file.hash(&mut hash);
+        }
+        format!("{:016x}", hash.finish())
+    }
+}
 
 /// Standard base64 with padding, for inlining a font as a data URL.
 fn base64(bytes: &[u8]) -> String {
@@ -121,36 +214,21 @@ pub fn render_html_against(
         inline_json(&serde_json::json!({"commit": design.commit, "bench": crate::bench(design)}))?;
     let fonts = fonts_css();
     let icon = icon_url();
+    let viewer = Viewer::current();
+    let revision = viewer.revision();
     let replacements = [
         ("__PF_DESIGN_JSON__", json.as_str()),
+        ("__PF_VIEWER_REVISION__", revision.as_str()),
         ("__PF_PREVIOUS_JSON__", comparison.as_str()),
         ("__PF_SOURCES_JSON__", sources.as_str()),
         ("__PF_BENCH_JSON__", bench.as_str()),
-        // What each domain calls its things, the standard library's table.
-        ("__PF_DOMAINS_JSON__", pf_aspects::table_json()),
-        ("__PF_ELK_JS__", ELK),
-        ("__PF_ELK_LICENSE__", ELK_LICENSE),
         ("__PF_ICON__", icon.as_str()),
         ("__PF_FONTS_CSS__", fonts.as_str()),
-        ("__PF_THEME_CSS__", THEME),
-        ("__PF_VIEWER_CSS__", VIEWER_CSS),
-        ("__PF_MODEL_JS__", MODEL),
-        ("__PF_UI_JS__", UI),
-        ("__PF_INSPECTOR_JS__", INSPECTOR),
-        ("__PF_SCHEMATIC_JS__", SCHEMATIC),
-        ("__PF_LOOM_JS__", LOOM),
-        ("__PF_PANEL_JS__", PANEL),
-        ("__PF_BOARD_JS__", BOARD),
-        ("__PF_SCENE_JS__", SCENE),
-        ("__PF_LAYOUT_JS__", LAYOUT),
-        ("__PF_BOM_JS__", BOM),
-        ("__PF_SOURCE_JS__", SOURCE),
-        ("__PF_COMMENTS_JS__", COMMENTS),
-        ("__PF_VALIDATION_JS__", VALIDATION),
-        ("__PF_PRINT_JS__", PRINT),
-        ("__PF_APP_JS__", APP),
+        ("__PF_VIEWER_CSS__", &*viewer.css),
+        ("__PF_VIEWER_JS__", &*viewer.js),
     ];
-    Ok(TEMPLATE
+    Ok(viewer
+        .template
         .split_inclusive('\n')
         .map(|line| {
             for (token, value) in replacements {
@@ -170,19 +248,15 @@ pub fn render_html_against(
 pub fn render_explorer() -> String {
     let fonts = fonts_css();
     let icon = icon_url();
+    let viewer = Viewer::current();
     let replacements = [
         ("__PF_ICON__", icon.as_str()),
         ("__PF_FONTS_CSS__", fonts.as_str()),
-        ("__PF_THEME_CSS__", THEME),
-        ("__PF_VIEWER_CSS__", VIEWER_CSS),
-        ("__PF_MODEL_JS__", MODEL),
-        ("__PF_UI_JS__", UI),
-        ("__PF_BOARD_JS__", BOARD),
-        ("__PF_SCENE_JS__", SCENE),
-        ("__PF_SOURCE_JS__", SOURCE),
-        ("__PF_EXPLORER_JS__", EXPLORER_JS),
+        ("__PF_VIEWER_CSS__", &*viewer.css),
+        ("__PF_EXPLORER_JS__", &*viewer.explorer_js),
     ];
-    EXPLORER
+    viewer
+        .explorer
         .split_inclusive('\n')
         .map(|line| {
             for (token, value) in replacements {

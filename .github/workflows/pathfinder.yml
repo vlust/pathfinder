@@ -20,20 +20,28 @@ jobs:
         run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
       - name: Check formatting
         run: cargo +stable fmt --all -- --check
-      - name: Lint
-        run: cargo +stable clippy --locked --workspace --all-targets -- -D warnings
+      # The viewer is bundled by pf-build's build script, so its packages are
+      # installed before anything runs cargo.
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Install viewer packages
+        run: npm ci --ignore-scripts --prefix viewer
+      - name: Typecheck viewer
+        working-directory: pathfinder/viewer
+        run: npm run typecheck
+      - name: Lint viewer
+        working-directory: pathfinder/viewer
+        run: npm run lint
+      - name: Lint
+        run: cargo +stable clippy --locked --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo +stable test --locked --workspace
-      - name: Install browser test dependencies
-        run: |
-          npm ci --ignore-scripts --prefix viewer
-          cd viewer
-          npx playwright install --with-deps chromium
+      - name: Install the browser for the viewer's tests
+        working-directory: pathfinder/viewer
+        run: npx playwright install --with-deps chromium
       - name: Test viewer and offline demo in Chromium
-        run: node --test viewer/model.test.mjs viewer/app.test.mjs
+        run: npm test --prefix viewer
       - name: Build stand-1
         run: |
           cargo +stable run --locked -p pf-cli -- build ../examples/stand-1/plant.star -o ../out/stand-1

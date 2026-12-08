@@ -12,9 +12,13 @@ use pf_build::{Built, Domain};
 mod comments;
 mod editor;
 mod explore;
+mod mcp;
+mod relay;
 mod requests;
 mod serve;
 mod sessions;
+#[cfg(test)]
+mod types;
 mod watch;
 
 #[derive(Parser)]
@@ -220,6 +224,14 @@ enum Command {
     Library(Library),
     /// Serve the language server on stdio, for editor navigation and hover
     Lsp,
+    /// Serve the viewer a person has open as MCP tools on stdio, for an
+    /// agent: what is on screen, and acting on it (select, follow,
+    /// highlight), relayed through the `pf watch` serving the page
+    Mcp {
+        /// Address, or bare port, of the `pf watch` server
+        #[arg(long, value_name = "ADDR", default_value = "127.0.0.1:8000")]
+        serve: String,
+    },
     /// Compare two designs record by record and print every difference, by
     /// record and field; exit with 1 when they differ
     Diff {
@@ -292,10 +304,10 @@ fn baseline(build: &Build) -> Result<Option<Built>, Box<dyn Error>> {
 
 fn build(build: &Build) -> Result<(), Box<dyn Error>> {
     let previous = baseline(build)?;
-    build_against(build, previous.as_ref())
+    build_against(build, previous.as_ref()).map(drop)
 }
 
-fn build_against(build: &Build, previous: Option<&Built>) -> Result<(), Box<dyn Error>> {
+fn build_against(build: &Build, previous: Option<&Built>) -> Result<Built, Box<dyn Error>> {
     let built = load(&build.source)?;
     if previous.is_some_and(|old| old.design.root != built.design.root) {
         return Err("comparison requires designs with the same root instance".into());
@@ -315,7 +327,7 @@ fn build_against(build: &Build, previous: Option<&Built>) -> Result<(), Box<dyn 
     publish_status(&build.output, "ready", None)?;
     print!("{}", pf_build::summary(&built, previous));
     println!("viewer: {}", build.output.join("index.html").display());
-    Ok(())
+    Ok(built)
 }
 
 /// Published separately from the last good graph so a failed source build can
@@ -326,8 +338,10 @@ fn publish_status(output: &Path, state: &str, error: Option<&str>) -> Result<(),
         .duration_since(std::time::UNIX_EPOCH)?
         .as_nanos()
         .to_string();
-    let status =
-        serde_json::json!({"version":1, "state":state, "revision":revision, "error":error});
+    // The viewer the page is assembled from: a page served live reloads
+    // itself when it changes, as it does under `PF_VIEWER`.
+    let viewer = pf_build::viewer_revision();
+    let status = serde_json::json!({"version":1, "state":state, "revision":revision, "error":error, "viewer":viewer});
     publish(
         &output.join("build-status.json"),
         &serde_json::to_string(&status)?,
@@ -615,6 +629,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             }
         }
         Command::Lsp => pf_cli::lsp::serve()?,
+        Command::Mcp { serve: address } => mcp::serve(&serve::address(&address))?,
         Command::Diff { old, new } => {
             let found = pf_build::differences(&design(&old)?, &design(&new)?);
             for difference in &found {

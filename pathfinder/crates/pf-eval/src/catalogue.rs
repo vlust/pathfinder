@@ -30,7 +30,8 @@ use crate::{absolute, docs, library_roots, module_docstring, standard_root};
 use crate::{EvalError, EvaluateOptions, ModuleRoots, Store};
 
 /// What a library type is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, ts_rs::TS)]
+#[ts(rename = "LibraryTypeKind")]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     Component,
@@ -59,7 +60,8 @@ impl Kind {
 }
 
 /// One type a file defines.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "LibraryType")]
 pub struct Defined {
     pub name: String,
     pub kind: Kind,
@@ -68,31 +70,36 @@ pub struct Defined {
     /// The line of its file that defines it, counted from 1; none for a
     /// sheet, which is the whole file.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub line: Option<u32>,
     /// What a design that uses it calls it: a component's or a cable's
     /// type name, `hardware.IC4`, or a module's sheet, `@hardware/X.star`.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub id: Option<String>,
     /// What a constructor says it makes: its type record and the aspects
     /// each part it makes carries, as `describe = True` returns them.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub record: Option<serde_json::Value>,
 }
 
 /// One file of a library.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "LibraryFile")]
 pub struct File {
     /// Its path inside the library.
     pub path: String,
     pub defines: Vec<Defined>,
     /// Why it could not be read, when it could not.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub error: Option<String>,
 }
 
 /// One library: `@pf`, a named one from `pathfinder.json`, or the
 /// project's own `//lib`.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct Library {
     pub name: String,
     /// Where it is on this machine: what `pf library` prints, and nothing

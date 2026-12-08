@@ -90,7 +90,7 @@ impl std::error::Error for AspectError {}
 macro_rules! words {
     ($(#[$doc:meta])* $name:ident, $what:literal { $($variant:ident => $word:literal),+ $(,)? }) => {
         $(#[$doc])*
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ts_rs::TS)]
         #[non_exhaustive]
         pub enum $name { $(#[serde(rename = $word)] $variant),+ }
 
@@ -147,7 +147,7 @@ fn parse<T: serde::de::DeserializeOwned>(aspect: &str, value: &Value) -> Result<
 
 /// The `part` aspect: purchased-part identity. Fields stay open, because a
 /// purchased part and a generic cable specification say different things.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(transparent)]
 pub struct Part(pub Attributes);
 
@@ -165,7 +165,9 @@ impl TryFrom<&Value> for Part {
 }
 
 /// The `assembly` aspect: the module is built as one physical unit of `kind`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+// ts-rs cannot flatten a map into a record, so the shape is written out.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(type = "{ kind: AssemblyKind } & { [key in string]?: JsonValue }")]
 pub struct Assembly {
     pub kind: AssemblyKind,
     /// What the unit's own sheet says about it: its name, anything else.
@@ -181,7 +183,7 @@ impl TryFrom<&Value> for Assembly {
 }
 
 /// How a parent drawing shows an instance.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "lowercase")]
 pub enum Draw {
     /// A closed box with its io, entered to see inside: what a module is
@@ -197,7 +199,7 @@ pub enum Draw {
 /// An instance's use of a drawn symbol. The geometry itself is the viewer's
 /// to read and to check: it is found under this name in the instance's type
 /// record, or given here when the drawing was made for this instance alone.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
 pub struct SymbolUse {
     pub name: String,
@@ -206,23 +208,28 @@ pub struct SymbolUse {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub anchors: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub definition: Option<Value>,
 }
 
 /// The `presentation` aspect: how a viewer names and draws an instance. Every
 /// field is optional and a viewer falls back to what the records say.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
 pub struct Presentation {
     /// What the instance is called in prose: "terminal strip", "cable".
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub purpose: Option<String>,
     /// The drawing a module opens on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub lens: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub draw: Option<Draw>,
     /// Symbols by "default" or by the lens they apply to.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -263,7 +270,7 @@ impl TryFrom<&Value> for Presentation {
 /// One job a module's parts do together, which a schematic frames: the
 /// `functions` aspect is a list of them, one per `Function(...)` in the
 /// sheet. It builds nothing; it is how the sheet is shown.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
 pub struct Function {
     /// What the job is called: the frame's title.
@@ -272,11 +279,12 @@ pub struct Function {
     pub parts: Vec<String>,
     /// What the job is and how it is done, shown inside the frame.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub doc: Option<String>,
 }
 
 /// The `functions` aspect: every job the module's sheet names.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(transparent)]
 pub struct Functions(pub Vec<Function>);
 

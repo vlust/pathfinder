@@ -79,13 +79,14 @@ pub const LOCK_SUFFIX: &str = ".wiring.lock.json";
 
 /// One conductor as built: its two end points, relative to the module that
 /// owns it, and the name and values it was given.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
 pub struct LockedConductor {
     pub name: String,
     pub a: String,
     pub b: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub colour: Option<String>,
     pub gauge: Value,
 }
@@ -93,7 +94,7 @@ pub struct LockedConductor {
 /// The wiring a sheet's assemblies were built with. `pf lock` writes it from
 /// a build; every later build reads it as input, keeps the names and values
 /// of the conductors the rule still derives, and reports every difference.
-#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
 pub struct Lock {
     pub conductors: Vec<LockedConductor>,
@@ -106,7 +107,7 @@ pub struct Lock {
 
 /// One termination as built, at a port, its ends and the port relative
 /// to the module that owns them.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
 pub struct LockedTermination {
     pub at: String,

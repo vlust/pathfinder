@@ -12,7 +12,7 @@ use crate::{aspect, AspectError};
 
 /// What a check concluded. "Insufficient" is a first-class answer: a rule that
 /// could not be applied has not been passed, and must never be counted as one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "kebab-case")]
 pub enum Outcome {
     Pass,
@@ -23,7 +23,7 @@ pub enum Outcome {
 
 /// One check's result: which check, about what, with what outcome, and what
 /// it used to conclude it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct Finding {
     pub id: String,
     pub check: String,
@@ -40,6 +40,7 @@ pub struct Finding {
     /// The source of the quantity the check compared against, when it had
     /// a choice: a signal class, a stated requirement, a simulation result.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub used: Option<String>,
 }
 
@@ -94,7 +95,7 @@ impl Finding {
 
 /// A stated constraint: which check, on which subjects (instance paths, port
 /// ids or net ids), with what parameters.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
 pub struct Requirement {
     pub check: String,
@@ -105,7 +106,7 @@ pub struct Requirement {
 
 /// The `requirements` aspect: the constraints a module states with
 /// `require()`, in the order it stated them.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(transparent)]
 pub struct Requirements(pub Vec<Requirement>);
 

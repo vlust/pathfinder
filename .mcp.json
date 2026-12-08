@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "pathfinder-viewer": {
+      "command": "pathfinder/run",
+      "args": ["mcp"]
+    }
+  }
+}

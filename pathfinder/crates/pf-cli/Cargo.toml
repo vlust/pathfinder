@@ -17,6 +17,7 @@ clap.workspace = true
 anyhow.workspace = true
 starlark.workspace = true
 starlark_lsp.workspace = true
+ts-rs.workspace = true
 
 [[test]]
 name = "conformance"

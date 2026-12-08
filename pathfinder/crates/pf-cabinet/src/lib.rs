@@ -77,7 +77,7 @@ fn refuse<T>(message: impl Into<String>) -> Result<T, LayoutError> {
 
 /// The mounting plate everything is fitted to, with its top left corner at
 /// the origin: x runs right and y runs down, in mm.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
 pub struct Panel {
     pub width: f64,
@@ -86,11 +86,12 @@ pub struct Panel {
 
 /// A mounting rail, running right from `at`, the left end of its centre
 /// line, and what it holds from left to right.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
 pub struct Rail {
     /// The rail's part, as `"@library/file.star:NAME"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub part: Option<String>,
     pub at: [f64; 2],
     /// Its cut length.
@@ -101,7 +102,7 @@ pub struct Rail {
 
 /// One thing on a rail, in the order they are snapped on: an instance by its
 /// path, a part that is only mounting hardware, or a space left empty.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(untagged, try_from = "Value")]
 pub enum Held {
     Instance(String),
@@ -111,6 +112,7 @@ pub enum Held {
     Item {
         part: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
         name: Option<String>,
     },
 }
@@ -155,40 +157,46 @@ impl TryFrom<Value> for Held {
 }
 
 /// A wiring duct along its centre line, from one point to another.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
 pub struct Duct {
     /// The duct's part. Its width is the part's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub part: Option<String>,
     pub from: [f64; 2],
     pub to: [f64; 2],
     /// The width of a duct with no part.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub width: Option<f64>,
 }
 
 /// Where one instance sits off a rail: its centre, and how far it is turned.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
 pub struct Placement {
     pub at: [f64; 2],
     /// Clockwise, in degrees.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub rotation: Option<f64>,
 }
 
 /// A layout file.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "CabinetLayout")]
 #[serde(deny_unknown_fields)]
 pub struct Layout {
     /// The name the assembly gives itself. When stated it has to match, so
     /// a file copied beside the wrong sheet says so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub assembly: Option<String>,
     /// Always `mm`: a layout is measured, and its positions are dimensions.
     pub units: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub panel: Option<Panel>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub rails: BTreeMap<String, Rail>,
@@ -199,8 +207,10 @@ pub struct Layout {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub placements: BTreeMap<String, Placement>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub source: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub doc: Option<String>,
 }
 
@@ -319,31 +329,38 @@ fn reference(text: &str) -> Result<(), LayoutError> {
 }
 
 /// One placed instance, resolved.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct Placed {
     /// Its centre, in mm from the plate's top left corner.
     pub at: [f64; 2],
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub rotation: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub rail: Option<String>,
     /// Where its left edge is along its rail.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub offset: Option<f64>,
     /// Its size as its part states it, before any rotation, in mm: how
     /// much rail it takes, and how tall it stands on the panel.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub width: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub height: Option<f64>,
     /// The placed parts it is fitted into, for a part the layout does not
     /// place because it has no place of its own: a bridge, a jumper bar.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub on: Vec<String>,
 }
 
 /// A part that is mounting hardware and nothing else, where it sits.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "RailItem")]
 pub struct Item {
     /// What the layout names it, or its rail and its place among the
     /// parts there.
@@ -353,17 +370,20 @@ pub struct Item {
     pub offset: f64,
     pub at: [f64; 2],
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub width: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub height: Option<f64>,
 }
 
 /// A rail and what is on it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct RailUse {
     pub at: [f64; 2],
     pub length: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub part: Option<Value>,
     /// How much panel the profile takes across its run: its part's width,
     /// or a TS 35's.
@@ -372,23 +392,25 @@ pub struct RailUse {
     pub holds: Vec<String>,
     /// The widths of what it holds added up, when every one is stated.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub used: Option<f64>,
 }
 
 /// A duct, its width, and how much of it is cut.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct DuctUse {
     pub from: [f64; 2],
     pub to: [f64; 2],
     pub width: f64,
     pub length: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub part: Option<Value>,
 }
 
 /// The length a wire has to cover between the two placed parts it joins,
 /// and the way it runs to cover it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct Estimate {
     pub conductor: String,
     /// The placed instances its two ends are at.
@@ -402,49 +424,62 @@ pub struct Estimate {
     /// one axis, so the route is as long as `length`. Empty where an end is
     /// on a face of the enclosure, off the plate.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub route: Vec<[f64; 2]>,
     /// The ducts the route runs in, in the order it enters them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub ducts: Vec<String>,
     /// The length the sheet states, in mm, when it states one.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub authored: Option<f64>,
 }
 
 /// An assembly with its layout read against the design: what a panel
 /// drawing and a mounting plan are made from.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct Arrangement {
     pub assembly: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub panel: Option<Panel>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub rails: BTreeMap<String, RailUse>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub ducts: BTreeMap<String, DuctUse>,
     /// Each placed instance, by its path in the design.
     pub placed: BTreeMap<String, Placed>,
     /// Mounting hardware on the rails that is no instance: end brackets,
     /// end covers. On the bill of this assembly.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub items: Vec<Item>,
     /// Hardware of this assembly the layout says nothing about. It is real
     /// and has no recorded position; none is invented.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub unplaced: Vec<String>,
     /// What the layout places that this build of the assembly does not
     /// contain, said in words. A configured sheet leaves things out; a
     /// misspelt path looks the same, so it is never silent.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub absent: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub estimates: Vec<Estimate>,
     /// The enclosure its sheet states, with what is on each face.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub enclosure: Option<faces::EnclosureUse>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub source: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub doc: Option<String>,
 }
 

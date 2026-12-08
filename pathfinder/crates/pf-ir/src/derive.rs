@@ -8,7 +8,7 @@ use crate::{within, Design, InstanceKind, IrError};
 
 /// Ports joined transitively through nets: one piece of metal, one connected
 /// volume, one signal. Every net is followed, whoever owns it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 pub struct Node {
     pub id: String,
     pub domain: String,
@@ -19,7 +19,7 @@ pub struct Node {
 /// Where one io field of a module is reached: the ports on its net inside the
 /// module, and the ports on it outside. The inside set may have several
 /// members; which of them is the plug is a library's judgement.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 pub struct Boundary {
     pub module: String,
     pub field: String,

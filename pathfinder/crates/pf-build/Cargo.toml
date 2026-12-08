@@ -16,6 +16,7 @@ pf-board.workspace = true
 pf-scene.workspace = true
 serde_json.workspace = true
 serde.workspace = true
+ts-rs.workspace = true
 
 [[test]]
 name = "borders"

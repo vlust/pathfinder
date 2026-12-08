@@ -70,6 +70,7 @@ pub fn serve(
         editor,
         library: Some(root.clone()),
         requests: Some(requests::Store::new(&root, &name, sessions)),
+        relay: None,
     };
     let bound = serve::serve(&serve::address(address), &output, Some(local))?;
     eprintln!(

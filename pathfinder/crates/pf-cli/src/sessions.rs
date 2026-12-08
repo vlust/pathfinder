@@ -41,13 +41,14 @@ pub struct Sessions {
 }
 
 /// The session something a reader wrote was given to.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(tag = "via", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Session {
     /// A T3 Code thread, and where it is opened.
     T3 {
         thread: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
         link: Option<String>,
     },
     /// A command the reader copied, to start in a terminal.
@@ -55,7 +56,8 @@ pub enum Session {
 }
 
 /// How the reader asked for a session to be started.
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy, Deserialize, ts_rs::TS)]
+#[ts(rename = "SessionVia")]
 #[serde(rename_all = "lowercase")]
 pub enum Via {
     T3,

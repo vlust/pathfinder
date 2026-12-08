@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createRequire} from 'node:module';
 import {readFileSync} from 'node:fs';
-import {runInNewContext} from 'node:vm';
-const require=createRequire(import.meta.url);
-const PF=require('./model.js');
-const ELK=require('./elk.bundled.js');
+import * as PF from './src/model.ts';
+import * as PFLayout from './src/layout.ts';
+import * as PFSchematic from './src/schematic.ts';
+import * as PFBom from './src/bom.ts';
+import * as PFValidation from './src/validation.ts';
+import * as PFBoardModule from './src/board.ts';
+import * as PFSceneModule from './src/scene.ts';
 const design=JSON.parse(readFileSync(new URL('../tests/fixtures/stand-1.json',import.meta.url)));
 const idx=PF.index(design);
 // A build written by hand, shaped as `pf build` writes it: the kernel's four
@@ -77,9 +79,7 @@ test('opening a leaf preserves its own component and ports through domain filter
 });
 
 test('Layout draws a cabinet panel, an empty one, and a board, laid out or not yet',()=>{
-  const context = {PFUI:{localName: path => path.split('/').at(-1)}, PF, ELK, module:{exports:{}}};
-  runInNewContext(readFileSync(new URL('./layout.js',import.meta.url),'utf8'),context);
-  const {capability} = context.module.exports;
+  const {capability} = PFLayout;
   const graph = written({instances:[{path:'p',kind:'module',aspects:{assembly:{kind:'cabinet'}}},
     {path:'p/X',parent:'p',kind:'component'}, {path:'p/M',parent:'p',kind:'component'}],
     derived:{arrangements:[{assembly:'p',placed:{'p/X':{at:[20,30],rotation:90}},unplaced:['p/M']}]}});
@@ -111,29 +111,21 @@ test('Layout draws a cabinet panel, an empty one, and a board, laid out or not y
   assert.equal(choose().availability,'partial','a connection left to route is a layout not finished');
 });
 
-test('crossings mark authored joins with dots and leave every other crossing plain',()=>{
-  const context = {PFUI:{cachedLayout:()=>null}, PF, ELK, module:{exports:{}}};
-  runInNewContext(readFileSync(new URL('./schematic.js',import.meta.url),'utf8'),context);
-  const {crossings} = context.module.exports;
+test('crossings dot where the arranger says a net branches and leave every other crossing plain',()=>{
+  const {crossings} = PFSchematic;
   const edge = (id,nets) => ({id,nets,domain:'electrical'});
-  const a = edge('a',['shared']), b = edge('b',['other']);
-  const route = (id,points) => ({id,sections:[{startPoint:points[0],bendPoints:points.slice(1,-1),endPoint:points.at(-1)}]});
+  const map = new Map([['a',edge('a',['shared'])],['b',edge('b',['other'])]]);
+  const route = (id,points) => ({id,points});
   const horizontal = route('a',[{x:0,y:20},{x:80,y:20}]);
   const vertical = route('b',[{x:40,y:0},{x:40,y:40}]);
-  const map = new Map([['a',a],['b',b]]);
-  let result = crossings([horizontal,vertical],map);
+  let result = crossings([horizontal,vertical],map,[]);
   assert.equal(result.junctions.length,0,'separate nets only cross');
-  assert.equal(result.paths.get(horizontal.sections[0]),'M0,20 L80,20','a crossing leaves both wires straight');
-  assert.equal(result.bridges,undefined,'nothing jumps');
-  b.nets = ['shared'];
-  result = crossings([horizontal,vertical],map);
-  assert.equal(result.junctions.length,1);
-  assert.deepEqual([result.junctions[0].x,result.junctions[0].y],[40,20]);
-  const branch = route('b',[{x:0,y:20},{x:40,y:20},{x:40,y:40}]);
-  assert.equal(crossings([horizontal,branch],map).junctions.length,1,'shared trunk gets a dot at the branch');
-  b.nets = ['other'];
+  assert.equal(result.paths.get(horizontal),'M0,20 L80,20','a crossing leaves both wires straight');
   const bend = route('a',[{x:0,y:20},{x:40,y:20},{x:40,y:60}]);
-  assert.match(crossings([bend,vertical],map).paths.get(bend.sections[0]),/L26,20 Q40,20 40,34/,'a corner is eased on a wide bend');
+  assert.match(crossings([bend,vertical],map,[]).paths.get(bend),/L26,20 Q40,20 40,34/,'a corner is eased on a wide bend');
+  result = crossings([bend],map,[{x:40,y:20,wire:'a'}]);
+  assert.deepEqual(result.junctions.map(j=>[j.x,j.y,j.edge.id]),[[40,20,'a']],'the dot is the wire the arranger names');
+  assert.equal(result.paths.get(bend),'M0,20 L40,20 L40,60','a corner on a junction turns square');
 });
 
 // A node is the derived node: every net a part's own net joins. The
@@ -284,16 +276,6 @@ test('search finds instance names, tags, part numbers, and named nets',()=>{
   assert(PF.search(idx,'tt-101').some(x=>x.id==='plant/TT-101'));
   assert(PF.search(idx,'tank_pressure').some(x=>x.kind==='nets'));
   assert.deepEqual(PF.search(idx,'  '),[]);
-});
-
-test('vendored ELK routes projected edges without network access',async()=>{
-  const view=PF.project(idx,'plant');
-  const graph={id:'root',layoutOptions:{'elk.algorithm':'layered'},
-    children:view.boxes.map(box=>({id:box.id,width:220,height:150,ports:box.sockets.map(s=>({id:s.id,width:6,height:6}))})),
-    edges:view.edges.map(e=>({id:e.id,sources:[e.a],targets:[e.b]}))};
-  const result=await new ELK().layout(graph);
-  assert(result.width>0&&result.height>0);
-  assert(result.edges.every(e=>e.sections?.length));
 });
 
 test('identity uses authored metadata and never borrows a wrapper child type',()=>{
@@ -942,7 +924,6 @@ test('a run carries cables, and a cable finds its route through its conductors',
   assert.deepEqual(loom.routed,['p/H/connection:C.1','p/H/connection:C.2','p/H/connection:W']);
 });
 
-const PFBom=require('./bom.js');
 // A bill of materials answers what hardware a scope contains. It counts the
 // Part records actually written into the graph and nothing else: no endpoint
 // proxy, no logical bundle, and no purchased item invented for an assembly
@@ -1114,7 +1095,6 @@ test('a BOM row states what is ordered, not the catalogue prose that came with i
   assert.equal(data.rows[0].part.doc,part.doc,'the record itself is unchanged');
 });
 
-const PFValidation=require('./validation.js');
 function validationFixture() {
   return written({instances:[{path:'p',kind:'module'},
     {path:'p/A',parent:'p',kind:'module'}, {path:'p/B',parent:'p',kind:'module'},
@@ -1188,9 +1168,7 @@ test('Validation scopes diagnostics separately and resolves local route referenc
 // The system's Layout draws the runs pf-system derived, one line or bundle
 // per run and one end per leg, and groups nothing itself.
 test('the lines the system Layout draws are the runs derived, one to one',()=>{
-  const context = {PFUI:{localName: path => path.split('/').at(-1)}, PF, ELK, module:{exports:{}}};
-  runInNewContext(readFileSync(new URL('./layout.js',import.meta.url),'utf8'),context);
-  const {capability, planOf} = context.module.exports;
+  const {capability, planOf} = PFLayout;
   const system = idx.systems.get('plant');
   assert(system, 'the build derived the system');
   assert.equal(capability({merged:idx,snapshotFor:()=>idx},'plant').system, system);
@@ -1211,9 +1189,7 @@ test('the lines the system Layout draws are the runs derived, one to one',()=>{
 // A cable lands on a symbol where the symbol states a cable anchor, and on
 // its outline where it states none: no part needs a second footprint.
 test('a symbol that states no cable anchor takes the cable on its outline',()=>{
-  const context = {PFUI:{localName: path => path.split('/').at(-1)}, PF, ELK, module:{exports:{}}};
-  runInNewContext(readFileSync(new URL('./layout.js',import.meta.url),'utf8'),context);
-  const {cablePoint} = context.module.exports;
+  const {cablePoint} = PFLayout;
   const plain={id:'test.well',width:104,height:56,draw:[{d:'M 0 28 L 30 28'}],anchors:{well:[0,28]}};
   // The layout module runs in a context of its own, so its answers are compared as data.
   const data=value=>JSON.parse(JSON.stringify(value));
@@ -1498,7 +1474,7 @@ test('each domain names its things from the one table, and a domain it does not 
 });
 
 test('a board is read by geometry: the copper nearest the side being read, else the part',()=>{
-  const PFBoard=require('./board.js');
+  const PFBoard=PFBoardModule;
   const model=PFBoard.prepare(BOARD);
   const front={shown:PFBoard.defaults(BOARD),side:'front'};
   // The inner plane waits to be asked for; the outer copper, the parts'
@@ -1534,7 +1510,7 @@ test('a board is read by geometry: the copper nearest the side being read, else 
 });
 
 test('a board marks what is selected, turns over, and keeps its text upright',()=>{
-  const PFBoard=require('./board.js');
+  const PFBoard=PFBoardModule;
   // Selecting a module marks every part in it, a part marks itself, and
   // the board itself marks none: it is the sheet being read.
   assert.deepEqual([...PFBoard.selectedParts(BOARD,{kind:'instances',id:'b/S'})],[0]);
@@ -1573,7 +1549,7 @@ test('a followed node is the node of a net the shell highlights, and a node is f
 });
 
 test('the 3D camera fits the scene, looks down from the top and turns the board over for the bottom',()=>{
-  const PFScene=require('./scene.js');
+  const PFScene=PFSceneModule;
   const bounds=[[0,-30,-1.6],[40,0,5]];
   const near=(a,b)=>a.every((value,i)=>Math.abs(value-b[i])<1e-9);
   // From the top, the camera is over the board, the board's top edge up
@@ -1608,7 +1584,7 @@ test('the 3D camera fits the scene, looks down from the top and turns the board 
 });
 
 test('the 3D scene decodes what the build writes, picks by colour, and lights the trace',()=>{
-  const PFScene=require('./scene.js');
+  const PFScene=PFSceneModule;
   const floats=Buffer.from(new Float32Array([1.5,-2,3]).buffer).toString('base64');
   assert.deepEqual([...PFScene.decode(floats,Float32Array)],[1.5,-2,3]);
   assert.deepEqual([...PFScene.decode(Buffer.from(new Uint32Array([7,70000]).buffer).toString('base64'),Uint32Array)],[7,70000]);

@@ -65,7 +65,7 @@ use crate::{aspect, AspectError, Conductor, Finding, Outcome};
 
 /// What a circuit of a type is to the part: the part's function, or one of
 /// a device's channels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "lowercase")]
 pub enum Role {
     Signal,
@@ -74,7 +74,7 @@ pub enum Role {
 
 /// One circuit a component type states, `Pins(...)`, `Signal(...)` or
 /// `Channel(...)`: an entry of its record's `circuits`, by parameter.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
 pub struct Circuit {
     /// The interface's name, as its library exports it.
@@ -84,8 +84,10 @@ pub struct Circuit {
     /// Each field of the interface, in its order, to the marking of its pin.
     pub fields: Vec<(String, String)>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub role: Option<Role>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub doc: Option<String>,
 }
 
@@ -104,23 +106,25 @@ pub fn circuits(design: &Design) -> Result<BTreeMap<&str, BTreeMap<String, Circu
 }
 
 /// One channel a module states over its nets, `Channel(...)` on its sheet.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
 pub struct StatedChannel {
     /// Its name, where it is not over an io: then it is the io's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub name: Option<String>,
     pub interface: String,
     pub declared: String,
     /// Each field of the interface, in its order, to the net it is.
     pub fields: Vec<(String, String)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub doc: Option<String>,
 }
 
 /// The `device` aspect: the channels a module states, one per `Channel(...)`
 /// on its sheet, in its order.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(transparent)]
 pub struct Device(pub Vec<StatedChannel>);
 
@@ -187,18 +191,20 @@ fn over_io(instance: &pf_ir::Instance, fields: &[(String, String)]) -> Option<St
 
 /// One field of a signal or a channel: the pin it is on, or for a module's
 /// channel the net, and the node either is on.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct Field {
     pub field: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub port: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub net: Option<String>,
     pub node: String,
 }
 
 /// A part's signal, with the channel that shows it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct Signal {
     /// `<instance>#<parameter>`.
     pub id: String,
@@ -210,18 +216,20 @@ pub struct Signal {
     pub instance: String,
     pub parameter: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub doc: Option<String>,
     /// In the interface's order.
     pub fields: Vec<Field>,
     /// The channel that shows it, by id.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub channel: Option<String>,
     #[serde(skip)]
     declared: String,
 }
 
 /// A device's or a module's channel, with the signal it shows.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct Channel {
     /// `<instance>#<name>`.
     pub id: String,
@@ -230,18 +238,20 @@ pub struct Channel {
     pub name: String,
     pub interface: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub doc: Option<String>,
     /// In the interface's order: a part's pins, or a module's nets.
     pub fields: Vec<Field>,
     /// The signal it shows, by id.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub signal: Option<String>,
     #[serde(skip)]
     declared: String,
 }
 
 /// What a pin or a connection carries: one field of one signal.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct Carried {
     /// The signal, by id.
     pub signal: String,
