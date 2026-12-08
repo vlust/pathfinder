@@ -63,13 +63,16 @@ workspace: `pf check`, `pf watch --serve`, `pf bom`, `pf cutlist`,
 ## Test
 
 ```sh
+npm ci --ignore-scripts --prefix pathfinder/viewer
 cargo test --locked --manifest-path pathfinder/Cargo.toml --workspace -j 2
 cargo clippy --locked --manifest-path pathfinder/Cargo.toml --workspace --all-targets -- -D warnings
-npm ci --prefix pathfinder/viewer
+npm run --prefix pathfinder/viewer check
 PF_BROWSER=$(which google-chrome) node --test pathfinder/viewer/model.test.mjs pathfinder/viewer/app.test.mjs
 ```
 
-The viewer is compiled into `pf`, so rebuild it after editing anything under
+The viewer is TypeScript under `pathfinder/viewer/src/`, bundled by
+`pathfinder/viewer/build.mjs` when cargo builds `pf-build`; its packages are
+installed first, and `pf` is rebuilt after editing anything under
 `pathfinder/viewer/`. `PF_UPDATE_GOLDEN=1` regenerates the conformance
 goldens under `pathfinder/tests/conformance/` after an intended change.
 

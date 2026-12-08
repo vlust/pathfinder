@@ -30,4 +30,9 @@ if ! command -v cargo >/dev/null 2>&1; then
     exit 127
 fi
 
+# The viewer is bundled into pf by its build, from the viewer's packages.
+if [[ ! -d "$pathfinder_dir/viewer/node_modules" ]]; then
+    npm ci --ignore-scripts --silent --prefix "$pathfinder_dir/viewer" >&2
+fi
+
 exec cargo run --quiet --locked --manifest-path "$pathfinder_dir/Cargo.toml" -p pf-cli -- "$@"

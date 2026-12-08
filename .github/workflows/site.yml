@@ -30,6 +30,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install Rust
         run: rustup toolchain install stable --profile minimal
+      # The viewer is bundled by pf-build's build script.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install viewer packages
+        run: npm ci --ignore-scripts --prefix pathfinder/viewer
       - name: Build the demo
         working-directory: pathfinder
         run: cargo +stable run --locked -p pf-cli -- build ../examples/methalox/plant.star -o ../site/demo

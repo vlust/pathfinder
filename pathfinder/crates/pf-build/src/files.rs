@@ -17,7 +17,7 @@ use crate::BuildError;
 /// What a build read that is not in the design, by the module type each
 /// file lies beside: a harness sheet's formboard, and the layout of any
 /// other assembly's sheet.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, serde::Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
 pub struct Layouts {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -51,7 +51,7 @@ pub struct Layouts {
 
 /// One file of attribute values from outside the source: what supplied them,
 /// and the values, by instance path and attribute name.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
 pub struct Input {
     pub source: String,

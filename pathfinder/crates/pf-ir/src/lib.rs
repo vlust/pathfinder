@@ -225,7 +225,7 @@ pub const ASPECTS: [&str; 15] = [
     "mount",
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "lowercase")]
 pub enum InstanceKind {
     Module,
@@ -235,7 +235,7 @@ pub enum InstanceKind {
 /// Where an attribute value came from, when it was not written in the sheet.
 /// An attribute with no entry is authored. The kernel records the source and
 /// resolves nothing.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(tag = "origin", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Provenance {
     /// Supplied to the evaluation from outside the source.
@@ -246,13 +246,14 @@ pub enum Provenance {
 
 /// A node of the design tree. Every instance owns nets. A module also owns
 /// children and declares io; a component also owns ports.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct Instance {
     pub path: String,
     pub parent: Option<String>,
     pub kind: InstanceKind,
     /// A library record in the design's `types` table, by name.
     #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub ty: Option<String>,
     /// A module's io: field path to the net it names.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -268,6 +269,7 @@ pub struct Instance {
     /// Where the instance came from, when the source did not write it: a
     /// tool that derived it, or an input that supplied it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub origin: Option<Provenance>,
 }
 
@@ -308,7 +310,7 @@ impl Instance {
 
 /// One place on a component where a connection ends, in one domain, on
 /// exactly one net owned by an ancestor module.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 pub struct Port {
     pub id: String,
     pub instance: String,
@@ -320,7 +322,7 @@ pub struct Port {
 /// An ideal junction of ports within its owner. A module's net is named by
 /// the ports on it and may name io fields of the module; a component's net
 /// names its own ports.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct Net {
     pub id: String,
     pub owner: String,
@@ -329,10 +331,12 @@ pub struct Net {
     /// `dc24v`, `pe`. It travels with the net's type into whichever module
     /// owns the net, as the domain does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub class: Option<String>,
     pub name: String,
     /// Where the net came from, when the source did not write it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub origin: Option<Provenance>,
     /// The owner's own ports this net joins, when the owner is a component.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -363,7 +367,8 @@ fn derive_value(
 }
 
 /// One end of a connection.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "ConnectionEnd")]
 #[serde(rename_all = "lowercase")]
 pub enum End {
     /// A port on the connection's net, by its id.
@@ -387,7 +392,7 @@ impl End {
 
 /// One built span of a net, between two of its ports: a conductor, a pipe,
 /// or two ports that touch.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct Connection {
     /// The owner's path, `/connection:`, and a name unique in the owner.
     pub id: String,
@@ -402,12 +407,15 @@ pub struct Connection {
     pub by: String,
     /// What is printed on it, when anything is: `W1/1`, `L-001`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub designator: Option<String>,
     /// A library record in the design's `types` table, by name.
     #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub ty: Option<String>,
     /// The instance it is one of several in, a cable, by path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub cable: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub attributes: Attributes,
@@ -419,6 +427,7 @@ pub struct Connection {
     pub aspects: BTreeMap<String, Value>,
     /// Where it came from, when the source did not write it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub origin: Option<Provenance>,
 }
 
@@ -466,7 +475,7 @@ impl Connection {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct Design {
     pub version: u32,
     pub root: String,

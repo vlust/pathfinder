@@ -17,6 +17,8 @@ mod relay;
 mod requests;
 mod serve;
 mod sessions;
+#[cfg(test)]
+mod types;
 mod watch;
 
 #[derive(Parser)]

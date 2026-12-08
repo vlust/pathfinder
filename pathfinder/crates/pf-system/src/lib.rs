@@ -39,7 +39,7 @@ use serde_json::{json, Value};
 pub const CHECK: &str = "system-landing";
 
 /// What a system's top level is made of, and where each run lands.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct System {
     /// The system's module.
     pub assembly: String,
@@ -52,6 +52,7 @@ pub struct System {
     /// Each part joined to another part at a port with nothing built
     /// between them, by part.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub attached: Vec<Attached>,
 }
 
@@ -63,7 +64,7 @@ pub struct System {
 /// else, and no connection builds it. The part with fewer ports in that
 /// net's domain is the one attached; of two with as many, the second by
 /// path.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, ts_rs::TS)]
 pub struct Attached {
     /// The part attached, and its port that touches.
     pub part: String,
@@ -75,7 +76,7 @@ pub struct Attached {
 
 /// A body of a system: an assembly that stands somewhere, and the
 /// connectors it is reached at from outside.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct Body {
     pub path: String,
     /// The mating housings inside it whose ports are on its boundary, by
@@ -84,7 +85,7 @@ pub struct Body {
 }
 
 /// What a run is: what is bought and laid as one piece.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, ts_rs::TS)]
 #[serde(rename_all = "lowercase")]
 pub enum RunKind {
     /// A harness: a module of its own, built on its formboard.
@@ -98,7 +99,7 @@ pub enum RunKind {
 }
 
 /// One run between bodies and parts.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct Run {
     /// The harness's or the cable's path, or the connection's id.
     pub id: String,
@@ -113,9 +114,11 @@ pub struct Run {
     /// id order, lands with its end `a`. A cable's end A is where its sheet
     /// starts it; a harness leaves where it is plugged in.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub from: Option<String>,
     /// The ends that leave it at an io field and land on nothing, by field.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub open: Vec<Open>,
     /// What the interconnect drawing draws of it, by [`fold`]: one leg per
     /// place it lands. A run of two legs is a line, of more a bundle.
@@ -124,7 +127,7 @@ pub struct Run {
 
 /// Ends of a run that leave it at one io field of its owner and land on
 /// nothing there: a spare leg nobody has landed yet.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, ts_rs::TS)]
 pub struct Open {
     /// The io the ends leave at, as its owner names it: `spare`.
     pub io: String,
@@ -132,27 +135,33 @@ pub struct Open {
     /// The run's own housing that leaves there, mated to one outside the
     /// system: a vehicle harness's umbilical receptacle.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub plug: Option<String>,
 }
 
 /// One leg of a run on the interconnect drawing: one place it lands.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, ts_rs::TS)]
 pub struct Leg {
     /// The body or part it lands on; none for an open leg.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub on: Option<String>,
     /// The housing it is mated to, for a leg that is a mated connector.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub connector: Option<String>,
     /// The run's own housing mated to it, for a leg that is a mated
     /// connector.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub plug: Option<String>,
     /// The ports its leads land on, for a leg of leads.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub ports: Vec<String>,
     /// The io it leaves at, for an open leg.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub io: Option<String>,
     /// The connection ends in it.
     pub ends: Vec<String>,
@@ -214,18 +223,22 @@ pub fn fold(lands: &[Landing], open: &[Open]) -> Vec<Leg> {
 
 /// One place a run lands: a connector of a body or part, or one of its
 /// ports.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, ts_rs::TS)]
+#[ts(rename = "RunLanding")]
 pub struct Landing {
     /// The body or part it lands on.
     pub on: String,
     /// The housing of `on` it is mated to, where it lands on a connector.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub connector: Option<String>,
     /// The port of `on` it lands on, where it lands without a connector.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub port: Option<String>,
     /// The run's own housing mated to `connector`: a harness's plug.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub plug: Option<String>,
     /// The connection ends that land here, `<connection>#a`.
     pub ends: Vec<String>,

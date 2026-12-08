@@ -31,7 +31,7 @@ use base64::Engine;
 use serde::Serialize;
 
 /// One assembly's scene.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct Scene {
     /// The assembly it shows, by instance path.
     pub assembly: String,
@@ -46,11 +46,12 @@ pub struct Scene {
     /// What the scene leaves out or could not make, in words: a part with no
     /// model, a model that would not tessellate.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub notes: Vec<String>,
 }
 
 /// Triangles of one colour, in the frame of the item that places them.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct Mesh {
     /// Red, green, blue and opacity, each 0 to 1.
     pub color: [f32; 4],
@@ -63,7 +64,8 @@ pub struct Mesh {
 }
 
 /// What an item is, which decides how a viewer draws and picks it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(rename = "SceneItemKind")]
 #[serde(rename_all = "kebab-case")]
 pub enum ItemKind {
     /// The carrier: a board's laminate, a cabinet's plate.
@@ -77,7 +79,8 @@ pub enum ItemKind {
 }
 
 /// One thing in a scene.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "SceneItem")]
 pub struct Item {
     pub kind: ItemKind,
     /// Indices into [`Scene::meshes`].
@@ -90,15 +93,19 @@ pub struct Item {
     /// of the part alone shows it. [`Item::transform`] is this, then the
     /// placing.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub own: Option<[f64; 16]>,
     /// The instance it is, by path: selecting it selects that instance.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub instance: Option<String>,
     /// The node it is part of, by id: following it follows that node.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub node: Option<String>,
     /// The layer it is on, where the assembly has layers (`F.Cu`).
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub layer: Option<String>,
 }
 

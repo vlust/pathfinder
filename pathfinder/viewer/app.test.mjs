@@ -7,11 +7,9 @@ import {resolve, join} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {execFileSync, spawn} from 'node:child_process';
 import {createServer} from 'node:http';
-import {createRequire} from 'node:module';
 
-const require=createRequire(import.meta.url);
-const PF=require('./model.js');
-const PFBom=require('./bom.js');
+import * as PF from './src/model.ts';
+import * as PFBom from './src/bom.ts';
 const root=fileURLToPath(new URL('../../',import.meta.url));
 const pf=process.env.PF_BIN || join(root,'pathfinder/target/debug/pf');
 const source=join(root,'examples/stand-1-configurable/plant.star');
@@ -59,6 +57,8 @@ const setTheme=theme;
 async function ready(page) {
   await page.waitForFunction(()=>document.getElementById('canvas').dataset.render);
 }
+// The design a page was built with, as the page holds it.
+const designOf=async page=>JSON.parse(await page.locator('#design').textContent());
 async function open(name) {
   const page=await browser.newPage({viewport:{width:1600,height:1000}});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -216,7 +216,7 @@ test('each of the four regions holds only what its row allows',async()=>{
   assert.deepEqual(regions,['toolbar','drawing','sidebar','bottom']);
   // Nothing is drawn outside them.
   const outside=await page.evaluate(()=>[...document.body.children].filter(one=>
-    !['SCRIPT','DIALOG'].includes(one.tagName) && !one.matches('.workspace,[data-region],#browser,#tree-preview')).map(one=>one.outerHTML.slice(0,80)));
+    !['SCRIPT','DIALOG','PF-DIALOG'].includes(one.tagName) && !one.matches('.workspace,[data-region],#browser,#tree-preview')).map(one=>one.outerHTML.slice(0,80)));
   assert.deepEqual(outside,[]);
   assert.equal(await page.locator('body > header, .workspace > header, main > header').count(),0);
   const children=region=>page.locator(`[data-region="${region}"]`).evaluate(node=>
@@ -2486,9 +2486,9 @@ test('a comment on a part and on lines of a sheet starts a T3 Code thread, or a 
     // What is typed, and where, outlasts the view drawn again when a comment
     // changes elsewhere.
     await page.keyboard.type('Half a thought');
-    const before=await writing.elementHandle();
+    const before=await page.locator('#canvas').getAttribute('data-render');
     await page.evaluate(()=>fetch('comments/1',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:'Is K1 rated for the load?'})}));
-    await page.waitForFunction(old=>!old.isConnected,before,{timeout:10000});
+    await page.waitForFunction(old=>document.getElementById('canvas').dataset.render!==old,before,{timeout:10000});
     assert.equal(await page.locator('.source-write').inputValue(),'Half a thought');
     await focused();
     await page.keyboard.type(' more');
@@ -3775,8 +3775,8 @@ test('the overview draws one line per connection, named by its designator on hov
     connections:group.dataset.connections?group.dataset.connections.split(' '):[],
     title:group.querySelector('title')?.textContent.split('\n')[0]||'',
     labels:[...group.querySelectorAll('.edge-label')].map(one=>one.textContent)})));
-  const expected=await page.evaluate(()=>{
-    const idx=PF.index(JSON.parse(document.getElementById('design').textContent));
+  const expected=await designOf(page).then(design=>{
+    const idx=PF.index(design);
     const ids=[...idx.conductors.values()].filter(one=>{
       if(idx.nets.get(PF.netOf(idx,one))?.domain!=='electrical') return false;
       return PF.project(idx,'plant/STATION').edges.some(edge=>edge.connections.includes(one.id));
@@ -3821,8 +3821,8 @@ test('the two clamps of a distribution block on one net are one place in the Sch
         edges:[...document.querySelectorAll('#canvas g[data-edge-id]')].map(one=>one.dataset.edgeId).sort()};
     });
     assert.deepEqual(drawn.sockets,[['plant/CAB-EX/X1.P3:1','1–2'],['plant/CAB-EX/X1.P3:bridge','bridge']]);
-    const projected=await page.evaluate(()=>{
-      const idx=PF.index(JSON.parse(document.getElementById('design').textContent));
+    const projected=await designOf(page).then(design=>{
+      const idx=PF.index(design);
       const view=PF.project(idx,'plant/CAB-EX');
       const place=view.sockets.get('socket:plant/CAB-EX/X1.P3:1');
       return view.edges.filter(edge=>edge.a===place.id||edge.b===place.id).map(edge=>edge.label).sort();
@@ -3954,8 +3954,8 @@ test('in the harness Schematic each cable is one box its conductors pass through
   // SP3, from which W29 runs on to structure, and at the avionics to P3.
   const w27=await cableOf(page,`${H}/W27`);
   assert.deepEqual(w27.rows.at(-1).lines,['#a','#b']);
-  const ends=await page.evaluate(H=>{
-    const idx=PF.index(JSON.parse(document.getElementById('design').textContent));
+  const ends=await designOf(page).then(design=>{
+    const idx=PF.index(design);
     const view=PF.project(idx,H);
     const box=id=>view.sockets.get(id).box;
     const far=edge=>[box(edge.a),box(edge.b)].find(one=>!one.startsWith('cable:'));
@@ -3963,16 +3963,16 @@ test('in the harness Schematic each cable is one box its conductors pass through
     const lead=view.edges.find(one=>one.connections.includes(`${H}/connection:W29`));
     return [far(edge(`edge:${H}/connection:W1.S#a`)),far(edge(`edge:${H}/connection:W27.S#a`)),
       far(edge(`edge:${H}/connection:W27.S#b`)),[box(lead.a),box(lead.b)].sort()];
-  },H);
+  });
   assert.deepEqual(ends,[`${H}/P4`,`${H}/SP3`,`${H}/P3`,['@boundary:structure',`${H}/SP3`]]);
   // On the vehicle's sheet the lead arrives at the structure's ground stud,
   // a conductor like every other lead from the harness.
-  const stud=await page.evaluate(H=>{
-    const idx=PF.index(JSON.parse(document.getElementById('design').textContent));
+  const stud=await designOf(page).then(design=>{
+    const idx=PF.index(design);
     const view=PF.project(idx,'plant/VEHICLE');
     const line=view.edges.find(edge=>edge.connections.includes(`${H}/connection:W29`));
     return line && [view.sockets.get(line.a).box,view.sockets.get(line.b).box].sort();
-  },H);
+  });
   assert.deepEqual(stud,['plant/VEHICLE/GND-1',H]);
   // A click on the box selects the cable; on a row, or on a line, the conductor.
   await page.locator(`#canvas g[data-instance="cable:${H}/W1"] rect.box`).dispatchEvent('click');await ready(page);
@@ -4053,11 +4053,11 @@ test('on the skid\'s Schematic a cordset is one box its conductors pass through'
   // Its brown core, the box's +24 V, is cut back at the valve.
   assert.deepEqual(box.rows.map(row=>[row.name,row.lines]),[['1',['#a']],['3',['#a','#b']],['4',['#a','#b']]]);
   // Each line runs between the cable's box and a place, never past it.
-  const ends=await page.evaluate(K=>{
-    const idx=PF.index(JSON.parse(document.getElementById('design').textContent));
+  const ends=await designOf(page).then(design=>{
+    const idx=PF.index(design);
     const view=PF.project(idx,K);
     return view.edges.filter(edge=>edge.cable===`${K}/W301`).map(edge=>[edge.id.slice(-2),...[edge.a,edge.b].map(id=>view.sockets.get(id).box)]);
-  },K);
+  });
   assert.equal(ends.length,5);
   for (const [side,a,b] of ends)
     assert(side==='#a' ? b===`cable:${K}/W301` && a===`${K}/W301.P` : a===`cable:${K}/W301` && b===`${K}/FV-301`,`${side}: ${a} → ${b}`);
@@ -4955,7 +4955,7 @@ test('a pad on the board follows its node into the schematic and the 3D view, an
   const drawn=await page.locator('#scene').evaluate(c=>Number(c.dataset.drawn));
   await page.locator('[data-scene-control="top"]').click();
   await page.waitForFunction(n=>Number(document.getElementById('scene').dataset.drawn)>n,drawn);
-  const seen=await page.evaluate(path=>PFScene.locate({instance:path}),part);
+  const seen=await page.evaluate(path=>document.getElementById('scene').locate({instance:path}),part);
   await page.mouse.click(seen.x,seen.y);await ready(page);
   assert.equal(await canvas.getAttribute('data-selected'),part);
   assert.equal(await canvas.getAttribute('data-followed'),net,'selecting a part on several nodes keeps the trace');
@@ -4967,7 +4967,7 @@ test('a pad on the board follows its node into the schematic and the 3D view, an
   // Copper clicked in 3D follows its node.
   await view(page,'scene');
   const gnd=`node:${FC}/net:+3V3`;
-  const copper=await page.evaluate(node=>PFScene.locate({node}),gnd);
+  const copper=await page.evaluate(node=>document.getElementById('scene').locate({node}),gnd);
   assert.ok(copper,'the +3V3 copper is in the scene');
   assert.deepEqual(errors,[]);await page.close();
 });
@@ -5144,7 +5144,7 @@ test('the view draws a part\'s own model in 3D, turned and zoomed as the 3D view
   const zone=()=>page.evaluate(()=>Object.fromEntries(['picture','picture-frame'].map(id=>{
     const box=document.getElementById(id).getBoundingClientRect();return [id,[Math.round(box.top),Math.round(box.height)]];})));
   const drawn=()=>page.locator('#picture-solid').evaluate(c=>Number(c.dataset.drawn||0));
-  const seen=path=>page.evaluate(path=>PFInspector.locateSolid(path),path);
+  const seen=path=>page.evaluate(path=>document.getElementById('picture-solid')?.locate({instance:path})??null,path);
   await pick(page,`${FC}/U2`);
   const height=await zone();
   await page.locator('#picture-tabs [data-view="3d"]').click();
@@ -5211,7 +5211,7 @@ test('the view draws a part\'s own model in 3D, turned and zoomed as the 3D view
   // The main 3D view draws the board as before, beside it.
   await enter(page,FC);await view(page,'scene');
   assert.equal(await page.locator('#canvas').getAttribute('data-provider'),'scene');
-  assert.ok(await page.evaluate(path=>PFScene.locate({instance:path}),`${FC}/U2`));
+  assert.ok(await page.evaluate(path=>document.getElementById('scene').locate({instance:path}),`${FC}/U2`));
   assert.ok(await seen(`${FC}/U2`),'and the view keeps its own');
   // Layout brings the footprint back.
   await pick(page,`${FC}/U2`);
@@ -5245,7 +5245,7 @@ test('the board itself is drawn in the view as the Layout draws it, and its scen
   assert.equal(await page.locator('#canvas').getAttribute('data-followed'),design.ports.find(one=>one.id===port).net);
   await page.locator('#picture-tabs [data-view="3d"]').click();
   assert.equal(await page.evaluate(()=>document.querySelectorAll('#picture-frame canvas').length),1);
-  for (const path of [`${FC}/U2`,`${FC}/J1`]) assert.ok(await page.evaluate(path=>PFInspector.locateSolid(path),path),path);
+  for (const path of [`${FC}/U2`,`${FC}/J1`]) assert.ok(await page.evaluate(path=>document.getElementById('picture-solid')?.locate({instance:path})??null,path),path);
   assert.equal(scene.items.filter(one=>one.kind==='part').length>40,true);
   assert.deepEqual(errors,[]);await page.close();
 });
@@ -5314,5 +5314,223 @@ test('a node followed in the schematic is lit on the board, and a connection lef
   assert.notEqual(await page.locator('#canvas .pad.on-trace').first().evaluate(p=>getComputedStyle(p).fill),
     await page.locator('#canvas .pad:not(.on-trace)').first().evaluate(p=>getComputedStyle(p).fill));
   await theme(page,'dark');
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+// --- The agent ------------------------------------------------------------------
+// Served by `pf watch`, the page offers an agent three tools and runs the
+// calls the server hands it. The relay here is a fake: it serves the page,
+// keeps the tools it is offered, hands out calls one at a time and keeps
+// the reader's changes the page sends.
+async function relay(name,{answer='relay',comments=null}={}) {
+  const seen=[],queue=[],held=[],results=new Map(),changes=[];let tools=null,calls=0;
+  const server=createServer((req,res)=>{
+    let body='';req.on('data',chunk=>body+=chunk);req.on('end',()=>{
+      seen.push(`${req.method} ${req.url}`);
+      const json=(status,value)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(value===undefined?'':JSON.stringify(value));};
+      // With `comments`, the server keeps them as pf watch does.
+      if (comments && req.url==='/comments') {
+        if (req.method==='POST') {
+          const {text,on}=JSON.parse(body),comment={id:comments.length+1,text,on,state:'open',created:0};
+          comments.push(comment);return json(200,comment);
+        }
+        return json(200,{version:1,comments,sessions:{}});
+      }
+      if (!req.url.startsWith('/agent/')) {res.setHeader('Content-Type','text/html');return res.end(readFileSync(artifact(name,'index.html')));}
+      if (answer==='404') return json(404,{error:'no relay'});
+      if (answer==='page') {res.setHeader('Content-Type','text/html');return res.end(readFileSync(artifact(name,'index.html')));}
+      if (req.url==='/agent/tools') {tools=JSON.parse(body).tools;return json(200,{});}
+      if (req.url==='/agent/changes') {changes.push(JSON.parse(body).changes);return json(200,{});}
+      if (req.url.startsWith('/agent/result/')) {
+        results.get(decodeURIComponent(req.url.slice('/agent/result/'.length)))?.(JSON.parse(body));return json(200,{});
+      }
+      if (req.url==='/agent/next') {
+        const give=()=>{const call=queue.shift();call?json(200,call):(res.writeHead(204),res.end());};
+        if (queue.length) return give();
+        const timer=setTimeout(()=>{held.splice(held.indexOf(hand),1);give();},2000);
+        const hand=()=>{clearTimeout(timer);give();};held.push(hand);return;
+      }
+      json(404,{});
+    });
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const page=await browser.newPage({viewport:{width:1600,height:1000}});
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(`http://127.0.0.1:${server.address().port}/`);await ready(page);
+  const call=(tool,input)=>new Promise(resolve=>{
+    const id=`call-${++calls}`;results.set(id,resolve);queue.push({id,tool,input});held.shift()?.();
+  });
+  const close=async()=>{await page.close();for (const hand of held.splice(0)) hand();server.closeAllConnections();
+    await new Promise(resolve=>server.close(resolve));};
+  return {page,errors,seen,changes,call,close,tools:()=>tools};
+}
+const act=(agent,...steps)=>agent.call('act',{steps});
+
+test('an agent reads the view, the domain, the scope and the drawing as the build names them',async()=>{
+  const agent=await relay('one');
+  try {
+    for (let n=0;n<50 && !agent.tools();n++) await agent.page.waitForTimeout(100);
+    assert.deepEqual(agent.tools().map(tool=>tool.name).sort(),['act','query','snapshot']);
+    const snapshot=await agent.call('snapshot');
+    const of=label=>snapshot.find(one=>one.label===label);
+    // The view and the domain are toggle groups, each toggle named by its
+    // label; a view not offered here is a disabled toggle.
+    assert.deepEqual(of('View').value,['schematic']);
+    assert.deepEqual(of('Domain').value,['electrical']);
+    const toggles=snapshot.filter(one=>one.component==='toggle' && 'pressed' in one);
+    assert.deepEqual(toggles.map(one=>one.label),['Schematic','Layout','3D','BOM','Source','Validation','Electrical','Fluidic']);
+    assert.equal(of('3D').disabled,true,'stand-1 made no 3D of the plant');
+    assert.equal(of('Scope').value,'plant');
+    assert(of('Scope').items.some(item=>item.value==='plant/CAB-1'),'a module is named by its path');
+    assert.deepEqual({selected:of('Drawing').selected,followed:of('Drawing').followed,marked:of('Drawing').marked},
+      {selected:'',followed:'',marked:[]});
+    assert.deepEqual(of('Drawing').actions,
+      ['select','clearSelection','follow','stopFollowing','openTrace','closeTrace','fit','mark','clearMarks']);
+    assert.deepEqual(agent.errors,[]);
+  } finally {await agent.close();}
+});
+
+test('an agent works the viewer as the reader does: a view, a domain, a scope, a selection, a trace, a fit',async()=>{
+  const agent=await relay('one');
+  const {page}=agent;
+  try {
+    let done=await act(agent,{ref:'Domain',action:'setValue',args:['fluidic']});
+    assert.equal(done.ok,true);
+    assert.equal(await page.locator('#canvas').getAttribute('data-domains'),'fluidic');
+    done=await act(agent,{ref:'Domain',action:'setValue',args:['electrical']},
+      {ref:'Scope',action:'setValue',args:['plant/CAB-1']},
+      {ref:'Drawing',action:'select',args:['plant/CAB-1/A_AI']});
+    assert.equal(done.ok,true,JSON.stringify(done.error));
+    await ready(page);
+    assert.equal(await page.locator('#canvas').getAttribute('data-scope'),'plant/CAB-1');
+    assert.equal(await selectedPath(page),'plant/CAB-1/A_AI');
+    // A net is followed in every view, and its trace opens on the agent's word.
+    done=await act(agent,{ref:'Drawing',action:'follow',args:['plant/CAB-1/X1/1/net:a']},{ref:'Drawing',action:'openTrace'});
+    assert.equal(done.ok,true,JSON.stringify(done.error));
+    await ready(page);
+    assert.equal(await page.locator('#canvas').getAttribute('data-followed'),'plant/CAB-1/X1/1/net:a');
+    assert.equal(await page.locator('#trace').evaluate(dialog=>dialog.open),true);
+    assert.equal(await page.locator('#followed').isVisible(),true);
+    done=await act(agent,{ref:'Drawing',action:'closeTrace'},{ref:'Drawing',action:'stopFollowing'});
+    assert.equal(done.ok,true,JSON.stringify(done.error));
+    assert.equal(await page.locator('#trace').evaluate(dialog=>dialog.open),false);
+    assert.equal(await page.locator('#canvas').getAttribute('data-followed'),'');
+    // A view is chosen by its name, or pressed by its label; the fit is the
+    // reader's Fit.
+    done=await act(agent,{ref:'BOM',action:'setPressed',args:[true]});
+    assert.equal(done.ok,true,JSON.stringify(done.error));
+    assert.equal(await page.locator('#canvas').getAttribute('data-view'),'bom');
+    done=await act(agent,{ref:'View',action:'setValue',args:['schematic']},{ref:'Drawing',action:'fit'});
+    assert.equal(done.ok,true,JSON.stringify(done.error));
+    // What is not in the build, or not offered here, is refused with why.
+    done=await act(agent,{ref:'Drawing',action:'select',args:['plant/NOPE']});
+    assert.equal(done.ok,false);
+    assert.match(done.error.message,/Nothing in this build is "plant\/NOPE"/);
+    done=await act(agent,{ref:'Drawing',action:'openTrace'});
+    assert.equal(done.ok,false);
+    assert.equal(await selectedPath(page),'plant/CAB-1/A_AI','a refused step changes nothing');
+    assert.deepEqual(agent.errors,[]);
+  } finally {await agent.close();}
+});
+
+test('an agent marks a set of things with a mark of its own, which the reader or the agent clears',async()=>{
+  const agent=await relay('one');
+  const {page}=agent;
+  try {
+    const marked=['plant/CAB-1','plant/JB-1','plant/W-FIELD-1/connection:W1.1'];
+    let done=await act(agent,{ref:'Drawing',action:'mark',args:[marked]});
+    assert.equal(done.ok,true,JSON.stringify(done.error));
+    await ready(page);
+    const ids=await page.locator('#canvas [data-marked]').evaluateAll(all=>all.map(one=>one.dataset.instance||one.dataset.connections||''));
+    assert(ids.includes('plant/CAB-1') && ids.includes('plant/JB-1'),ids.join());
+    // The mark is its own: not the selection's, nor what is followed.
+    assert.equal(await page.locator('#canvas [data-marked].selected, #canvas [data-marked].highlight').count(),0);
+    assert.equal(await page.locator('#canvas').getAttribute('data-selected'),'');
+    assert.equal(await page.locator('#marks').isVisible(),true);
+    assert.equal(await page.locator('#marks span').first().textContent(),'3');
+    // It lasts across a view and back, and a scope.
+    await view(page,'bom');await view(page,'schematic');
+    assert(await page.locator('#canvas [data-marked]').count()>0);
+    // The reader clears it, and the agent hears of it, gathered into one.
+    await page.waitForTimeout(600);agent.changes.length=0;
+    await page.locator('#marks button').click();
+    assert.equal(await page.locator('#marks').isHidden(),true);
+    assert.equal(await page.locator('#canvas [data-marked]').count(),0);
+    await page.waitForTimeout(600);
+    assert.equal(agent.changes.length,1,JSON.stringify(agent.changes));
+    assert.deepEqual(agent.changes[0].map(({component,key,value})=>({component,key,value})),
+      [{component:'drawing',key:'marked',value:[]}]);
+    // The agent's own changes are never sent back to it.
+    agent.changes.length=0;
+    done=await act(agent,{ref:'Drawing',action:'mark',args:[['plant/CAB-1']]},{ref:'Drawing',action:'clearMarks'});
+    assert.equal(done.ok,true,JSON.stringify(done.error));
+    assert.equal(await page.locator('#marks').isHidden(),true);
+    await page.waitForTimeout(600);
+    assert.deepEqual(agent.changes,[]);
+    assert.deepEqual(agent.errors,[]);
+  } finally {await agent.close();}
+});
+
+test('a write the agent asks for waits for the reader: a comment is saved only when the reader allows it',async()=>{
+  const comments=[],agent=await relay('one',{comments});
+  const {page}=agent;
+  try {
+    await pick(page,'plant/CAB-1/A_AI');
+    await page.locator('.identity-comment').click();
+    assert.equal(await page.locator('#comment-composer').evaluate(dialog=>dialog.open),true);
+    // Writing is free; saving asks, in words that say what it does.
+    const refused=act(agent,{ref:'Comment',action:'setValue',args:['Is A_AI rated for 24 V?']},
+      {ref:'dialog',action:'press',args:['Save']});
+    await page.locator('#agent-ask').waitFor({state:'visible'});
+    assert.equal(await page.locator('#agent-ask .agent-ask-text').textContent(),'Saves this comment where pf watch keeps the design\'s comments');
+    await page.locator('#agent-ask-no').click();
+    let done=await refused;
+    assert.equal(done.ok,false);
+    assert.deepEqual(comments,[],'nothing is saved');
+    assert.equal(await page.locator('#composer-text').inputValue(),'Is A_AI rated for 24 V?');
+    const allowed=act(agent,{ref:'dialog',action:'press',args:['Save']});
+    await page.locator('#agent-ask').waitFor({state:'visible'});
+    await page.locator('#agent-ask-yes').click();
+    done=await allowed;
+    assert.equal(done.ok,true,JSON.stringify(done.error));
+    assert.deepEqual(comments.map(({text,on})=>[text,on.kind,on.path]),[['Is A_AI rated for 24 V?','instance','plant/CAB-1/A_AI']]);
+    await page.waitForFunction(()=>!document.getElementById('comment-composer').open);
+    // The reader's answer is out of the agent's sight.
+    const snapshot=await agent.call('snapshot');
+    assert(!JSON.stringify(snapshot).includes('Allow'));
+    assert.deepEqual(agent.errors,[]);
+  } finally {await agent.close();}
+});
+
+test('the reader\'s changes reach the agent gathered: three quick ones are one message',async()=>{
+  const agent=await relay('one');
+  const {page}=agent;
+  try {
+    for (let n=0;n<50 && !agent.tools();n++) await page.waitForTimeout(100);
+    await page.locator('#view-choices button[data-view-choice="bom"]').click();
+    await page.locator('#view-choices button[data-view-choice="schematic"]').click();
+    await page.locator('#domain-choices button[data-domain-choice="fluidic"]').click();
+    await page.waitForTimeout(800);
+    assert.equal(agent.changes.length,1,JSON.stringify(agent.changes));
+    assert.deepEqual(agent.changes[0].filter(one=>one.key==='value').map(({label,value,previous})=>[label,value,previous]),
+      [['View',['bom'],['schematic']],['View',['schematic'],['bom']],['Domain',['fluidic'],['electrical']]]);
+    assert.deepEqual(agent.errors,[]);
+  } finally {await agent.close();}
+});
+
+test('a server without the relay is offered the tools once and never asked again',async()=>{
+  for (const answer of ['404','page']) {
+    const agent=await relay('one',{answer});
+    try {
+      await agent.page.waitForTimeout(2500);
+      assert.deepEqual(agent.seen.filter(one=>one.includes('/agent/')),['POST /agent/tools'],answer);
+      assert.deepEqual(agent.errors,[]);
+    } finally {await agent.close();}
+  }
+  // Opened from a file, nothing is offered at all.
+  const {page,errors}=await open('one');
+  const asked=[];page.on('request',request=>asked.push(request.url()));
+  await page.waitForTimeout(500);
+  assert.deepEqual(asked.filter(url=>url.includes('agent')),[]);
   assert.deepEqual(errors,[]);await page.close();
 });

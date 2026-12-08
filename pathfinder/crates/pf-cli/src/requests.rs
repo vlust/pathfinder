@@ -24,14 +24,15 @@ use crate::{
 };
 
 /// A type of the library, by the file that defines it and its name.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "LibraryTypeRef")]
 #[serde(deny_unknown_fields)]
 pub struct Part {
     pub file: String,
     pub name: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
 pub struct Request {
     pub id: u32,
@@ -39,10 +40,13 @@ pub struct Request {
     pub text: String,
     /// The part to repair; none for a part to add.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub repair: Option<Part>,
     /// When it was asked, in seconds since the Unix epoch.
+    #[ts(type = "number")]
     pub created: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub session: Option<Session>,
 }
 
@@ -54,12 +58,15 @@ struct File {
 }
 
 /// A request as the explorer sends it, and how its session is started.
-#[derive(Deserialize)]
+#[derive(Deserialize, ts_rs::TS)]
+#[ts(rename = "NewRequest")]
 #[serde(deny_unknown_fields)]
 pub struct New {
     #[serde(default)]
+    #[ts(optional, as = "Option<_>")]
     pub text: String,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub repair: Option<Part>,
     pub via: Via,
 }

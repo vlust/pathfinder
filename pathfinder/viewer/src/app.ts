@@ -1,0 +1,242 @@
+/* The viewer: one build of a design, read from the page it was written
+ * into, and, where `pf watch` serves it, every build after.
+ *
+ * This module starts the page: it reads the build into the state, starts
+ * each part of the page (the drawing, the browser, the toolbar and bottom
+ * bar, the sidebar), and keeps the build fresh. Everything shown is drawn
+ * from the state (state.ts), which only actions (actions.ts) change.
+ */
+import {effect} from "@preact/signals";
+import * as Actions from "./actions.ts";
+import * as Agent from "./agent.ts";
+import * as Browser from "./browser.tsx";
+import * as Canvas from "./canvas.ts";
+import * as PFComments from "./comments.tsx";
+import * as Controls from "./controls.ts";
+import {ctx, offered} from "./context.ts";
+import type {Built} from "./design.gen.ts";
+import * as Marks from "./marks.tsx";
+import * as PF from "./model.ts";
+import * as PFPrint from "./print.ts";
+import * as Shell from "./shell.ts";
+import * as PFSource from "./source.tsx";
+import * as Sidebar from "./sidebar.tsx";
+import * as S from "./state.ts";
+import * as PFUI from "./ui.ts";
+
+const {$} = PFUI;
+const json = (id: string) => JSON.parse($(id).textContent || "null");
+// The controls' elements are defined before anything renders one.
+Controls.define();
+
+// --- The build the page holds ----------------------------------------------------
+const design: Built = json("design");
+Actions.loadBuild(design, json("sources") || {}, json("previous"));
+S.scope.value = design.root;
+S.expanded.value = new Set([design.root]);
+S.freshness.value = {state: location.protocol === "file:" ? "offline" : "checking"};
+// A design may declare the lens it was written for. That chooses the
+// schematic's domain once, at the door; from then on the switch says.
+if (!PF.initialDomains(S.indexes.value.merged, design.root).has("electrical")) S.domain.value = "fluidic";
+effect(() => {
+  document.title = `${S.build.value.design.root} — Pathfinder`;
+});
+
+// --- Ctrl-click goes to the source --------------------------------------------------
+// Ctrl-click (Cmd-click on a Mac) on an instance, wherever it is drawn or
+// named, goes to where it is written, as an editor goes to a definition.
+// The click is any that selects; what it held is read as it happens.
+let modified = false;
+document.addEventListener(
+  "click",
+  event => {
+    modified = event.ctrlKey || event.metaKey;
+    setTimeout(() => {
+      modified = false;
+    });
+  },
+  true,
+);
+function toSource(kind: string, id: string) {
+  if (!modified || kind !== "instances") return false;
+  const at = PFSource.writtenAt(ctx, id);
+  if (!at) return false;
+  modified = false;
+  PFSource.show(ctx, at, id);
+  return true;
+}
+// A selection goes through the drawing's control, so it is reported as
+// the reader's.
+ctx.select = (kind, id, net = null) => {
+  if (!toSource(kind, id)) Controls.selectThing(kind, id, net);
+};
+ctx.pick = (kind, id) => {
+  if (!toSource(kind, id)) Controls.selectThing(kind, id, null, true);
+};
+
+// --- The page's parts ------------------------------------------------------------------
+Sidebar.start();
+Browser.start();
+Shell.start();
+PFComments.start(ctx);
+PFSource.start(ctx);
+Canvas.install();
+Controls.bindDrawing();
+Controls.onFit(Canvas.fit);
+Marks.start();
+Agent.bridge();
+Agent.relay();
+
+// --- Keys ----------------------------------------------------------------------------
+// Esc stops the highlighting, as the bottom bar's Stop does.
+document.addEventListener("keydown", event => {
+  Canvas.forgetRelease();
+  const target = event.target as Element | null;
+  // Esc in the browser puts it away (its popover does), and goes no further.
+  if (event.key === "Escape" && !target?.matches?.("input,select,textarea")) Controls.stopFollowingThing();
+  // A slash opens the browser on its search, as in most editors.
+  if (event.key === "/" && !target?.matches?.("input,select,textarea") && !event.ctrlKey && !event.metaKey) {
+    event.preventDefault();
+    Browser.openBrowser();
+  }
+});
+
+// --- Print ---------------------------------------------------------------------------
+// Printing, the browser's own command, gives the assembly in scope as a
+// bench builds it: whole A3 pages with a title block, its drawings first
+// and its tables after. The drawings are its Layout, drawn for the page
+// and cut to what each page shows: a harness's board; a cabinet's
+// mounting plate and each face of its enclosure. Anything else prints as
+// the screen shows it.
+let printTheme: string | null = null;
+function benchOf(path: string) {
+  const {merged} = S.indexes.value;
+  for (let at: string | null = path; at; at = merged.instances.get(at)?.parent ?? null) {
+    const one = PFPrint.entry(at);
+    if (one) return one;
+  }
+  return null;
+}
+const FACE_NAMES: Record<string, string> = {
+  door: "Door",
+  back: "Back wall",
+  left: "Left wall",
+  right: "Right wall",
+  top: "Top wall",
+  bottom: "Bottom wall",
+};
+function printDrawings(one: {assembly: string; kind: string}) {
+  if (!offered("layout", one.assembly)) return [];
+  return Canvas.drawForPrint(one.assembly, canvas => {
+    const box = (elements: SVGGraphicsElement[]) => {
+      const boxes = elements.map(element => element.getBBox()).filter(b => b.width || b.height);
+      if (!boxes.length) return null;
+      const x = Math.min(...boxes.map(b => b.x)),
+        y = Math.min(...boxes.map(b => b.y));
+      const w = Math.max(...boxes.map(b => b.x + b.width)) - x,
+        h = Math.max(...boxes.map(b => b.y + b.height)) - y;
+      const pad = Math.max(w, h) * 0.03;
+      return [x - pad, y - pad, w + 2 * pad, h + 2 * pad];
+    };
+    // A page's copy holds only what it shows: a viewBox that does not
+    // match the page's shape would show what stands beside it.
+    const cut = (title: string, elements: SVGGraphicsElement[]) => {
+      const at = box(elements);
+      if (!at) return null;
+      const copy = canvas.cloneNode(false) as SVGSVGElement;
+      for (const child of canvas.children)
+        if (child.tagName === "defs" || elements.includes(child as SVGGraphicsElement))
+          copy.append(child.cloneNode(true));
+      for (const name of ["id", "style", "width", "height", "aria-label", "data-following"]) copy.removeAttribute(name);
+      copy.setAttribute("viewBox", at.join(" "));
+      copy.setAttribute("preserveAspectRatio", "xMidYMid meet");
+      copy.setAttribute("class", "print-drawing");
+      return {title, svg: copy};
+    };
+    const drawn = [...canvas.children].filter(child => child.tagName !== "defs") as SVGGraphicsElement[];
+    if (one.kind !== "cabinet") return [cut("Board", drawn)].filter(one => one !== null);
+    const faces = drawn.filter(child => child.matches("[data-face]"));
+    return [
+      cut(
+        "Mounting plate",
+        drawn.filter(child => !faces.includes(child)),
+      ),
+      ...faces.map(face => cut(FACE_NAMES[face.dataset.face || ""] || face.dataset.face || "", [face])),
+    ].filter(one => one !== null);
+  });
+}
+window.addEventListener("beforeprint", () => {
+  $("print")?.remove();
+  const one = benchOf(S.scope.value);
+  if (!one) return;
+  printTheme = document.documentElement.dataset.theme || null;
+  document.documentElement.dataset.theme = "light";
+  const {merged} = S.indexes.value,
+    root = S.build.value.design.root;
+  const project = PF.aspects(merged.instances.get(root)).assembly?.name || root;
+  document.body.append(PFPrint.render(one, printDrawings(one), project));
+});
+window.addEventListener("afterprint", () => {
+  $("print")?.remove();
+  if (printTheme) {
+    document.documentElement.dataset.theme = printTheme;
+    printTheme = null;
+  }
+});
+
+// --- A build served live -------------------------------------------------------------
+if (location.protocol === "http:" || location.protocol === "https:") {
+  let content = PF.stable(design);
+  async function readStatus() {
+    const response = await fetch(new URL("build-status.json", location.href), {cache: "no-store"});
+    if (response.status === 404) return null; // Static servers and older exporters.
+    if (!response.ok) throw new Error(`Build status HTTP ${response.status}`);
+    if (!response.headers.get("content-type")?.includes("application/json")) return null;
+    const value = await response.json();
+    if (
+      value.version !== 1 ||
+      !["ready", "building", "failed"].includes(value.state) ||
+      typeof value.revision !== "string"
+    )
+      throw new Error("Invalid build status");
+    return value as S.Freshness;
+  }
+  async function poll() {
+    try {
+      const before = await readStatus();
+      const response = await fetch(new URL("design.json", location.href), {cache: "no-store"});
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const next = await response.json();
+      if (
+        next.version !== PF.IR_VERSION ||
+        next.root !== S.build.value.design.root ||
+        !["instances", "ports", "nets"].every(kind => Array.isArray(next[kind]))
+      )
+        throw new Error("Invalid design graph");
+      const after = before ? await readStatus() : null;
+      if (before && (!after || before.revision !== after.revision)) {
+        Actions.setFreshness({state: "building"});
+        return;
+      }
+      const fingerprint = PF.stable(next);
+      if (fingerprint !== content && (!after || after.state === "ready")) {
+        let sources: S.Sources | null = null;
+        try {
+          const read = await fetch(new URL("sources.json", location.href), {cache: "no-store"});
+          if (read.ok) sources = await read.json();
+        } catch (_) {
+          /* The sheets shown stay those of the last build read. */
+        }
+        content = fingerprint;
+        Actions.loadBuild(next, sources);
+        Canvas.forgetGone(path => S.indexes.value.merged.instances.has(path));
+      }
+      Actions.setFreshness(after || {state: "ready"});
+    } catch (error) {
+      Actions.setFreshness({state: "unavailable", error: String(error)});
+    } finally {
+      setTimeout(poll, 1000);
+    }
+  }
+  setTimeout(poll, 1000);
+}

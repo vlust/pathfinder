@@ -22,6 +22,15 @@ body { margin:0; height:100vh; height:100dvh; display:flex; flex-direction:colum
    width is kept (--sidebar-width, set from storage before first paint). */
 .workspace { display:grid; grid-template-columns:minmax(320px,1fr) var(--sidebar-width,360px); gap:1px; flex:1; min-height:0; background:var(--line); }
 .workspace > * { background:var(--paper); }
+/* In the viewer the workspace is a group of two panes, the drawing and the
+   sidebar, with the sidebar's edge on the seam between them: the group lays
+   them in a row, the sidebar's pane is as wide as the reader made it, and
+   the drawing's takes the rest. The reader's length wins over the group's
+   shares, which follow it. */
+pf-split.workspace { gap:0; }
+pf-split.workspace > pf-split-pane { display:flex; min-width:0; min-height:0; }
+pf-split.workspace > pf-split-pane > * { flex:1; min-width:0; }
+#sidebar-pane { flex:0 0 var(--sidebar-width,360px) !important; }
 .drawing { position:relative; flex:1; min-height:0; display:flex; flex-direction:column; }
 /* The bottom bar is the status line, as an editor's is: a quiet row of
    small items, each a mark and a number or a word. What wants a look
@@ -68,7 +77,7 @@ body { margin:0; height:100vh; height:100dvh; display:flex; flex-direction:colum
 :root[data-theme=light] #theme .theme-moon { display:block; }
 /* The trace table floats above the drawing: registration marks say so. */
 #trace { position:fixed; left:auto; right:calc(var(--sidebar-width,360px) + 16px); bottom:40px; top:auto; margin:0; width:min(560px,60vw); max-height:60vh; overflow:auto;
-  padding:0; color:var(--ink); background:var(--ticks),var(--paper); border:1px solid var(--line); z-index:20; }
+  padding:0; color:var(--ink); background:var(--ticks),var(--paper); border:1px solid var(--line); }
 #trace::backdrop { background:transparent; }
 .trace-head { display:flex; align-items:center; gap:.6rem; height:40px; padding:0 8px 0 20px; border-bottom:1px solid var(--line); font:600 11.5px var(--mono); color:var(--ink-strong); }
 #trace-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -79,8 +88,10 @@ body { margin:0; height:100vh; height:100dvh; display:flex; flex-direction:colum
 #trace { container:pins / inline-size; }
 /* The drawing wants room the table does not: wider, and as tall as the
    view allows, on the dot grid of the sheet it is a piece of. */
-#trace[open][data-shows=drawing] { display:flex; flex-direction:column; width:min(1100px,calc(100vw - var(--sidebar-width,360px) - 48px));
+#trace[data-open][data-shows=drawing] { display:flex; flex-direction:column; width:min(1100px,calc(100vw - var(--sidebar-width,360px) - 48px));
   height:min(70vh,760px); max-height:none; overflow:hidden; }
+/* Its head and its two panels are a tab list's, filling the dialog. */
+.trace-tabs { display:flex; flex-direction:column; flex:1; min-height:0; }
 #trace-drawing { flex:1; min-height:0; overflow:hidden; cursor:grab; touch-action:none;
   background:radial-gradient(circle at 1px 1px,var(--grid) 1px,transparent 1.5px) 0 0/14px 14px,var(--sheet); }
 #trace-drawing.panning { cursor:grabbing; }
@@ -90,7 +101,7 @@ body { margin:0; height:100vh; height:100dvh; display:flex; flex-direction:colum
    from them. The count in the bottom bar is lit while any is open. */
 #comments { position:fixed; left:auto; right:calc(var(--sidebar-width,360px) + 16px); bottom:40px; top:auto; margin:0; width:min(560px,60vw); max-height:70vh;
   padding:0; color:var(--ink); background:var(--ticks),var(--paper); border:1px solid var(--line); z-index:21; }
-#comments[open] { display:flex; flex-direction:column; }
+#comments:is([open],[data-open]) { display:flex; flex-direction:column; }
 #comments-name { min-width:0; margin-right:auto; }
 #comments-filter,#comments-close { height:26px; }
 #comments-list { flex:1; min-height:0; overflow:auto; list-style:none; margin:0; padding:0; }
@@ -112,8 +123,13 @@ body { margin:0; height:100vh; height:100dvh; display:flex; flex-direction:colum
 .comments-command { display:block; padding:6px 8px; background:var(--surface); user-select:all; overflow-wrap:anywhere; color:var(--ink-strong); }
 .comments-foot { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:8px; padding:8px 16px; border-top:1px solid var(--line); }
 #composer-status { margin-right:auto; color:var(--fault); font:11px var(--mono); }
-#comment-composer { width:min(560px,90vw); padding:0; color:var(--ink); background:var(--paper); border:1px solid var(--line); }
+/* The composer is modal, in the middle of the page dimmed behind it. */
+#comment-composer { position:fixed; inset:0; margin:auto; width:min(560px,90vw); height:fit-content; max-height:calc(100% - 2em - 6px); overflow:auto; padding:0; color:var(--ink); background:var(--paper); border:1px solid var(--line); }
 #comment-composer::backdrop { background:#0009; }
+/* The agent asks before it writes: what it wants, in its own words, and
+   the reader's answer. */
+#agent-ask { position:fixed; inset:auto 16px 48px auto; width:min(420px,90vw); margin:0; padding:0; z-index:30; color:var(--ink); background:var(--paper); border:1px solid var(--mark); box-shadow:0 4px 14px #0004; }
+#agent-ask .agent-ask-text { display:block; margin:0; padding:14px 20px; white-space:pre-wrap; }
 #composer-head { gap:0; }
 #composer-on { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-transform:none; }
 #composer-text { display:block; box-sizing:border-box; width:100%; min-height:120px; margin:0; padding:12px 16px; resize:vertical; border:0; color:var(--ink-strong); background:var(--surface);
@@ -125,12 +141,20 @@ body { margin:0; height:100vh; height:100dvh; display:flex; flex-direction:colum
 .identity-comment:not([data-comments="0"]) { color:var(--warn); }
 aside { overflow:auto; }
 .inspector { position:relative; padding:0; display:flex; flex-direction:column; min-height:0; overflow:hidden; container-type:inline-size; container-name:sidebar pins; }
-/* A splitter: a grip on the seam, lit in lime on hover and drag. */
+/* A splitter: the seam itself, a hairline, lit in lime while the pointer
+   is within its reach, which is wider than the line, while it is dragged,
+   and while it has the keyboard. */
+pf-split-edge { position:relative; z-index:3; background:var(--line); outline:none; }
+#sidebar-edge { width:1px; }
+#picture-edge { height:1px; }
+pf-split-edge:is([data-hovering],[data-dragging],:focus-visible)::after { content:""; position:absolute; left:0; top:0; background:var(--run); }
+#sidebar-edge::after { bottom:0; width:2px; }
+#picture-edge::after { right:0; height:2px; }
+/* The library explorer's splitters: a grip on the seam, lit in lime on
+   hover and drag. */
 .edge-handle { position:absolute; z-index:3; touch-action:none; }
-#sidebar-edge { left:0; top:0; bottom:0; width:5px; cursor:col-resize; }
-#picture-edge { left:0; right:0; top:-3px; height:6px; cursor:row-resize; }
-#sidebar-edge:hover,#sidebar-edge.dragging { background:linear-gradient(var(--run),var(--run)) left/2px 100% no-repeat; }
-#picture-edge:hover,#picture-edge.dragging { background:linear-gradient(var(--run),var(--run)) center/100% 2px no-repeat; }
+.edge-handle#sidebar-edge { left:0; top:0; bottom:0; width:5px; cursor:col-resize; }
+.edge-handle#sidebar-edge:hover,.edge-handle#sidebar-edge.dragging { background:linear-gradient(var(--run),var(--run)) left/2px 100% no-repeat; }
 /* The sidebar's three zones, the same for every selection and none of
    them moving: Identity at a fixed height, the tabs under it, and the
    view at the foot, at the height the reader gave it. */
@@ -155,9 +179,9 @@ aside { overflow:auto; }
    its upper edge to, the same for every selection. The drawing lies on
    the dot grid of a plot well with a margin to the frame, right of the
    faces' chips where a part has several. */
-#picture { position:relative; flex:none; height:var(--picture-height,240px); display:flex; flex-direction:column; padding:0; border-top:1px solid var(--line); }
+#picture { position:relative; flex:0 0 var(--picture-height,240px) !important; display:flex; flex-direction:column; padding:0; }
 #picture-bar { display:flex; align-items:stretch; height:34px; flex:none; padding:0; border-bottom:1px solid var(--line); }
-#picture-tabs { display:flex; flex:1; }
+#picture-views,#picture-tabs { display:flex; flex:1; }
 #picture-fit { width:36px; height:auto; border:0; border-left:1px solid var(--line); }
 #picture-fit:disabled { opacity:.45; cursor:default; color:var(--muted); background:transparent; }
 #picture-frame { position:relative; flex:1; min-height:0; overflow:hidden; cursor:grab; touch-action:none;
@@ -173,7 +197,7 @@ aside { overflow:auto; }
 .picture-face:last-child { border-bottom:0; }
 .picture-face:hover { color:var(--ink); background:var(--hover); }
 .picture-face[aria-selected=true] { color:var(--ink-strong); background:var(--hover); box-shadow:inset 2px 0 var(--ink); }
-#tabs { flex:1; min-height:0; display:flex; flex-direction:column; }
+#tabs,#sidebar-tabs,#sidebar-tabs > pf-tab-panel { flex:1; min-height:0; display:flex; flex-direction:column; }
 /* Tabs are cells of one strip, ruled off from each other; the chosen
    one is solid white, as tesco's views and TestHub's sections are. A
    count is the tab's own, beside its name. */
@@ -236,10 +260,10 @@ main { min-width:0; min-height:0; display:flex; flex-direction:column; }
 input,select { width:100%; background:transparent; border:1px solid var(--control-line); color:inherit; padding:0 10px; height:30px; font:400 11px var(--mono); }
 input:hover,select:hover { background:var(--hover); }
 /* The search is the browser's head, ruled off from the tree under it. */
-input[type=search] { flex:none; height:var(--head); padding:0 20px 0 42px; border:0; border-bottom:1px solid var(--line); font:11.5px var(--mono);
+#search { flex:none; height:var(--head); padding:0 20px 0 42px; border:0; border-bottom:1px solid var(--line); font:11.5px var(--mono);
   background:transparent no-repeat 20px 50%/13px 13px;
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23c3c6cb' stroke-width='1.6'%3E%3Ccircle cx='7' cy='7' r='5'/%3E%3Cpath d='m11 11 3.5 3.5'/%3E%3C/svg%3E"); }
-input[type=search]:focus { outline:none; box-shadow:inset 4px 0 var(--run); }
+#search:focus { outline:none; box-shadow:inset 4px 0 var(--run); }
 input::placeholder { color:var(--muted); opacity:1; font:500 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; }
 label { font:500 10px var(--mono); letter-spacing:.06em; text-transform:uppercase; display:block; margin:.6rem 0 .35rem; color:var(--muted); }
 input[type=checkbox] { width:auto; height:auto; accent-color:var(--run); }
@@ -251,10 +275,14 @@ input[type=checkbox] { width:auto; height:auto; accent-color:var(--run); }
 #browser { position:fixed; z-index:31; width:340px; max-height:min(70vh,620px); display:flex; flex-direction:column;
   background:var(--paper); border:1px solid var(--line); box-shadow:0 10px 30px #0006; }
 #browser[hidden] { display:none; }
+pf-search { display:flex; flex-direction:column; flex:1; min-height:0; }
 #tree-scroll { flex:1; min-height:0; overflow:auto; padding:8px 8px 12px; }
 #tree-scroll[hidden] { display:none; }
-#instances, #instances ul { list-style:none; margin:0; padding:0; }
-#instances ul { padding-left:14px; }
+#instances pf-tree-group { padding-left:14px; }
+#instances pf-tree-group[hidden] { display:none; }
+/* The keys move along the rows: the row is ringed, not its branch. */
+#instances pf-tree-item:focus-visible { outline:none; }
+#instances pf-tree-item:focus-visible > .tree-row { outline:2px solid var(--run); outline-offset:-2px; }
 .tree-row { display:flex; align-items:center; min-height:30px; margin:0; padding-right:6px; }
 .tree-row:hover { background:var(--hover); }
 .tree-row:has([aria-current=location]) { background:var(--hover); box-shadow:inset 2px 0 var(--ink-strong); }
@@ -266,6 +294,8 @@ input[type=checkbox] { width:auto; height:auto; accent-color:var(--run); }
 #instances .tree-toggle:hover { opacity:1; }
 #instances .tree-toggle::before { content:""; position:absolute; left:7px; top:9px; width:4px; height:4px; border:solid currentColor; border-width:0 1.2px 1.2px 0; transform:rotate(-45deg); transition:transform .1s; }
 #instances .tree-toggle[aria-expanded=true]::before { transform:translate(-1px,-1px) rotate(45deg); }
+/* A browser put away goes at once, not when its chevrons finish turning. */
+#browser[data-ending-style] .tree-toggle::before { transition:none; }
 #instances .tree-select { flex:1; min-width:0; padding:5px 4px; overflow-wrap:anywhere; }
 #instances .tree-name { display:block; }
 #instances .tree-select { display:flex; align-items:baseline; gap:10px; }
@@ -286,8 +316,9 @@ summary { cursor:pointer; }
 #results { padding:0; list-style:none; margin:0; min-height:0; overflow:auto; flex:1; }
 #results:empty { border:0; }
 #results button { display:block; height:auto; text-align:left; overflow-wrap:anywhere; width:100%; margin:0; font:400 11.5px var(--mono); letter-spacing:0; text-transform:none; padding:8px 20px; border:0; border-bottom:1px solid var(--line); color:var(--ink); background:transparent; }
-#results button:hover { color:var(--ink); background:var(--hover); }
-#results li:last-child button { border-bottom:0; }
+/* The result Enter picks is lit as the one pointed at is. */
+#results button:is(:hover,[data-highlighted]) { color:var(--ink); background:var(--hover); }
+#results > :last-child button { border-bottom:0; }
 .result-name { display:block; color:var(--ink-strong); }
 .result-context { display:block; font:11px var(--sans); color:var(--muted); margin-top:.15rem; }
 /* The toolbar is the drawing pane's head: the views as tabs on the left,
@@ -307,10 +338,20 @@ summary { cursor:pointer; }
    nothing in the toolbar, and a press opens the browser under it. */
 #breadcrumb { position:absolute; z-index:5; top:12px; left:12px; display:flex; align-items:center; max-width:calc(100% - 24px); padding:3px;
   background:var(--paper); border:1px solid var(--line); box-shadow:0 4px 14px #0004; }
+#breadcrumb pf-browser { display:flex; min-width:0; max-width:100%; }
+#breadcrumb pf-scope { display:flex; min-width:0; max-width:100%; }
 #scope-button { display:flex; align-items:center; gap:8px; min-width:0; max-width:100%; height:30px; padding:0 10px; border:1px solid transparent;
   background:transparent; font:400 11.5px var(--mono); letter-spacing:0; text-transform:none; color:var(--muted); }
 #scope-button:hover, #scope-button[aria-expanded=true] { background:var(--hover); color:var(--ink); }
 #scope-button svg { flex:none; width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.4; }
+/* What is marked to be seen together: a halo of its own colour over
+   whatever else the thing is, and in the drawing's other corner, how many
+   things carry it and the control that clears them. */
+[data-marked] { filter:drop-shadow(0 0 1.5px var(--mark)) drop-shadow(0 0 3px var(--mark)); }
+#marks { position:absolute; z-index:5; top:12px; right:12px; display:flex; align-items:center; gap:6px; padding:3px 3px 3px 10px;
+  background:var(--paper); border:1px solid var(--mark); box-shadow:0 4px 14px #0004; font:600 11px var(--mono); color:var(--ink-strong); }
+#marks[hidden] { display:none; }
+#marks .status-mark { color:var(--mark); }
 #crumbs { display:flex; align-items:center; min-width:0; overflow:hidden; white-space:nowrap; }
 #crumbs > span { flex:none; }
 #crumbs .crumb-gap { padding:0 6px; opacity:.6; }
@@ -325,8 +366,8 @@ summary { cursor:pointer; }
 .view-tab { position:relative; height:auto; border:0; padding:0 11px; color:var(--muted); background:transparent; font:500 10.5px var(--mono); letter-spacing:.06em; }
 .view-tab:hover { color:var(--ink-strong); background:transparent; }
 .view-tab[aria-pressed=true] { color:var(--ink-strong); }
-.view-tab:disabled { color:var(--muted); opacity:.4; cursor:default; }
-.view-tab:disabled:hover { color:var(--muted); }
+.view-tab:is(:disabled,[aria-disabled=true]) { color:var(--muted); opacity:.4; cursor:default; }
+.view-tab:is(:disabled,[aria-disabled=true]):hover { color:var(--muted); }
 .view-tab[aria-pressed=true]::before { content:""; position:absolute; left:12px; right:12px; bottom:-1px; height:2px; background:var(--ink-strong); }
 .switch,.tools { display:inline-flex; flex-wrap:nowrap; align-items:center; gap:2px; padding:0 8px; border:0; border-left:1px solid var(--line); background:transparent; }
 /* A control that is a picture: an icon on no ground, raised under the
@@ -334,7 +375,7 @@ summary { cursor:pointer; }
 button.icon { display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; padding:0; border:0; color:var(--ink); background:transparent; }
 button.icon:hover { color:var(--ink-strong); background:var(--hover); }
 button.icon svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.4; stroke-linecap:square; }
-button.icon:disabled,button.icon:disabled:hover { color:var(--muted); background:transparent; opacity:.4; cursor:default; }
+button.icon:is(:disabled,[aria-disabled=true]),button.icon:is(:disabled,[aria-disabled=true]):hover { color:var(--muted); background:transparent; opacity:.4; cursor:default; }
 /* The domain is which sheet of the schematic is on screen: two small
    choices on the right, each with its domain's ink, the one shown on a
    raised ground. */
@@ -344,7 +385,7 @@ button.icon:disabled,button.icon:disabled:hover { color:var(--muted); background
 #domain-choices .toolbar-choice::before { content:""; width:7px; height:7px; flex:none; background:var(--electrical); }
 #domain-choices .toolbar-choice[data-domain-choice=fluidic]::before { background:var(--fluidic); }
 #domain-choices .toolbar-choice:hover { color:var(--ink-strong); background:var(--hover); }
-#domain-choices .toolbar-choice:disabled,#domain-choices .toolbar-choice:disabled:hover { color:var(--muted); background:transparent; cursor:default; opacity:.4; }
+#domain-choices .toolbar-choice:is(:disabled,[aria-disabled=true]),#domain-choices .toolbar-choice:is(:disabled,[aria-disabled=true]):hover { color:var(--muted); background:transparent; cursor:default; opacity:.4; }
 #domain-choices .toolbar-choice[aria-pressed=true],#domain-choices .toolbar-choice[aria-pressed=true]:hover { color:var(--ink-strong); background:var(--selection); }
 #report { flex:1; min-height:0; overflow:auto; margin-top:56px; padding:0 0 20px; background:var(--paper); }
 #report h2 { margin:0 0 .8rem; }
@@ -1071,6 +1112,7 @@ hr { border:0; border-top:1px solid var(--line); margin:1.3rem 0; }
 .hint { color:var(--muted); font-size:.8rem; }
 @media(max-width:1100px) {
   .workspace { grid-template-columns:minmax(300px,1fr) var(--sidebar-width,280px); }
+  #sidebar-pane { flex-basis:var(--sidebar-width,280px) !important; }
 }
 .validation-summary { border:1px solid var(--line); border-left-width:4px; margin:12px 20px; padding:.85rem 1rem; }
 .validation-summary[data-verdict=fail] { border-left-color:var(--fault-fill); }
@@ -1128,5 +1170,10 @@ hr { border:0; border-top:1px solid var(--line); margin:1.3rem 0; }
 @media(max-width:800px) {
   body { height:auto; min-height:100vh; }
   .workspace { flex:none; grid-template-columns:1fr; }
+  /* Stacked, the drawing over the sidebar, the sidebar has no width to
+     drag. */
+  pf-split.workspace { flex-direction:column !important; }
+  pf-split.workspace > pf-split-pane { flex:none !important; }
+  pf-split-edge#sidebar-edge { display:none; }
   main { min-height:600px; } #components { min-height:450px; }
 }
