@@ -1324,13 +1324,79 @@ fn tint(part: Option<&Value>) -> [f32; 4] {
 /// one with no stated size, in mm.
 const NOMINAL: f64 = 20.0;
 
-/// Boxes for a scene, one mesh for each size and colour.
+/// Boxes for a scene, one mesh for each size and colour, and each part
+/// type's model, stored once.
 struct Boxes {
     builder: pf_scene::Builder,
     meshes: BTreeMap<String, usize>,
+    models: BTreeMap<String, Vec<usize>>,
+}
+
+/// A part's own frame in the rack: where its origin is, and the rack
+/// directions of its right, its up and its out of the wall.
+struct PartFrame {
+    origin: [f64; 3],
+    right: [f64; 3],
+    up: [f64; 3],
+    out: [f64; 3],
 }
 
 impl Boxes {
+    /// The part at `path` as its maker's model, placed by its solid in its
+    /// own frame and by `frame` in the rack. False where its type has no
+    /// solid or no model was read for it.
+    fn solid(
+        &mut self,
+        design: &Design,
+        models: &BTreeMap<String, pf_scene::Model>,
+        path: &str,
+        frame: &PartFrame,
+        unread: &mut BTreeSet<String>,
+    ) -> bool {
+        use pf_scene::{transform, Item, ItemKind};
+        let index = design.index();
+        let Some(instance) = index.instance(path) else {
+            return false;
+        };
+        let (Some(ty), Ok(Some(solid))) = (
+            instance.ty.as_deref(),
+            aspect::<pf_aspects::Solid>(instance, "solid"),
+        ) else {
+            return false;
+        };
+        let Some(model) = models.get(ty) else {
+            unread.insert(path.to_owned());
+            return false;
+        };
+        let meshes = self
+            .models
+            .entry(ty.to_owned())
+            .or_insert_with(|| {
+                model
+                    .meshes
+                    .iter()
+                    .filter_map(|m| self.builder.mesh(m))
+                    .collect()
+            })
+            .clone();
+        // The rack's y is the scene's z: each column of the part's frame
+        // in the rack, its rows swapped.
+        let scene = |p: [f64; 3]| [p[0], p[2], p[1]];
+        let [r, u, o, at] = [frame.right, frame.up, frame.out, frame.origin].map(scene);
+        let placed = [
+            r[0], r[1], r[2], 0.0, //
+            u[0], u[1], u[2], 0.0, //
+            o[0], o[1], o[2], 0.0, //
+            at[0], at[1], at[2], 1.0,
+        ];
+        let mut item = Item::new(ItemKind::Part, meshes);
+        item.transform = transform::multiply(&placed, &solid.placing());
+        item.own = Some(solid.placing());
+        item.instance = Some(path.to_owned());
+        self.builder.item(item);
+        true
+    }
+
     /// A box between two rack points, as the scene's frame has it: x
     /// across, y back, z up.
     fn put(
@@ -1377,15 +1443,28 @@ impl Boxes {
 /// is, so selecting it selects the part. A part with no stated depth is
 /// drawn [`NOMINAL`] deep, and the scene says which.
 ///
+/// A part whose type states a solid is its maker's model instead, from
+/// `models`, by type, as the build tessellated it: placed by its solid in
+/// its own frame, whose origin is its body's bottom left corner on what
+/// carries it, a rail's face, a plate, the posts, or the back of where it
+/// stands on a shelf. One whose model is not in `models`, as in a saved
+/// build, is its box, and the scene says which.
+///
 /// The scene's frame is `pf-scene`'s, z up: x across the opening as seen
 /// from the front, y back from the front posts, z up from the bottom of U1.
-pub fn scene(design: &Design, rack: &Rack) -> pf_scene::Scene {
+pub fn scene(
+    design: &Design,
+    rack: &Rack,
+    models: &BTreeMap<String, pf_scene::Model>,
+) -> pf_scene::Scene {
     use pf_scene::{Builder, ItemKind};
     let index = design.index();
     let mut boxes = Boxes {
         builder: Builder::new(rack.assembly.as_str()),
         meshes: BTreeMap::new(),
+        models: BTreeMap::new(),
     };
+    let mut unread: BTreeSet<String> = BTreeSet::new();
     let height = f64::from(rack.units) * U;
     let depth = rack.depth.unwrap_or(0.0);
     let mut shallow: BTreeSet<String> = BTreeSet::new();
@@ -1433,6 +1512,26 @@ pub fn scene(design: &Design, rack: &Rack) -> pf_scene::Scene {
             });
             let [z0, z1] = reach(d);
             let (x0, y0) = ((OPENING - width) / 2.0, floor + (tall - high) / 2.0);
+            // Its frame's origin is its bottom left on the posts.
+            let frame = if rear {
+                PartFrame {
+                    origin: [OPENING - x0, y0, depth],
+                    right: [-1.0, 0.0, 0.0],
+                    up: [0.0, 1.0, 0.0],
+                    out: [0.0, 0.0, 1.0],
+                }
+            } else {
+                PartFrame {
+                    origin: [x0, y0, 0.0],
+                    right: [1.0, 0.0, 0.0],
+                    up: [0.0, 1.0, 0.0],
+                    out: [0.0, 0.0, -1.0],
+                }
+            };
+            if boxes.solid(design, models, path, &frame, &mut unread) {
+                shallow.remove(path);
+                continue;
+            }
             boxes.put(
                 [x0, y0, z0],
                 [x0 + width, y0 + high, z1],
@@ -1532,6 +1631,18 @@ pub fn scene(design: &Design, rack: &Rack) -> pf_scene::Scene {
             } else {
                 0.0
             };
+            let frame = PartFrame {
+                origin: at([placed.at[0] - w / 2.0, placed.at[1] + h / 2.0], base),
+                right: frame.right,
+                up: frame.down.map(|v| -v),
+                out: frame.out,
+            };
+            if placed.width.is_some()
+                && placed.height.is_some()
+                && boxes.solid(design, models, path, &frame, &mut unread)
+            {
+                continue;
+            }
             let d = part_depth(path, &mut shallow);
             let part = index.instance(path).and_then(part_of);
             boxes.put(
@@ -1544,13 +1655,35 @@ pub fn scene(design: &Design, rack: &Rack) -> pf_scene::Scene {
         }
     }
 
-    // What stands on each shelf, about its centre.
-    for part in (rack.shelves.values())
-        .flat_map(|s| &s.stacks)
-        .flat_map(|s| &s.parts)
+    // What stands on each shelf, about its centre; a model's frame has its
+    // origin at the bottom left of its back, seen from the shelf's side.
+    for (id, part) in (rack.shelves.iter())
+        .flat_map(|(id, s)| s.stacks.iter().map(move |stack| (id, stack)))
+        .flat_map(|(id, s)| s.parts.iter().map(move |part| (id, part)))
     {
         let [w, h, d] = part.size.map(|v| v.unwrap_or(NOMINAL));
         let half = [w / 2.0, h / 2.0, d / 2.0];
+        let c = part.at;
+        let frame = if id.starts_with("rear-") {
+            PartFrame {
+                origin: [c[0] + half[0], c[1] - half[1], c[2] - half[2]],
+                right: [-1.0, 0.0, 0.0],
+                up: [0.0, 1.0, 0.0],
+                out: [0.0, 0.0, 1.0],
+            }
+        } else {
+            PartFrame {
+                origin: [c[0] - half[0], c[1] - half[1], c[2] + half[2]],
+                right: [1.0, 0.0, 0.0],
+                up: [0.0, 1.0, 0.0],
+                out: [0.0, 0.0, -1.0],
+            }
+        };
+        if part.size.iter().all(Option::is_some)
+            && boxes.solid(design, models, &part.path, &frame, &mut unread)
+        {
+            continue;
+        }
         let record = index.instance(&part.path).and_then(part_of);
         boxes.put(
             [0, 1, 2].map(|k| part.at[k] - half[k]),
@@ -1565,6 +1698,16 @@ pub fn scene(design: &Design, rack: &Rack) -> pf_scene::Scene {
             .unwrap_or(p)
             .to_owned()
     };
+    if !unread.is_empty() {
+        let names: Vec<String> = unread.iter().map(|p| local(p)).collect();
+        boxes.builder.note(format!(
+            "{} state{} a solid this build did not read, and {} drawn as {}",
+            names.join(", "),
+            if names.len() == 1 { "s" } else { "" },
+            if names.len() == 1 { "is" } else { "are" },
+            if names.len() == 1 { "a box" } else { "boxes" }
+        ));
+    }
     if !shallow.is_empty() {
         let names: Vec<String> = shallow.iter().map(|p| local(p)).collect();
         boxes.builder.note(format!(

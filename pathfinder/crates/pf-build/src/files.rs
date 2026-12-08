@@ -47,6 +47,18 @@ pub struct Layouts {
     /// copper and the same embedded models again.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub boards: BTreeMap<String, String>,
+    /// Each part type's front view, by the type, for the types whose parts
+    /// state a `solid`: the visible edges of its maker's model, seen as the
+    /// part stands on its carrier ([`pf_scene::front`]). Input, like a
+    /// layout: what the model was when the build read it, so a saved build
+    /// draws the same outline.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub views: BTreeMap<String, pf_scene::FrontView>,
+    /// The same types' models as triangles, which a rack's scene stands
+    /// them in. Read with the build and not kept with it: a saved build
+    /// draws them as boxes, and its scene says so.
+    #[serde(skip)]
+    pub models: BTreeMap<String, pf_scene::Model>,
 }
 
 /// One file of attribute values from outside the source: what supplied them,
@@ -125,6 +137,7 @@ impl Layouts {
             && self.inputs.is_empty()
             && self.flows.is_empty()
             && self.boards.is_empty()
+            && self.views.is_empty()
     }
 }
 
@@ -353,4 +366,88 @@ pub(crate) fn absent(diagnostics: &mut Vec<Diagnostic>, file: String, messages: 
         at: file.clone(),
         message: message.clone(),
     }));
+}
+
+/// The front view of each type of `design` whose parts state a solid, by the
+/// type, from the model the solid names, found as `load()` would find it
+/// from `origin`; the model itself as triangles, by the type; and each
+/// model that could not be read or seen, as a warning at its file. A part
+/// of such a type is drawn as its box.
+///
+/// A model is read and projected once per file, as it is on disk, and
+/// placing: `pf watch` builds again on every change, and a model that did
+/// not change is not read again.
+#[allow(clippy::type_complexity)]
+pub(crate) fn views(
+    design: &Design,
+    roots: &pf_eval::ModuleRoots,
+    origin: &std::path::Path,
+) -> (
+    BTreeMap<String, pf_scene::FrontView>,
+    BTreeMap<String, pf_scene::Model>,
+    Vec<Diagnostic>,
+) {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    type Seen = Result<(pf_scene::FrontView, pf_scene::Model), String>;
+    static READ: OnceLock<Mutex<HashMap<String, Seen>>> = OnceLock::new();
+    let read = READ.get_or_init(Default::default);
+    let mut views = BTreeMap::new();
+    let mut models = BTreeMap::new();
+    let mut unread = vec![];
+    let mut done = std::collections::BTreeSet::new();
+    for instance in &design.instances {
+        let Some(ty) = instance.ty.as_deref() else {
+            continue;
+        };
+        if !done.insert(ty) {
+            continue;
+        }
+        let Ok(Some(solid)) = aspect::<pf_aspects::Solid>(instance, "solid") else {
+            continue;
+        };
+        let warn = |message: String| Diagnostic {
+            level: pf_eval::Level::Warning,
+            at: solid.file.clone(),
+            message,
+        };
+        let path = match roots.resolve(&solid.file, origin) {
+            Ok(path) => path,
+            Err(error) => {
+                unread.push(warn(format!(
+                    "{ty} names a solid that is not found: {error}"
+                )));
+                continue;
+            }
+        };
+        let stamp = std::fs::metadata(&path)
+            .map(|m| format!("{:?} {}", m.modified().ok(), m.len()))
+            .unwrap_or_default();
+        let key = format!("{} {stamp} {:?}", path.display(), solid.placing());
+        let cached = read.lock().ok().and_then(|cache| cache.get(&key).cloned());
+        let seen = cached.unwrap_or_else(|| {
+            let seen = std::fs::read(&path)
+                .map_err(|e| e.to_string())
+                .and_then(|step| pf_scene::tessellate(&step))
+                .and_then(|model| {
+                    let view = pf_scene::front(&model, &solid.placing())
+                        .ok_or_else(|| "the model has no faces".to_owned())?;
+                    Ok((view, model))
+                });
+            if let Ok(mut cache) = read.lock() {
+                cache.insert(key, seen.clone());
+            }
+            seen
+        });
+        match seen {
+            Ok((view, model)) => {
+                views.insert(ty.to_owned(), view);
+                models.insert(ty.to_owned(), model);
+            }
+            Err(error) => unread.push(warn(format!(
+                "{ty}'s solid is not drawn, and its parts are drawn as boxes: {error}"
+            ))),
+        }
+    }
+    (views, models, unread)
 }

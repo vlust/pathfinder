@@ -545,6 +545,13 @@ def Solid(file, right = (1, 0, 0), up = (0, 1, 0), origin = (mm(0), mm(0), mm(0)
     and which point of the model is the part's origin. The defaults fit a
     model drawn in the part's frame.
 
+    A build reads the model and draws each part of the type on a cabinet's
+    or a rack's plate as the model is seen from the front: the edges a
+    reader sees, projected onto the part's frame, where its body is. A
+    model that does not read is a warning, and its parts are drawn as
+    boxes. STEP AP214 and AP242 B-rep models read; a model that is only
+    triangles, or that holds no solid, does not.
+
     Named as `load()` names a file, from the file that states it, and
     checked to exist there. A board part's model is in its footprint,
     which places it on its pads. This is not `model`, which is what a

@@ -8,6 +8,10 @@
 //! cabinet's will be made the same way, from its panel and the models of its
 //! parts.
 //!
+//! A part's model seen from the front, its visible edges projected flat,
+//! is [`front`]: what a panel drawing draws for a part shipped only as a
+//! solid.
+//!
 //! A STEP model becomes triangles here ([`tessellate`]), through Diode's
 //! fork of Foxtrot, at build time: the built page carries triangles, and
 //! needs no WebAssembly and no network to show them. Flat geometry (a board
@@ -29,6 +33,9 @@
 //! matrix as WebGL takes it. `bounds` frames the whole scene.
 use base64::Engine;
 use serde::Serialize;
+
+pub mod view;
+pub use view::{front, FrontView};
 
 /// One assembly's scene.
 #[derive(Debug, Clone, PartialEq, Serialize)]
