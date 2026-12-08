@@ -535,7 +535,10 @@ pub fn realize_locked(
         }
         let ports = on.get(net.id.as_str()).cloned().unwrap_or_default();
         if policies.contains_key(&net.owner) && in_assembly(&net.owner) {
-            let ports = ports.into_iter().filter(|p| !on_board(p, &net.owner)).collect();
+            let ports = ports
+                .into_iter()
+                .filter(|p| !on_board(p, &net.owner))
+                .collect();
             scopes.push((net, net.owner.clone(), ports));
             continue;
         }

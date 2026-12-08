@@ -570,8 +570,57 @@ fn a_board_inside_a_cabinet_is_joined_by_its_copper_not_by_the_policy() {
     // whatever the sheet states.
     realize(&mut design).unwrap();
     assert!(
-        wires(&design).iter().all(|(a, b, _)| !a.contains("/A1/") && !b.contains("/A1/")),
+        wires(&design)
+            .iter()
+            .all(|(a, b, _)| !a.contains("/A1/") && !b.contains("/A1/")),
         "{:?}",
         wires(&design)
+    );
+}
+
+#[test]
+fn a_net_is_built_through_a_harness_inside_the_assembly() {
+    let root = std::env::temp_dir().join(format!(
+        "pf-wiring-through-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("parts.star"), format!("{PARTS}{RAIL}")).unwrap();
+    let parts = "load('parts.star', 'Block', 'Card', 'Wire', 'Dc24')\n";
+    // A harness whose one part, a bridged block, the cabinet wires both
+    // cards to: K1 and K2 meet only inside it.
+    std::fs::write(
+        root.join("lead.star"),
+        format!("{parts}n = io(Net)\nx1 = Block(\"X1\", p1 = n, p2 = n)\n"),
+    )
+    .unwrap();
+    std::fs::write(root.join("lead.layout.star"), "expose(x1)\nHarness()\n").unwrap();
+    std::fs::write(
+        root.join("plant.star"),
+        format!(
+            "{parts}Lead = Module(\"lead.star\")\nrail = Dc24(\"rail\")\n\
+             k1 = Card(\"K1\", a = rail)\nk2 = Card(\"K2\", a = rail)\nw = Lead(name = \"W\", n = rail)\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("plant.layout.star"),
+        "load('parts.star', 'Wire')\n\
+         Wire(\"W1\", k1.a, w.x1.p1, gauge = mm2(0.75), colour = \"RD\")\n\
+         Wire(\"W2\", w.x1.p2, k2.a, gauge = mm2(0.75), colour = \"RD\")\n\
+         Cabinet(name = \"CAB\")\n",
+    )
+    .unwrap();
+    let design = pf_eval::evaluate(&root.join("plant.star"))
+        .unwrap_or_else(|e| panic!("{e}"))
+        .design;
+    std::fs::remove_dir_all(&root).unwrap();
+    let conductors = pf_aspects::conductors(&design).unwrap();
+    let open = pf_checks::open(&design, &conductors).unwrap();
+    assert!(
+        open.is_empty(),
+        "{:?}",
+        open.iter().map(|f| &f.message).collect::<Vec<_>>()
     );
 }
