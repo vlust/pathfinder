@@ -9,7 +9,6 @@ const TEMPLATE: &str = include_str!("../../../viewer/index.html");
 const VIEWER_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/viewer/viewer.css"));
 const VIEWER_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/viewer/viewer.js"));
 const EXPLORER_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/viewer/explorer.js"));
-const ELK_LICENSE: &str = include_str!("../../../viewer/ELK-LICENSE.md");
 // The viewer's two typefaces, vendored beside it under the SIL Open Font
 // License 1.1 (viewer/fonts/LICENSE-*.txt), so the page needs no network.
 const RED_HAT_MONO: &[u8] = include_bytes!("../../../viewer/fonts/red-hat-mono.woff2");
@@ -111,7 +110,6 @@ pub fn render_html_against(
         ("__PF_PREVIOUS_JSON__", comparison.as_str()),
         ("__PF_SOURCES_JSON__", sources.as_str()),
         ("__PF_BENCH_JSON__", bench.as_str()),
-        ("__PF_ELK_LICENSE__", ELK_LICENSE),
         ("__PF_ICON__", icon.as_str()),
         ("__PF_FONTS_CSS__", fonts.as_str()),
         ("__PF_VIEWER_CSS__", VIEWER_CSS),

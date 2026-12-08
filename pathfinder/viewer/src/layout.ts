@@ -131,7 +131,7 @@ interface Rect {
 interface Laid extends Rect {
   id: string;
   children: (Rect & {id: string; ports?: (Rect & {id: string})[]})[];
-  edges?: {id: string; sections?: PFSchematic.Section[]; labels?: (Rect & {text: string})[]}[];
+  edges?: {id: string; points: {x: number; y: number}[]; labels?: (Rect & {text: string})[]}[];
 }
 
 // What this scope can show physically, and what it cannot. `unavailable` is a
@@ -718,10 +718,9 @@ async function interconnections(ctx: Context, ticket: number, chosen: Offered<"i
       })),
     })),
     edges: [...drawing.wires].map(([id, wire]) => {
-      const points = wire.points.map(p => ({x: p.x + PAD.left, y: p.y + PAD.top}));
       return {
         id,
-        sections: [{startPoint: points[0], endPoint: points.at(-1)!, bendPoints: points.slice(1, -1)}],
+        points: wire.points.map(p => ({x: p.x + PAD.left, y: p.y + PAD.top})),
         labels:
           wire.label && named.has(id)
             ? [{...wire.label, x: wire.label.x + PAD.left, y: wire.label.y + PAD.top, text: named.get(id)!}]
@@ -812,8 +811,8 @@ function draw(ctx: Context, plan: Plan, laid: Laid, _system: System) {
     for (const [n, [from, to]] of line.pairs.entries()) {
       const route = routes.get(`line:${run.id}#${n}`);
       if (!route) continue;
-      for (const section of route.sections || []) {
-        const points = [section.startPoint, ...(section.bendPoints || []), section.endPoint].map((p): Pt => [p.x, p.y]);
+      {
+        const points = route.points.map((p): Pt => [p.x, p.y]);
         if (stubs.has(from.id)) points.unshift(stubs.get(from.id)!);
         if (stubs.has(to.id)) points.push(stubs.get(to.id)!);
         ends.set(from.id, points[0]);

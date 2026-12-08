@@ -166,26 +166,6 @@ function roundedPath(points: readonly {x: number; y: number}[], radius = 8): str
   }
   return d;
 }
-// Laying out a sheet is the slow part of drawing it, and the layout depends
-// only on the graph handed to ELK. Selecting, following a node, or the
-// first click of a double-click redraw the sheet without changing that
-// graph, so they reuse the layout instead of waiting on it again. A drawing
-// decorates the layout it is given, so every caller gets its own copy.
-function cachedLayout<G, L>(elk: {layout(graph: G): Promise<L>}, limit = 16): (graph: G) => Promise<L> {
-  const cache = new Map<string, Promise<L>>();
-  return graph => {
-    const key = JSON.stringify(graph);
-    let pending = cache.get(key);
-    if (pending) cache.delete(key);
-    else {
-      pending = elk.layout(graph);
-      pending.catch(() => cache.delete(key));
-    }
-    cache.set(key, pending);
-    if (cache.size > limit) cache.delete(cache.keys().next().value!);
-    return pending.then(layout => structuredClone(layout));
-  };
-}
 // A region of the library explorer whose size is the reader's (the
 // viewer's edges are the resizable groups of edges.ts): dragging its edge
 // sets a length on the document, kept between selections and reloads under
@@ -487,7 +467,6 @@ export {
   round,
   wrapText,
   roundedPath,
-  cachedLayout,
   sizeBy,
   framed,
   OUTCOMES,

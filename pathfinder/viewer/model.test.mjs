@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import ELK from './elk.bundled.cjs';
 import * as PF from './src/model.ts';
 import * as PFLayout from './src/layout.ts';
 import * as PFSchematic from './src/schematic.ts';
@@ -112,27 +111,21 @@ test('Layout draws a cabinet panel, an empty one, and a board, laid out or not y
   assert.equal(choose().availability,'partial','a connection left to route is a layout not finished');
 });
 
-test('crossings mark authored joins with dots and leave every other crossing plain',()=>{
+test('crossings dot where the arranger says a net branches and leave every other crossing plain',()=>{
   const {crossings} = PFSchematic;
   const edge = (id,nets) => ({id,nets,domain:'electrical'});
-  const a = edge('a',['shared']), b = edge('b',['other']);
-  const route = (id,points) => ({id,sections:[{startPoint:points[0],bendPoints:points.slice(1,-1),endPoint:points.at(-1)}]});
+  const map = new Map([['a',edge('a',['shared'])],['b',edge('b',['other'])]]);
+  const route = (id,points) => ({id,points});
   const horizontal = route('a',[{x:0,y:20},{x:80,y:20}]);
   const vertical = route('b',[{x:40,y:0},{x:40,y:40}]);
-  const map = new Map([['a',a],['b',b]]);
-  let result = crossings([horizontal,vertical],map);
+  let result = crossings([horizontal,vertical],map,[]);
   assert.equal(result.junctions.length,0,'separate nets only cross');
-  assert.equal(result.paths.get(horizontal.sections[0]),'M0,20 L80,20','a crossing leaves both wires straight');
-  assert.equal(result.bridges,undefined,'nothing jumps');
-  b.nets = ['shared'];
-  result = crossings([horizontal,vertical],map);
-  assert.equal(result.junctions.length,1);
-  assert.deepEqual([result.junctions[0].x,result.junctions[0].y],[40,20]);
-  const branch = route('b',[{x:0,y:20},{x:40,y:20},{x:40,y:40}]);
-  assert.equal(crossings([horizontal,branch],map).junctions.length,1,'shared trunk gets a dot at the branch');
-  b.nets = ['other'];
+  assert.equal(result.paths.get(horizontal),'M0,20 L80,20','a crossing leaves both wires straight');
   const bend = route('a',[{x:0,y:20},{x:40,y:20},{x:40,y:60}]);
-  assert.match(crossings([bend,vertical],map).paths.get(bend.sections[0]),/L26,20 Q40,20 40,34/,'a corner is eased on a wide bend');
+  assert.match(crossings([bend,vertical],map,[]).paths.get(bend),/L26,20 Q40,20 40,34/,'a corner is eased on a wide bend');
+  result = crossings([bend],map,[{x:40,y:20,wire:'a'}]);
+  assert.deepEqual(result.junctions.map(j=>[j.x,j.y,j.edge.id]),[[40,20,'a']],'the dot is the wire the arranger names');
+  assert.equal(result.paths.get(bend),'M0,20 L40,20 L40,60','a corner on a junction turns square');
 });
 
 // A node is the derived node: every net a part's own net joins. The
@@ -283,16 +276,6 @@ test('search finds instance names, tags, part numbers, and named nets',()=>{
   assert(PF.search(idx,'tt-101').some(x=>x.id==='plant/TT-101'));
   assert(PF.search(idx,'tank_pressure').some(x=>x.kind==='nets'));
   assert.deepEqual(PF.search(idx,'  '),[]);
-});
-
-test('vendored ELK routes projected edges without network access',async()=>{
-  const view=PF.project(idx,'plant');
-  const graph={id:'root',layoutOptions:{'elk.algorithm':'layered'},
-    children:view.boxes.map(box=>({id:box.id,width:220,height:150,ports:box.sockets.map(s=>({id:s.id,width:6,height:6}))})),
-    edges:view.edges.map(e=>({id:e.id,sources:[e.a],targets:[e.b]}))};
-  const result=await new ELK().layout(graph);
-  assert(result.width>0&&result.height>0);
-  assert(result.edges.every(e=>e.sections?.length));
 });
 
 test('identity uses authored metadata and never borrows a wrapper child type',()=>{

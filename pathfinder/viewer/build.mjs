@@ -16,8 +16,6 @@ const shared = {
   target: "es2022",
   logLevel: "warning",
   legalComments: "none",
-  // The vendored ELK bundle is used as it is published.
-  logOverride: {"equals-negative-zero": "silent"},
 };
 await Promise.all([
   build({

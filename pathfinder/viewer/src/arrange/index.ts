@@ -485,8 +485,7 @@ export function arrange(graph: Graph): Drawing {
   // stand in the order its inside wants. Once the sheet is placed, each
   // frame is laid out again with its border pins in the order of what they
   // meet outside, which uncrosses the wires at its edge, and the sheet with
-  // it. Two passes, as ELK's hierarchical crossing minimisation sweeps down
-  // and up again.
+  // it. Two passes: down the frames and up again.
   layAll(null);
   let composed = compose();
   if (frames.length && [...borderPins.values()].some(list => list.length > 1)) {

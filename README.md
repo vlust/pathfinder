@@ -101,8 +101,8 @@ Pathfinder runs neither `pcb` nor KiCad: the two tools meet in files.
 
 ## Licence
 
-MIT, see `LICENSE`: do whatever you want with it. The viewer bundles ELK
-(`pathfinder/viewer/THIRD_PARTY.md`) and two typefaces
+MIT, see `LICENSE`: do whatever you want with it. The viewer bundles Preact
+and UI SDK (`pathfinder/viewer/THIRD_PARTY.md`) and two typefaces
 (`pathfinder/viewer/fonts/`) under their own licences. Most symbols and
 footprints under `pathfinder/std/symbols/`, `libraries/hardware/symbols/` and
 `libraries/hardware/footprints/` come from KiCad's libraries, under the KiCad

@@ -18,8 +18,7 @@
  * 5. Routes: each channel between two ranks holds the vertical runs. The
  *    runs of one net in a channel are one trunk, so wires of one net share
  *    their run on purpose and a junction is wherever a trunk branches. The
- *    trunks are ordered so that they cross least (as ELK's orthogonal
- *    router does) and given tracks; a channel is as wide as its tracks and
+ *    trunks are ordered so that they cross least and given tracks; a channel is as wide as its tracks and
  *    the names written on its wires need.
  */
 import {Programme} from "./simplex.ts";
