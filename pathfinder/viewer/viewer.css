@@ -401,6 +401,12 @@ button.icon:is(:disabled,[aria-disabled=true]),button.icon:is(:disabled,[aria-di
 /* The head stays put over the lines it names, as a table's head does. */
 .source-head { position:sticky; top:0; z-index:2; gap:14px; background:var(--paper); font:500 10.5px var(--mono); letter-spacing:.06em; }
 .source-file { color:var(--ink-strong); text-transform:none; letter-spacing:0; font-size:11.5px; }
+/* A schematic and its layout sheet, side by side: the one shown is ink and
+   underlined, the other muted until hovered. */
+.source-head button.source-file,.source-head button.source-tab { padding:0 0 2px; font:500 11.5px var(--mono); text-transform:none; letter-spacing:0; line-height:inherit; }
+.source-head button.source-file { box-shadow:inset 0 -2px var(--ink-strong); cursor:default; }
+.source-head button.source-tab { color:var(--muted); }
+.source-head button.source-tab:hover { color:var(--ink-strong); }
 .source-count { color:var(--muted); text-transform:uppercase; }
 .source-status { color:var(--muted); text-transform:none; letter-spacing:0; margin-left:auto; }
 .source { padding:10px 0 20px; font:11.5px/1.6 var(--mono); color:var(--ink); }
@@ -431,6 +437,9 @@ button.icon.source-add:hover { color:var(--on-fill); background:var(--run-fill);
    bar at the number, as anything that needs a look is amber. */
 .source-line.picked { background:var(--selection); }
 .source-line.picked .source-number { color:var(--ink-strong); opacity:1; }
+/* Every line about the part selected, in either sheet: marked beside its
+   number. */
+.source-line.about .source-number { color:var(--ink-strong); opacity:1; box-shadow:inset -2px 0 var(--accent); }
 .source-line.commented .source-number { opacity:1; color:var(--warn); box-shadow:inset -2px 0 var(--warn); }
 /* A line that makes an instance ends in its name, a link to it in the
    drawing, set off to the right as a margin note. */

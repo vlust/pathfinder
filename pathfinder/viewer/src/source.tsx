@@ -5,6 +5,12 @@
  * for the scope, numbered by line, so what the drawing shows can be read
  * against what was written. It is a reading view: nothing here edits a file.
  *
+ * A sheet is two files, its schematic and its layout sheet; where the scope
+ * has both, the head names the two and the one shown is pressed. A layout
+ * sheet runs in its schematic's scope, so a name it reads from there leads
+ * to the schematic's line, and a line of it that names a part ends in that
+ * part's name, as a line that makes one does.
+ *
  * A name leads to where it is defined: Ctrl-click (Cmd-click on a Mac) on
  * it opens that file at that line, a library's or the standard library's
  * too, which the build kept for this; a load's path and a module's sheet
@@ -13,7 +19,8 @@
  * The two are linked both ways. The build keeps which lines of a sheet make
  * each instance: a line that makes one ends in its name, which shows it in
  * the drawing, and a part selected, or Ctrl-clicked anywhere it is drawn,
- * opens its sheet here at those lines.
+ * opens its sheet here at those lines. A part selected offers the lines of
+ * the layout sheet that name it too, and every line about it is marked.
  *
  * Where `pf watch` serves the page and knows the reader's editor, Alt-click
  * on a line opens the file there, at that line and column.
@@ -37,7 +44,7 @@ import {$} from "./ui.ts";
  * the library explorer's one type at a time. The explorer has views of its
  * own (a symbol), and no drawing to go back to. */
 export type SourceContext = Pick<Context, "scope" | "sources" | "redraw" | "finish"> &
-  Partial<Pick<Context, "setView" | "lastDrawing">> &
+  Partial<Pick<Context, "setView" | "lastDrawing" | "selected">> &
   Reads & {view: string};
 /** Of the build, Source reads only which type each instance is, and it
  * picks only instances. */
@@ -167,6 +174,25 @@ function sheetOf(ctx: Pick<Context, "scope" | "sources"> & Reads, path = ctx.sco
   return type ? ctx.sources[type] || null : null;
 }
 const available = (ctx: Pick<Context, "scope" | "sources"> & Reads, path: string) => !!sheetOf(ctx, path);
+// The layout sheet beside a schematic, where the build kept one.
+const layoutOf = (ctx: Pick<Context, "sources">, sheet: Sheet | null | undefined): Sheet | null =>
+  (sheet?.layout && ctx.sources[sheet.layout]) || null;
+// The parts of the module each line of its layout sheet names: those
+// whose name there leads to the lines of the schematic that make them,
+// after any it makes itself, by line.
+function namedBy(sheet: Sheet, layout: Sheet): Map<number, string[]> {
+  const out = new Map<number, string[]>();
+  const add = (line: number, name: string) => {
+    const here = out.get(line) || [];
+    if (!here.includes(name)) out.set(line, [...here, name]);
+  };
+  for (const one of layout.writes || []) add(one.from, one.name);
+  for (const [line, , , file, at] of layout.names || []) {
+    if (file !== sheet.file) continue;
+    for (const one of sheet.writes || []) if (at >= one.from && at <= one.to) add(line, one.name);
+  }
+  return out;
+}
 const stateOf = (ctx: Pick<SourceContext, "scope" | "reportState">) => ctx.reportState(ctx.scope, "source");
 // The file shown: one a name led to, or else the open module's sheet.
 function shown(ctx: SourceContext) {
@@ -307,13 +333,19 @@ interface Drawn {
   under: Map<number, Comment[]>;
   /** The names on each line that lead somewhere. */
   leads: Map<number, Lead[]>;
-  /** The instances each line starts to make, by the line they start on. */
+  /** The instances each line starts to make, by the line they start on; in
+   * a layout sheet, those each line makes or names. */
   writes: Map<number, string[]>;
+  /** The schematic and its layout sheet, where the scope has both and one
+   * of them is shown. */
+  pair: [Sheet, Sheet] | null;
+  /** Whether a line is about the part selected in the open module. */
+  about: (n: number) => boolean;
   composing: NonNullable<S.SourceState["composing"]> | null;
 }
 
 // The head: the file, how long it is, and what can be done from here.
-function SourceHead({ctx, sheet, state, backTo, commenting}: Drawn) {
+function SourceHead({ctx, sheet, state, backTo, commenting, pair}: Drawn) {
   const picked = state.lines,
     n = tokenized(sheet).length;
   const lines = picked && span(picked.from, picked.to);
@@ -322,7 +354,26 @@ function SourceHead({ctx, sheet, state, backTo, commenting}: Drawn) {
       {backTo === null ? null : (
         <Icon name="back" label={`Back to ${backTo} (Alt+Left)`} class="source-back" onClick={() => back(ctx)} />
       )}
-      <span class="source-file">{sheet.file}</span>
+      {pair ? (
+        // The schematic and its layout sheet side by side, the one shown pressed.
+        pair.map((one, n) => (
+          <button
+            key={one.file}
+            type="button"
+            class={one === sheet ? "source-file" : "source-tab"}
+            aria-pressed={one === sheet}
+            onClick={() => {
+              if (one === sheet) return;
+              Object.assign(state, {file: n === 0 ? null : one.file, lines: null, top: 0, left: 0});
+              ctx.redraw();
+            }}
+          >
+            {one.file}
+          </button>
+        ))
+      ) : (
+        <span class="source-file">{sheet.file}</span>
+      )}
       <span class="source-count">{`${n} ${n === 1 ? "line" : "lines"}`}</span>
       {editor ? (
         <Icon
@@ -369,7 +420,11 @@ function SourceLine({drawn, n, picked}: {drawn: Drawn; n: number; picked: boolea
   let column = 0;
   return (
     // biome-ignore lint/a11y: the sheet is an ARIA table of lines and threads, laid out by the stylesheet as rows of a flow of text
-    <div class={`source-line${picked ? " picked" : ""}${said ? " commented" : ""}`} role="row" data-line={String(n)}>
+    <div
+      class={`source-line${picked ? " picked" : ""}${drawn.about(n) ? " about" : ""}${said ? " commented" : ""}`}
+      role="row"
+      data-line={String(n)}
+    >
       {commenting ? (
         // The + beside the number: a comment on this line, or, dragged, on
         // the lines it is dragged over.
@@ -628,6 +683,19 @@ function render(ctx: SourceContext, ticket: number) {
   const writes = new Map<number, string[]>();
   for (const one of sheet === own ? sheet.writes || [] : [])
     writes.set(one.from, [...(writes.get(one.from) || []), one.name]);
+  const layout = layoutOf(ctx, own);
+  if (own && layout && sheet === layout) for (const [line, names] of namedBy(own, layout)) writes.set(line, names);
+  // The part selected in the open module, whose lines are marked.
+  const chosen = ctx.selected;
+  const selected =
+    chosen?.kind === "instances" && chosen.id.startsWith(`${ctx.scope}/`)
+      ? chosen.id.slice(ctx.scope.length + 1)
+      : null;
+  const about = (n: number) => {
+    if (!selected) return false;
+    if (sheet === own) return (own.writes || []).some(one => one.name === selected && n >= one.from && n <= one.to);
+    return !!writes.get(n)?.includes(selected);
+  };
   const leads = new Map<number, Lead[]>();
   for (const [line, from, to, file, at, column] of sheet.names || [])
     leads.set(line, [...(leads.get(line) || []), {from, to, file, line: at, column}]);
@@ -647,6 +715,8 @@ function render(ctx: SourceContext, ticket: number) {
     under,
     leads,
     writes,
+    pair: own && layout && (sheet === own || sheet === layout) ? [own, layout] : null,
+    about,
     composing: commenting && state.composing?.file === sheet.file ? state.composing : null,
   };
   draw(
@@ -688,8 +758,25 @@ function writtenAt(ctx: Context, path: string) {
   if (!record?.parent) return null;
   const sheet = sheetOf(ctx, record.parent),
     name = path.slice(record.parent.length + 1);
-  const at = sheet?.writes?.find(one => one.name === name);
-  return sheet && at ? {scope: record.parent, file: sheet.file, from: at.from, to: at.to} : null;
+  for (const one of [sheet, layoutOf(ctx, sheet)]) {
+    const at = one?.writes?.find(written => written.name === name);
+    if (one && at) return {scope: record.parent, file: one.file, from: at.from, to: at.to};
+  }
+  return null;
+}
+/** Where an instance its schematic makes is built: the first line of the
+ * layout sheet of the module it is in that names it. */
+function builtAt(ctx: Context, path: string) {
+  const record = ctx.merged.instances.get(path);
+  if (!record?.parent) return null;
+  const sheet = sheetOf(ctx, record.parent),
+    layout = layoutOf(ctx, sheet),
+    name = path.slice(record.parent.length + 1);
+  if (!sheet || !layout || layout.writes?.some(one => one.name === name)) return null;
+  const lines = [...namedBy(sheet, layout)].filter(([, names]) => names.includes(name)).map(([line]) => line);
+  if (!lines.length) return null;
+  const first = Math.min(...lines);
+  return {scope: record.parent, file: layout.file, from: first, to: first};
 }
 /** Open lines of `at.file`, or of the sheet of the module at `at.scope`,
  * picked and in view, with the module open and `path` still selected
@@ -726,14 +813,25 @@ function SourceAction() {
   const ctx = context;
   const path = ctx.selected.kind === "instances" ? ctx.selected.id : ctx.selected.kind === "none" ? ctx.scope : null;
   const at = path && writtenAt(ctx, path);
-  if (!at) return null;
+  if (!path || !at) return null;
+  const built = builtAt(ctx, path);
   return (
-    <Icon
-      name="code"
-      label={`Where it is written: ${at.file}:${at.from} (Ctrl-click it in a drawing)`}
-      class="identity-source"
-      onClick={() => show(ctx, at, path)}
-    />
+    <>
+      <Icon
+        name="code"
+        label={`Where it is written: ${at.file}:${at.from} (Ctrl-click it in a drawing)`}
+        class="identity-source"
+        onClick={() => show(ctx, at, path)}
+      />
+      {built ? (
+        <Icon
+          name="layout"
+          label={`Where it is built: ${built.file}:${built.from}`}
+          class="identity-layout"
+          onClick={() => show(ctx, built, path)}
+        />
+      ) : null}
+    </>
   );
 }
 /** The lines picked in the sheet open now, as what a comment is about. */
@@ -743,4 +841,4 @@ function pickedOn(ctx: SourceContext) {
   return sheet && picked ? PFComments.lines(ctx.scope, sheet.file, sheet.text, picked.from, picked.to) : null;
 }
 
-export {start, render, available, tokens, pickedOn as picked, comment, writtenAt, show, SourceAction};
+export {start, render, available, tokens, pickedOn as picked, comment, writtenAt, builtAt, show, SourceAction};

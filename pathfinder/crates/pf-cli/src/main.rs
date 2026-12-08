@@ -414,7 +414,7 @@ fn zen(args: &Zen) -> Result<ExitCode, Box<dyn Error>> {
     };
     let boards = pf_board::zen::boards(&evaluation.design);
     if boards.is_empty() {
-        println!("nothing to write: no module here says Board()");
+        println!("nothing to write: no layout sheet here says Board()");
         return Ok(ExitCode::SUCCESS);
     }
     let mut packages: BTreeMap<PathBuf, (String, pf_board::zen::Files)> = BTreeMap::new();

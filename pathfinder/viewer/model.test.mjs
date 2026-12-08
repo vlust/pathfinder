@@ -297,10 +297,12 @@ test('vendored ELK routes projected edges without network access',async()=>{
 
 test('identity uses authored metadata and never borrows a wrapper child type',()=>{
   assert.equal(PF.identity(idx.instances.get('plant/FV-201')).type,'Solenoid valve');
-  // A wrapper module with its presentation cleared is a module, whatever its
-  // children are.
+  // The strip is an assembly; with its presentation and its assembly
+  // cleared, a wrapper module is a module, whatever its children are.
   const strip=structuredClone(idx.instances.get('plant/CAB-1/X1'));
   delete strip.aspects.presentation;
+  assert.equal(PF.identity(strip).type,'Terminal strip');
+  delete strip.aspects.assembly;
   assert.equal(PF.identity(strip).type,'Module');
   strip.aspects.presentation={kind:'connector',purpose:'Male field connector'};
   assert.deepEqual(PF.identity(strip),{type:'Connector',purpose:'Male field connector'});
@@ -1283,6 +1285,20 @@ function build() {
       diagnostics:[{level:'warning',at:'cab.star:3:1-10',message:'pin 4 is spare'}],
     }});
 }
+
+test('a net a module is given at two io fields is one place on its box',()=>{
+  const raw=build(), cab=raw.instances.find(one=>one.path==='p/CAB');
+  cab.io={...cab.io,'again':'p/net:CAB.field.p'};
+  const idx=PF.index(raw);
+  // The module has two names for it, so it keeps the one its owner gave.
+  assert.equal(PF.netName(idx,'p/net:CAB.field.p','p/CAB'),'CAB.field.p');
+  assert.equal(PF.netName(idx,'p/net:s0','p/CAB'),'spare[0]');
+  const on=sheet=>sheet.boxes.flatMap(box=>box.sockets.filter(socket=>socket.nets.includes('p/net:CAB.field.p')&&
+    (box.id==='p/CAB'||box.boundary)).map(socket=>socket.name));
+  // Outside, the wire lands on one place of the box; inside, it leaves at one.
+  assert.deepEqual(on(PF.project(idx,'p')),['CAB.field.p']);
+  assert.deepEqual(on(PF.project(idx,'p/CAB')),['CAB.field.p']);
+});
 
 test('a build is read as it is written, and nothing is reshaped on the way in',()=>{
   const raw=build(), before=PF.stable(raw), idx=PF.index(raw), at=path=>idx.instances.get(path);

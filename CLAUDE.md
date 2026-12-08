@@ -26,9 +26,10 @@ to keep, no API to hold stable.
 ## How an assembly crate grows
 
 An assembly crate turns one kind of assembly into what a workshop needs
-(`pf-cabinet`, `pf-harness`). The sheet describes the layout in values; the
-crate derives every millimetre, and a file beside the sheet only pins what
-someone placed on purpose. Each crate grows in three stages: **explicit**
+(`pf-cabinet`, `pf-harness`). A sheet's layout sheet, `<sheet>.layout.star`
+beside it, describes the layout in values; the crate derives every
+millimetre, and a file beside the sheet only pins what someone placed on
+purpose. Each crate grows in three stages: **explicit**
 (builds exactly what is described, reports what is not), **skill** (layouts
 made in conversation, every rule recorded in a skill with its reason),
 **solver** (a rule that held across real assemblies becomes a default). A
@@ -37,9 +38,10 @@ described layout always wins over a solver's choice.
 ## How we work
 
 - One commit per feature.
-- No new markdown. A decision is an issue, then code; the code explains
-  itself in doc comments and tests.
-- Stay in scope: anything noticed on the way becomes a new issue.
+- No new markdown. The code explains itself in doc comments and tests.
+- An issue is only for what we decide not to do now but must not forget.
+  Keep it a few lines. What the tooling can show, such as a library part's
+  unread values or a design's findings, needs no issue.
 
 ## Build and test
 

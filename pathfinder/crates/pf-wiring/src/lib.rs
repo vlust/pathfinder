@@ -10,6 +10,11 @@
 //! sheet changes a net: the policy lands only on ports already on the net,
 //! and the net stays exactly as the sheet stated it.
 //!
+//! A derived conductor is named by the policy's designators, skipping every
+//! name already taken in its assembly: a module inside an assembly that is
+//! no assembly of its own numbers its wires with the assembly's, so a
+//! designator names one wire of the unit as built.
+//!
 //! A net that crosses an assembly's edge, one its `io` names, is wired as
 //! any other inside it: its ports inside the assembly are joined by derived
 //! conductors the assembly owns. The conductor from outside is not the
@@ -18,10 +23,12 @@
 //! passes that field into (`pf_aspects::ENTRIES`); the policy counts that
 //! point as taken and wires onward from it.
 //!
-//! What is left alone: a net a connection of the assembly already builds
-//! (the sheet states its conductors, and the unit it takes over is the
-//! whole net inside the assembly), a net with a mating face on it (a mate
-//! is physical by mating), and every port outside an assembly with a
+//! A conductor a sheet states on a net is part of how the net is built,
+//! not a reason to leave it: it joins the groups its two ends are in, and
+//! takes the points it lands on, and the policy wires the groups that are
+//! still apart. A net whose stated conductors join all its groups gets
+//! nothing derived. What is left alone: a net with a mating face on it (a
+//! mate is physical by mating), and every port outside an assembly with a
 //! policy. A system's policy is the one its assemblies follow, so a net a
 //! system owns is wired inside each assembly it reaches and never between
 //! them: that is a harness's or a field cable's job.
@@ -364,14 +371,14 @@ pub fn realize_locked(
             }
         }
     }
-    // Which modules build connections on each net: an assembly that states
-    // a conductor on a net takes over the whole net inside it.
-    let mut builders: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    // The conductors sheets state on each net: each joins the groups its
+    // ends are in.
+    let mut stated_on: BTreeMap<&str, Vec<&Connection>> = BTreeMap::new();
     for connection in &design.connections {
-        builders
+        stated_on
             .entry(connection.net.as_str())
             .or_default()
-            .push(connection.owner.as_str());
+            .push(connection);
     }
     // Where each assembly is: a module stating a kind other than system.
     let assembly = |path: &str| {
@@ -519,27 +526,66 @@ pub fn realize_locked(
     }
     for (net, module, ports) in scopes {
         let policy = &policies[&module];
-        let builds = (builders.get(net.id.as_str()).into_iter().flatten())
-            .any(|owner| pf_ir::within(owner, &module));
-        if builds || ports.iter().any(|p| faces.contains(&p.id)) {
+        if ports.iter().any(|p| faces.contains(&p.id)) {
             continue;
         }
         let here: BTreeSet<&str> = ports.iter().map(|p| p.id.as_str()).collect();
-        let mut order: Vec<usize> = vec![];
+        let mut groups_here: Vec<usize> = vec![];
         for port in &ports {
             let g = group_of[port.id.as_str()];
-            if !order.contains(&g) {
-                order.push(g);
+            if !groups_here.contains(&g) {
+                groups_here.push(g);
             }
         }
-        if order.len() < 2 {
+        // The groups a stated conductor of this assembly joins are one: what
+        // the policy joins is what is still apart. Each is named by its
+        // first group, in port order.
+        let mut joined: Vec<usize> = (0..groups_here.len()).collect();
+        fn root(joined: &mut [usize], k: usize) -> usize {
+            let mut at = k;
+            while joined[at] != at {
+                at = joined[at];
+            }
+            joined[k] = at;
+            at
+        }
+        let position = |port: &str| {
+            (here.contains(port))
+                .then(|| group_of[port])
+                .and_then(|g| groups_here.iter().position(|&h| h == g))
+        };
+        for connection in (stated_on.get(net.id.as_str()).into_iter().flatten())
+            .filter(|c| pf_ir::within(&c.owner, &module))
+        {
+            let (Some(a), Some(b)) = (
+                connection.a.port().and_then(position),
+                connection.b.port().and_then(position),
+            ) else {
+                continue;
+            };
+            let (a, b) = (root(&mut joined, a), root(&mut joined, b));
+            joined[a.max(b)] = a.min(b);
+        }
+        let mut sets: Vec<Vec<usize>> = vec![];
+        let mut set_of: BTreeMap<usize, usize> = BTreeMap::new();
+        for (k, &g) in groups_here.iter().enumerate() {
+            let r = root(&mut joined, k);
+            let at = *set_of.entry(r).or_insert_with(|| {
+                sets.push(vec![]);
+                sets.len() - 1
+            });
+            sets[at].push(g);
+        }
+        if sets.len() < 2 {
             continue;
         }
+        let order: Vec<usize> = sets.iter().map(|set| set[0]).collect();
         // The free points of each group, in port order: its ports on this net
         // that take a conductor and have none yet. A port of the group on no
         // net is not one: only a sheet puts a port on a net.
         // A port stated to take a twin is two points.
-        // A conductor from outside the assembly takes the point it lands on.
+        // A conductor a sheet states takes the point it lands on, whether
+        // its sheet is this assembly's or one outside it.
         let free = |g: usize| -> Vec<String> {
             (groups[g].ports.iter())
                 .filter(|id| !used.contains(*id) && here.contains(id.as_str()))
@@ -548,15 +594,15 @@ pub fn realize_locked(
                     takes(port) > 0
                 })
                 .flat_map(|id| {
-                    let outside = (arriving.get(id).into_iter().flatten())
-                        .filter(|owner| !pf_ir::within(owner, &module))
-                        .count();
+                    let landed = arriving.get(id).map_or(0, Vec::len);
                     let points = stated.get(id).copied().unwrap_or(1);
-                    std::iter::repeat_n(id.clone(), points.saturating_sub(outside))
+                    std::iter::repeat_n(id.clone(), points.saturating_sub(landed))
                 })
                 .collect()
         };
-        let points: Vec<Vec<String>> = order.iter().map(|&g| free(g)).collect();
+        let points: Vec<Vec<String>> = (sets.iter())
+            .map(|set| set.iter().flat_map(|&g| free(g)).collect())
+            .collect();
         if let Some(k) = points.iter().position(Vec::is_empty) {
             findings.push(Finding::new(
                 &index,
@@ -576,7 +622,7 @@ pub fn realize_locked(
         let hub = match &policy.strategy {
             Strategy::Star { hub } => (0..order.len())
                 .filter(|&k| {
-                    groups[order[k]].ports.iter().any(|p| {
+                    (sets[k].iter().flat_map(|&g| &groups[g].ports)).any(|p| {
                         let instance = p.split_once(':').map_or(p.as_str(), |(i, _)| i);
                         kinds
                             .get(instance)
@@ -669,7 +715,37 @@ pub fn realize_locked(
         };
         plans.push(Plan(net.id.clone(), module.clone(), wires, policy, rule));
     }
+    // Wire designators are unique per assembly: a module inside one that is
+    // no assembly of its own numbers its wires with the assembly's.
+    let unit_of = |path: &str| -> String {
+        let mut at = Some(path);
+        while let Some(here) = at {
+            if assembly(here) {
+                return here.to_owned();
+            }
+            at = index.instance(here).and_then(|i| i.parent.as_deref());
+        }
+        path.to_owned()
+    };
+    let units: BTreeMap<String, String> = (design.instances.iter())
+        .filter(|i| i.kind == InstanceKind::Module)
+        .map(|i| (i.path.clone(), unit_of(&i.path)))
+        .collect();
     drop(index);
+    let unit = |module: &str| {
+        units
+            .get(module)
+            .cloned()
+            .unwrap_or_else(|| module.to_owned())
+    };
+    let mut names: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for connection in &design.connections {
+        let shown = (connection.designator.clone()).unwrap_or_else(|| connection.name().to_owned());
+        names
+            .entry(unit(&connection.owner))
+            .or_default()
+            .insert(shown);
+    }
 
     // Write the plans: the connections.
     let mut taken: BTreeSet<String> = (design.connections.iter()).map(|c| c.id.clone()).collect();
@@ -679,6 +755,10 @@ pub fn realize_locked(
     for (module, (_, lock)) in locks {
         for locked in &lock.conductors {
             taken.insert(format!("{module}/connection:{}", locked.name));
+            names
+                .entry(unit(module))
+                .or_default()
+                .insert(locked.name.clone());
             claims
                 .entry((module.clone(), (locked.a.clone(), locked.b.clone())))
                 .or_default()
@@ -712,14 +792,19 @@ pub fn realize_locked(
             let name = match &locked {
                 Some(locked) => locked.name.clone(),
                 None => {
+                    let used = names.entry(unit(&module)).or_default();
                     let mut n = 1;
-                    loop {
+                    let name = loop {
                         let name = policy.designators.replace("{n}", &n.to_string());
-                        if !taken.contains(&format!("{module}/connection:{name}")) {
+                        if !taken.contains(&format!("{module}/connection:{name}"))
+                            && !used.contains(&name)
+                        {
                             break name;
                         }
                         n += 1;
-                    }
+                    };
+                    used.insert(name.clone());
+                    name
                 }
             };
             let mut connection = Connection::new(

@@ -26,4 +26,3 @@ Enclosure(name = "NODE-B", tag = "NODE-B", ITF = Node, pinout = NODE_PINOUT, lin
 Trunk(name = "W-TRUNK-1", CTRL = Ctrl, NODE = Node,
       ctrl_pinout = CTRL_PINOUT, node_pinout = NODE_PINOUT,
       ctrl = ctrl, a = node_a, b = node_b)
-System(name = "BRANCHED-1")

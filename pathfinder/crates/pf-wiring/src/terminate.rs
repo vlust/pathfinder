@@ -146,8 +146,8 @@ pub fn terminate_locked(
     forget(design);
     let (stated, _) = resolve(design, conductors)?;
     record(design, &stated);
-    // What the sheets finished, where they passed the ends or on the nets
-    // they passed into ports: never chosen again.
+    // What the sheets finished, as the conductor's end or at a port alone:
+    // never chosen again.
     let mut covered: BTreeSet<String> = (terminations(design, conductors)?.into_iter())
         .flat_map(|t| t.ends)
         .collect();

@@ -1,12 +1,12 @@
 """Control cabinet: field connector, terminal strip, and IO cards.
 
 Field circuits arrive on connector X10, cross terminal strip X1, and continue
-to the card pins. Each crossing keeps two named connections at one node.
+to the card pins. Each crossing keeps two named connections at one node. How
+it is built is cabinet.layout.star.
 """
 load("//lib/interfaces.star", "Field")
 load("@pf/generics.star", "connector")
 load("@hardware/electrical.star", "CurrentInput", "DigitalOutput", "rtd_input")
-load("@hardware/mechanical.star", "CabinetEnclosure")
 
 x10 = io(Field)
 
@@ -24,7 +24,7 @@ X10 = FemaleConnector8("X10",
 
 # Terminal strip X1, between the connector and the cards.
 Strip = Module("strip.star")
-Strip(name = "X1", a = back, b = card)
+x1 = Strip(name = "X1", a = back, b = card)
 
 # The IO cards.
 RtdInput = rtd_input(1)
@@ -37,5 +37,3 @@ DigitalOutput(
     out2 = card.vent_out,
     ret2 = card.vent_ret,
 )
-CabinetEnclosure("ENCLOSURE")
-Cabinet(name = "CAB-1")

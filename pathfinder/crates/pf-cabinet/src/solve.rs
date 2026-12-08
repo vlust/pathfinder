@@ -98,6 +98,23 @@ fn accessory(key: &str, part: &Value, holds: &mut Vec<Held>, reaches: &mut Vec<[
     dimension(part, "width").unwrap_or(0.0)
 }
 
+/// The parts a strip stands for on a rail, in the order its sheet
+/// states, the strips inside it by theirs: None for anything else.
+pub(crate) fn unit(design: &Design, path: &str) -> Option<Vec<String>> {
+    let index = design.index();
+    let assembly = index.instance(path)?.aspects.get("assembly")?;
+    if assembly.get("kind")?.as_str()? != "strip" {
+        return None;
+    }
+    let parts = assembly.get("parts")?.as_array()?;
+    Some(
+        (parts.iter())
+            .filter_map(Value::as_str)
+            .flat_map(|part| unit(design, part).unwrap_or_else(|| vec![part.to_owned()]))
+            .collect(),
+    )
+}
+
 fn refuse<T>(message: impl Into<String>) -> Result<T, LayoutError> {
     Err(LayoutError(message.into()))
 }
@@ -240,22 +257,42 @@ fn solve_panel(
                     length += accessory(END, end, &mut holds, &mut reaches);
                 }
             }
+            // A strip stands for its parts, each run closed by its own
+            // last part's cover; the parts between units are one run.
+            let mut runs: Vec<Vec<String>> = vec![];
+            let mut loose: Vec<String> = vec![];
             for part in &row.parts {
-                let Some(relative) = part.strip_prefix(&format!("{path}/")) else {
-                    return refuse(format!(
-                        "the panel places {part}, which is not part of {path}"
-                    ));
-                };
-                let (width, height) = size(part);
-                holds.push(Held::Instance(relative.to_owned()));
-                length += width.unwrap_or(0.0);
-                if let (Some(height), Some(instance)) = (height, index.instance(part)) {
-                    reaches.push(reach(instance, height));
+                match unit(design, part) {
+                    Some(inside) => {
+                        if !loose.is_empty() {
+                            runs.push(std::mem::take(&mut loose));
+                        }
+                        runs.push(inside);
+                    }
+                    None => loose.push(part.clone()),
                 }
             }
-            if let Some((key, part)) = row.parts.last().and_then(|p| cover(p)) {
-                length += accessory(&key, &part, &mut holds, &mut reaches);
-                parts.insert(key, part);
+            if !loose.is_empty() {
+                runs.push(loose);
+            }
+            for run in &runs {
+                for part in run {
+                    let Some(relative) = part.strip_prefix(&format!("{path}/")) else {
+                        return refuse(format!(
+                            "the panel places {part}, which is not part of {path}"
+                        ));
+                    };
+                    let (width, height) = size(part);
+                    holds.push(Held::Instance(relative.to_owned()));
+                    length += width.unwrap_or(0.0);
+                    if let (Some(height), Some(instance)) = (height, index.instance(part)) {
+                        reaches.push(reach(instance, height));
+                    }
+                }
+                if let Some((key, part)) = run.last().and_then(|p| cover(p)) {
+                    length += accessory(&key, &part, &mut holds, &mut reaches);
+                    parts.insert(key, part);
+                }
             }
             if row.right {
                 if let Some(end) = &end_part {

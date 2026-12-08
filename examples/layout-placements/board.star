@@ -7,4 +7,3 @@ face = representation("placement.pads", kind = "wire-entry", label = "Pad contac
     source = "Illustrative pad contact face; no board tracks or layers")
 Pads = ComponentType("placement.Pads", pins = ["1", "2"], representations = [face])
 Pads("P1", pins = {"1": Net("signal"), "2": Net("return")})
-Board()

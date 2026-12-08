@@ -14,13 +14,14 @@ data link's screen is earthed.
 The vehicle is a system of its own: its boxes are bodies, its tanks,
 valves and instruments the parts between them, and its Layout is how the
 harness and the lines run between them. The battery box is drawn open on
-this sheet. The P&ID's flow is stated beside it, vehicle.flow.json.
+this sheet. The P&ID's flow is stated beside it, vehicle.flow.json; the
+lines' tubes are vehicle.layout.star.
 """
 load("@hardware/druck.star", "UNIK5000F_PTX_L")
 load("@hardware/cpi.star", "TS1000_PT100")
 load("@hardware/moog.star", "MOOG_54X135")
 load("@hardware/electrical.star", "EarthStud")
-load("@hardware/process.star", "Tube", "VentBoundary")
+load("@hardware/process.star", "VentBoundary")
 load("@hardware/interfaces.star", "DigitalOut24V", "Loop420", "Rtd2Wire")
 load("//lib/interfaces.star", "BatteryAtBox", "Fill", "PowerAtBox", "TankAtBox", "Umbilical")
 load("//lib/parts.star", "FillCoupling", "PropellantTank")
@@ -58,14 +59,16 @@ power = PowerAtBox("power")
 battery = BatteryAtBox("battery")
 
 # --- Lines -----------------------------------------------------------------------------
-l101 = Tube("L-101", length = mm(600), pn = bar(40), dn = DN(10))
-l102 = Tube("L-102", length = mm(300), pn = bar(40), dn = DN(10))
-l103 = Tube("L-103", length = mm(200), pn = bar(40))
-l104 = Tube("L-104", length = mm(400), pn = bar(40))
-l201 = Tube("L-201", length = mm(900), pn = bar(40), dn = DN(10))
-l202 = Tube("L-202", length = mm(300), pn = bar(40), dn = DN(10))
-l203 = Tube("L-203", length = mm(200), pn = bar(40))
-l204 = Tube("L-204", length = mm(400), pn = bar(40))
+# Each line by its number; its tube, length and rating are the layout
+# sheet's.
+l101 = Line("L-101")
+l102 = Line("L-102")
+l103 = Line("L-103")
+l104 = Line("L-104")
+l201 = Line("L-201")
+l202 = Line("L-202")
+l203 = Line("L-203")
+l204 = Line("L-204")
 
 # --- Umbilical plate: the fill couplings ------------------------------------------
 qd101 = FillCoupling("QD-101", umbilical = fill.lox, vehicle = l101, purpose = "LOX fill")
@@ -80,7 +83,7 @@ UNIK5000F_PTX_L("PT-101", process = tk101.N2, loop = pt101, shell = pt101_shell,
     purpose = "LOX tank pressure")
 TS1000_PT100("TT-101", well = tk101.well1, rtd = tt101, shell = tt101_shell, tag = "TT-101",
     purpose = "LOX tank temperature")
-VentBoundary("LOX-VENT", port = l104)
+lox_vent = VentBoundary("LOX-VENT", port = l104)
 
 # --- LCH4 tank -------------------------------------------------------------------------
 tk201 = PropellantTank("TK-201", N1 = l202, N4 = l203, N2 = Line("TK-201.N2"), well1 = Line("TK-201.well"),
@@ -91,7 +94,7 @@ UNIK5000F_PTX_L("PT-201", process = tk201.N2, loop = pt201, shell = pt201_shell,
     purpose = "LCH4 tank pressure")
 TS1000_PT100("TT-201", well = tk201.well1, rtd = tt201, shell = tt201_shell, tag = "TT-201",
     purpose = "LCH4 tank temperature")
-VentBoundary("LCH4-VENT", port = l204)
+lch4_vent = VentBoundary("LCH4-VENT", port = l204)
 
 # --- Structure ground ----------------------------------------------------------------
 EarthStud("GND-1", PE = structure, purpose = "structure ground at the umbilical plate")
@@ -99,9 +102,7 @@ EarthStud("GND-1", PE = structure, purpose = "structure ground at the umbilical 
 # --- Boxes and harness ---------------------------------------------------------------
 AvionicsBox(name = "AV-1", lox = lox, ch4 = ch4, power = power)
 BatteryBox(name = "BAT-1", battery = battery)
-Harness(name = "W-VEH-1",
+harness = Harness(name = "W-VEH-1",
     pt101 = pt101, pt101_shell = pt101_shell, tt101 = tt101, tt101_shell = tt101_shell, fv101 = fv101, vv102 = vv102,
     pt201 = pt201, pt201_shell = pt201_shell, tt201 = tt201, tt201_shell = tt201_shell, fv201 = fv201, vv202 = vv202,
     lox = lox, ch4 = ch4, power = power, battery = battery, umbilical = umbilical, structure = structure)
-
-System(name = "VEHICLE")

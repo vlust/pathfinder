@@ -1,4 +1,11 @@
 load("//lib/interfaces.star", "Rtd2Wire")
+load("@pf/components.star", "ComponentType")
+load("@pf/specs.star", "Landing", "UNLIMITED")
 rtd = io(Rtd2Wire)
 tag = config("tag", str)
-Component(name = "TT", ports = {"1": rtd.p, "2": rtd.n}, attributes = {"tag": tag}, aspects = {"part": Part(kind = "Pt100")})
+# Its leads land on two screw points, which is what lets the field cable's
+# conductors be stated onto them.
+point = Landing(gauge = [(mm2(0.25), mm2(2.5))], insulation = UNLIMITED)
+Pt100 = ComponentType("fixture.Pt100", pins = {"p1": "1", "p2": "2"}, landing = {"p1": point, "p2": point},
+    part = Part(kind = "Pt100"))
+tt = Pt100("TT", p1 = rtd.p, p2 = rtd.n, tag = tag)

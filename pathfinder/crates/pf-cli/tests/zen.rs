@@ -32,10 +32,27 @@ impl Scratch {
         Self(dir)
     }
 
+    /// Write a file. A sheet given here ends in its kind call, `Board()`,
+    /// which is how it is built: that line is written to the layout sheet
+    /// beside it, `pcb1.layout.star`, where a kind call is stated.
     fn write(&self, path: &str, text: &str) -> PathBuf {
         let file = self.0.join(path);
         fs::create_dir_all(file.parent().unwrap()).unwrap();
-        fs::write(&file, text).unwrap();
+        let kind = (path.ends_with(".star") && !path.ends_with(".layout.star"))
+            .then(|| {
+                text.trim_end()
+                    .rsplit_once('\n')
+                    .unwrap_or(("", text.trim_end()))
+            })
+            .filter(|(_, last)| last.starts_with("Board(") || last.starts_with("System("));
+        match kind {
+            Some((sheet, last)) => {
+                fs::write(&file, format!("{sheet}\n")).unwrap();
+                let layout = path.strip_suffix(".star").unwrap().to_owned() + ".layout.star";
+                fs::write(self.0.join(layout), format!("{last}\n")).unwrap();
+            }
+            None => fs::write(&file, text).unwrap(),
+        }
         file
     }
 }
@@ -241,6 +258,7 @@ fn fixture_project() -> (Scratch, PathBuf) {
     let scratch = Scratch::new();
     for file in [
         "sensor.star",
+        "sensor.layout.star",
         "parts.star",
         "channel.star",
         "footprints/SOIC-8_7.5x5.85mm_P1.27mm.kicad_mod",
@@ -602,5 +620,6 @@ fn pf_zen_on_a_design_with_no_board_writes_nothing() {
     let output = zen(&[], &sheet);
     assert!(output.status.success());
     assert!(String::from_utf8_lossy(&output.stdout).contains("nothing to write"));
-    assert_eq!(fs::read_dir(&scratch.0).unwrap().count(), 1);
+    // The sheet and its layout sheet, and nothing written beside them.
+    assert_eq!(fs::read_dir(&scratch.0).unwrap().count(), 2);
 }

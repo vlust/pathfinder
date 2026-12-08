@@ -321,6 +321,10 @@ export type Verdict = Record<Outcome, number> & {state: Outcome | "none"};
 // net. An io's lead is named for its field; a cable's for its row.
 export interface IoLead {
   name: string;
+  /** Every io field the net was given at; one lead still, named by the first. */
+  names?: string[];
+  /** What the lead is called where its fields disagree: the owner's name. */
+  shown?: string;
   net: string;
   field: string;
 }
@@ -455,6 +459,7 @@ const ASSEMBLY_TYPES: Record<string, string> = {
   board: "PCB",
   cabinet: "Cabinet",
   harness: "Harness",
+  strip: "Terminal strip",
   skid: "Skid",
   system: "System",
 };
@@ -941,12 +946,19 @@ function index(design: Built): Index {
     if (!boundaryScopes.has(access.scope)) boundaryScopes.set(access.scope, []);
     boundaryScopes.get(access.scope)!.push(access);
   }
-  // Each module's io nets by the name that field has there.
+  // Each module's io nets by the name that field has there. A net given
+  // at several fields has no one name there, and keeps its owner's.
   const ioFields = new Map(
-    design.instances.map(instance => [
-      instance.path,
-      new Map(Object.entries(ioOf(instance)).map(([name, net]) => [net, name])),
-    ]),
+    design.instances.map(instance => {
+      const names = new Map<string, string>(),
+        several = new Set<string>();
+      for (const [name, net] of Object.entries(ioOf(instance))) {
+        if (names.has(net)) several.add(net);
+        else names.set(net, name);
+      }
+      for (const net of several) names.delete(net);
+      return [instance.path, names] as const;
+    }),
   );
   const mates = derived.mates || [];
   // The two ports each mate puts face to face, both ways.
@@ -1343,9 +1355,24 @@ function search(idx: Index, query: string): {kind: Kind; id: string}[] {
   ];
 }
 // Leads are the finest physical granularity a drawing can show: one port
-// carrying one net, named as the io records it.
-const ioLeads = (_idx: Index, instance: Instance | null | undefined): IoLead[] =>
-  Object.entries(ioOf(instance)).map(([name, net]) => ({name, net, field: ioField(name)}));
+// carrying one net, named as the io records it. A net the module was given
+// at several fields is one lead still, one place to land: it is drawn under
+// the first field and called what its owner calls it, since the module has
+// no one name for it.
+const ioLeads = (idx: Index, instance: Instance | null | undefined): IoLead[] => {
+  const fields = new Map<string, string[]>();
+  for (const [name, net] of Object.entries(ioOf(instance))) {
+    if (!fields.has(net)) fields.set(net, []);
+    fields.get(net)!.push(name);
+  }
+  return [...fields].map(([net, names]) => ({
+    name: names[0]!,
+    names,
+    net,
+    field: ioField(names[0]!),
+    ...(names.length > 1 ? {shown: idx.nets.get(net)?.name || names[0]!} : {}),
+  }));
+};
 // A split always has a last piece.
 const localName = (path: string): string => String(path).split("/").at(-1)!;
 // The circuit a conductor belongs to: the field both of its ends agree on,
@@ -1585,7 +1612,8 @@ function project(idx: Index, scope: string, opened?: Opened | null): Projection 
       return lead;
     }
     const io = ioAt(at.at);
-    if (io && one.owner === scope && !ports.length) return boundaryLeads.find(lead => lead.name === io) || null;
+    if (io && one.owner === scope && !ports.length)
+      return boundaryLeads.find(lead => (lead.names || [lead.name]).includes(io)) || null;
     if (io && owner.has(one.owner) && !ports.length) return inBox(owner.get(one.owner)!, net);
     // A conductor that comes from beyond the sheet enters at its edge: on
     // its own net, or on the net its other end's io field names, where a
@@ -1734,7 +1762,7 @@ function project(idx: Index, scope: string, opened?: Opened | null): Projection 
       const socket: Socket = {
         id,
         box: lead.box,
-        name: lead.name,
+        name: lead.shown || lead.name,
         nets: [],
         ports: [],
         domain: idx.nets.get(lead.net)?.domain || "electrical",

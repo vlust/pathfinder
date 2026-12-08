@@ -171,9 +171,9 @@ impl<'v> StarlarkValue<'v> for PortValue {
     }
 }
 
-/// A conductor or a pipe a sheet stated: one built span of one net, with two
-/// ends that are interchangeable. Passed into a port, it puts its next free
-/// end there and the port on its net; it is passed twice at most.
+/// A conductor or a pipe a layout sheet stated: one built span of one net,
+/// between the ports its ends name. An end it leaves free is a lead, which
+/// the sheet exposes or finishes.
 #[derive(
     Debug, Clone, PartialEq, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic,
 )]
@@ -214,7 +214,7 @@ impl<'v> StarlarkValue<'v> for ConductorValue {
 }
 
 /// One end of a cable's conductor, `w2.a1`: a cable cannot be turned round
-/// conductor by conductor, so each end is on a side and is passed by name.
+/// conductor by conductor, so each end is on a side and is named.
 #[derive(
     Debug, Clone, PartialEq, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic,
 )]
@@ -437,7 +437,7 @@ impl<'v> StarlarkValue<'v> for PortGroupValue {
     }
 }
 
-#[derive(Debug, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
+#[derive(Debug, Clone, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
 pub(crate) struct ComponentValue {
     pub path: String,
     pub pins: BTreeMap<String, PortValue>,

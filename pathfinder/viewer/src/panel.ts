@@ -89,6 +89,24 @@ function render(ctx: Context, ticket: number, capability: Offered<"panel">) {
   const shown: ReadonlySet<string> = ctx.domains;
   canvas.replaceChildren();
   canvas.setAttribute("aria-label", `${capability.label} of ${scope}`);
+  // What a part is called on the plate, as the tables name it: its path
+  // below the assembly, each module it is in named before it, M1-K1, and
+  // a block of a strip as a terminal of it, X3:1. Two modules of one type
+  // hold parts of the same names.
+  const named = (path: string): string => {
+    if (!String(path).startsWith(`${scope}/`)) return localName(path);
+    let name = "",
+      at = scope;
+    for (const [level, part] of String(path)
+      .slice(scope.length + 1)
+      .split("/")
+      .entries()) {
+      if (level) name += PF.aspects(merged.instances.get(at)).assembly?.kind === "strip" ? ":" : "-";
+      name += part;
+      at += `/${part}`;
+    }
+    return name;
+  };
 
   // The sheet is the plate, or where there is none, everything on it.
   const placed = entries(arranged.placed);
@@ -334,7 +352,7 @@ function render(ctx: Context, ticket: number, capability: Offered<"panel">) {
     const box = fitted
       ? {x: X(one.at[0] - one.width! / 2), y: Y(one.at[1]) - 6, width: one.width! * SCALE, height: 12}
       : bodyRect(one.at, one.width, one.height, one.rotation);
-    if (!fitted && one.width && !one.height) unsized.push(localName(path));
+    if (!fitted && one.width && !one.height) unsized.push(named(path));
     const followed =
       sameSnapshot &&
       [...ctx.highlight.ports].some(id => {
@@ -387,11 +405,10 @@ function render(ctx: Context, ticket: number, capability: Offered<"panel">) {
         svg(
           "text",
           {x: box.x + box.width / 2, y: box.y - 4, "text-anchor": "middle", class: "panel-label"},
-          short(localName(path), Math.max(3, Math.floor(box.width / 5))),
+          short(named(path), Math.max(3, Math.floor(box.width / 5))),
         ),
       );
-    } else if (!fitted)
-      caption(group, box, localName(path), text(part?.designation) || text(part?.mpn) || identity.type);
+    } else if (!fitted) caption(group, box, named(path), text(part?.designation) || text(part?.mpn) || identity.type);
     const size =
       one.width && one.height
         ? `${mmText(one.width)} × ${mmText(one.height)}`
@@ -404,7 +421,7 @@ function render(ctx: Context, ticket: number, capability: Offered<"panel">) {
         {},
         `${path}\n${identity.type}\n${size}` +
           (one.rail ? `\non rail ${one.rail}${one.offset != null ? ` at ${mmText(one.offset)}` : ""}` : "") +
-          (fitted ? `\nfitted into ${one.on!.map(localName).join(", ")}` : "") +
+          (fitted ? `\nfitted into ${one.on!.map(named).join(", ")}` : "") +
           (CHANGES[ctx.mark("instances", path)] ? `\n${CHANGES[ctx.mark("instances", path)]}` : ""),
       ),
     );
@@ -467,7 +484,7 @@ function render(ctx: Context, ticket: number, capability: Offered<"panel">) {
       svg(
         "title",
         {},
-        `${name}\n${localName(one.from)} to ${localName(one.to)}, ${mmText(one.length)}` +
+        `${name}\n${named(one.from)} to ${named(one.to)}, ${mmText(one.length)}` +
           (one.ducts?.length ? `\nin duct ${one.ducts.join(", ")}` : "\nalong the rail"),
       ),
     );
@@ -521,7 +538,7 @@ function render(ctx: Context, ticket: number, capability: Offered<"panel">) {
         height: item.height * SCALE,
       };
       const instance = !item.part && merged.instances.get(item.id);
-      const label = instance ? localName(item.id) : partName(item.part);
+      const label = instance ? named(item.id) : partName(item.part);
       // A round front, a push button's ring, is drawn round.
       const rect = svg("rect", {
         ...box,

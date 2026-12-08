@@ -7,7 +7,7 @@ names end and the cabinet's begin; the terminal point is where a net
 stops being wiring and becomes process data.
 
 This sheet states no wire. It says which ports are one net, and the
-project's wiring policy derives the wires: which points need one, where each
+project's wiring policy, named in cabinet.layout.star, derives the wires: which points need one, where each
 end lands, its colour and its gauge. Every build checks the result has the
 nodes this sheet states. The same cabinet wired by hand is the test fixture
 `pathfinder/tests/fixtures/cabinet-io-authored`.
@@ -16,12 +16,10 @@ Both halves are real products, so the pin numbers here are the manufacturers'
 own and not this sheet's invention. Which point a circuit is put on still is.
 """
 load("//lib/interfaces.star", "Dc0", "Dc24", "Dc24V", "DigitalIn24V")
-load("//lib/wiring.star", "ControlWiring")
 load("@hardware/interfaces.star", "Rtd2Wire", "Loop420", "DigitalOut24V")
 load("@hardware/beckhoff.star", "EK1100", "EL1008", "EL2008", "EL3054", "EL3204", "EL9187", "EL9011")
 load("@hardware/wago.star", "TopJobS_2002_1201", "TopJobS_2002_1204", "TopJobS_2002_1207",
      "TopJobS_2002_1401", "TopJobS_2002_1611", "TopJobS_2002_405")
-load("@hardware/mechanical.star", "CabinetEnclosure")
 
 supply = io(Dc24V)
 temperature = io(Rtd2Wire)
@@ -55,7 +53,7 @@ TopJobS_2002_1401("X1.L", p = fused, purpose = "+24 V distribution")
 zero = [TopJobS_2002_1204("X1.N1", p1 = supply.n, p2 = zero_v, purpose = "0 V rail")] + [
     TopJobS_2002_1204("X1.N%d" % (i + 2), p = zero_v, purpose = "0 V rail") for i in range(4)]
 TopJobS_2002_405("X1.J", pins = {str(i + 1): zero[i].jumper for i in range(5)})
-TopJobS_2002_1207("X1.PE", p1 = supply.pe, rail = pe_rail)
+x1_pe = TopJobS_2002_1207("X1.PE", p1 = supply.pe, rail = pe_rail)
 
 # --- EtherCAT block ----------------------------------------------------------
 # Us feeds the coupler and the E-bus; Up feeds the power contacts and therefore
@@ -80,14 +78,12 @@ EL9011("K7")
 # The output switches +24 V from the power contacts onto its point, and the
 # coil returns on the 0 V distribution terminal. The switch is fed from the
 # +24 V rail and returns into the input terminal.
-TopJobS_2002_1201("X1.1", p1 = temperature.p, p2 = rtd.ch1_p)
-TopJobS_2002_1201("X1.2", p1 = temperature.n, p2 = rtd.ch1_n)
-TopJobS_2002_1201("X1.3", p1 = pressure.p, p2 = loop.supply1)
-TopJobS_2002_1201("X1.4", p1 = pressure.n, p2 = loop.in1)
-TopJobS_2002_1201("X1.5", p1 = valve.out, p2 = outputs.out1)
-TopJobS_2002_1204("X1.6", p1 = valve.ret, p2 = returns.p1)
-TopJobS_2002_1201("X1.7", p1 = position.feed, p2 = fused)
-TopJobS_2002_1201("X1.8", p1 = position.sig, p2 = inputs.in1)
+x1_1 = TopJobS_2002_1201("X1.1", p1 = temperature.p, p2 = rtd.ch1_p)
+x1_2 = TopJobS_2002_1201("X1.2", p1 = temperature.n, p2 = rtd.ch1_n)
+x1_3 = TopJobS_2002_1201("X1.3", p1 = pressure.p, p2 = loop.supply1)
+x1_4 = TopJobS_2002_1201("X1.4", p1 = pressure.n, p2 = loop.in1)
+x1_5 = TopJobS_2002_1201("X1.5", p1 = valve.out, p2 = outputs.out1)
+x1_6 = TopJobS_2002_1204("X1.6", p1 = valve.ret, p2 = returns.p1)
+x1_7 = TopJobS_2002_1201("X1.7", p1 = position.feed, p2 = fused)
+x1_8 = TopJobS_2002_1201("X1.8", p1 = position.sig, p2 = inputs.in1)
 
-CabinetEnclosure("ENCLOSURE")
-Cabinet(name = "CAB-IO", wiring = ControlWiring)

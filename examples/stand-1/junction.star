@@ -2,10 +2,10 @@
 
 The harness arrives as flying leads rather than a plug, so each core lands on
 its own terminal. Probe, transmitter, and valve cables leave from the other
-side of the same terminals, at the same node under different names.
+side of the same terminals, at the same node under different names. How it
+is built is junction.layout.star.
 """
 load("//lib/interfaces.star", "Field", "Rtd2Wire", "Loop420", "DigitalOut24V")
-load("@hardware/mechanical.star", "JunctionEnclosure")
 
 field = io(Field)
 temperature = io(Rtd2Wire)
@@ -25,6 +25,4 @@ internal = Field("internal",
     rtd1_n = temperature.n,
 )
 Strip = Module("strip.star")
-Strip(name = "X2", a = field, b = internal)
-JunctionEnclosure("ENCLOSURE")
-Cabinet(name = "JB-1")
+x2 = Strip(name = "X2", a = field, b = internal)

@@ -57,8 +57,8 @@ const LOAD: &str =
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
-/// A project of the parts above and `files`, each loading them; its root is
-/// the first file.
+/// A project of the parts above and `files`, each schematic loading them
+/// and each layout sheet the wire; its root is the first file.
 fn project(files: &[(&str, &str)]) -> PathBuf {
     let root = std::env::temp_dir().join(format!(
         "pf-signals-{}-{}",
@@ -68,7 +68,12 @@ fn project(files: &[(&str, &str)]) -> PathBuf {
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(root.join("parts.star"), PARTS).unwrap();
     for (name, body) in files {
-        std::fs::write(root.join(name), format!("{LOAD}{body}")).unwrap();
+        let load = if name.ends_with(".layout.star") {
+            "load('parts.star', 'Wire')\n"
+        } else {
+            LOAD
+        };
+        std::fs::write(root.join(name), format!("{load}{body}")).unwrap();
     }
     root.join(files[0].0)
 }
@@ -77,9 +82,12 @@ fn build_at(sheet: &Path) -> Built {
     pf_build::load(sheet, Default::default(), &[]).unwrap_or_else(|e| panic!("{e}"))
 }
 
-/// A plant of one sheet, `body`.
-fn build(body: &str) -> Built {
-    build_at(&project(&[("plant.star", body)]))
+/// A plant of a schematic and its layout sheet.
+fn build(schematic: &str, layout: &str) -> Built {
+    build_at(&project(&[
+        ("plant.star", schematic),
+        ("plant.layout.star", layout),
+    ]))
 }
 
 fn fails(body: &str) -> String {
@@ -123,28 +131,41 @@ fn findings(built: &Built) -> Vec<String> {
 /// terminal each, the card's third channel left free, and the supply on its
 /// power contact.
 const SHARED: &str = r#"
-w1 = Wire("W1")
-w2 = Wire("W2")
-w3 = Wire("W3")
-w4 = Wire("W4")
-w5 = Wire("W5")
-w6 = Wire("W6")
-w7 = Wire("W7")
-w8 = Wire("W8")
-w9 = Wire("W9")
-Transmitter("PT1", p = w1, n = w3)
-Transmitter("PT2", p = w5, n = w7)
-Point("X1", a = w1, b = w2)
-Point("X2", a = w3, b = w4)
-Point("X3", a = w5, b = w6)
-Point("X4", a = w7, b = w8)
-Inputs("K1", supply = w9, s1 = w2, in1 = w4, s2 = w6, in2 = w8)
-Supply("G1", plus = w9)
+n1 = Net("N1")
+n2 = Net("N2")
+n3 = Net("N3")
+n4 = Net("N4")
+n5 = Net("N5")
+n6 = Net("N6")
+n7 = Net("N7")
+n8 = Net("N8")
+n9 = Net("N9")
+pt1 = Transmitter("PT1", p = n1, n = n3)
+pt2 = Transmitter("PT2", p = n5, n = n7)
+x1 = Point("X1", a = n1, b = n2)
+x2 = Point("X2", a = n3, b = n4)
+x3 = Point("X3", a = n5, b = n6)
+x4 = Point("X4", a = n7, b = n8)
+k1 = Inputs("K1", supply = n9, s1 = n2, in1 = n4, s2 = n6, in2 = n8)
+g1 = Supply("G1", plus = n9)
+"#;
+
+/// The wires of [`SHARED`], one per net, between the two ports on it.
+const SHARED_LAYOUT: &str = r#"
+Wire("W1", pt1.p, x1.a)
+Wire("W2", x1.b, k1.s1)
+Wire("W3", pt1.n, x2.a)
+Wire("W4", x2.b, k1.in1)
+Wire("W5", pt2.p, x3.a)
+Wire("W6", x3.b, k1.s2)
+Wire("W7", pt2.n, x4.a)
+Wire("W8", x4.b, k1.in2)
+Wire("W9", k1.supply, g1.plus)
 "#;
 
 #[test]
 fn two_transmitters_on_one_supply_each_read_their_own_up_to_the_card_and_the_rail_reads_nothing() {
-    let built = build(SHARED);
+    let built = build(SHARED, SHARED_LAYOUT);
     assert_eq!(
         shown(&built),
         [
@@ -191,13 +212,18 @@ fn without_a_channel_to_read_them_two_transmitters_on_one_supply_carry_their_own
     // and each one's own `n`, alone on its side, still reads.
     let built = build(
         r#"
-w1 = Wire("W1")
-w2 = Wire("W2")
-w3 = Wire("W3")
-Transmitter("PT1", p = w1, n = Net("n1"))
-Transmitter("PT2", p = w2)
-Rail("X1", a = w1, b = w2, c = w3)
-Supply("G1", plus = w3)
+a = Net("A")
+b = Net("B")
+c = Net("C")
+pt1 = Transmitter("PT1", p = a, n = Net("n1"))
+pt2 = Transmitter("PT2", p = b)
+x1 = Rail("X1", a = a, b = b, c = c)
+g1 = Supply("G1", plus = c)
+"#,
+        r#"
+Wire("W1", pt1.p, x1.a)
+Wire("W2", pt2.p, x1.b)
+Wire("W3", x1.c, g1.plus)
 "#,
     );
     for (id, expected) in [
@@ -215,19 +241,28 @@ Supply("G1", plus = w3)
 fn a_valve_return_reads_the_valve_through_a_splice_up_to_where_the_returns_meet() {
     let built = build(
         r#"
-w1 = Wire("W1")
-w2 = Wire("W2")
-w3 = Wire("W3")
-w4 = Wire("W4")
-w5 = Wire("W5")
-w6 = Wire("W6")
-w7 = Wire("W7")
-Valve("FV1", a = w1, b = w3)
-Valve("FV2", a = w2, b = w4)
-Splice("SP1", b1 = w3, b2 = w4, b3 = w5)
-Rail("X1", a = w5, b = w6, c = w7)
-Outputs("K2", o1 = w1, o2 = w2, zero = w6)
-Supply("G1", minus = w7)
+out1 = Net("OUT1")
+out2 = Net("OUT2")
+ret1 = Net("RET1")
+ret2 = Net("RET2")
+ret = Net("RET")
+zero = Net("0V")
+minus = Net("M")
+fv1 = Valve("FV1", a = out1, b = ret1)
+fv2 = Valve("FV2", a = out2, b = ret2)
+sp1 = Splice("SP1", b1 = ret1, b2 = ret2, b3 = ret)
+x1 = Rail("X1", a = ret, b = zero, c = minus)
+k2 = Outputs("K2", o1 = out1, o2 = out2, zero = zero)
+g1 = Supply("G1", minus = minus)
+"#,
+        r#"
+Wire("W1", fv1.a, k2.o1)
+Wire("W2", fv2.a, k2.o2)
+Wire("W3", fv1.b, sp1.b1)
+Wire("W4", fv2.b, sp1.b2)
+Wire("W5", sp1.b3, x1.a)
+Wire("W6", x1.b, k2.zero)
+Wire("W7", x1.c, g1.minus)
 "#,
     );
     assert_eq!(
@@ -266,6 +301,7 @@ Transmitter("PT1", p = p, n = n)
 Transmitter("PT2", p = p, n = n)
 Inputs("K1", s1 = p, in1 = n)
 "#,
+        "",
     );
     assert_eq!(
         findings(&built),
@@ -281,6 +317,7 @@ n = Net("n")
 Transmitter("PT1", p = p, n = n)
 Inputs("K1", s1 = p, in1 = n, in2 = n)
 "#,
+        "",
     );
     assert_eq!(
         findings(&built),
@@ -290,11 +327,12 @@ Inputs("K1", s1 = p, in1 = n, in2 = n)
     // A valve wired to a loop input.
     let built = build(
         r#"
-w1 = Wire("W1")
-w2 = Wire("W2")
-Valve("FV1", a = w1, b = w2)
-Inputs("K1", s1 = w1, in1 = w2)
+a = Net("A")
+b = Net("B")
+Valve("FV1", a = a, b = b)
+Inputs("K1", s1 = a, in1 = b)
 "#,
+        "",
     );
     assert_eq!(
         findings(&built),
@@ -305,11 +343,12 @@ Inputs("K1", s1 = w1, in1 = w2)
     // the supply points are one metal inside the card.
     let built = build(
         r#"
-w1 = Wire("W1")
-w2 = Wire("W2")
-Transmitter("PT1", p = w1, n = w2)
-Inputs("K1", s1 = w1, in2 = w2)
+p = Net("P")
+n = Net("N")
+Transmitter("PT1", p = p, n = n)
+Inputs("K1", s1 = p, in2 = n)
 "#,
+        "",
     );
     assert_eq!(findings(&built), Vec::<String>::new());
     assert_eq!(shown(&built)[1], ("K1#ch2".into(), "PT1#loop".into()));
@@ -317,12 +356,13 @@ Inputs("K1", s1 = w1, in2 = w2)
     // A coil whose return goes to the supply, not to the card's 0 V.
     let built = build(
         r#"
-w1 = Wire("W1")
-w2 = Wire("W2")
-Valve("FV1", a = w1, b = w2)
-Outputs("K2", o1 = w1)
-Supply("G1", minus = w2)
+a = Net("A")
+b = Net("B")
+Valve("FV1", a = a, b = b)
+Outputs("K2", o1 = a)
+Supply("G1", minus = b)
 "#,
+        "",
     );
     assert_eq!(
         findings(&built),
@@ -332,11 +372,12 @@ Supply("G1", minus = w2)
     // Its output and return crossed over on the card.
     let built = build(
         r#"
-w1 = Wire("W1")
-w2 = Wire("W2")
-Valve("FV1", a = w1, b = w2)
-Outputs("K2", o1 = w2, zero = w1)
+a = Net("A")
+b = Net("B")
+Valve("FV1", a = a, b = b)
+Outputs("K2", o1 = b, zero = a)
 "#,
+        "",
     );
     assert_eq!(
         findings(&built),
@@ -352,6 +393,7 @@ Outputs("K2", o1 = w2, zero = w1)
 Transmitter("PT1", tag = "PT-1")
 Transmitter("PT2", tag = "PT-1")
 "#,
+        "",
     );
     assert_eq!(
         findings(&built),
@@ -387,12 +429,16 @@ fn a_module_states_its_channels_over_its_nets_named_by_their_io_or_on_the_sheet(
     // A card: one loop over an io, one over its own nets with a name.
     let card = "loop = io(Loop)\nfeed = io(Net)\nzero = Net('zero')\n\
         Channel(loop, doc = 'reads it')\nChannel(Loop(p = feed, n = zero), name = 'spare')\n\
-        Supply('R1', plus = loop.p, minus = loop.n)\nSupply('R2', plus = feed, minus = zero)\n";
+        r1 = Supply('R1', plus = loop.p, minus = loop.n)\nSupply('R2', plus = feed, minus = zero)\n";
     let built = build_at(&project(&[
         (
             "plant.star",
-            "Card = Module('card.star')\nw1 = Wire('W1')\nw2 = Wire('W2')\n\
-             Transmitter('PT1', p = w1, n = w2)\nCard('A1', loop = Loop(p = w1, n = w2), feed = Net('f'))\n",
+            "Card = Module('card.star')\np = Net('p')\nn = Net('n')\n\
+             pt1 = Transmitter('PT1', p = p, n = n)\na1 = Card('A1', loop = Loop(p = p, n = n), feed = Net('f'))\n",
+        ),
+        (
+            "plant.layout.star",
+            "Wire('W1', pt1.p, a1.r1.plus)\nWire('W2', pt1.n, a1.r1.minus)\n",
         ),
         ("card.star", card),
     ]));
@@ -439,11 +485,15 @@ fn a_module_states_its_channels_over_its_nets_named_by_their_io_or_on_the_sheet(
     }
 }
 
-/// A harness of two leads to a connector's back, mated to a transmitter
+/// A harness of two wires from points to splices, mated to a transmitter
 /// and a card in the plant.
-const HARNESS: &str = "loop = io(Loop)\nw1 = Wire('W1')\nw2 = Wire('W2')\n\
-    Point('X1', a = w1, b = loop.p)\nPoint('X2', a = w2, b = loop.n)\n\
-    end = io(Loop)\nSplice('S1', b1 = w1, b2 = end.p)\nSplice('S2', b1 = w2, b2 = end.n)\nHarness()\n";
+const HARNESS: &str = "loop = io(Loop)\nend = io(Loop)\na = Net('a')\nb = Net('b')\n\
+    x1 = Point('X1', a = a, b = loop.p)\nx2 = Point('X2', a = b, b = loop.n)\n\
+    s1 = Splice('S1', b1 = a, b2 = end.p)\ns2 = Splice('S2', b1 = b, b2 = end.n)\n";
+
+/// Its layout sheet: a wire on each of its own nets.
+const HARNESS_LAYOUT: &str = "Wire('W1', x1.a, s1.b1)\nWire('W2', x2.a, s2.b1)\n\
+    expose(x1.b, x2.b, s1.b2, s2.b2)\nHarness()\n";
 
 #[test]
 fn a_harness_built_alone_has_no_signals() {
@@ -455,6 +505,7 @@ fn a_harness_built_alone_has_no_signals() {
              Inputs('K1', s1 = q, in1 = m)\n",
         ),
         ("harness.star", HARNESS),
+        ("harness.layout.star", HARNESS_LAYOUT),
     ]);
     let built = build_at(&plant);
     assert_eq!(shown(&built)[0], ("K1#ch1".into(), "PT1#loop".into()));

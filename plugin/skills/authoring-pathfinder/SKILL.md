@@ -5,12 +5,20 @@ description: How a Pathfinder sheet is written. Use before you write, change or 
 
 # Writing a Pathfinder sheet
 
+A sheet is two files. The schematic, `cabinet.star`, makes the parts that
+have ports and the nets, and puts every port on its net. The layout sheet
+beside it, `cabinet.layout.star`, says how that is built: the conductors,
+cables and tubes, the terminations, the `Panel`, the policies, what the
+outside reaches and the kind call. It runs in the schematic's scope, so
+every name the schematic binds is a value there.
+
 The reference for one sheet is `examples/explicit-panel`: read its
-`cabinet.star` before you write a sheet, and follow it for anything this
-file does not cover. It is a small cabinet in one sheet; a sheet of more
-than one job frames each with a `Function` by rule 8, as
+`cabinet.star` and `cabinet.layout.star` before you write a sheet, and
+follow them for anything this file does not cover. It is a small cabinet;
+a sheet of more than one job frames each with a `Function` by rule 8, as
 `examples/methalox/vehicle/flight-computer.star` does, and `examples/stand-1`
-shows one module used in two places (`strip.star` as X1 and X2).
+shows one module used in two places (`strip.star` as X1 and X2) and a
+harness whose leads the plant lands.
 `examples/relay-cabinet` is closer to a real cabinet, but builds its
 distribution rails in a helper loop, which rule 1 forbids. The other
 examples are explorations; do not copy their style.
@@ -58,9 +66,10 @@ trusting. A grouping made to save lines has to be opened and read anyway.
 - A layout is described in values, `Panel(Rail(Row(...)))`, never in
   coordinates. The assembly crate derives every millimetre.
 - Conductors come from the wiring policy. A conductor that has to be a
-  particular way is stated in the sheet, and the policy then leaves that net
-  alone. The unit you take over is the whole net: state one conductor on it
-  and you state all of them.
+  particular way is stated in the layout sheet (rule 7), and the policy
+  wires the rest of its net around it: `HookupWire("W1", f1.p2, x1_p1.p1,
+  gauge = mm2(1.5), colour = RD)` feeds the +24 V distribution, and every
+  other wire on that net is derived.
 - What a sheet states always wins over what a rule would choose.
 - Do not bend a policy, and do not make a module, to get one exception.
 
@@ -115,106 +124,100 @@ library lets one argument say so.
 **From:** the owner, on the spare clamps of `explicit-panel`'s distribution
 blocks, 17 Nov 2026.
 
-### 6. One way to connect: pass a value into a port
+### 6. The schematic connects, with nets and nothing else
 
-A sheet connects things only by passing a value where a net is wanted: into
-a component's port, an io, a child module's parameter or an interface
-field. The value is one of three, each exactly one net underneath, and they
-differ only in how much the sheet says:
-
-| You pass | What it is |
-|---|---|
-| a net, `fused` | ports meant to be one; the crate builds it |
-| a conductor, `w2`, or a cable's end, `w1.a3` | one built span of the net, with exactly two ends |
-| a termination on an end, `FERRULE_05(w2.a1)` | that end, and what is on it |
+The schematic connects things only by passing a net where one is wanted:
+into a component's port, an io, a child module's parameter or an interface
+field. Every port takes one value, the net it is on, or `NotConnected()`
+for a port left open on purpose.
 
 ```python
-w1 = Belden9842("W1", length = mm(5500))
-drain = DrainWire("W-D3", length = mm(200))
-x1 = MSTB4("X1", face1 = analog.c1, back1 = Bare(w1.a1))
-sp3 = CrimpSplice("SP3", a = w1.aS, b = drain)
-fill_out = io(FERRULE_05(w1.b1))
+fused = Dc24("+24V-F")
+f1 = PT_4_HESI("F1", p1 = psu_p, p2 = fused, purpose = "24 V DC control circuit fuse")
+x2_1 = PT_2_5("X2.1", p1 = in1.feed, p2 = fused, purpose = "switch 1 feed")
 ```
 
-- A conductor given no net makes its own; given one, `HookupWire("W2",
-  fused)`, it is a span of it, and the net may have more ports and more
-  conductors.
+- So the schematic alone is the net list: which ports are one node is read
+  off it, and nothing in the layout sheet changes it.
+- As in Zener, the parent makes the nets and passes them to every child on
+  them; nothing is read off a child (no `cab.analog`). A module's `io` is a
+  type, `io(Net)`, `io(Field)`, `io(Line)`. An io the parent does not pass
+  stops the build at the module's line, unless the io is `optional`; a
+  sheet built on its own gets a net for every io.
+- Each parameter takes one value, never a list. A splice is a part with a
+  port for each end, joined by its own net, as a terminal is.
+- A conductor, a cable, a tube, a termination, a `Panel`, a policy or a
+  kind call in a schematic stops the build at its line and names the layout
+  sheet it belongs in.
+
+**Why:** "The schematic should be able to create the full net list." With
+one way to connect, a net is read in one file, and a connection made by
+building something cannot disagree with the nets.
+**From:** the owner, 7 Dec 2026, issue 61. It replaces the conductors and
+terminations passed into ports of issue 39 (step 5).
+
+### 7. A conductor and a termination are statements of the layout sheet
+
+The layout sheet connects nothing. It says how each net the schematic made
+is built, by naming the ports it joins:
+
+```python
+HookupWire("W1", f1.p2, x1_p1.p1, gauge = mm2(1.5), colour = RD)
+TwoCore05("W101", length = mm(2500), a1 = tt.p, a2 = tt.n, b1 = jb.x2.t7.b, b2 = jb.x2.t8.b)
+Tube("L-001", gn2.port, hv.a, length = mm(1500), pn = bar(250))
+```
+
+- A conductor or a tube names the port each end lands on; both are on one
+  net, and two ports on two nets stop the build at the line. A parameter
+  over several ports, `x1_p1.p`, lands the end on the first free one.
 - Every cable is a cable type from a library, generic ones too
   (`TwoCore05`, `din_cable(n)` where the count is configuration): the
-  library numbers and colours its conductors, the sheet never does. A cable
-  is given nets as a conductor is: `TwoCore05("W101", c1 = temperature.p,
-  c2 = temperature.n)`, and a conductor given none makes its own. Which
-  conductor goes where is said once, where its end is passed into a port.
-- A cable's end is a value: `w1.a1` where the sheet knows the conductor,
-  `w1.a[number]` where its configuration names it. A cable's side gives its
-  ends by the names its cable type states, and a name it does not have
-  stops the build at that line. Never build an end's name from a string
-  (`getattr(w1, "a" + number)`): the owner chose the lookup by value on
-  pull request 40, 18 Nov 2026.
-- A conductor's two ends are interchangeable: the first place it is passed
-  to gets one, the second the other, and a third is an error. A cable's
-  ends are on sides, `w.a1` to `w.b4`, because a cable cannot be turned
-  round conductor by conductor; pass each end once.
-- Each parameter takes one value, never a list. Two ends reach one port
-  only as one termination over both, `TWIN_FERRULE_05(w1, w2)`, which is one
-  net: two nets the sheet stated are an error. A splice is a part with a
-  port for each end, joined by its own net, as a terminal is.
-- As in Zener, the parent makes the nets and passes them to every child on
-  them; nothing is read off a child (no `cab.analog`). An io the parent
-  does not pass stops the build at the module's line, unless the io is
-  `optional`; a sheet built on its own gets a net for every io. A module's
-  `io` says what of it is on a net from outside: a type, `io(Four)`, a
-  lead, `io(w2.b1)`, or an interface whose fields are leads,
-  `jb = io(Field(rtd1_p = w1.b1, ...))`. A child's parameter takes
-  what a port takes; the end lands on the child's port on that net. Where
-  the child's sheet passes that field into several ports, a conductor from
-  outside lands on the first it passes it into, and the child's wiring
-  policy wires onward from there to the rest: write the strip a field
-  arrives on before the parts it feeds.
-- An end passed nowhere is free, and a finding says so. `NotConnected(w1.bS)`
-  says it is free on purpose, a screen cut back, and the finding goes.
+  library numbers and colours its conductors, the sheet never does. It
+  names each conductor's ends by side, `a1 = tt.p, b1 = jb.x2.t7.b`, since a
+  cable cannot be turned round conductor by conductor.
+- A cable's end is a value: `w1.b1` where the sheet knows the conductor,
+  `w1.b[number]` where its configuration names it. A name the cable type
+  does not have stops the build at that line. Never build an end's name
+  from a string (`getattr(w1, "b" + number)`): the owner chose the lookup by
+  value on pull request 40, 18 Nov 2026.
+- An end that names no port is free: a lead. `expose(w1)` sends a harness's
+  leads out, and the layout sheet above says where each lands,
+  `land(harness.w1.b1, jb.x2.t1.a)`. `NotConnected(w1.bS)` says an end is
+  free on purpose, a screen cut back.
+- What goes on an end is the business of the port it lands on, and its type
+  says which of three kinds it is. With no landing, the port takes a net
+  only, as a mating face does, and a conductor named there stops the build.
+  With `Landing(contact = ...)`, the connector brings its own contact: name
+  the port alone, and the contact goes on the end and on the connector's
+  bill. With `Landing(forms = [...])`, the port puts on the first form that
+  takes the conductor, `Form(FERRULES, stranding = "fine")` before
+  `Form(Bare, stranding = "fine")`, in the order its library states.
+- So name the port, and state a termination only where the component
+  cannot know it (a generic part whose landing states no form, a lead that
+  lands nowhere yet) or to choose differently. A termination is stated on
+  the port the end lands on: as the conductor's end,
+  `HookupWire("W2", FERRULE_075(x2.back1), k1.in1)`; for two conductors in
+  one sleeve, `us = TWIN_FERRULE_05(k1.us_p)` given as the end of each; on
+  a port alone, `FERRULE_05(x2.back1)`, to finish whatever the policy
+  derives there; on a lead, `FERRULE_05(w1.b1)`. No assembly says how an
+  end is finished: a wiring policy steers which conductors are derived and
+  nothing else.
 - Nothing forces a level: a net with no conductor is left to the crate, and
   the crate says what it could not derive.
 
-**Why:** "I always connect parts by passing a net to a port of a component.
-while passing the net i can also pass a termination." One can connect
-"either with nets, conductors or terminations, its just a different level of
-specificity". A conductor "is a net with conductor attributes", and "a cable
-is a component, it has an input and output side", since it cannot be turned
-round. There is no separate verb for terminating, and no `io` that works in
-two directions. And on the splice: "it should not be a list", "a splice is
-exactly the same as a terminal, its 2 ports connected via an internal net and
-it has 2 parameters".
-**From:** the owner, 17 and 18 Nov 2026, issue 39 (step 5) and pull request
-40.
-
-### 7. Pass the conductor; the port finishes the end
-
-What goes on an end is the business of the component it lands on, and the
-type of each port says which of three kinds it is. With no landing, the port
-takes a net only, as a mating face does, and a conductor passed there stops
-the build. With `Landing(contact = ...)`, the connector brings its own
-contact: pass the conductor alone, and the contact goes on the end and on the
-connector's bill. With `Landing(forms = [...])`, the port puts on the first
-form that takes the conductor, `Form(FERRULES, stranding = "fine")` before
-`Form(Bare, stranding = "fine")`, in the order its library states. So pass
-the conductor, `back1 = w2.a1`, and state a termination only where the
-component cannot know it (a generic part whose landing states no form, a
-lead that lands nowhere yet) or to choose differently: `back1 =
-FERRULE_075(w2.a1)` wins where the port takes it. A twin ferrule over two
-ends, `TWIN_FERRULE_05(w1, w2)`, is one net. In a cabinet, a termination on
-the net passed into a port, `back1 = FERRULE_05(valve.out)`, finishes
-whatever the policy derives there. No assembly says how an end is finished:
-a wiring policy steers which conductors are derived and nothing else.
-
-**Why:** "the termination is always just an attribute of the connection
-point". And: "for many connectors actually i want to just state the
-conductor because the pin type is defiend by the connector", "all the
-changes should be done on component level. a component can accept either
-terminations, conductors and nets, or just conductors and nets or simply
-only nets". A generic part is "the same category as a mating face", since
-nothing can be said about how a conductor ends on it.
-**From:** the owner, 17 and 18 Nov 2026, issue 39 (step 5, feature 7).
+**Why:** "I don't want to be able to even try connecting components in a
+layout file." A conductor "is a net with conductor attributes", and "a
+cable is a component, it has an input and output side", since it cannot be
+turned round. "The termination is always just an attribute of the
+connection point", and "for many connectors actually i want to just state
+the conductor because the pin type is defiend by the connector": "a
+component can accept either terminations, conductors and nets, or just
+conductors and nets or simply only nets". A generic part is "the same
+category as a mating face", since nothing can be said about how a conductor
+ends on it.
+**From:** the owner, 7 Dec 2026, issue 61; the cable, termination and
+landing rules from 17 and 18 Nov 2026, issue 39 (step 5, feature 7) and
+pull request 40.
 
 ### 8. A job on the sheet is a function; a module is a job fitted again, or too big to frame
 
@@ -249,48 +252,77 @@ A job becomes a module for one of two reasons:
 
 Any other job that is on this sheet once is a function, not a module.
 
-What a module still costs, until the language closes it:
+A module is one of two things to the layout above it:
 
-- A `Panel` cannot name a part inside a module, and a module in a `Row`
-  has no width, so a module's parts are not placed; a layout file pins every
-  rail or none, so it cannot place only them. A cabinet with a module drops
-  its `Panel` and pins the whole layout in `<sheet>.layout.json` by path
-  (`FIELD/X3.1`, `M1/Q1`): every part is placed and its fit and lengths are
-  checked, but the layout is no longer read in the sheet, nothing checks
-  the file against a `Panel`, and a renamed part is a stale path.
-- A conductor a module states has the same designator in each use, `M1/W21`
-  and `M2/W21`, and the parent's derived conductors do not skip it: wire
-  numbers are unique per sheet, not across the cabinet.
-- Two io of one module cannot be on one net. Where a terminal block inside
-  it joins two of them, give each side its own net.
+- A plain module, a schematic with no layout sheet, is transparent. The
+  layout sheet above reaches its parts as values, `m1.q1`, places them in
+  its `Panel`, `Row(x1, x2, m1.q1)`, and wires them with the rest of the
+  assembly: wire numbers are unique per assembly, so `M1` and `M2` never
+  both have a `W1`.
+- A module with its own layout sheet is a sub-assembly, built and placed
+  whole: a cabinet, a harness, a junction box. Its kind call says so. The
+  layout above reaches only what its layout sheet exposes: parts,
+  `expose(x0_l, x2_1)`; a group of ports, `expose(X1.face)`; one port,
+  `expose(fuse.p1)`; a cable's leads, `expose(w1)`; a module, `expose(cab,
+  skid)`. Expose the parts or ports the outside lands on, never a net.
+
+A job that is fitted again is a plain module unless it is also one
+physical unit. A motor feeder is a function: its switchgear stands with the
+switchgear and its motor terminals with everything else that leaves the
+cabinet, so the cabinet's layout sheet places its parts, `Row(m1.q1, m1.k1,
+m2.q1, m2.k1)`, and states its repeated wires with a `def` called once per
+feeder. Make a sub-assembly only where the job and the unit are the same
+thing, a terminal strip: it states `Strip(...)` and is placed whole,
+`Row(x3)`. Where every part of the unit is landed on from outside, name them
+once, `expose(Strip(t1, t2, t3))`. Its blocks read as terminals of
+the strip on the plate and in the tables, `X3:1`.
+
+A module may be given one net at several of its io: a strip made from a
+count is given the feed net once for every block on it. The module does not
+know which of its io are joined, and what joins those blocks in metal, a
+jumper bar, is still a part someone states.
 
 **Why:** split into one module per block, the reference cabinet's top level
 was "a big blob of a lot of wires" between eight boxes, and every block
 needed its own interface types and boundary nets. The board schematic,
 framed by functions, reads well; framed the same way, so does the cabinet.
 Framed too, its 58 field terminal blocks were most of the sheet: "Let's fold
-the field terminals into a module since it's huge."
+the field terminals into a module since it's huge." On the layout: "Layout
+owned per module is not right for me", "I can just create a subassembly to
+reuse it", and of what an assembly shows the outside, "I would want to
+expose components or ports there and not nets." The reference cabinet's
+feeder was first one unit on a rail, which put each motor's terminals on the top
+rail beside its contactor, away from the other field terminals. The owner:
+"fitting it into the cabinet is its own layout task, and very rarely
+correlates to the functional blocks. subassemblies only if they heavily
+correlate."
 **From:** the reference cabinet (`pf-reference-cabinet`), 7 Dec 2026, the
-owner's direction.
+owner's direction; the layout of modules, 7 Dec 2026, issue 61; the feeder
+as a plain module, 8 Dec 2026, issue 64.
 
-## The shape of a sheet
+## The shape of the two sheets
 
-As in the reference, top to bottom:
+As in the reference, top to bottom. The schematic, `<sheet>.star`:
 
 1. A docstring that says what this sheet is. The viewer shows it.
-2. The loads, then the sheet's io that are types.
+2. The loads, then the sheet's io.
 3. The nets, named.
-4. The conductors and cables the sheet states, before the parts they are
-   passed into.
-5. The parts, grouped by the job they do, with one comment line per group;
+4. The parts, grouped by the job they do, with one comment line per group;
    a module (rule 8) among them.
-6. The leads, `x = io(w.b1)` or one interface of them, after the parts
-   their other ends are passed into.
-7. The functions that frame the jobs (rule 8).
-8. The policies (layout, wiring).
-9. The `Panel`, which names every part it places; none where a module's
-   parts must be placed, and the layout file instead (rule 8).
-10. The kind call (`Cabinet(...)`, `Harness(...)`, `System(...)`), last.
+5. The functions that frame the jobs (rule 8).
+
+The layout sheet, `<sheet>.layout.star`, with none for a plain module:
+
+1. A docstring that says how the sheet is built. The viewer shows it.
+2. The loads.
+3. The policies (layout, wiring).
+4. The conductors, cables and tubes it states, each between the ports it
+   joins, with their terminations; then the terminations stated on a port
+   alone.
+5. What the outside reaches, `expose(...)`, and where the leads of a
+   sub-assembly below land, `land(...)`.
+6. The `Panel`, which names every part it places, and the enclosure.
+7. The kind call (`Cabinet(...)`, `Harness(...)`, `System(...)`), last.
 
 ## Placement hints
 

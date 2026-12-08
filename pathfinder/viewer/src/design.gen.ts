@@ -48,7 +48,7 @@ export type Assembly = { kind: AssemblyKind } & { [key in string]?: JsonValue };
 /**
  * Which physical unit a module is built as.
  */
-export type AssemblyKind = "board" | "cabinet" | "harness" | "skid" | "system";
+export type AssemblyKind = "board" | "cabinet" | "harness" | "skid" | "strip" | "system";
 
 /**
  * A part joined to another at one of its ports with nothing built between
@@ -1272,7 +1272,7 @@ ports?: Array<string>,
 /**
  * The owner's io fields this net joins inside it, when the owner is a
  * module: what a cable's conductor or a splice inside reaches at each of
- * those doors. Each field still names its own net outside.
+ * those doors. Each field still names the net it was given outside.
  */
 io?: Array<string>, };
 
@@ -1304,7 +1304,7 @@ export type Offer = { gauge?: Array<Size>, parts?: Array<JsonValue>, };
  */
 export type OnEnd = { form: string, parts?: Array<JsonValue>, 
 /**
- * The port the parts go into, when the end was passed into a port.
+ * The port the parts go into, when the end lands on one.
  */
 at?: string, 
 /**
@@ -1800,9 +1800,14 @@ export type SessionVia = "t3" | "command";
 
 /**
  * One sheet as it was read: its file, from the project's folder, its
- * text, and the instances it writes.
+ * text, and the instances it writes. A schematic and its layout sheet are
+ * each one, the schematic naming the other.
  */
 export type Sheet = { file: string, text: string, 
+/**
+ * The schematic's layout sheet, by the label it is kept under here.
+ */
+layout?: string, 
 /**
  * Each instance a statement of this sheet makes, by its name in the
  * module the sheet defines, in the order of its lines. A module of this
@@ -1891,8 +1896,8 @@ name?: string, interface: string, declared: string,
 fields: Array<[string, string]>, doc?: string, };
 
 /**
- * One termination a sheet states on a net it passes into a port: what
- * every conductor end derived to that port ends in.
+ * One termination a layout sheet states at a port alone: what every
+ * conductor end derived to that port ends in.
  */
 export type StatedTermination = { 
 /**

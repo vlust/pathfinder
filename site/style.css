@@ -562,3 +562,6 @@ svg.board #board-hover rect { fill:none; stroke:var(--ink-strong); stroke-width:
 .board-counts dd { font-size:20px; }
 .board-counts dd small { font:500 11px var(--mono); color:var(--muted); text-transform:uppercase; letter-spacing:.07em; }
 .chain[data-asm=board] li[data-in=board] span { color:var(--on-fill); background:var(--run-fill); border-color:var(--run-fill); }
+/* Two sheets of one module, one above the other: the design and its layout sheet. */
+.split > .pair { display:grid; align-content:start; gap:1px; background-color:var(--line); }
+.pair > .file { background-color:var(--paper); }

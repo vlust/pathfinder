@@ -1,5 +1,7 @@
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use pf_aspects::{conductors, resolve, terminations, Outcome};
-use pf_eval::evaluate_source;
 use pf_ir::Design;
 use pf_wiring::{realize, terminate};
 
@@ -34,10 +36,43 @@ Policy = WiringPolicy(conductor = Wire, gauge = mm2(0.5), default_colour = WH)
 Solid = WiringPolicy(conductor = SolidWire, gauge = mm2(0.5), default_colour = WH)
 "#;
 
-fn sheet(body: &str) -> Design {
-    evaluate_source("plant.star", &format!("{PARTS}\n{body}"))
+/// What every sheet of a project here loads: the parts above, and what a
+/// sheet needs to state a type or a termination of its own.
+const LOAD: &str = "load('parts.star', 'Block', 'Card', 'Wire', 'SolidWire', 'Policy', 'Solid', 'SINGLE', 'TWIN')\n\
+    load('@pf/components.star', 'Attribute', 'ComponentType', 'ConductorType')\n\
+    load('@pf/specs.star', 'Form', 'Landing')\n\
+    load('@pf/terminations.star', 'Bare', 'Crimp', 'Ferrule')\n";
+
+static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+/// A project in its own folder: `parts` as parts.star, and the sheets by
+/// name, each loading it; its root is plant.star.
+fn project(parts: &str, files: &[(&str, &str)]) -> PathBuf {
+    let root = std::env::temp_dir().join(format!(
+        "pf-terminations-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("parts.star"), parts).unwrap();
+    for (file, source) in files {
+        std::fs::write(root.join(file), format!("{LOAD}{source}")).unwrap();
+    }
+    root.join("plant.star")
+}
+
+fn evaluate(plant: &Path) -> Design {
+    pf_eval::evaluate(plant)
         .unwrap_or_else(|e| panic!("{e}"))
         .design
+}
+
+/// A plant of a schematic and its layout sheet.
+fn sheets(schematic: &str, layout: &str) -> Design {
+    evaluate(&project(
+        PARTS,
+        &[("plant.star", schematic), ("plant.layout.star", layout)],
+    ))
 }
 
 /// Wire, then terminate, as a build does; the resolved terminations and every
@@ -66,23 +101,27 @@ fn at<'a>(all: &'a [pf_aspects::Termination], port: &str) -> Vec<&'a pf_aspects:
 
 #[test]
 fn two_ends_in_a_one_conductor_clamp_share_a_twin_ferrule_and_a_solid_end_goes_in_bare() {
-    let mut design = sheet(
+    let mut design = sheets(
         r#"
 rail = Net("rail")
-w1 = Wire("W1", rail)
-w2 = Wire("W2", rail)
-w3 = Wire("W3", stranding = "solid")
+solid = Net("solid")
+X1 = Block("X1", p1 = rail, p2 = solid)
+k1 = Card("K1", a = rail)
+k2 = Card("K2", a = rail)
+k3 = Card("K3", a = solid)
+"#,
+        r#"
 # Two ends at one point reach it as one termination over both.
-X1 = Block("X1", p1 = TWIN(w1, w2), p2 = w3)
-Card("K1", a = w1)
-Card("K2", a = w2)
-Card("K3", a = w3)
+twin = TWIN(X1.p1)
+Wire("W1", twin, k1.a)
+Wire("W2", twin, k2.a)
+Wire("W3", X1.p2, k3.a, stranding = "solid")
 Cabinet(name = "CAB", wiring = Policy)
 "#,
     );
     let (all, findings) = finish(&mut design);
     assert!(findings.is_empty(), "{findings:?}");
-    // Two ends at one point: the twin the sheet passed takes them both.
+    // Two ends at one point: the twin the sheet states takes them both.
     let [twin] = &at(&all, "plant/X1:1")[..] else {
         panic!("{all:?}")
     };
@@ -121,16 +160,18 @@ Cabinet(name = "CAB", wiring = Policy)
 }
 
 #[test]
-fn a_termination_passed_with_an_end_is_recorded_on_it_and_stands() {
-    let mut design = sheet(
+fn a_termination_stated_on_an_end_is_recorded_on_it_and_stands() {
+    let mut design = sheets(
         r#"
 rail = Net("rail")
-w1 = Wire("W1", rail)
-w2 = Wire("W2", rail)
+X1 = Block("X1", p1 = rail, p2 = rail)
+k1 = Card("K1", a = rail)
+k2 = Card("K2", a = rail)
+"#,
+        r#"
 # A single ferrule on each point: stated, so it stands.
-X1 = Block("X1", p1 = SINGLE(w1), p2 = SINGLE(w2))
-k1 = Card("K1", a = Bare(w1))
-k2 = Card("K2", a = w2)
+Wire("W1", SINGLE(X1.p1), Bare(k1.a))
+Wire("W2", SINGLE(X1.p2), k2.a)
 Cabinet(name = "CAB", wiring = Policy)
 "#,
     );
@@ -169,14 +210,17 @@ Cabinet(name = "CAB", wiring = Policy)
 }
 
 #[test]
-fn a_termination_on_a_net_finishes_whatever_the_policy_derives_to_the_port() {
+fn a_termination_at_a_port_finishes_whatever_the_policy_derives_to_it() {
     // The policy's wire is solid, so it would choose bare; the stated
     // ferrule is not replaced.
-    let mut design = sheet(
+    let mut design = sheets(
         r#"
 rail = Net("rail")
-X1 = Block("X1", p1 = SINGLE(rail))
+X1 = Block("X1", p1 = rail)
 Card("K1", a = rail)
+"#,
+        r#"
+SINGLE(X1.p1)
 Cabinet(name = "CAB", wiring = Solid)
 "#,
     );
@@ -200,11 +244,12 @@ Cabinet(name = "CAB", wiring = Solid)
 }
 
 #[test]
-fn a_twin_ferrule_on_a_net_takes_the_two_conductors_derived_there_and_counts_otherwise() {
+fn a_twin_ferrule_at_a_port_takes_the_two_conductors_derived_there_and_counts_otherwise() {
     let two = |cards: &str| {
-        let mut design = sheet(&format!(
-            "rail = Net(\"rail\")\nX1 = Block(\"X1\", p1 = TWIN(rail))\n{cards}Cabinet(name = \"CAB\", wiring = Policy)\n"
-        ));
+        let mut design = sheets(
+            &format!("rail = Net(\"rail\")\nX1 = Block(\"X1\", p1 = rail)\n{cards}"),
+            "TWIN(X1.p1)\nCabinet(name = \"CAB\", wiring = Policy)\n",
+        );
         finish(&mut design)
     };
     let (all, findings) = two("Card(\"K1\", a = rail)\nCard(\"K2\", a = rail)\n");
@@ -220,25 +265,24 @@ fn a_twin_ferrule_on_a_net_takes_the_two_conductors_derived_there_and_counts_oth
     assert_eq!(twin.parts.len(), 1);
     // One the policy derives, or three leads from three harnesses.
     let three = || {
-        let root = std::env::temp_dir().join(format!("pf-three-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
-        std::fs::write(root.join("parts.star"), PARTS).unwrap();
-        std::fs::write(
-            root.join("harness.star"),
-            "load('parts.star', 'Wire', 'Card')\nl = Wire('L')\nCard('K', a = l)\nend = io(l)\nHarness()\n",
-        )
-        .unwrap();
-        std::fs::write(
-            root.join("plant.star"),
-            "load('parts.star', 'Block', 'TWIN')\nH = Module('harness.star')\npoint = Net('x')\n\
-             H('H1', end = point)\nH('H2', end = point)\nH('H3', end = point)\n\
-             X1 = Block('X1', p1 = TWIN(point))\nSkid(name = 'PLANT')\n",
-        )
-        .unwrap();
-        let mut design = pf_eval::evaluate(&root.join("plant.star")).unwrap().design;
-        let findings = finish(&mut design).1;
-        std::fs::remove_dir_all(root).unwrap();
-        findings
+        let plant = project(
+            PARTS,
+            &[
+                ("harness.star", "end = io(Net)\nk = Card('K', a = end)\n"),
+                (
+                    "harness.layout.star",
+                    "l = Wire('L', k.a)\nexpose(l)\nHarness()\n",
+                ),
+                (
+                    "plant.star",
+                    "H = Module('harness.star')\npoint = Net('x')\n\
+                     H('H1', end = point)\nH('H2', end = point)\nH('H3', end = point)\n\
+                     X1 = Block('X1', p1 = point)\n",
+                ),
+                ("plant.layout.star", "TWIN(X1.p1)\nSkid(name = 'PLANT')\n"),
+            ],
+        );
+        finish(&mut evaluate(&plant)).1
     };
     for (findings, count) in [
         (two("Card(\"K1\", a = rail)\n").1, "1 arrives"),
@@ -257,13 +301,10 @@ fn a_twin_ferrule_on_a_net_takes_the_two_conductors_derived_there_and_counts_oth
 fn an_end_nothing_finishes_is_reported_and_a_missing_part_says_which() {
     // The port's ferrule form names no ferrule for 1.5 mm2: the end is
     // left, with the reason.
-    let mut design = sheet(
-        r#"
-w1 = Wire("W1", gauge = mm2(1.5))
-Card("K1", a = w1)
-Card("K2", a = w1)
-Cabinet(name = "CAB", wiring = Policy)
-"#,
+    let cards = "n = Net(\"n\")\nk1 = Card(\"K1\", a = n)\nk2 = Card(\"K2\", a = n)\n";
+    let mut design = sheets(
+        cards,
+        "Wire(\"W1\", k1.a, k2.a, gauge = mm2(1.5))\nCabinet(name = \"CAB\", wiring = Policy)\n",
     );
     let (all, findings) = finish(&mut design);
     assert!(all.is_empty());
@@ -281,7 +322,7 @@ Cabinet(name = "CAB", wiring = Policy)
 
     // No policy is asked: with none, the port finishes the end as its type
     // states, a fine 0.5 mm2 end in the ferrule it names.
-    let mut design = sheet("w1 = Wire(\"W1\")\nCard(\"K1\", a = w1)\nCard(\"K2\", a = w1)");
+    let mut design = sheets(cards, "Wire(\"W1\", k1.a, k2.a)\n");
     let (all, findings) = finish(&mut design);
     assert!(findings.is_empty(), "{findings:?}");
     assert_eq!(
@@ -296,9 +337,10 @@ Cabinet(name = "CAB", wiring = Policy)
 
     // A port whose landing states no form leaves the end to the sheet, and
     // says that nothing does.
-    let mut design = sheet(
+    let mut design = sheets(
         "Lands = ComponentType(\"t.Lands\", pins = [\"a\"], landing = {\"a\": Landing()})\n\
-         w1 = Wire(\"W1\")\nLands(\"K1\", a = w1)\nLands(\"K2\", a = w1)",
+         n = Net(\"n\")\nk1 = Lands(\"K1\", a = n)\nk2 = Lands(\"K2\", a = n)\n",
+        "Wire(\"W1\", k1.a, k2.a)\n",
     );
     let (all, findings) = finish(&mut design);
     assert!(all.is_empty());
@@ -312,8 +354,9 @@ Cabinet(name = "CAB", wiring = Policy)
 fn a_locked_termination_is_kept_and_a_change_to_the_ports_type_is_a_finding() {
     use pf_wiring::{lock_of, realize_locked, terminate_locked};
     use std::collections::BTreeMap;
-    let body = "w1 = Wire(\"W1\")\nCard(\"K1\", a = w1)\nCard(\"K2\", a = w1)\nCabinet(name = \"CAB\", wiring = Policy)";
-    let mut design = sheet(body);
+    let schematic = "n = Net(\"n\")\nk1 = Card(\"K1\", a = n)\nk2 = Card(\"K2\", a = n)\n";
+    let layout = "Wire(\"W1\", k1.a, k2.a)\nCabinet(name = \"CAB\", wiring = Policy)\n";
+    let mut design = sheets(schematic, layout);
     finish(&mut design);
     let lock = lock_of(&design, "plant");
     assert_eq!(lock.terminations.len(), 2);
@@ -325,8 +368,11 @@ fn a_locked_termination_is_kept_and_a_change_to_the_ports_type_is_a_finding() {
     // The card's type now names another product for its ferrule.
     let changed = format!("{PARTS}\nNEW = Ferrule(size = mm2(0.5), length = mm(8), mpn = \"F-NEW\")\n\
         point = Landing(gauge = [(mm2(0.25), mm2(4))], forms = [Form(Bare, stranding = \"solid\"), Form(NEW, stranding = \"fine\")])\n\
-        Card = ComponentType(\"t.Card\", pins = [\"a\", \"b\"], landing = {{\"a\": point, \"b\": point}})\n{body}");
-    let mut again = evaluate_source("plant.star", &changed).unwrap().design;
+        Card = ComponentType(\"t.Card\", pins = [\"a\", \"b\"], landing = {{\"a\": point, \"b\": point}})\n");
+    let mut again = evaluate(&project(
+        &changed,
+        &[("plant.star", schematic), ("plant.layout.star", layout)],
+    ));
     realize_locked(&mut again, &BTreeMap::new(), &locks).unwrap();
     let wires = conductors(&again).unwrap();
     let findings = terminate_locked(&mut again, &wires, &locks).unwrap();
@@ -352,23 +398,27 @@ fn a_locked_termination_is_kept_and_a_change_to_the_ports_type_is_a_finding() {
 }
 
 #[test]
-fn a_conductor_passed_alone_gets_the_first_form_that_takes_it() {
+fn a_conductor_stated_alone_gets_the_first_form_that_takes_it() {
     // A ferrule where one is for its size, else the next form: a 24 AWG end
     // goes in bare, since no ferrule here is for an AWG size.
-    let mut design = sheet(
+    let mut design = sheets(
         r#"
-Thin = ConductorType("t.Thin", part = {"kind": "conductor"}, attributes = {
-    "gauge": Attribute(awg, default = awg(24)), "stranding": Attribute(str, default = "fine")})
 plug = Landing(gauge = [(mm2(0.2), mm2(2.5)), (awg(24), awg(12))], forms = [
     Form(Bare, stranding = "solid"),
     Form(SINGLE, stranding = "fine", gauge = [(mm2(0.25), mm2(2.5))]),
     Form(Bare, stranding = "fine", gauge = [(mm2(0.2), mm2(2.5)), (awg(24), awg(12))]),
 ])
 Plug = ComponentType("t.Plug", pins = ["a", "b"], landing = {"a": plug, "b": plug})
-w1 = Wire("W1")
-w2 = Thin("W2")
-Plug("X1", a = w1, b = w2)
-Plug("X2", a = w1, b = w2)
+a = Net("a")
+b = Net("b")
+x1 = Plug("X1", a = a, b = b)
+x2 = Plug("X2", a = a, b = b)
+"#,
+        r#"
+Thin = ConductorType("t.Thin", part = {"kind": "conductor"}, attributes = {
+    "gauge": Attribute(awg, default = awg(24)), "stranding": Attribute(str, default = "fine")})
+Wire("W1", x1.a, x2.a)
+Thin("W2", x1.b, x2.b)
 "#,
     );
     let (all, findings) = finish(&mut design);
@@ -385,7 +435,10 @@ Plug("X2", a = w1, b = w2)
     assert_eq!(on("plant/X1:a"), ("ferrule", "0.5 mm2", "derived"));
     assert_eq!(on("plant/X1:b"), ("bare", "-", "derived"));
     // A termination the sheet states wins where the port takes it.
-    let mut design = sheet("w1 = Wire(\"W1\")\nCard(\"K1\", a = Bare(w1))\nCard(\"K2\", a = w1)");
+    let mut design = sheets(
+        "n = Net(\"n\")\nk1 = Card(\"K1\", a = n)\nk2 = Card(\"K2\", a = n)\n",
+        "Wire(\"W1\", Bare(k1.a), k2.a)\n",
+    );
     let (all, _) = finish(&mut design);
     assert_eq!(
         at(&all, "plant/K1:a")
@@ -399,17 +452,20 @@ Plug("X2", a = w1, b = w2)
 
 #[test]
 fn a_contact_the_connector_brings_goes_on_every_end_and_on_the_connectors_bill() {
-    let mut design = sheet(
+    let mut design = sheets(
         r#"
-load("@pf/terminations.star", "Crimp")
 CONTACT = Crimp(Part(kind = "contact", mpn = "C-1"), gauge = [mm2(0.5)])
 Housing = ComponentType("t.Housing", pins = ["c1", "c2"],
     landing = {"c1": Landing(contact = CONTACT), "c2": Landing(contact = CONTACT)})
-w1 = Wire("W1")
-w2 = Wire("W2")
-Housing("X1", c1 = w1, c2 = w2)
-Card("K1", a = w1)
-Card("K2", a = w2)
+a = Net("a")
+b = Net("b")
+x1 = Housing("X1", c1 = a, c2 = b)
+k1 = Card("K1", a = a)
+k2 = Card("K2", a = b)
+"#,
+        r#"
+Wire("W1", x1.c1, k1.a)
+Wire("W2", x1.c2, k2.a)
 "#,
     );
     let (all, findings) = finish(&mut design);
@@ -435,8 +491,8 @@ Card("K2", a = w2)
 
 #[test]
 fn a_port_that_takes_a_conductor_and_that_no_conductor_reaches_is_a_finding() {
-    let body = "n = Net(\"n\")\nCard(\"K1\", a = n)\nCard(\"K2\", a = n)";
-    let mut design = sheet(body);
+    let body = "n = Net(\"n\")\nCard(\"K1\", a = n)\nCard(\"K2\", a = n)\n";
+    let mut design = sheets(body, "");
     let (_, findings) = finish(&mut design);
     let unbuilt: Vec<&str> = (findings.iter())
         .filter(|f| f.id.ends_with("#unbuilt"))
@@ -450,7 +506,7 @@ fn a_port_that_takes_a_conductor_and_that_no_conductor_reaches_is_a_finding() {
         ]
     );
     // In a cabinet the wiring policy derives the conductor first.
-    let mut design = sheet(&format!("{body}\nCabinet(name = \"CAB\", wiring = Policy)"));
+    let mut design = sheets(body, "Cabinet(name = \"CAB\", wiring = Policy)\n");
     let (all, findings) = finish(&mut design);
     assert!(
         !findings.iter().any(|f| f.id.ends_with("#unbuilt")),
@@ -459,41 +515,31 @@ fn a_port_that_takes_a_conductor_and_that_no_conductor_reaches_is_a_finding() {
     assert_eq!(all.len(), 2);
 }
 
-/// A project of the parts above in its own folder: the files by name, and
-/// the root sheet.
-fn project(name: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
-    let root = std::env::temp_dir().join(format!("pf-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
-    std::fs::write(root.join("parts.star"), PARTS).unwrap();
-    for (file, source) in files {
-        std::fs::write(root.join(file), source).unwrap();
-    }
-    root.join("plant.star")
-}
-
 #[test]
 fn a_net_the_cabinets_io_names_is_wired_inside_it_from_where_the_field_enters() {
-    // The cabinet's sheet passes its io into a block first and a card
+    // The cabinet's schematic puts its io on a block first and a card
     // second: the policy joins the two with one conductor, owned by the
     // cabinet, on the net the plant made.
     let plant = project(
-        "io-net",
+        PARTS,
         &[
             (
                 "cabinet.star",
-                "load('parts.star', 'Block', 'Card', 'Policy')\nfeed = io(Net)\n\
-                 Block('X1', p1 = feed)\nCard('K1', a = feed)\nCabinet(name = 'CAB', wiring = Policy)\n",
+                "feed = io(Net)\nx1 = Block('X1', p1 = feed)\nCard('K1', a = feed)\n",
+            ),
+            (
+                "cabinet.layout.star",
+                "expose(x1.p1)\nCabinet(name = 'CAB', wiring = Policy)\n",
             ),
             (
                 "plant.star",
-                "load('parts.star', 'Card')\nCab = Module('cabinet.star')\nfeed = Net('feed')\n\
-                 Card('S1', a = feed)\nCab('CAB', feed = feed)\nSystem(name = 'PLANT')\n",
+                "Cab = Module('cabinet.star')\nfeed = Net('feed')\n\
+                 Card('S1', a = feed)\nCab('CAB', feed = feed)\n",
             ),
+            ("plant.layout.star", "System(name = 'PLANT')\n"),
         ],
     );
-    let mut design = pf_eval::evaluate(&plant)
-        .unwrap_or_else(|e| panic!("{e}"))
-        .design;
+    let mut design = evaluate(&plant);
     let cab = design
         .instances
         .iter()
@@ -525,33 +571,36 @@ fn a_net_the_cabinets_io_names_is_wired_inside_it_from_where_the_field_enters() 
 
 #[test]
 fn a_harness_lead_and_a_derived_cabinet_wire_at_one_port_share_its_twin_ferrule() {
-    // The lead belongs to the harness and lands where the cabinet's sheet
-    // has the field enter, X1's first point, which the sheet gives a twin
-    // ferrule: the policy wires onward from that point, and the twin over
-    // the lead and the wire is the cabinet's, which has both in hand.
+    // The lead belongs to the harness and lands where the cabinet's
+    // schematic has the field enter, X1's first point, which its layout
+    // sheet gives a twin ferrule: the policy wires onward from that point,
+    // and the twin over the lead and the wire is the cabinet's, which has
+    // both in hand.
     let plant = project(
-        "twin-lead",
+        PARTS,
         &[
+            ("harness.star", "end = io(Net)\nk = Card('K', a = end)\n"),
             (
-                "harness.star",
-                "load('parts.star', 'Wire', 'Card')\nl3 = Wire('L3')\nCard('K', a = l3)\nend = io(l3)\n\
-                 Harness(name = 'H1')\n",
+                "harness.layout.star",
+                "l3 = Wire('L3', k.a)\nexpose(l3)\nHarness(name = 'H1')\n",
             ),
             (
                 "cabinet.star",
-                "load('parts.star', 'Block', 'Card', 'TWIN', 'Policy')\nfeed = io(Net)\n\
-                 Block('X1', p1 = TWIN(feed))\nCard('P1', a = feed)\nCabinet(name = 'CAB', wiring = Policy)\n",
+                "feed = io(Net)\nx1 = Block('X1', p1 = feed)\nCard('P1', a = feed)\n",
+            ),
+            (
+                "cabinet.layout.star",
+                "TWIN(x1.p1)\nexpose(x1.p1)\nCabinet(name = 'CAB', wiring = Policy)\n",
             ),
             (
                 "plant.star",
                 "H = Module('harness.star')\nCab = Module('cabinet.star')\npoint = Net('x3')\n\
-                 H('H1', end = point)\nCab('CAB', feed = point)\nSystem(name = 'PLANT')\n",
+                 H('H1', end = point)\nCab('CAB', feed = point)\n",
             ),
+            ("plant.layout.star", "System(name = 'PLANT')\n"),
         ],
     );
-    let mut design = pf_eval::evaluate(&plant)
-        .unwrap_or_else(|e| panic!("{e}"))
-        .design;
+    let mut design = evaluate(&plant);
     let (all, findings) = finish(&mut design);
     let wire = (design.connections.iter())
         .find(|c| c.origin.is_some())

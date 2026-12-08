@@ -20,11 +20,11 @@ and `configured` here makes the one component: two ports per cavity,
 joined by the contact; a sheet reaches them as `face1` and `back1`, or
 `faceA` and `backA`, by the cavity's designation. A housing that carries a
 screen across the mate has a `shell` port on the face and a `screen` port
-behind, joined by the shell's metal: a screen passed into `screen` reaches
+behind, joined by the shell's metal: a screen landed on `screen` reaches
 the other connector's shell through the mate, and no drain lead is needed.
 
 A housing and an insert that do not fit stop the build at the sheet line.
-A cavity whose back port is passed `NotConnected()` is spare: it takes the
+A cavity whose back port is given `NotConnected()` is spare: it takes the
 contact its insert brings and the insert's sealing plug, and both are on
 the connector's bill as fitted there.
 """
@@ -223,7 +223,7 @@ def configured(name, housing, insert, key = None, type_name = None, part = None,
         pins["shell"] = Pin("shell", optional = True, doc = "the shell, which meets the mating shell")
         face.append("shell")
     if housing["screen"]:
-        pins["screen"] = Pin("screen", optional = True, doc = "the backshell, where a screen is passed")
+        pins["screen"] = Pin("screen", optional = True, doc = "the backshell, where a screen lands")
         nets.append({"name": "shell", "ports": ["shell", "screen"]})
     role = housing["role"]
     opposite = "receptacle" if role == "plug" else "plug"

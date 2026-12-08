@@ -2,17 +2,17 @@
 //! end of a connection.
 //!
 //! A ferrule is crimped onto a conductor's end, but it is chosen by the
-//! clamp it goes into. So a sheet says it where the end is passed into the
-//! port: the evaluator records it on that end, in the connection's own
-//! `terminations` aspect, by end, as authored; a wiring policy records what
-//! it chooses there too, as derived. It is not connectivity, so a
-//! termination adds no instance, port or net.
+//! clamp it goes into. So a layout sheet states it on the port the end
+//! lands on, as that conductor's end: the evaluator records it on that end,
+//! in the connection's own `terminations` aspect, by end, as authored; a
+//! wiring policy records what it chooses there too, as derived. It is not
+//! connectivity, so a termination adds no instance, port or net.
 //!
-//! In a cabinet the conductors are derived, so a sheet that wants a port's
-//! ends finished one way applies the termination to the net it passes into
-//! that port: a statement in the module's `terminations` aspect, at the port,
-//! that every conductor end the policy derives there ends so. A build
-//! resolves each statement to those ends and records it on them.
+//! In a cabinet the conductors are derived, so a layout sheet that wants a
+//! port's ends finished one way states the termination at the port alone:
+//! a statement in the module's `terminations` aspect, at the port, that
+//! every conductor end the policy derives there ends so. A build resolves
+//! each statement to those ends and records it on them.
 use std::collections::{BTreeMap, BTreeSet};
 
 use pf_ir::Design;
@@ -21,8 +21,8 @@ use serde_json::Value;
 
 use crate::{aspect, AspectError, Assembly, Conductor, End, Finding, Outcome};
 
-/// One termination a sheet states on a net it passes into a port: what
-/// every conductor end derived to that port ends in.
+/// One termination a layout sheet states at a port alone: what every
+/// conductor end derived to that port ends in.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(rename = "StatedTermination")]
 #[serde(deny_unknown_fields)]
@@ -72,7 +72,7 @@ pub struct OnEnd {
     pub form: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parts: Vec<Value>,
-    /// The port the parts go into, when the end was passed into a port.
+    /// The port the parts go into, when the end lands on one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub at: Option<String>,
@@ -175,8 +175,8 @@ pub(crate) fn conductor_ends(conductors: &[Conductor]) -> BTreeMap<String, (&Con
     out
 }
 
-/// The ends a sheet finished where it passed them, by key: authored, and
-/// not recorded from a statement on a net, which a build records again.
+/// The ends a sheet finished as it stated them, by key: authored, and not
+/// recorded from a statement at a port, which a build records again.
 fn authored_ends(design: &Design) -> std::collections::BTreeSet<String> {
     let stated = |module: &str, at: Option<&str>, form: &str| {
         (design.instance(module))
@@ -207,10 +207,9 @@ fn authored_ends(design: &Design) -> std::collections::BTreeSet<String> {
     out
 }
 
-/// Resolve every termination a sheet stated on a net it passed into a port
-/// to the ends that land there, and attribute each to the assembly that
-/// builds it. An end the sheet finished where it passed it is not covered
-/// again. A form that takes several ends needs exactly that many, or the
+/// Resolve every termination a sheet stated at a port alone to the ends
+/// that land there, and attribute each to the assembly that builds it. An
+/// end the sheet finished as it stated the conductor is not covered again. A form that takes several ends needs exactly that many, or the
 /// count is a finding.
 pub fn resolve(
     design: &Design,
@@ -337,8 +336,8 @@ pub fn record(design: &mut Design, terminations: &[Termination]) {
 }
 
 /// Forget every termination recorded on an end that a sheet did not state
-/// where it passed the end: a build records them again from the statements
-/// on nets and the policy.
+/// with the conductor: a build records them again from the statements at
+/// ports and the policy.
 pub fn forget(design: &mut Design) {
     for connection in &mut design.connections {
         let empty = match connection.aspects.get_mut("terminations") {

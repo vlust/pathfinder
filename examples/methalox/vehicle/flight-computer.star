@@ -230,4 +230,3 @@ Function("Mounting", h1, h2, h3, h4,
     doc = """Four M3 holes, plated and on the chassis net, hold the board in
     the box.""")
 
-Board(layers = 4)

@@ -45,6 +45,7 @@ def Board(layers = None):
     Board(layers = 4)
     ```
     """
+    layout_only("Board(...) says how the module is built")
     if layers != None and layers not in [2, 4, 6, 8, 10]:
         fail("a board has 2, 4, 6, 8 or 10 copper layers; got %r" % (layers,))
     _assembly("board", {"layers": layers} if layers != None else {})
@@ -67,6 +68,7 @@ def Cabinet(**attrs):
     Cabinet(name = "CAB-1", wiring = ControlWiring, layout = ControlLayout)
     ```
     """
+    layout_only("Cabinet(...) says how the module is built")
     _assembly("cabinet", attrs)
 
 def Harness(**attrs):
@@ -86,7 +88,51 @@ def Harness(**attrs):
     Harness(name = "W-FIELD-1")
     ```
     """
+    layout_only("Harness(...) says how the module is built")
     _assembly("harness", attrs)
+
+def Strip(*parts, **attrs):
+    """This module is built as one terminal strip: its blocks side by side
+    on a rail, in this order.
+
+    A cabinet's layout sheet places it whole, as one item of a row,
+    `Row(x3)`, and `pf-cabinet` derives its width from its blocks' and
+    closes it with its last block's end cover; the row's end brackets are
+    the row's. Each block is named as a terminal of the strip on the plate
+    and in the tables, `X3:1`. What of it the cabinet lands on is what its
+    layout sheet exposes; what the sheet does not state, the cabinet's
+    wiring policy derives.
+
+    It returns its parts, so a strip whose every block is landed on from
+    outside names them once: `expose(Strip(...))`.
+
+    Args:
+      *parts: its components, or strips inside it, from the left, or
+        lists of them.
+      **attrs: what the module's own sheet says about the unit, such as its
+        `name`; `wiring = WiringPolicy(...)` is the policy it follows
+        instead of its cabinet's.
+
+    Examples:
+
+    ```python
+    expose(Strip(t1, t2, t3))
+    ```
+
+    Returns:
+      Its parts, in its order.
+    """
+    layout_only("Strip(...) says how the module is built")
+    found = []
+    for part in parts:
+        for one in (part if type(part) in ["list", "tuple"] else [part]):
+            if type(one) not in ["component", "module_instance"]:
+                fail("Strip takes this module's components and the strips inside it, from the left; got " + type(one))
+            found.append(one)
+    if not found:
+        fail("a Strip needs at least one part")
+    _assembly("strip", attrs | {"parts": found})
+    return found
 
 def Skid(**attrs):
     """This module is built as one skid or stand. No crate builds a skid yet.
@@ -103,6 +149,7 @@ def Skid(**attrs):
     Skid(name = "FRAME-1")
     ```
     """
+    layout_only("Skid(...) says how the module is built")
     _assembly("skid", attrs)
 
 def System(**attrs):
@@ -123,6 +170,7 @@ def System(**attrs):
     System(name = "STAND-1")
     ```
     """
+    layout_only("System(...) says how the module is built")
     _assembly("system", attrs)
 
 """The drawing a module opens on: its overview, its electrical schematic
