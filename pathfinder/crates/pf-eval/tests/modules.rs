@@ -369,19 +369,28 @@ fn a_module_declares_an_io_it_only_sometimes_has() {
 }
 
 #[test]
-fn one_junction_is_exposed_under_one_io_name() {
+fn a_module_given_one_net_at_two_io_names_it_twice() {
+    // The module cannot know which of its io its caller joins, and need not:
+    // each field is its name for the net it was given, and both parts are on
+    // the one net.
     let project = Project::new(&[
         (
             "plant.star",
             "Leaf = Module('leaf.star')\npe = Net()\nLeaf('L', screen = pe, drain = pe)",
         ),
-        ("leaf.star", "screen = io(Net)\ndrain = io(Net)"),
+        (
+            "leaf.star",
+            "screen = io(Net)\ndrain = io(Net)\n\
+             Component('A', ports = {'1': screen})\nComponent('B', ports = {'1': drain})",
+        ),
     ]);
-    let error = project.fails("are both given net pe; each side needs its own landing place");
-    assert!(error
-        .diagnostic
-        .message
-        .contains("io drain and io screen of plant/L"));
+    let graph = project.design();
+    let leaf = graph.instance("plant/L").unwrap();
+    assert_eq!(leaf.io["screen"], "plant/net:pe");
+    assert_eq!(leaf.io["drain"], "plant/net:pe");
+    assert_eq!(net_of(&graph, "plant/L/A:1"), "plant/net:pe");
+    assert_eq!(net_of(&graph, "plant/L/B:1"), "plant/net:pe");
+    assert_eq!(graph.nets.len(), 1);
 }
 
 #[test]
@@ -469,9 +478,14 @@ fn interfaces_pass_through_modules_as_views_arrays_and_slices() {
         ("types.star", "Pair = interface(p=Net, n=Net)\nBus = interface(pair=Pair, channels=array(Net, 2))"),
         ("leaf.star", "load('types.star', 'Bus')\nsignal = io('signal', Bus)\nspare = io('spare', array(Net, 1))\nComponent('C', ports={'p': signal.pair.p, 'n': signal['channels'][1], 'spare': spare[0]})"),
     ]);
-    // The bus names the same two nets four ways, which is two names for one
-    // junction on one io: a module exposes a junction once.
-    project.fails("of plant/L are both given net a; each side needs its own landing place");
+    // The bus names the same two nets four ways, and the module has each
+    // net under every one of those names.
+    let graph = project.design();
+    let leaf = graph.instance("plant/L").unwrap();
+    assert_eq!(leaf.io["signal.pair.p"], "plant/net:a");
+    assert_eq!(leaf.io["signal.channels[0]"], "plant/net:a");
+    assert_eq!(leaf.io["signal.channels[1]"], "plant/net:b");
+    assert_eq!(leaf.io["spare[0]"], "plant/net:b");
     project.write("plant.star", "load('types.star', 'Pair', 'Bus')\nLeaf = Module('leaf.star')\na = Net('a')\nb = Net('b')\nbus = Bus('bus', pair=Pair(p=a, n=b))\nLeaf(name='L', signal=bus, spare=[Net('s')][0:])");
     let graph = project.design();
     assert_eq!(net_of(&graph, "plant/L/C:p"), "plant/net:a");

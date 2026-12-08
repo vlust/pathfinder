@@ -663,21 +663,6 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             let instance = state.build.current_mut();
             for (field, net) in fields {
                 let net = net.id;
-                // Each io field is a door to a net of its own outside: what
-                // leaves at one side lands on that net's ports, so two
-                // fields on one net would leave nowhere to tell them apart.
-                // The caller gave the net twice, so the error is at its line.
-                if let Some((other, _)) = instance.io.iter().find(|(_, id)| **id == net) {
-                    return Err(EvalError::new(
-                        &store.contexts.borrow().last().unwrap().called_at,
-                        format!(
-                            "io {field} and io {other} of {} are both given net {}; each side needs its own landing place",
-                            instance.path,
-                            net.rsplit_once("net:").map_or(net.as_str(), |(_, name)| name)
-                        ),
-                    )
-                    .into());
-                }
                 instance.io.insert(field, net);
             }
             let declared = instance

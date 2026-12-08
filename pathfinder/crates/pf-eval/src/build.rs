@@ -698,8 +698,9 @@ impl Build {
                         ));
                     }
                     // Its free end is a lead: it leaves the assembly at the
-                    // io field its net is, and lands where the sheet above
-                    // says, or where the net is reached outside.
+                    // io field its net is, the first where the module was
+                    // given the net at several, and lands where the sheet
+                    // above says, or where the net is reached outside.
                     let field = (io.iter())
                         .find(|(_, id)| *id == net)
                         .map(|(field, _)| field.clone())

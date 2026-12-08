@@ -231,10 +231,9 @@ impl Design {
             }
         }
 
-        // 4. A module's io fields name distinct nets owned by the module or
-        // by an ancestor.
+        // 4. A module's io fields name nets owned by the module or by an
+        // ancestor; two fields may name one net.
         for instance in &self.instances {
-            let mut named = BTreeSet::new();
             for (field, id) in &instance.io {
                 let net = nets.get(id.as_str()).ok_or_else(|| {
                     IrError::new(&instance.path, format!("io {field} names unknown net {id}"))
@@ -247,12 +246,6 @@ impl Design {
                         format!(
                             "io {field} names {id}, which neither the module nor an ancestor owns"
                         ),
-                    ));
-                }
-                if !named.insert(id.as_str()) {
-                    return Err(IrError::new(
-                        &instance.path,
-                        format!("io {field} names {id}, which another io field already names; a junction is exposed under one name"),
                     ));
                 }
             }

@@ -277,9 +277,10 @@ thing, a terminal strip: it states `Strip(...)` and is placed whole,
 once, `expose(Strip(t1, t2, t3))`. Its blocks read as terminals of
 the strip on the plate and in the tables, `X3:1`.
 
-What a module still costs, until the language closes it: two io of one
-module cannot be on one net. Where a terminal block inside it joins two of
-them, give each side its own net.
+A module may be given one net at several of its io: a strip made from a
+count is given the feed net once for every block on it. The module does not
+know which of its io are joined, and what joins those blocks in metal, a
+jumper bar, is still a part someone states.
 
 **Why:** split into one module per block, the reference cabinet's top level
 was "a big blob of a lot of wires" between eight boxes, and every block

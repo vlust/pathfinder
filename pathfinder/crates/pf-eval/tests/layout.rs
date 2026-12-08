@@ -615,6 +615,36 @@ fn a_strip_returns_its_parts_and_they_are_exposed_as_one_group() {
 }
 
 #[test]
+fn a_strip_given_one_net_on_two_of_its_blocks_reads_as_one_given_it_once() {
+    // A strip made from a count has an io for every block, and its caller
+    // gives the field to two of them. Each io enters where the net is first
+    // exposed, as the one io of a strip written out by hand does.
+    let project = exposing("expose(Strip(x1, x2))\n");
+    let plant = "\"\"\"A plant.\"\"\"\nload(\"types.star\", \"Block\")\nfield = Net()\n\
+        Block(\"X9\", p1 = field)\nModule(\"cabinet.star\")(name = \"CAB-1\", a = [field, field])\n";
+    let cabinet =
+        "\"\"\"A cabinet.\"\"\"\nload(\"types.star\", \"Block\")\na = io(array(Net, 2))\n\
+        x1 = Block(\"X1\", p1 = a[0])\nx2 = Block(\"X2\", p1 = a[1])\n";
+    fs::write(project.0.join("plant.star"), plant).unwrap();
+    fs::write(project.0.join("cabinet.star"), cabinet).unwrap();
+    let counted = project.design();
+    let cab = counted.instance("plant/CAB-1").unwrap();
+    assert_eq!(cab.io["a[0]"], cab.io["a[1]"]);
+    assert_eq!(
+        cab.aspects["pf.entries"],
+        serde_json::json!({"a[0]": "plant/CAB-1/X1:1", "a[1]": "plant/CAB-1/X1:1"})
+    );
+    let written = exposing("expose(Strip(x1, x2))\n").design();
+    let ports = |design: &pf_ir::Design| -> Vec<(String, String)> {
+        (design.ports.iter())
+            .filter(|p| p.net == "plant/net:field")
+            .map(|p| (p.id.clone(), p.net.clone()))
+            .collect()
+    };
+    assert_eq!(ports(&counted), ports(&written));
+}
+
+#[test]
 fn a_conductor_with_a_free_end_on_an_io_net_is_exposed_by_that_end() {
     // A plant that passes the field as a net, and lands nothing on it.
     let lead = |layout: &str| {

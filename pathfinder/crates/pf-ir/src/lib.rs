@@ -45,7 +45,8 @@
 //! nothing. A module's net may also name io fields of that module, and
 //! joins them inside it, as a component's net joins its ports: a cable whose
 //! two sides leave a harness, or a splice that joins a screen to its lead,
-//! is on such a net, and each field still names its own net outside.
+//! is on such a net, and each field still names the net it was given
+//! outside.
 //! One record type; the owner decides which way the reference runs.
 //!
 //! ```text
@@ -100,8 +101,9 @@
 //!    names are fields of its owner, a module, in the net's domain.
 //! 3. A port names exactly one net, owned by an ancestor module, and is named
 //!    by at most one net owned by its own component.
-//! 4. A module's io fields name distinct nets owned by the module or by an
-//!    ancestor.
+//! 4. A module's io fields name nets owned by the module or by an ancestor.
+//!    A field is the module's name for a net and no place to land: two
+//!    fields may name one net, as two ports may be on one.
 //! 5. A connection belongs to one module and names one net, owned by that
 //!    module or an ancestor. Each end is a port on that net within the owner,
 //!    an io field of the owner that names that net or that the net names, or
@@ -339,7 +341,7 @@ pub struct Net {
     pub ports: Vec<String>,
     /// The owner's io fields this net joins inside it, when the owner is a
     /// module: what a cable's conductor or a splice inside reaches at each of
-    /// those doors. Each field still names its own net outside.
+    /// those doors. Each field still names the net it was given outside.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub io: Vec<String>,
 }

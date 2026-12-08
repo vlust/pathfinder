@@ -391,9 +391,16 @@ const PF = (() => {
       if (!result.boundaryScopes.has(access.scope)) result.boundaryScopes.set(access.scope, []);
       result.boundaryScopes.get(access.scope).push(access);
     }
-    // Each module's io nets by the name that field has there.
-    result.ioFields = new Map(design.instances.map(instance =>
-      [instance.path, new Map(Object.entries(instance.io || {}).map(([name, net]) => [net, name]))]));
+    // Each module's io nets by the name that field has there. A net given
+    // at several fields has no one name there, and keeps its owner's.
+    result.ioFields = new Map(design.instances.map(instance => {
+      const names = new Map(), several = new Set();
+      for (const [name, net] of Object.entries(instance.io || {})) {
+        if (names.has(net)) several.add(net); else names.set(net, name);
+      }
+      for (const net of several) names.delete(net);
+      return [instance.path, names];
+    }));
     result.mates = derived.mates || [];
     // The two ports each mate puts face to face, both ways.
     result.matedTo = new Map();
@@ -650,9 +657,19 @@ const PF = (() => {
     ];
   }
   // Leads are the finest physical granularity a drawing can show: one port
-  // carrying one net, named as the io records it.
-  const ioLeads = (idx, instance) => Object.entries(instance?.io || {})
-    .map(([name, net]) => ({name, net, field: ioField(name)}));
+  // carrying one net, named as the io records it. A net the module was given
+  // at several fields is one lead still, one place to land: it is drawn under
+  // the first field and called what its owner calls it, since the module has
+  // no one name for it.
+  const ioLeads = (idx, instance) => {
+    const fields = new Map();
+    for (const [name, net] of Object.entries(instance?.io || {})) {
+      if (!fields.has(net)) fields.set(net, []);
+      fields.get(net).push(name);
+    }
+    return [...fields].map(([net, names]) => ({name: names[0], names, net, field: ioField(names[0]),
+      ...(names.length > 1 ? {shown: idx.nets.get(net)?.name || names[0]} : {})}));
+  };
   const localName = path => String(path).split("/").at(-1);
   // The circuit a conductor belongs to: the field both of its ends agree on,
   // so `back.rtd1_p` meeting `a.rtd1_p` reads as `rtd1_p`. Ends that disagree
@@ -843,7 +860,7 @@ const PF = (() => {
         return lead;
       }
       const io = at.at?.io;
-      if (io && one.owner === scope && !ports.length) return boundaryLeads.find(lead => lead.name === io) || null;
+      if (io && one.owner === scope && !ports.length) return boundaryLeads.find(lead => lead.names.includes(io)) || null;
       if (io && owner.has(one.owner) && !ports.length) return inBox(owner.get(one.owner), net);
       // A conductor that comes from beyond the sheet enters at its edge: on
       // its own net, or on the net its other end's io field names, where a
@@ -942,7 +959,7 @@ const PF = (() => {
     function socketOf(lead) {
       const box = byId.get(lead.box), id = `socket:${lead.box}:${lead.name}`;
       if (!sockets.has(id)) {
-        const socket = {id, box: lead.box, name: lead.name, nets: [], ports: [],
+        const socket = {id, box: lead.box, name: lead.shown || lead.name, nets: [], ports: [],
           domain: idx.nets.get(lead.net)?.domain || "electrical"};
         sockets.set(id, socket); box.sockets.push(socket);
       }
