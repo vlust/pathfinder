@@ -321,8 +321,9 @@ The layout sheet, `<sheet>.layout.star`, with none for a plain module:
    alone.
 5. What the outside reaches, `expose(...)`, and where the leads of a
    sub-assembly below land, `land(...)`.
-6. The `Panel`, which names every part it places, and the enclosure.
-7. The kind call (`Cabinet(...)`, `Harness(...)`, `System(...)`), last.
+6. The `Panel`, which names every part it places, and the enclosure; for a
+   rack, its `Elevation` (`@pf/rack.star`), as `examples/rack-19` states it.
+7. The kind call (`Cabinet(...)`, `Rack(...)`, `Harness(...)`, `System(...)`), last.
 
 ## Placement hints
 

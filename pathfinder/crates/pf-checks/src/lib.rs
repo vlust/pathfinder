@@ -135,8 +135,9 @@ pub fn requirements(design: &Design, nodes: &[Node]) -> Result<Vec<Finding>, Asp
 
 /// The assembly kinds whose nets are built from stored connections: a
 /// system is the whole, and a board's copper is its layout tool's.
-const BUILT_IN: [pf_aspects::AssemblyKind; 3] = [
+const BUILT_IN: [pf_aspects::AssemblyKind; 4] = [
     pf_aspects::AssemblyKind::Cabinet,
+    pf_aspects::AssemblyKind::Rack,
     pf_aspects::AssemblyKind::Harness,
     pf_aspects::AssemblyKind::Skid,
 ];

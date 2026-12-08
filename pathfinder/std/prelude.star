@@ -8,7 +8,7 @@ load on its first line every time.
 
 This file and what it loads are evaluated with the builtins alone.
 """
-load("@pf/assembly.star", _Board = "Board", _Cabinet = "Cabinet", _Harness = "Harness",
+load("@pf/assembly.star", _Board = "Board", _Cabinet = "Cabinet", _Harness = "Harness", _Rack = "Rack",
      _Strip = "Strip", _Skid = "Skid", _System = "System", _Presentation = "Presentation", _Function = "Function",
      _require = "require", _Part = "Part",
      _OVERVIEW = "OVERVIEW", _ELECTRICAL = "ELECTRICAL", _FLUIDIC = "FLUIDIC",
@@ -32,6 +32,8 @@ Board = _Board
 Cabinet = _Cabinet
 """This module is built as one harness; see `Harness`."""
 Harness = _Harness
+"""This module is built as one 19-inch rack; see `Rack`."""
+Rack = _Rack
 """This module is built as one terminal strip; see `Strip`."""
 Strip = _Strip
 """This module is built as one skid; see `Skid`."""

@@ -116,6 +116,10 @@ pub struct Derived {
     /// resolved and the lengths its wires have to cover.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub arrangements: Vec<Arrangement>,
+    /// Each rack whose sheet states its elevation: its units, each plate
+    /// laid out as a cabinet's, its shelves, and its wires' lengths.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub racks: Vec<pf_cabinet::rack::Rack>,
     /// Each harness that has a formboard, with the route of everything in it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub harnesses: Vec<Harness>,
@@ -396,6 +400,8 @@ pub fn build(
     findings.extend(flow::findings(&design, &layouts.flows));
     let (arrangements, measured) = measure_cabinets(&mut design, &layouts, &mut diagnostics)?;
     findings.extend(measured);
+    let (racks, measured) = measure_racks(&mut design, &mut diagnostics)?;
+    findings.extend(measured);
     let conductors = conductors(&design).map_err(BuildError::Aspect)?;
     design.clear_derived(pf_harness::TOOL);
     let (harnesses, routed) = measure_harnesses(&design, &conductors, &layouts, &mut diagnostics)?;
@@ -450,6 +456,7 @@ pub fn build(
         carried,
         terminations,
         arrangements,
+        racks,
         harnesses,
         systems,
         boards,
@@ -497,6 +504,11 @@ fn place(design: &Design, layouts: &Layouts) -> Result<BTreeMap<String, [f64; 2]
                     .into_iter()
                     .map(|(path, placed)| (path, placed.at)),
             );
+        }
+    }
+    for rack in taken(design, AssemblyCrate::Rack) {
+        if let Some(Ok((arranged, _))) = pf_cabinet::rack::arrange(design, &unwired, &rack.path) {
+            positions.extend(pf_cabinet::rack::positions(&arranged));
         }
     }
     Ok(positions)
@@ -563,6 +575,32 @@ fn measure_cabinets(
     }
     pf_cabinet::annotate(design, &arrangements);
     Ok((arrangements, findings))
+}
+
+/// Lay out each rack from the elevation its sheet states, and measure its
+/// wires, as each cabinet is measured. It runs after the cabinets, whose
+/// measuring forgot every length this crate wrote before.
+fn measure_racks(
+    design: &mut Design,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Result<(Vec<pf_cabinet::rack::Rack>, Vec<Finding>), BuildError> {
+    // What this crate derived before was forgotten with the cabinets'.
+    let stated = conductors(design).map_err(BuildError::Aspect)?;
+    let mut racks = vec![];
+    let mut findings = vec![];
+    for rack in taken(design, AssemblyCrate::Rack) {
+        let sheet = rack.ty.as_deref().unwrap_or_default().to_owned();
+        let Some(arranged) = pf_cabinet::rack::arrange(design, &stated, &rack.path) else {
+            continue;
+        };
+        let (arranged, found) =
+            arranged.map_err(|error| BuildError::Layout(sheet.clone(), error))?;
+        absent(diagnostics, sheet, &arranged.absent);
+        racks.push(arranged);
+        findings.extend(found);
+    }
+    pf_cabinet::rack::annotate(design, &racks);
+    Ok((racks, findings))
 }
 
 /// Measure each harness on the formboard beside its sheet. One without a
@@ -660,6 +698,8 @@ enum Verifier {
     Checks,
     /// `pf-cabinet`, for a check about a cabinet's panel, with its layout.
     Cabinet,
+    /// `pf-cabinet`, for a rack's elevation.
+    Rack,
 }
 
 /// Each crate says which checks it implements; the module stating the
@@ -668,8 +708,15 @@ fn verifier(module: &pf_ir::Instance, check: &str) -> Option<Verifier> {
     if pf_checks::IMPLEMENTED.contains(&check) {
         return Some(Verifier::Checks);
     }
-    let cabinet = kind_of(module).and_then(AssemblyCrate::of) == Some(AssemblyCrate::Cabinet);
-    (cabinet && pf_cabinet::IMPLEMENTED.contains(&check)).then_some(Verifier::Cabinet)
+    match kind_of(module).and_then(AssemblyCrate::of) {
+        Some(AssemblyCrate::Cabinet) if pf_cabinet::IMPLEMENTED.contains(&check) => {
+            Some(Verifier::Cabinet)
+        }
+        Some(AssemblyCrate::Rack) if pf_cabinet::rack::IMPLEMENTED.contains(&check) => {
+            Some(Verifier::Rack)
+        }
+        _ => None,
+    }
 }
 
 /// What the sheets require, in the order they stated it: what `pf-checks`
