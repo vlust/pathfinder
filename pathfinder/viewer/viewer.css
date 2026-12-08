@@ -739,6 +739,11 @@ g[data-section]:hover .route-fill { stroke:var(--loom-shell); }
    the colour they are moulded in, which says what they look like and
    nothing about what they carry. */
 .panel-plate { fill:var(--paper); stroke:var(--frame); stroke-width:1.5; }
+/* A rack's opening, its posts, and each unit's outline across its ears. */
+.rack-opening { fill:var(--surface); stroke:var(--frame); stroke-width:1; }
+.rack-post { fill:var(--sheet); stroke:var(--frame); stroke-width:max(1px,var(--hairline)); }
+.rack-unit { fill:transparent; stroke:var(--muted); stroke-width:1; stroke-dasharray:6 4; cursor:pointer; }
+.rack-unit-group.selected .rack-unit { stroke:var(--ink-strong); stroke-width:2.4; fill:var(--selection); }
 .panel-dimension { fill:var(--muted); font:11px var(--sans); }
 .panel-duct { fill:var(--surface); stroke:var(--frame); stroke-width:max(1px,var(--hairline)); cursor:pointer; }
 .panel-duct-slot { fill:none; stroke:var(--control-line); stroke-width:max(1px,var(--hairline)); pointer-events:none; }

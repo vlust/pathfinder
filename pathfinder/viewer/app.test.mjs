@@ -201,6 +201,15 @@ before(async()=>{
   writeFileSync(join(temp,'junction.star'),'signal = Net("signal")\n'+
     ['X1','X2','X3','X4'].map(name=>`Component("${name}", ports = {"1": signal})`).join('\n'));
   execFileSync(pf,['build',join(temp,'junction.star'),'-o',join(temp,'junction')]);
+  // A 19-inch rack, and the same rack with one scope left off its shelf.
+  execFileSync(pf,['build',join(root,'examples/rack-19/plant.star'),'-o',join(temp,'rack')]);
+  const offShelf=join(temp,'rack-off-shelf-source');
+  cpSync(join(root,'examples/rack-19'),offShelf,{recursive:true});
+  const elevation=readFileSync(join(offShelf,'rack.layout.star'),'utf8');
+  assert(elevation.includes('Stack(m3, m4)'));
+  writeFileSync(join(offShelf,'rack.layout.star'),elevation.replace('Stack(m3, m4)','Stack(m3)'));
+  writeFileSync(join(offShelf,'pathfinder.json'),JSON.stringify(manifest));
+  execFileSync(pf,['build',join(offShelf,'plant.star'),'-o',join(temp,'rack-off-shelf')]);
   browser=await chromium.launch({headless:true, ...(process.env.PF_BROWSER ? {executablePath:process.env.PF_BROWSER} : {})});
 });
 after(async()=>{await browser?.close();if(temp)rmSync(temp,{recursive:true,force:true});});
@@ -5354,5 +5363,82 @@ test('a node followed in the schematic is lit on the board, and a connection lef
   assert.notEqual(await page.locator('#canvas .pad.on-trace').first().evaluate(p=>getComputedStyle(p).fill),
     await page.locator('#canvas .pad:not(.on-trace)').first().evaluate(p=>getComputedStyle(p).fill));
   await theme(page,'dark');
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+// A rack's Layout is its elevations, to scale as a cabinet's plate is: the
+// front and the rear as seen from the rear, the posts numbered by unit,
+// each unit across its ears, each panel's plate at its unit with its rails
+// and parts, and what stands on each shelf.
+const RACK='plant/RACK-19';
+test("a rack's Layout draws its elevations to scale, each unit at its units and each panel as a cabinet's plate",async()=>{
+  const {page,errors}=await open('rack');
+  await enter(page,RACK);
+  assert.equal(await page.locator('button[data-view-choice="layout"]').isDisabled(),false);
+  await view(page,'layout');
+  const canvas=page.locator('#canvas');
+  for (const [name,value] of [['provider','panel'],['availability','ready'],['sheets','front rear'],['units','3'],
+    ['rails','1'],['ducts','1'],['unplaced','0']])
+    assert.equal(await canvas.getAttribute(`data-${name}`),value,name);
+  assert.equal(await page.locator('#canvas [data-sheet="front"] [data-u]').count(),24);
+  assert.deepEqual(await page.locator('#canvas [data-unit] text').allTextContents(),[
+    'U12 · 19-inch cantilever shelf, 1 U, 350 mm deep','U20–U23 · 19-inch DIN-rail panel, 4 U, two rail mounts','U22 · Q0']);
+  // The panel's plate stands in its units on the front, and its rail on it.
+  const box=selector=>page.locator(selector).first().evaluate(one=>{const b=one.getBBox();return {x:b.x,y:b.y,w:b.width,h:b.height};});
+  const front=await box('#canvas [data-sheet="front"] .rack-opening'), rear=await box('#canvas [data-sheet="rear"] .rack-opening');
+  const plate=await box('#canvas [data-plate="front-U20"]'), rail=await box('#canvas [data-rail="front-U20/R2"] rect');
+  assert.ok(plate.x>=front.x-1 && plate.x+plate.w<=front.x+front.w+1,'the plate is within the opening');
+  assert.ok(rail.y>plate.y && rail.y+rail.h<plate.y+plate.h,'the rail is on its plate');
+  // Two scopes stand one on the other on the shelf; the inlet is on the
+  // rear posts.
+  const m1=await box(`#canvas [data-placed="${RACK}/M1"] rect`), m2=await box(`#canvas [data-placed="${RACK}/M2"] rect`);
+  assert.ok(Math.abs(m1.x-m2.x)<.01 && Math.abs(m2.y+m2.h-m1.y)<.01,'M2 stands on M1');
+  const q0=await box(`#canvas [data-placed="${RACK}/Q0"] rect`);
+  assert.ok(q0.x+q0.w/2>rear.x && q0.x+q0.w/2<rear.x+rear.w,'Q0 is in the rear view');
+  // A part is picked as on a cabinet's plate; a unit is mounting hardware.
+  await page.locator(`#canvas [data-placed="${RACK}/M1"] rect`).click();await ready(page);
+  assert.equal(await canvas.getAttribute('data-selected'),`${RACK}/M1`);
+  await page.locator('#canvas [data-unit="front-U12"] rect').dispatchEvent('click');await ready(page);
+  assert.equal(await page.locator('#inspector').getAttribute('data-selection'),'mounting');
+  assert.equal(await page.locator('#canvas [data-unit="front-U12"]').getAttribute('class').then(c=>c.includes('selected')),true);
+  // The rack's hardware is on its bill: the rack, the panel, the shelf,
+  // the duct on the panel's first rail mount and the end brackets.
+  await bom(page);
+  const rows=await bomRows(page);
+  for (const part of ['rack','rack-din-panel','rack-shelf','Phoenix Contact 3240389','Phoenix Contact 3022218'])
+    assert.ok(rows.includes(part),`${part} in ${rows}`);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test("what a rack's elevation leaves out is listed under it, each selectable",async()=>{
+  const {page,errors}=await open('rack-off-shelf');
+  await enter(page,RACK);await view(page,'layout');
+  const canvas=page.locator('#canvas');
+  assert.equal(await canvas.getAttribute('data-availability'),'partial');
+  assert.deepEqual(await page.locator('#canvas [data-unplaced-part]').allTextContents(),['M4']);
+  await page.locator('#canvas [data-unplaced-part]').dispatchEvent('click');await ready(page);
+  assert.equal(await canvas.getAttribute('data-selected'),`${RACK}/M4`);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('a rack stands in 3D as its elevation places it, and a part picked there is selected',async()=>{
+  const {page,errors}=await open('rack');
+  await enter(page,RACK);
+  assert.equal(await page.locator('button[data-view-choice="scene"]').isDisabled(),false);
+  await view(page,'scene');
+  const canvas=page.locator('#canvas');
+  assert.equal(await canvas.getAttribute('data-provider'),'scene');
+  // Front and rear: the inlet on the rear posts stands behind the panel.
+  const at=await page.evaluate(()=>{
+    const scene=PF.index(JSON.parse(document.getElementById('design').textContent)).scenes.get('plant/RACK-19');
+    const centre=path=>{const item=scene.items.find(one=>one.instance===path);return item.transform.slice(12,15);};
+    return {q0:centre('plant/RACK-19/Q0'),g1:centre('plant/RACK-19/G1'),m1:centre('plant/RACK-19/M1')};
+  });
+  assert.ok(at.q0[1]>at.g1[1],'Q0 is behind G1');
+  assert.ok(at.m1[2]<at.g1[2],'the shelf is below the panel');
+  const seen=await page.evaluate(path=>PFScene.locate({instance:path}),`${RACK}/G1`);
+  assert.ok(seen,'G1 is in the scene');
+  await page.mouse.click(seen.x,seen.y);await ready(page);
+  assert.equal(await canvas.getAttribute('data-selected'),`${RACK}/G1`);
   assert.deepEqual(errors,[]);await page.close();
 });

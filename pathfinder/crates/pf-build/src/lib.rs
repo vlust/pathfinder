@@ -133,7 +133,8 @@ pub struct Derived {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub boards: Vec<pf_board::layout::BoardLayout>,
     /// Each assembly that can be shown in 3D: a board, its body, copper and
-    /// parts as triangles, every solid with the instance or node it is.
+    /// parts as triangles, every solid with the instance or node it is; a
+    /// rack, its posts, units, plates and parts as boxes.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub scenes: Vec<pf_scene::Scene>,
     /// What every check engine present concluded. With none present, that is
@@ -433,7 +434,13 @@ pub fn build(
         systems.push(derived);
         checked.extend(found);
     }
-    let (boards, scenes, laid) = lay_out_boards(&design, &nodes, &layouts, &mut diagnostics)?;
+    let (boards, mut scenes, laid) = lay_out_boards(&design, &nodes, &layouts, &mut diagnostics)?;
+    // Each rack in space, from its elevation.
+    scenes.extend(
+        racks
+            .iter()
+            .map(|rack| pf_cabinet::rack::scene(&design, rack)),
+    );
     checked.extend(laid);
     // Which signal each pin carries and each channel shows.
     let (

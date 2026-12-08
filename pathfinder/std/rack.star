@@ -158,7 +158,8 @@ def Unit(at, item, *contents):
       at: the lowest unit it takes, `U(n)`.
       item: mounting hardware, a library's part that states `units` (a
         DIN-rail panel, a shelf, a drawer, a blank), or one of the rack's
-        components whose part states `units`.
+        components whose part states `units`. A panel may state `setback`,
+        how far behind its posts its face is, and `rails`, its rail mounts.
       *contents: on a panel, `Rail(...)`s and `Duct(...)`s from the top,
         and between rails on a panel with no fixed rails, `Gap(...)`s; on a
         shelf or in a drawer, `Stack(...)`s from the left with `Gap(...)`s

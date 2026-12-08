@@ -465,8 +465,12 @@ Rack(name = "R1", wiring = Wiring, layout = LayoutPolicy(end = END, margin = mm(
         left.arrangement.rails.keys().collect::<Vec<_>>(),
         ["left/R1", "left/R2"]
     );
-    // Seen from outside on the left, its x runs back from the front.
-    assert_eq!(left.frame.right, [0.0, 0.0, 1.0]);
+    // Seen from outside on the left, its x runs from the rear to the front,
+    // and what is on it stands out to the left.
+    assert_eq!(
+        (left.frame.right, left.frame.out),
+        ([0.0, 0.0, -1.0], [-1.0, 0.0, 0.0])
+    );
     assert_eq!(said(&built, "panel-fit", "#left").0, Outcome::Pass);
     assert_eq!(said(&built, "rack", "#0").0, Outcome::Pass);
 }

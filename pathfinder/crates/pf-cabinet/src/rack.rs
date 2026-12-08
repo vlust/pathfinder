@@ -35,8 +35,9 @@
 //!   its door and sides.
 //! - Anything on the posts: `units`; `depth`, how far it reaches from its
 //!   posts; `width` across its ears, never more than [`PANEL_WIDTH`].
-//! - A panel: `height`, else a panel's of its units; `usable_width`, else
-//!   the opening; `rails`, its rail mounts' centre lines from its top, and
+//! - A panel: `height`, else a panel's of its units; `setback`, how far
+//!   behind its posts its face is, else at them; `usable_width`, else the
+//!   opening; `rails`, its rail mounts' centre lines from its top, and
 //!   `rail_length`, else the usable width less the policy's margin each
 //!   side.
 //! - A shelf or a drawer: `usable_width`, else the opening; `usable_depth`,
@@ -124,12 +125,14 @@ fn add(a: [f64; 3], b: [f64; 3], k: f64) -> [f64; 3] {
 }
 
 /// Where a plate is in the rack: the rack point of its top left corner as
-/// it is seen, and the rack directions its x and y run in.
+/// it is seen, the rack directions its x and y run in, and the one its
+/// parts stand out towards, the side it is seen from.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Frame {
     pub origin: [f64; 3],
     pub right: [f64; 3],
     pub down: [f64; 3],
+    pub out: [f64; 3],
 }
 
 impl Frame {
@@ -640,19 +643,24 @@ fn unit_plate(
     ));
     // Its top is the top of its units, less half of what it is short of
     // them; seen from the rear, the rear's left is the rack's right.
+    // Its face is `setback` behind its posts, and what is on it stands out
+    // towards them.
     let top = f64::from(unit.at - 1 + unit.units) * U - (f64::from(unit.units) * U - height) / 2.0;
     let inset = (OPENING - width) / 2.0;
+    let setback = dimension(part, "setback").unwrap_or(0.0);
     let frame = if unit.side == "rear" {
         Frame {
-            origin: [OPENING - inset, top, depth.unwrap_or(0.0)],
+            origin: [OPENING - inset, top, depth.unwrap_or(0.0) - setback],
             right: [-1.0, 0.0, 0.0],
             down: [0.0, -1.0, 0.0],
+            out: [0.0, 0.0, 1.0],
         }
     } else {
         Frame {
-            origin: [inset, top, 0.0],
+            origin: [inset, top, setback],
             right: [1.0, 0.0, 0.0],
             down: [0.0, -1.0, 0.0],
+            out: [0.0, 0.0, -1.0],
         }
     };
     Ok((PlateUse { frame, arrangement }, found))
@@ -705,21 +713,27 @@ fn side_plate(
     ));
     let top = (f64::from(units) * U + height) / 2.0;
     let frame = match name {
-        // Seen from outside on the left, the front is on the left.
+        // Seen from outside on the left, the rear is on the left and the
+        // front on the right; on the right, the other way round.
         "left" => Frame {
-            origin: [0.0, top, 0.0],
-            right: [0.0, 0.0, 1.0],
-            down: [0.0, -1.0, 0.0],
-        },
-        "right" => Frame {
-            origin: [OPENING, top, width],
+            origin: [0.0, top, width],
             right: [0.0, 0.0, -1.0],
             down: [0.0, -1.0, 0.0],
+            out: [-1.0, 0.0, 0.0],
         },
+        "right" => Frame {
+            origin: [OPENING, top, 0.0],
+            right: [0.0, 0.0, 1.0],
+            down: [0.0, -1.0, 0.0],
+            out: [1.0, 0.0, 0.0],
+        },
+        // The door's inside, seen through the door from the front; what is
+        // on it stands into the rack.
         _ => Frame {
             origin: [(OPENING - width) / 2.0, top, 0.0],
             right: [1.0, 0.0, 0.0],
             down: [0.0, -1.0, 0.0],
+            out: [0.0, 0.0, 1.0],
         },
     };
     Ok((PlateUse { frame, arrangement }, found))
@@ -1286,4 +1300,279 @@ pub fn strips(design: &Design, conductors: &[Conductor], rack: &Rack) -> Value {
             )
             .collect(),
     )
+}
+
+const METAL: [f32; 4] = [0.74, 0.76, 0.79, 1.0];
+const SHEET: [f32; 4] = [0.58, 0.6, 0.63, 1.0];
+const DUCT_GREY: [f32; 4] = [0.84, 0.85, 0.85, 1.0];
+const PART: [f32; 4] = [0.3, 0.42, 0.58, 1.0];
+
+/// The colour a part is moulded in, from its part record's `colour`.
+fn tint(part: Option<&Value>) -> [f32; 4] {
+    match part.and_then(|p| p.get("colour")).and_then(Value::as_str) {
+        Some("gray" | "grey" | "light gray") => [0.66, 0.68, 0.7, 1.0],
+        Some("blue") => [0.2, 0.4, 0.75, 1.0],
+        Some("green-yellow") => [0.55, 0.72, 0.2, 1.0],
+        Some("black") => [0.16, 0.16, 0.17, 1.0],
+        Some("red") => [0.75, 0.2, 0.2, 1.0],
+        Some("green") => [0.2, 0.6, 0.3, 1.0],
+        _ => PART,
+    }
+}
+
+/// How deep a part with no stated depth is drawn, and how wide and tall
+/// one with no stated size, in mm.
+const NOMINAL: f64 = 20.0;
+
+/// Boxes for a scene, one mesh for each size and colour.
+struct Boxes {
+    builder: pf_scene::Builder,
+    meshes: BTreeMap<String, usize>,
+}
+
+impl Boxes {
+    /// A box between two rack points, as the scene's frame has it: x
+    /// across, y back, z up.
+    fn put(
+        &mut self,
+        a: [f64; 3],
+        b: [f64; 3],
+        colour: [f32; 4],
+        kind: pf_scene::ItemKind,
+        instance: Option<&str>,
+    ) {
+        use pf_scene::{transform, Item, Region, Triangles};
+        let scene = |p: [f64; 3]| [p[0], p[2], p[1]];
+        let (a, b) = (scene(a), scene(b));
+        let low = [0, 1, 2].map(|k| a[k].min(b[k]));
+        let size = [0, 1, 2].map(|k| (a[k] - b[k]).abs().max(0.5));
+        let key = format!("{:.2} {:.2} {:.2} {colour:?}", size[0], size[1], size[2]);
+        let mesh = match self.meshes.get(&key) {
+            Some(mesh) => *mesh,
+            None => {
+                let mut triangles = Triangles::new(colour);
+                let [w, d, h] = size;
+                let outline = Region {
+                    outer: vec![[0.0, 0.0], [w, 0.0], [w, d], [0.0, d]],
+                    holes: vec![],
+                };
+                triangles.extrude(&outline, 0.0, h);
+                let Some(mesh) = self.builder.mesh(&triangles) else {
+                    return;
+                };
+                self.meshes.insert(key, mesh);
+                mesh
+            }
+        };
+        let mut item = Item::new(kind, vec![mesh]);
+        item.transform = transform::translation(low);
+        item.instance = instance.map(str::to_owned);
+        self.builder.item(item);
+    }
+}
+
+/// The rack in space, as boxes at the sizes its parts state: its posts,
+/// each unit, each plate with its rails, ducts and parts standing out from
+/// it, and what stands on each shelf. Each part's box is the instance it
+/// is, so selecting it selects the part. A part with no stated depth is
+/// drawn [`NOMINAL`] deep, and the scene says which.
+///
+/// The scene's frame is `pf-scene`'s, z up: x across the opening as seen
+/// from the front, y back from the front posts, z up from the bottom of U1.
+pub fn scene(design: &Design, rack: &Rack) -> pf_scene::Scene {
+    use pf_scene::{Builder, ItemKind};
+    let index = design.index();
+    let mut boxes = Boxes {
+        builder: Builder::new(rack.assembly.as_str()),
+        meshes: BTreeMap::new(),
+    };
+    let height = f64::from(rack.units) * U;
+    let depth = rack.depth.unwrap_or(0.0);
+    let mut shallow: BTreeSet<String> = BTreeSet::new();
+    let part_depth = |path: &str, shallow: &mut BTreeSet<String>| {
+        let part = index.instance(path).and_then(part_of);
+        part.as_ref()
+            .and_then(|p| dimension(p, "depth"))
+            .unwrap_or_else(|| {
+                shallow.insert(path.to_owned());
+                NOMINAL
+            })
+    };
+
+    // The four posts, along their hole lines.
+    let posts = if depth > 0.0 {
+        vec![0.0, depth]
+    } else {
+        vec![0.0]
+    };
+    for z in posts {
+        for x in [-POST_INSET, OPENING + POST_INSET] {
+            boxes.put(
+                [x - 8.0, 0.0, z - 8.0],
+                [x + 8.0, height, z + 8.0],
+                METAL,
+                ItemKind::Body,
+                None,
+            );
+        }
+    }
+
+    // Each unit: a component as its body, a shelf as its tray, anything
+    // else that carries no plate as its front panel.
+    for unit in &rack.elevation {
+        let floor = f64::from(unit.at - 1) * U;
+        let tall = f64::from(unit.units) * U;
+        let rear = unit.side == "rear";
+        let reach = |d: f64| if rear { [depth - d, depth] } else { [0.0, d] };
+        if let Some(path) = &unit.instance {
+            let width = dimension(&unit.part, "width").unwrap_or(PANEL_WIDTH);
+            let high = dimension(&unit.part, "height").unwrap_or(tall - PANEL_SHORT);
+            let d = unit.depth.unwrap_or_else(|| {
+                shallow.insert(path.clone());
+                NOMINAL
+            });
+            let [z0, z1] = reach(d);
+            let (x0, y0) = ((OPENING - width) / 2.0, floor + (tall - high) / 2.0);
+            boxes.put(
+                [x0, y0, z0],
+                [x0 + width, y0 + high, z1],
+                tint(Some(&unit.part)),
+                ItemKind::Part,
+                Some(path),
+            );
+        } else if let Some(shelf) = rack.shelves.get(&unit.id) {
+            let [z0, z1] = reach(shelf.depth.unwrap_or(NOMINAL));
+            let x0 = (OPENING - shelf.width) / 2.0;
+            boxes.put(
+                [x0, floor, z0],
+                [x0 + shelf.width, floor + 2.0, z1],
+                SHEET,
+                ItemKind::Body,
+                None,
+            );
+        } else if !rack.plates.contains_key(&unit.id) {
+            let [z0, z1] = reach(2.0);
+            let x0 = (OPENING - PANEL_WIDTH) / 2.0;
+            boxes.put(
+                [x0, floor + PANEL_SHORT / 2.0, z0],
+                [x0 + PANEL_WIDTH, floor + tall - PANEL_SHORT / 2.0, z1],
+                SHEET,
+                ItemKind::Body,
+                None,
+            );
+        }
+    }
+
+    // Each plate, and what stands out from it towards the side it is seen
+    // from: a rail its profile's depth, a part on a rail from the rail's
+    // face.
+    const RAIL_DEPTH: f64 = 7.5;
+    for plate in rack.plates.values() {
+        let frame = &plate.frame;
+        let arranged = &plate.arrangement;
+        let at = |p: [f64; 2], out: f64| add(frame.point(p), frame.out, out);
+        if let Some(panel) = &arranged.panel {
+            boxes.put(
+                at([0.0, 0.0], -2.0),
+                at([panel.width, panel.height], 0.0),
+                SHEET,
+                ItemKind::Body,
+                None,
+            );
+        }
+        for rail in arranged.rails.values() {
+            let half = rail.profile / 2.0;
+            boxes.put(
+                at([rail.at[0], rail.at[1] - half], 0.0),
+                at([rail.at[0] + rail.length, rail.at[1] + half], RAIL_DEPTH),
+                METAL,
+                ItemKind::Body,
+                None,
+            );
+        }
+        for duct in arranged.ducts.values() {
+            let half = duct.width / 2.0;
+            let d = (duct.part.as_ref())
+                .and_then(|p| dimension(p, "depth"))
+                .unwrap_or(40.0);
+            let (low, high) = if (duct.from[1] - duct.to[1]).abs() < EPSILON {
+                (
+                    [duct.from[0].min(duct.to[0]), duct.from[1] - half],
+                    [duct.from[0].max(duct.to[0]), duct.from[1] + half],
+                )
+            } else {
+                (
+                    [duct.from[0] - half, duct.from[1].min(duct.to[1])],
+                    [duct.from[0] + half, duct.from[1].max(duct.to[1])],
+                )
+            };
+            boxes.put(at(low, 0.0), at(high, d), DUCT_GREY, ItemKind::Body, None);
+        }
+        for item in &arranged.items {
+            let (w, h) = (
+                item.width.unwrap_or(NOMINAL),
+                item.height.unwrap_or(NOMINAL),
+            );
+            let d = dimension(&item.part, "depth").unwrap_or(NOMINAL);
+            boxes.put(
+                at([item.at[0] - w / 2.0, item.at[1] - h / 2.0], RAIL_DEPTH),
+                at([item.at[0] + w / 2.0, item.at[1] + h / 2.0], RAIL_DEPTH + d),
+                tint(Some(&item.part)),
+                ItemKind::Body,
+                None,
+            );
+        }
+        for (path, placed) in arranged.placed.iter().filter(|(_, p)| p.on.is_empty()) {
+            let (w, h) = (
+                placed.width.unwrap_or(NOMINAL),
+                placed.height.unwrap_or(NOMINAL),
+            );
+            let base = if placed.rail.is_some() {
+                RAIL_DEPTH
+            } else {
+                0.0
+            };
+            let d = part_depth(path, &mut shallow);
+            let part = index.instance(path).and_then(part_of);
+            boxes.put(
+                at([placed.at[0] - w / 2.0, placed.at[1] - h / 2.0], base),
+                at([placed.at[0] + w / 2.0, placed.at[1] + h / 2.0], base + d),
+                tint(part.as_ref()),
+                ItemKind::Part,
+                Some(path),
+            );
+        }
+    }
+
+    // What stands on each shelf, about its centre.
+    for part in (rack.shelves.values())
+        .flat_map(|s| &s.stacks)
+        .flat_map(|s| &s.parts)
+    {
+        let [w, h, d] = part.size.map(|v| v.unwrap_or(NOMINAL));
+        let half = [w / 2.0, h / 2.0, d / 2.0];
+        let record = index.instance(&part.path).and_then(part_of);
+        boxes.put(
+            [0, 1, 2].map(|k| part.at[k] - half[k]),
+            [0, 1, 2].map(|k| part.at[k] + half[k]),
+            tint(record.as_ref()),
+            ItemKind::Part,
+            Some(&part.path),
+        );
+    }
+    let local = |p: &str| {
+        p.strip_prefix(&format!("{}/", rack.assembly))
+            .unwrap_or(p)
+            .to_owned()
+    };
+    if !shallow.is_empty() {
+        let names: Vec<String> = shallow.iter().map(|p| local(p)).collect();
+        boxes.builder.note(format!(
+            "{} state{} no depth, and {} drawn {NOMINAL} mm deep",
+            names.join(", "),
+            if names.len() == 1 { "s" } else { "" },
+            if names.len() == 1 { "is" } else { "are" }
+        ));
+    }
+    boxes.builder.finish()
 }

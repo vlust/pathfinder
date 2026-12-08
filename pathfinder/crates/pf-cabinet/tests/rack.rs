@@ -284,3 +284,32 @@ fn the_rack_uses_only_the_plate_surface() {
         assert!(!read(file).contains("rack::"), "{file} uses the rack");
     }
 }
+
+#[test]
+fn a_rack_stands_in_space_as_its_elevation_places_it() {
+    let design = placed();
+    let (rack, _) = laid_out(&design);
+    let scene = pf_cabinet::rack::scene(&design, &rack);
+    assert_eq!(scene.assembly, RACK);
+    // Every placed part is one box, the instance it is; the scene's frame
+    // is z up and y back from the front posts.
+    let at = |path: &str| {
+        let item = (scene.items.iter())
+            .find(|i| i.instance.as_deref() == Some(path))
+            .unwrap_or_else(|| panic!("{path} is not in the scene"));
+        [item.transform[12], item.transform[13], item.transform[14]]
+    };
+    for part in ["X1", "X2", "M1", "M2", "Q1"] {
+        at(&format!("{RACK}/{part}"));
+    }
+    // The device on the rear posts reaches 200 mm forward from them.
+    assert!(close(at("plant/R/Q1")[1], 400.0 - 200.0));
+    // M2 stands on M1, on the shelf at the bottom of U9.
+    assert!(close(at("plant/R/M1")[2], 8.0 * U));
+    assert!(close(at("plant/R/M2")[2], 8.0 * U + 20.0));
+    // The blocks state no depth: drawn nominally, and said.
+    assert_eq!(
+        scene.notes,
+        ["X1, X2 state no depth, and are drawn 20 mm deep"]
+    );
+}

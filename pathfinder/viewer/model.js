@@ -50,7 +50,7 @@ const PF = (() => {
     const {part, assembly} = aspects(instance);
     return {
       type: humanize(shown(instance).kind) || humanize(part?.kind) ||
-        ({board:"PCB",cabinet:"Cabinet",harness:"Harness",strip:"Terminal strip",skid:"Skid",system:"System"}[assembly?.kind]) ||
+        ({board:"PCB",cabinet:"Cabinet",harness:"Harness",rack:"Rack",strip:"Terminal strip",skid:"Skid",system:"System"}[assembly?.kind]) ||
         (instance?.kind === "module" ? "Module" : "Component"),
       purpose: textValue(shown(instance).purpose),
     };
@@ -374,6 +374,9 @@ const PF = (() => {
     // decides none of it.
     result.systems = new Map((derived.systems || []).map(one => [one.assembly, one]));
     result.arrangements = new Map((derived.arrangements || []).map(one => [one.assembly, one]));
+    // A rack is drawn as a cabinet's plate is, its elevations and plates
+    // side by side on one sheet.
+    for (const rack of derived.racks || []) result.arrangements.set(rack.assembly, rackSheet(rack));
     // A board's layout as pf-board read it back, and the scene of anything
     // that has one, by the assembly. The viewer draws them and derives no
     // copper of its own: every pad, track and solid already names its node
@@ -474,6 +477,82 @@ const PF = (() => {
     const own = node.replace(/^node:/, "");
     return record.nets.includes(own) ? own : record.nets[0] || null;
   }
+  // A rack as one sheet, in mm, as a cabinet's arrangement is drawn: its
+  // front elevation, its rear elevation as seen from the rear, then its
+  // sides and its door, side by side. The build placed everything in the
+  // rack's frame (x across the opening, y up from U1, z back); this only
+  // lays those views out next to each other. Each plate keeps its own
+  // coordinates, moved to where its view puts its top left corner, so its
+  // rails, ducts, parts and the wires routed on it are the build's.
+  // The EIA-310 sizes are pf-cabinet's: a unit, the opening between the
+  // posts, a panel across its ears, and how far outside the opening each
+  // post's holes are.
+  const RACK_U = 44.45, OPENING = 450, PANEL_WIDTH = 482.6, POST = 7.55, POST_WIDTH = 16, SHEET_GAP = 260;
+  function rackSheet(rack) {
+    const H = rack.units * RACK_U;
+    const sheets = [], rails = {}, ducts = {}, items = [], placed = {}, estimates = [], units = [];
+    let x = 0;
+    const view = (id, title, width, top = 0, height = H, posts = false) => {
+      const sheet = {id, title, x, y: top, width, height, ...(posts ? {units: rack.units, unit: RACK_U, post: POST, postWidth: POST_WIDTH} : {})};
+      sheets.push(sheet);
+      x += width + SHEET_GAP;
+      return sheet;
+    };
+    const front = view("front", "Front", OPENING, 0, H, true);
+    const rear = (rack.elevation || []).some(unit => unit.side === "rear") ||
+      Object.keys(rack.plates || {}).some(id => id.startsWith("rear-")) ? view("rear", "Rear, seen from the rear", OPENING, 0, H, true) : null;
+    // A side or the door is its plate, centred on the units as the build
+    // centred it.
+    const plateViews = {};
+    for (const [id, title] of [["left", "Left side, seen from outside"], ["right", "Right side, seen from outside"], ["door", "Door, its inside"]]) {
+      const plate = rack.plates?.[id];
+      if (!plate?.arrangement?.panel) continue;
+      plateViews[id] = view(id, title, plate.arrangement.panel.width, H - plate.frame.origin[1], plate.arrangement.panel.height);
+    }
+    // Where a point of the rack is drawn in a view of its posts.
+    const onSide = side => side === "rear" ? rear : front;
+    const toView = (sheet, p) => sheet.id === "rear" ? [sheet.x + OPENING - p[0], H - p[1]] : [sheet.x + p[0], H - p[1]];
+    // Each plate: its own coordinates, moved to where its top left corner
+    // is drawn.
+    for (const [id, plate] of Object.entries(rack.plates || {})) {
+      const arranged = plate.arrangement, frame = plate.frame;
+      const sheet = plateViews[id] || onSide(id.startsWith("rear-") ? "rear" : "front");
+      if (!sheet) continue;
+      const [ox, oy] = plateViews[id] ? [sheet.x, sheet.y] : toView(sheet, frame.origin);
+      const at = ([px, py]) => [ox + px, oy + py];
+      if (arranged.panel && !plateViews[id])
+        units.push({id: `${id}:plate`, plate: id, at: at([arranged.panel.width / 2, arranged.panel.height / 2]),
+          width: arranged.panel.width, height: arranged.panel.height, kind: "plate"});
+      for (const [rid, rail] of Object.entries(arranged.rails || {})) rails[rid] = {...rail, at: at(rail.at)};
+      for (const [did, duct] of Object.entries(arranged.ducts || {})) ducts[did] = {...duct, from: at(duct.from), to: at(duct.to)};
+      for (const item of arranged.items || []) items.push({...item, at: at(item.at)});
+      for (const [path, one] of Object.entries(arranged.placed || {})) placed[path] = {...one, at: at(one.at)};
+      for (const one of arranged.estimates || []) estimates.push({...one, route: (one.route || []).map(at)});
+    }
+    // Each unit on the posts, from its lowest unit up: its outline across
+    // its ears, and the component it is, where it is one.
+    for (const unit of rack.elevation || []) {
+      const sheet = onSide(unit.side);
+      const bottom = (unit.at - 1) * RACK_U, tall = unit.units * RACK_U;
+      const [cx, cy] = toView(sheet, [OPENING / 2, bottom + tall / 2]);
+      units.push({id: unit.id, at: [cx, cy], width: PANEL_WIDTH, height: tall, part: unit.part, instance: unit.instance,
+        label: unit.units > 1 ? `U${unit.at}–U${unit.at + unit.units - 1}` : `U${unit.at}`, kind: "unit"});
+      if (unit.instance) {
+        const width = Math.min(unit.part?.width?.value || PANEL_WIDTH, PANEL_WIDTH);
+        const height = unit.part?.height?.value || tall - 0.79;
+        placed[unit.instance] = {at: [cx, cy], width, height};
+      }
+    }
+    // What stands on each shelf, seen from the side its shelf is on.
+    for (const [id, shelf] of Object.entries(rack.shelves || {})) {
+      const sheet = onSide(id.startsWith("rear-") ? "rear" : "front");
+      for (const part of (shelf.stacks || []).flatMap(stack => stack.parts || []))
+        placed[part.path] = {at: toView(sheet, part.at), width: part.size?.[0] ?? null, height: part.size?.[1] ?? null, shelf: id};
+    }
+    return {assembly: rack.assembly, rack: true, panel: null, sheets, units, rails, ducts, items, placed, estimates,
+      unplaced: rack.unplaced || [], absent: rack.absent || [], source: "Elevation stated on the sheet"};
+  }
+
   // Whether an assembly has a formboard or an arrangement to draw.
   const laidOut = (idx, path) => idx.harnesses.has(path) || idx.arrangements.has(path);
   // Whether two accesses are the two halves of a mated pair: the build derived
@@ -607,6 +686,7 @@ const PF = (() => {
         harnesses: merge(was.harnesses, now.harnesses, one => one.assembly),
         systems: merge(was.systems, now.systems, one => one.assembly),
         arrangements: merge(was.arrangements, now.arrangements, one => one.assembly),
+        racks: merge(was.racks, now.racks, one => one.assembly),
         mates: merge(was.mates, now.mates, one => one.id)}};
     for (const kind of ["instances", "ports", "nets", "connections"])
       result[kind] = merge(before?.[kind], after[kind], one => key(kind, one));
@@ -1351,7 +1431,7 @@ const PF = (() => {
       return {colours:[],label:'Copper on the board',copper:true};
     return {colours:[],label:'Net — nothing built on it',logical:true};
   }
-  return {kinds, key, records, within, stable, carries, IR_VERSION, index, netName, compare, union, search, project,
+  return {kinds, key, records, within, stable, carries, IR_VERSION, index, netName, compare, union, search, project, rackSheet,
     DOMAINS, domainSet, drawnOpen, fromLibrary, boundariesOf, boundaryName, accessKind, mated, laidOut, exposedPorts,
     initialDomains, projectSchematic, projectTrace, identity, doc, sourceOf, presented, instanceDomains,
     paragraphs, changedKeys, circuitName, valueOf, symbolFor, placeSymbol, anchorSide, views,
