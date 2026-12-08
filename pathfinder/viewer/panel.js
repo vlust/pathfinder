@@ -1,5 +1,11 @@
 /* The panel sheet: a cabinet's mounting plate as it is built, to scale.
  *
+ * A rack is drawn on the same sheet (`PF.rackSheet`): its front and rear
+ * elevations, the posts numbered by unit, each unit's outline across its
+ * ears, each plate at its unit with its rails, ducts and parts as a
+ * cabinet's plate is drawn, what stands on each shelf, and its sides and
+ * door beside them. What the elevation does not place is listed under it.
+ *
  * A measured layout is a drawing in millimetres. The plate, its rails and its
  * ducts are drawn at the size they are cut to, and every part at the size its
  * datasheet states, where the layout and the parts before it on its rail put
@@ -63,9 +69,19 @@ const PFPanel = (() => {
     const ducts = Object.entries(arranged.ducts || {});
     const items = arranged.items || [];
     const extent = {minX: 0, minY: 0, maxX: arranged.panel?.width || 0, maxY: arranged.panel?.height || 0};
+    const sheets = arranged.sheets || [], units = arranged.units || [], unplaced = arranged.rack ? arranged.unplaced || [] : [];
+    // A line of the list of what is not placed, in mm of the sheet.
+    const LINE = 6;
     if (!arranged.panel) {
       const grow = (x, y) => { extent.minX = Math.min(extent.minX, x); extent.maxX = Math.max(extent.maxX, x);
         extent.minY = Math.min(extent.minY, y); extent.maxY = Math.max(extent.maxY, y); };
+      // A rack's views, with its posts and their numbers beside them.
+      for (const sheet of sheets) {
+        const beside = sheet.units ? sheet.post + sheet.postWidth + 14 : 0;
+        grow(sheet.x - beside, sheet.y); grow(sheet.x + sheet.width + beside, sheet.y + sheet.height);
+      }
+      for (const unit of units) { grow(unit.at[0] - unit.width / 2, unit.at[1] - unit.height / 2); grow(unit.at[0] + unit.width / 2, unit.at[1] + unit.height / 2); }
+      if (unplaced.length) grow(extent.minX, extent.maxY + 12 + LINE * (unplaced.length + 1));
       for (const [, rail] of rails) { grow(rail.at[0], rail.at[1] - rail.profile / 2); grow(rail.at[0] + rail.length, rail.at[1] + rail.profile / 2); }
       for (const [, duct] of ducts) { grow(...duct.from); grow(...duct.to); }
       for (const [, one] of placed) grow(...one.at);
@@ -104,6 +120,43 @@ const PFPanel = (() => {
       canvas.append(svg("rect", {x: X(0), y: Y(0), width: width * SCALE, height: height * SCALE, class: "panel-plate"}),
         svg("text", {x: X(width / 2), y: Y(0) - 14, "text-anchor": "middle", class: "panel-dimension"},
           `Mounting plate ${mmText(width)} × ${mmText(height)}`));
+    }
+
+    // A rack's views: each outline, its title, and on an elevation its
+    // posts with every unit numbered beside the left one, U1 at the bottom.
+    for (const sheet of sheets) {
+      const group = svg("g", {"data-sheet": sheet.id, class: "rack-sheet"});
+      group.append(svg("rect", {x: X(sheet.x), y: Y(sheet.y), width: sheet.width * SCALE, height: sheet.height * SCALE,
+        class: sheet.units ? "rack-opening" : "panel-plate face-plate"}),
+        svg("text", {x: X(sheet.x + sheet.width / 2), y: Y(sheet.y) - 14, "text-anchor": "middle", class: "panel-dimension"},
+          sheet.units ? `${sheet.title} · ${sheet.units} U` : `${sheet.title} ${mmText(sheet.width)} × ${mmText(sheet.height)}`));
+      if (sheet.units) {
+        for (const centre of [sheet.x - sheet.post, sheet.x + sheet.width + sheet.post])
+          group.appendChild(svg("rect", {x: X(centre - sheet.postWidth / 2), y: Y(sheet.y), width: sheet.postWidth * SCALE,
+            height: sheet.height * SCALE, class: "rack-post"}));
+        for (let u = 1; u <= sheet.units; u++)
+          group.appendChild(svg("text", {x: X(sheet.x - sheet.post - sheet.postWidth / 2) - 6,
+            y: Y(sheet.y + sheet.height - (u - .5) * sheet.unit) + 3, "text-anchor": "end", class: "panel-label quiet", "data-u": String(u)}, `${u}`));
+      }
+      canvas.appendChild(group);
+    }
+    // Each unit on the posts, across its ears, and each panel's plate in it.
+    for (const unit of units) {
+      const box = {x: X(unit.at[0] - unit.width / 2), y: Y(unit.at[1] - unit.height / 2), width: unit.width * SCALE, height: unit.height * SCALE};
+      if (unit.kind === "plate") {
+        canvas.appendChild(svg("rect", {...box, class: "panel-plate", "data-plate": unit.plate}));
+        continue;
+      }
+      const group = svg("g", {"data-unit": unit.id, class: `rack-unit-group ${chosen("mounting", `unit:${unit.id}`) ? "selected" : ""}`});
+      const rect = svg("rect", {...box, class: "rack-unit"});
+      group.append(rect, svg("text", {x: box.x + 4, y: box.y - 4, class: "panel-label quiet"},
+        `${unit.label} · ${unit.instance ? named(unit.instance) : partName(unit.part)}`),
+        svg("title", {}, `${unit.label}\n${partName(unit.part)}`));
+      if (!unit.instance) {
+        activate(rect, mounting(`unit:${unit.id}`, unit.label, {kind: "unit", ...unit}));
+        rect.setAttribute("aria-label", `${unit.label} · ${partName(unit.part)}`);
+      }
+      canvas.appendChild(group);
     }
 
     // Ducts under everything, each with its fingers across its run.
@@ -326,9 +379,24 @@ const PFPanel = (() => {
       canvas.appendChild(group);
     }
 
+    // What the rack's elevation does not place, each selectable.
+    if (unplaced.length) {
+      const top = Math.max(...sheets.map(sheet => sheet.y + sheet.height), ...units.map(unit => unit.at[1] + unit.height / 2)) + 12;
+      const group = svg("g", {"data-unplaced": "", class: "rack-unplaced"});
+      group.appendChild(svg("text", {x: X(extent.minX), y: Y(top), class: "panel-dimension"}, "Not in the elevation"));
+      unplaced.forEach((path, n) => {
+        const text = svg("text", {x: X(extent.minX), y: Y(top + LINE * (n + 1)), class: "panel-label", "data-unplaced-part": path,
+          style: "pointer-events:auto;cursor:pointer"}, named(path));
+        activate(text, () => ctx.pick("instances", path));
+        group.appendChild(text);
+      });
+      canvas.appendChild(group);
+    }
+
     ctx.finish(ticket, {view: "layout", provider: "panel", availability: capability.availability,
       placed: String(placed.length), rails: String(rails.length), ducts: String(ducts.length), wires: String(wires.length),
-      faces: faces.map(([name]) => name).join(" ")});
+      faces: faces.map(([name]) => name).join(" "), sheets: sheets.map(sheet => sheet.id).join(" "),
+      units: String(units.filter(unit => unit.kind === "unit").length), unplaced: String(unplaced.length)});
     if (focusedPort) canvas.querySelector(`.pin-region[data-port-id="${CSS.escape(focusedPort)}"]`)?.focus({preventScroll: true});
   }
 

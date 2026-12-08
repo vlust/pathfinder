@@ -65,15 +65,25 @@ const PFBom = (() => {
     // it, and is no instance either: a rail or a duct by its cut length, a
     // bracket by where it sits. Each is named by its place in the layout.
     const mm = value => `${Math.round(value * 10) / 10} mm`;
-    for (const arranged of idx.design.derived?.arrangements || []) {
-      const add = (part, label, where, length = null) => part && items.push({path: arranged.assembly,
-        assembly: arranged.assembly, part, tag: label, mounting: {label, where}, domains: [], length});
+    const mounting = assembly => (part, label, where, length = null) => part && items.push({path: assembly,
+      assembly, part, tag: label, mounting: {label, where}, domains: [], length});
+    const plate = (arranged, add) => {
       for (const [id, rail] of Object.entries(arranged.rails || {}))
         add(rail.part, `rail ${id}`, `${mm(rail.length)} cut`, rail.length);
       for (const [id, duct] of Object.entries(arranged.ducts || {}))
         add(duct.part, `duct ${id}`, `${mm(duct.length)} cut`, Math.round(duct.length * 10) / 10);
       for (const item of arranged.items || [])
         add(item.part, item.id, `on rail ${item.rail} at ${mm(item.offset)}`);
+    };
+    for (const arranged of idx.design.derived?.arrangements || []) plate(arranged, mounting(arranged.assembly));
+    // A rack's own hardware: the rack, each unit that is no component, and
+    // each plate's as a cabinet's.
+    for (const rack of idx.design.derived?.racks || []) {
+      const add = mounting(rack.assembly);
+      add(rack.part, "rack", `${rack.units} U`);
+      for (const unit of rack.elevation || [])
+        if (!unit.instance) add(unit.part, unit.id, `${unit.side} U${unit.at}, ${unit.units} U`);
+      for (const one of Object.values(rack.plates || {})) plate(one.arrangement, add);
     }
     cache.set(idx, items); return items;
   }

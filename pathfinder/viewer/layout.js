@@ -27,7 +27,8 @@ const PFLayout = (() => {
     const arranged = idx.arrangements.get(scope);
     if (arranged)
       return {provider: "panel", availability: arranged.unplaced?.length ? "partial" : "ready",
-        label: "Panel layout · to scale", provenance: arranged.source || "Authored layout", arranged, idx};
+        label: arranged.rack ? "Rack elevation · to scale" : "Panel layout · to scale",
+        provenance: arranged.source || "Authored layout", arranged, idx};
     // A harness on its formboard.
     const loom = PF.loom(idx, scope);
     if (loom) {

@@ -20,9 +20,10 @@ RACK_24U_600 = Part(kind = "rack", designation = "19-inch rack, 24 U, 600 x 600 
     units = 24, width = mm(600), height = mm(1200), depth = mm(600), mounting_depth = mm(500))
 
 # A 4 U panel with two DIN-rail mounts its maker fixes, 22 mm and 110 mm
-# below its top edge.
+# below its top edge. Its face is 130 mm behind the posts, so a supply
+# 125 mm deep stands behind them, and it reaches 140 mm back.
 DIN_PANEL_4U = Part(kind = "rack-din-panel", designation = "19-inch DIN-rail panel, 4 U, two rail mounts",
-    units = 4, depth = mm(60), rails = [mm(22), mm(110)])
+    units = 4, depth = mm(140), setback = mm(130), rails = [mm(22), mm(110)])
 
 # A cantilever shelf, fixed to the front posts.
 SHELF_1U = Part(kind = "rack-shelf", designation = "19-inch cantilever shelf, 1 U, 350 mm deep",

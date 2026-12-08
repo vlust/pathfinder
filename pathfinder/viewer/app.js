@@ -231,6 +231,7 @@
       const arranged = merged.arrangements.get(selected.scope);
       const [what, id] = selected.id.split(/:(.*)/s);
       const kept = what === "rail" ? arranged?.rails?.[id] : what === "duct" ? arranged?.ducts?.[id]
+        : what === "unit" ? arranged?.units?.find(unit => unit.id === id)
         : arranged?.items?.find(item => item.id === id);
       if (!kept) selected = NOTHING;
     } else if (selected.kind === "section") {
@@ -980,7 +981,8 @@
   // and its tables after. The
   // drawings are its Layout, drawn for the page and cut to what each page
   // shows: a harness's board; a cabinet's mounting plate and each face of
-  // its enclosure. Anything else prints as the screen shows it.
+  // its enclosure; a rack's elevations, sides and door. Anything else
+  // prints as the screen shows it.
   let printTheme = null;
   function benchOf(path) {
     for (let at = path; at; at = merged.instances.get(at)?.parent) {
@@ -1021,6 +1023,19 @@
         return {title, svg: copy};
       };
       const drawn = [...canvas.children].filter(child => child.tagName !== "defs");
+      // A rack prints each of its views on a page: what stands within a
+      // view's width is on its page, and the list of what is not placed
+      // goes with the first.
+      if (one.kind === "rack") {
+        const sheets = drawn.filter(child => child.matches("[data-sheet]"));
+        const middle = element => { const b = element.getBBox(); return b.x + b.width / 2; };
+        return sheets.map((sheet, n) => {
+          const b = sheet.getBBox();
+          const within = drawn.filter(child => (n === 0 && child.matches("[data-unplaced]")) ||
+            (!child.matches("[data-sheet]") || child === sheet) && middle(child) >= b.x - 40 && middle(child) <= b.x + b.width + 40);
+          return cut(sheet.querySelector("text")?.textContent || sheet.dataset.sheet, within);
+        }).filter(Boolean);
+      }
       if (one.kind !== "cabinet") return [cut("Board", drawn)].filter(Boolean);
       const faces = drawn.filter(child => child.matches("[data-face]"));
       return [cut("Mounting plate", drawn.filter(child => !faces.includes(child))),
