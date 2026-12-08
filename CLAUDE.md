@@ -38,9 +38,10 @@ described layout always wins over a solver's choice.
 ## How we work
 
 - One commit per feature.
-- No new markdown. A decision is an issue, then code; the code explains
-  itself in doc comments and tests.
-- Stay in scope: anything noticed on the way becomes a new issue.
+- No new markdown. The code explains itself in doc comments and tests.
+- An issue is only for what we decide not to do now but must not forget.
+  Keep it a few lines. What the tooling can show, such as a library part's
+  unread values or a design's findings, needs no issue.
 
 ## Build and test
 
