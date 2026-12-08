@@ -1,0 +1,299 @@
+/* The bars around the drawing: the toolbar above it, which asks what the
+ * scope is drawn as, and the bottom bar below, which says what state the
+ * reader is in. Both read the state and set it only through actions.
+ */
+import * as Actions from "./actions.ts";
+import * as Canvas from "./canvas.ts";
+import * as PFComments from "./comments.ts";
+import {ctx, offered} from "./context.ts";
+import * as PF from "./model.ts";
+import * as S from "./state.ts";
+import {Icon, Picture, type PictureName} from "./pictures.tsx";
+import {domainLabel} from "./ui.ts";
+
+// --- Toolbar -----------------------------------------------------------------
+// Every view is always there, in the same place: one this scope has
+// nothing for, a part with no layout, is greyed out and says why.
+const WHY: Partial<Record<S.View, string>> = {
+  layout: "Nothing here is laid out: no cabinet, harness or board",
+  scene: "The build made no 3D scene of this",
+  source: "This build kept no source for this sheet",
+};
+
+function ViewChoices() {
+  const view = S.view.value;
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset would break the toolbar's row of tabs
+    <span id="view-choices" class="view-tabs" role="group" aria-label="View">
+      {(Object.entries(S.VIEWS) as [S.View, string][]).map(([name, label]) => {
+        const disabled = !offered(name);
+        return (
+          <button
+            key={name}
+            class="view-tab"
+            type="button"
+            data-view-choice={name}
+            data-label={label}
+            disabled={disabled}
+            title={disabled ? WHY[name] || `${label} is not offered here` : undefined}
+            aria-pressed={view === name ? "true" : "false"}
+            onClick={() => Actions.setView(name)}
+          >
+            {label}
+          </button>
+        );
+      })}
+    </span>
+  );
+}
+
+// Always there in Schematic, so the reader sees which domain a sheet is in;
+// a domain the scope has nothing of cannot be chosen. Outside Schematic its
+// place stays, empty, so no control in the toolbar moves when the view
+// changes; the frames and zoom keep their places the same way.
+function DomainChoices() {
+  const has = S.scopeDomains.value,
+    shown = S.shownDomain.value;
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset would break the toolbar's row of choices
+    <span
+      id="domain-choices"
+      class={S.view.value === "schematic" ? "switch" : "switch idle"}
+      role="group"
+      aria-label="Domain"
+    >
+      {PF.DOMAINS.map(one => {
+        const label = domainLabel(one),
+          disabled = has.length > 0 && !has.includes(one);
+        return (
+          <button
+            key={one}
+            class="toolbar-choice"
+            type="button"
+            data-domain-choice={one}
+            data-label={label}
+            disabled={disabled}
+            title={disabled ? `Nothing here is ${label.toLowerCase()}` : undefined}
+            aria-pressed={shown === one ? "true" : "false"}
+            onClick={() => Actions.setDomain(one)}
+          >
+            {label}
+          </button>
+        );
+      })}
+    </span>
+  );
+}
+
+// Collapse and expand all keep their places beside zoom; each can be
+// pressed while it would change what the sheet draws.
+function Frames() {
+  const schematic = S.view.value === "schematic";
+  const modules = schematic ? Actions.sheetModules() : [];
+  return (
+    <span id="frames" class={schematic ? "tools" : "tools idle"}>
+      <Icon
+        id="collapse-all"
+        name="collapse"
+        label="Collapse all"
+        title="Close every module drawn open on this sheet"
+        disabled={!modules.some((one: {path: string}) => ctx.drawnOpen(one.path))}
+        onClick={() => Actions.drawAll(false)}
+      />
+      <Icon
+        id="expand-all"
+        name="expand"
+        label="Expand a level"
+        title="Open the next level of modules on this sheet in place"
+        disabled={!schematic || !Actions.closedLevels().length}
+        onClick={() => Actions.drawAll(true)}
+      />
+    </span>
+  );
+}
+
+// In 3D the same three buttons move the camera.
+function Zoom() {
+  return (
+    <span id="zoom" class={S.REPORTS.has(S.view.value) ? "tools idle" : "tools"}>
+      <Icon id="zoom-out" name="zoomOut" label="Zoom out" onClick={() => Canvas.zoomBy(1 / 1.25)} />
+      <Icon id="zoom-in" name="zoomIn" label="Zoom in" onClick={() => Canvas.zoomBy(1.25)} />
+      <Icon id="fit" name="fit" label="Fit" title="Fit the sheet to the view" onClick={Canvas.fit} />
+    </span>
+  );
+}
+
+export function Toolbar() {
+  return (
+    <>
+      <ViewChoices />
+      <DomainChoices />
+      <Frames />
+      <Zoom />
+    </>
+  );
+}
+
+// --- Bottom bar --------------------------------------------------------------
+/** The followed thing by name: a node by its net, a wire by its designator
+ * and colour, a signal by its name. */
+export function followedLabel() {
+  const trace = S.followed.value,
+    {merged} = S.indexes.value;
+  if (!trace) return "";
+  return trace.kind === "connections"
+    ? PF.connectionLabel(merged, trace.id)
+    : trace.kind === "signals"
+      ? merged.signals.get(trace.id)?.name || trace.id
+      : ctx.netLabel(trace.id);
+}
+
+function Followed() {
+  const trace = S.followed.value;
+  return (
+    <span id="followed" hidden={!trace}>
+      <span id="followed-name">
+        {trace ? followedLabel() + (trace.snapshot === "previous" ? " (previous build)" : "") : ""}
+      </span>
+      <button id="trace-open" type="button" onClick={Actions.openTrace}>
+        Trace
+      </button>
+      <button id="stop" type="button" onClick={Actions.stopFollowing}>
+        Stop
+      </button>
+    </span>
+  );
+}
+
+// The findings in this scope, as an editor counts its problems: a mark and
+// a number, lit only when there is one to look at. A count opens Validation.
+function FindingCounts() {
+  const scope = S.scope.value,
+    verdict = PF.verdict(PF.findings(S.indexes.value.current, scope));
+  return (
+    <span id="finding-counts">
+      {(
+        [
+          ["fail", verdict.fail, "failed", "failed"],
+          ["insufficient", verdict.insufficient, "insufficient", "with insufficient information"],
+        ] as const
+      ).map(([outcome, n, word, said]) => (
+        <button
+          key={outcome}
+          id={`count-${outcome}`}
+          class={`count ${outcome}`}
+          type="button"
+          data-count={String(n)}
+          aria-label={`${n} ${word}`}
+          title={`${n} ${said} in ${scope}: show them in Validation`}
+          onClick={() => Actions.setView("validation")}
+        >
+          <Picture name={outcome} class="outcome-mark" />
+          <span>{String(n)}</span>
+        </button>
+      ))}
+    </span>
+  );
+}
+
+// The comments still open where `pf watch` keeps them; it opens the list.
+function CommentsCount() {
+  const served = S.served.value;
+  if (!served) return <button id="comments-open" class="count" type="button" aria-controls="comments" hidden />;
+  const n = served.comments.filter(one => one.state !== "resolved").length,
+    said = `${n} ${n === 1 ? "comment" : "comments"}`;
+  return (
+    <button
+      id="comments-open"
+      class="count"
+      type="button"
+      aria-controls="comments"
+      aria-label={said}
+      title={`${said} open: show them`}
+      data-count={String(n)}
+      onClick={PFComments.toggle}
+    >
+      <Picture name="comment" class="status-mark" />
+      <span>{String(n)}</span>
+    </button>
+  );
+}
+
+// Whether what is shown is the latest build of the sheets, in words: a page
+// opened from a file shows the build it was written with; one served by
+// `pf watch` follows the sheets as they are saved.
+const UP_TO_DATE = ["Up to date", "Watching the sheets: the drawing updates when they are saved and build"] as const;
+function Freshness() {
+  const freshness = S.freshness.value;
+  const [said, meaning] =
+    {
+      offline: [
+        "Saved build",
+        "Opened from a file: this is the build the page was written with, and it does not update",
+      ],
+      checking: ["Connecting", "Asking the build server for the latest build"],
+      ready: UP_TO_DATE,
+      unknown: UP_TO_DATE,
+      building: ["Building", "The sheets changed and are building; the drawing updates when they are built"],
+      failed: [
+        "Build failed",
+        `The last change did not build; this is the build before it${freshness.error ? `\n${freshness.error}` : ""}`,
+      ],
+      unavailable: ["Not watching", "The build server is not answering: this is the last build the page read"],
+    }[freshness.state] || UP_TO_DATE;
+  const icon: PictureName =
+    (
+      {
+        offline: "saved",
+        checking: "building",
+        building: "building",
+        failed: "fail",
+        unavailable: "unavailable",
+      } as const
+    )[freshness.state as "offline"] || "ready";
+  return (
+    <span id="freshness" title={meaning} data-state={freshness.state}>
+      <Picture name={icon} class="status-mark" />
+      {said}
+    </span>
+  );
+}
+
+// The theme is one button, as in the test tooling: it switches to the other
+// theme, and says which it switches to.
+function Theme() {
+  const other = S.theme.value === "light" ? "dark" : "light",
+    label = `Switch to ${other} theme`;
+  return (
+    <button
+      id="theme"
+      type="button"
+      class="theme-toggle"
+      aria-label={label}
+      title={label}
+      onClick={Actions.switchTheme}
+    >
+      <svg class="theme-sun" viewBox="0 0 16 16" aria-hidden="true">
+        <circle cx="8" cy="8" r="3" />
+        <path d="M8 1v1M8 14v1M1 8h1M14 8h1M3 3l1 1M12 12l1 1M3 13l1-1M12 4l1-1" />
+      </svg>
+      <svg class="theme-moon" viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M13.5 9.5A6 6 0 0 1 6.5 2.5a6 6 0 1 0 7 7Z" />
+      </svg>
+    </button>
+  );
+}
+
+// The bottom bar is state, left to right: what is followed, the findings in
+// this scope, the comments still open, how fresh the build is, and the theme.
+export function BottomBar() {
+  return (
+    <>
+      <Followed />
+      <FindingCounts />
+      <CommentsCount />
+      <Freshness />
+      <Theme />
+    </>
+  );
+}

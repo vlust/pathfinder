@@ -20,12 +20,14 @@
 import * as PF from "./model.ts";
 import * as PFUI from "./ui.ts";
 import * as PFSource from "./source.ts";
+import * as S from "./state.ts";
+import {h} from "preact";
+import {Icon} from "./pictures.tsx";
 const {$, el, button, localName} = PFUI;
 let ctx = null;
-// What the server holds: every comment, and which sessions it can start.
-// Null where nothing keeps comments.
-let served = null,
-  fingerprint = "";
+// What the server holds is S.served; this is it as last read, to tell a
+// change from the same answer again.
+let fingerprint = "";
 let composing = null,
   showAll = false;
 const checked = new Set();
@@ -49,7 +51,7 @@ async function refresh() {
     const response = await fetch(url("comments"), {cache: "no-store"});
     // A static server, or a page opened from the site: nothing keeps comments.
     if (response.status === 404) {
-      served = null;
+      S.served.value = null;
       render();
       return false;
     }
@@ -60,7 +62,7 @@ async function refresh() {
     return true; /* The server is restarting: ask again. */
   }
   const changed = JSON.stringify(next) !== fingerprint;
-  served = next;
+  S.served.value = next;
   fingerprint = JSON.stringify(next);
   for (const id of [...checked]) if (!open().some(one => one.id === id)) checked.delete(id);
   if (changed) {
@@ -70,8 +72,8 @@ async function refresh() {
   }
   return true;
 }
-const available = () => !!served;
-const comments = () => served?.comments || [];
+const available = () => !!S.served.value;
+const comments = () => S.served.value?.comments || [];
 // A comment still waiting on someone: not yet given to a session, or
 // given and not yet said to be dealt with.
 const open = () => comments().filter(one => one.state !== "resolved");
@@ -195,13 +197,13 @@ const onLines = file => open().filter(one => one.on.kind === "lines" && one.on.f
 
 // --- Writing one -------------------------------------------------------------
 function compose(on) {
-  if (!served || !on) return;
+  if (!S.served.value || !on) return;
   composing = on;
   $("composer-on").textContent = label(on);
   $("composer-on").title = label(on);
   $("composer-text").value = "";
   $("composer-status").textContent = "";
-  $("composer-start").hidden = !served.sessions?.t3;
+  $("composer-start").hidden = !S.served.value.sessions?.t3;
   $("comment-composer").showModal();
   $("composer-text").focus();
 }
@@ -234,7 +236,7 @@ async function post(on, text, start) {
   await refresh();
   return comment;
 }
-const t3 = () => !!served?.sessions?.t3;
+const t3 = () => !!S.served.value?.sessions?.t3;
 
 // --- Sessions ----------------------------------------------------------------
 let lastSession = null;
@@ -273,21 +275,9 @@ async function startChosen(via) {
 }
 
 // --- Showing them ------------------------------------------------------------
-// The bottom bar counts the comments still open, and opens the list.
-function renderCount() {
-  const count = $("comments-open");
-  count.hidden = !served;
-  if (!served) return;
-  const n = open().length,
-    said = `${n} ${n === 1 ? "comment" : "comments"}`;
-  count.replaceChildren(PFUI.picture("comment", "status-mark"), PFUI.el("span", String(n)));
-  count.setAttribute("aria-label", said);
-  count.title = `${said} open: show them`;
-  count.dataset.count = String(n);
-}
 function renderList() {
   const panel = $("comments");
-  if (!served) {
+  if (!S.served.value) {
     if (panel.open) panel.close();
     return;
   }
@@ -328,7 +318,7 @@ function renderList() {
 // What can be done with a comment: follow its thread, or start one, and
 // resolve or delete it.
 function actions(comment) {
-  const t3 = served?.sessions?.t3;
+  const t3 = S.served.value?.sessions?.t3;
   const actions = el("div", undefined, "comment-actions");
   const thread = comment.session?.via === "t3" ? comment.session : null;
   if (thread) {
@@ -381,7 +371,7 @@ function actions(comment) {
 }
 function renderFoot() {
   const n = chosen().length,
-    t3 = served?.sessions?.t3;
+    t3 = S.served.value?.sessions?.t3;
   const what = checked.size ? `${n} chosen` : `${n} open`;
   $("comments-t3").hidden = !t3;
   $("comments-t3").textContent = `Start in T3 Code (${what})`;
@@ -389,7 +379,7 @@ function renderFoot() {
     t3 === "worktree" ? "A new thread, in a new worktree" : "A new thread, in this folder: its edits rebuild here";
   $("comments-copy").textContent = `Copy command (${what})`;
   $("comments-copy").title =
-    `A command that starts ${served?.sessions?.agent || "an agent"} on these comments, from any terminal`;
+    `A command that starts ${S.served.value?.sessions?.agent || "an agent"} on these comments, from any terminal`;
   for (const id of ["comments-t3", "comments-copy"]) $(id).disabled = !n;
   const status = $("comments-status");
   status.replaceChildren();
@@ -411,7 +401,6 @@ function renderFoot() {
   status.hidden = !status.childNodes.length;
 }
 function render() {
-  renderCount();
   if ($("comments").open) renderList();
 }
 function toggle() {
@@ -425,21 +414,19 @@ function toggle() {
 }
 
 // The sidebar's head offers a comment on what it shows.
-function identity() {
-  const head = $("identity").querySelector('[data-line="name"] .identity-actions');
-  if (!served || !head) return;
+function CommentAction() {
+  if (!S.served.value || !ctx) return null;
   const on = anchor(),
     n = open().filter(one => key(one.on) === key(on)).length;
   const said = n ? ` (${n} open)` : "";
-  const control = PFUI.icon(
-    "comment",
-    `Comment on ${label(on)}${said} (C)`,
-    () => compose(anchor()),
-    "identity-comment",
-    n ? String(n) : undefined,
-  );
-  control.dataset.comments = String(n);
-  head.appendChild(control);
+  return h(Icon, {
+    name: "comment",
+    label: `Comment on ${label(on)}${said} (C)`,
+    class: "identity-comment",
+    count: n ? String(n) : undefined,
+    "data-comments": String(n),
+    onClick: () => compose(anchor()),
+  });
 }
 
 function start(context) {
@@ -452,10 +439,9 @@ function start(context) {
     // gesture from a comment to a session working on it.
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
-      save(!!served?.sessions?.t3);
+      save(!!S.served.value?.sessions?.t3);
     }
   });
-  $("comments-open").addEventListener("click", toggle);
   $("comments-close").addEventListener("click", () => $("comments").close());
   $("comments-filter").addEventListener("click", () => {
     showAll = !showAll;
@@ -471,7 +457,7 @@ function start(context) {
       event.ctrlKey ||
       event.metaKey ||
       event.altKey ||
-      !served ||
+      !S.served.value ||
       event.target.matches?.("input,select,textarea") ||
       $("comment-composer").open
     )
@@ -486,4 +472,4 @@ function start(context) {
   poll();
 }
 
-export {start, available, compose, post, actions, t3, identity, lines, label, onLines};
+export {start, available, compose, post, actions, t3, CommentAction, lines, label, onLines, open as stillOpen, toggle};

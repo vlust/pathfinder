@@ -2307,6 +2307,8 @@ function edgeColour(idx: Index, edge: {connections?: readonly string[]}, scope?:
 }
 
 export {
+  aspects,
+  typeRecord,
   kinds,
   key,
   records,

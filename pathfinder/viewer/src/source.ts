@@ -26,6 +26,9 @@
  * can be done with it, and those lines are marked.
  */
 // @ts-nocheck
+import {h} from "preact";
+import {ctx as context} from "./context.ts";
+import {Icon} from "./pictures.tsx";
 import * as PFUI from "./ui.ts";
 import * as PFComments from "./comments.ts";
 const KEYWORDS = new Set([
@@ -523,7 +526,7 @@ function writtenAt(ctx, path) {
 // Open lines of `at.file`, or of the sheet of the module at `at.scope`,
 // picked and in view, with the module open and `path` still selected
 // where one is given.
-function show(ctx, at, path = null) {
+function show(ctx, at, path: string | null = null) {
   if (at.scope !== ctx.scope) ctx.enter(at.scope);
   // Selected first: the sheet is drawn once more, last, to bring the lines
   // into view, and no redraw after it puts back where it was scrolled.
@@ -546,18 +549,18 @@ function showInDrawing(ctx, path) {
 // The sidebar's head offers the lines the instance it shows is written
 // on: the one selected, or with nothing selected the open module, which
 // looks the same from inside as selected from its parent.
-function identity(ctx) {
-  const head = document.querySelector('#identity [data-line="name"] .identity-actions');
+// The sidebar's head opens where what it names is written.
+function SourceAction() {
+  const ctx = context;
   const path = ctx.selected.kind === "instances" ? ctx.selected.id : ctx.selected.kind === "none" ? ctx.scope : null;
   const at = path && writtenAt(ctx, path);
-  if (!head || !at) return;
-  const control = PFUI.icon(
-    "code",
-    `Where it is written: ${at.file}:${at.from} (Ctrl-click it in a drawing)`,
-    () => show(ctx, at, path),
-    "identity-source",
-  );
-  head.appendChild(control);
+  if (!at) return null;
+  return h(Icon, {
+    name: "code",
+    label: `Where it is written: ${at.file}:${at.from} (Ctrl-click it in a drawing)`,
+    class: "identity-source",
+    onClick: () => show(ctx, at, path),
+  });
 }
 // The lines picked in the sheet open now, as what a comment is about.
 function pickedOn(ctx) {
@@ -566,4 +569,4 @@ function pickedOn(ctx) {
   return sheet && picked ? PFComments.lines(ctx.scope, sheet.file, sheet.text, picked.from, picked.to) : null;
 }
 
-export {start, render, available, tokens, pickedOn as picked, comment, writtenAt, show, identity};
+export {start, render, available, tokens, pickedOn as picked, comment, writtenAt, show, SourceAction};

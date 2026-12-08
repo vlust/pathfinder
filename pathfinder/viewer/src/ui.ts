@@ -45,6 +45,11 @@ const ICONS = {
   building: "M13 8a5 5 0 0 1-8.5 3.5M3 8a5 5 0 0 1 8.5-3.5M11.5 2v2.5H9M4.5 14v-2.5H7",
   unavailable: "M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11ZM4.1 4.1l7.8 7.8",
   saved: "M4 2.5h5l3 3v8H4ZM9 2.5v3h3",
+  // The drawing's own: zoom, fit the whole in view, and open in the drawing.
+  zoomIn: "M3.5 8h9M8 3.5v9",
+  zoomOut: "M3.5 8h9",
+  fit: "M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10",
+  enter: "M7 2.5h6.5v11H7M2.5 8h7M7 5.5 9.5 8 7 10.5",
 };
 // The pictures a control can be.
 export type IconName = keyof typeof ICONS;
