@@ -202,8 +202,8 @@ pub struct Fill {
 /// the policy of the assembly at `path`: its gap between rows and its end
 /// brackets, and each family's end cover. The parts it names that are in no
 /// library are added to `parts`. What a rail holds is the same wherever the
-/// rail is: on a cabinet's plate, or at a fixed mount point of a rack's
-/// panel.
+/// rail is: on a plate this solves, or at a mount point fixed by the part
+/// it is on.
 pub fn fill(
     design: &Design,
     path: &str,
@@ -330,9 +330,9 @@ fn contents(
 /// Build the plate a sheet's rails describe, `{"rails": [...], "plate":
 /// {...}}` as a `Panel` states it, for the assembly at `path`: its rails
 /// spaced down the plate, the policy's ducts between them and down each
-/// side, and the plate's size where the params fix none. A rack's side or
-/// a slotted panel in it is laid out the same way, with the plate its
-/// part fixes.
+/// side, and the plate's size where the params fix none. Any plate whose
+/// rails are not fixed is laid out the same way, at the size the params
+/// give it.
 pub fn solve_plate(design: &Design, path: &str, params: &Value) -> Result<Solved, LayoutError> {
     let index = design.index();
     let policy = policy(design, path).cloned().unwrap_or(json!({}));

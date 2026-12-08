@@ -2,6 +2,15 @@
 //! placed parts has to be. A 19-inch rack is laid out here too ([`rack`]):
 //! its plates are cabinets' plates, at fixed mount points.
 //!
+//! The plates, rails and ducts are one surface that a cabinet and a rack
+//! both build on, and that a crate of its own could hold: [`Layout`] and
+//! what it is made of, [`plate`], [`fit`], [`run`], [`length`], [`lands`],
+//! [`mounted`], [`Arrangement`], [`Estimate`], [`Mounted`], [`TOOL`];
+//! `solve`'s [`solve::policy`], [`solve::unit`], [`solve::fill`] and
+//! [`solve::solve_plate`]; and [`tables::strips`]. [`rack`] uses nothing
+//! else of this crate, and nothing else here uses [`rack`]: the test
+//! `the_rack_uses_only_the_plate_surface` holds both.
+//!
 //! This is the assembly crate for cabinets, at the explicit stage: it builds
 //! exactly the layout a sheet describes or a layout file ports, derives every
 //! millimetre from the parts' datasheets, and reports what is not described.
@@ -1106,8 +1115,8 @@ pub fn lands<'a>(
 /// ducts, and every part fitted into placed ones, a bridge, where its hosts
 /// are. One `rail-fill` finding per rail, `{path}#{rail id}`. What makes it
 /// a cabinet, an enclosure and the wires between its parts, is not here:
-/// a rack lays out each of its plates with this, and measures the rest
-/// itself. The result's `unplaced`, `estimates` and `enclosure` are empty.
+/// an assembly of several plates lays out each with this, and measures the
+/// rest itself. The result's `unplaced`, `estimates` and `enclosure` are empty.
 pub fn plate(
     design: &Design,
     path: &str,
