@@ -52,18 +52,56 @@ pub fn serve(
     root: &Path,
     local: Option<Local>,
 ) -> Result<SocketAddr, Box<dyn Error>> {
+    let mount = Arc::new(Mount {
+        root: root.to_path_buf(),
+        local,
+    });
+    serve_site(address, Arc::new(mount))
+}
+
+/// One directory a server answers from, and what it does there for its
+/// reader beyond serving the files.
+pub struct Mount {
+    pub root: PathBuf,
+    pub local: Option<Local>,
+}
+
+/// What a server serves: the mount a path is under, and the requests it
+/// answers itself before any mount. `pf watch` is one mount at the root;
+/// `pf develop` is a workspace of one per design and per library, beside its
+/// own page and API.
+pub trait Site: Send + Sync + 'static {
+    /// The mount `path` is under, and the path below it.
+    fn mount<'a>(&self, path: &'a str) -> Option<(Arc<Mount>, &'a str)>;
+    /// Whether the site answers a request for `path` itself, before any
+    /// mount.
+    fn claims(&self, _path: &str) -> bool {
+        false
+    }
+    /// A request the site claims, guarded as a mount's local requests are.
+    fn answer(&self, _request: &Request, path: &str) -> Answer {
+        Err(Refused::new(404, format!("there is no {path}")))
+    }
+}
+
+/// One mount at the root.
+impl Site for Arc<Mount> {
+    fn mount<'a>(&self, path: &'a str) -> Option<(Arc<Mount>, &'a str)> {
+        Some((self.clone(), path))
+    }
+}
+
+/// Serve a site until the process ends.
+pub fn serve_site(address: &str, site: Arc<dyn Site>) -> Result<SocketAddr, Box<dyn Error>> {
     let listener = TcpListener::bind(address)?;
     let bound = listener.local_addr()?;
-    let root = root.to_path_buf();
-    let local = local.map(Arc::new);
     thread::spawn(move || {
         for stream in listener.incoming() {
             match stream {
                 Ok(stream) => {
-                    let root = root.clone();
-                    let local = local.clone();
+                    let site = site.clone();
                     thread::spawn(move || {
-                        if let Err(error) = answer(stream, &root, local.as_deref()) {
+                        if let Err(error) = answer(stream, site.as_ref()) {
                             // A browser that navigates away mid-response is normal.
                             if error.kind() != std::io::ErrorKind::BrokenPipe {
                                 eprintln!("serve: {error}");
@@ -89,16 +127,21 @@ pub fn address(value: &str) -> String {
 /// The most a request body may hold: a comment and the lines it quotes.
 const MAX_BODY: usize = 1 << 20;
 
-struct Request {
-    method: String,
-    target: String,
-    host: Option<String>,
+pub struct Request {
+    pub method: String,
+    pub target: String,
+    pub host: Option<String>,
     origin: Option<String>,
     /// `Sec-Fetch-Site`: whether a browser sent this from the page's own
     /// origin, which a read that takes something has to know.
     fetch_site: Option<String>,
     json: bool,
     body: Vec<u8>,
+    /// Whether it came from this machine.
+    here: bool,
+    /// The path of the mount it is for, empty for one at the root: what an
+    /// address the page reaches it at starts with.
+    mount: String,
 }
 
 fn read_request(stream: &TcpStream) -> std::io::Result<Request> {
@@ -142,6 +185,8 @@ fn read_request(stream: &TcpStream) -> std::io::Result<Request> {
         origin,
         fetch_site,
         json,
+        here: stream.peer_addr()?.ip().is_loopback(),
+        mount: String::new(),
         body: if length > MAX_BODY {
             vec![0; MAX_BODY + 1]
         } else {
@@ -150,15 +195,25 @@ fn read_request(stream: &TcpStream) -> std::io::Result<Request> {
     })
 }
 
-fn answer(mut stream: TcpStream, root: &Path, local: Option<&Local>) -> std::io::Result<()> {
-    let request = read_request(&stream)?;
+fn answer(mut stream: TcpStream, site: &dyn Site) -> std::io::Result<()> {
+    let mut request = read_request(&stream)?;
     let head = request.method == "HEAD";
-    let path = request.target.split(['?', '#']).next().unwrap_or_default();
+    let target = request.target.clone();
+    let whole = target.split(['?', '#']).next().unwrap_or_default();
+    if site.claims(whole) {
+        let answered = guard(&request, request.here).and_then(|()| site.answer(&request, whole));
+        let (status, content_type, body) = reply(answered, false);
+        return respond(&mut stream, status, content_type, &body, head);
+    }
+    let Some((mount, path)) = site.mount(whole) else {
+        return respond(&mut stream, 404, "text/plain; charset=utf-8", b"", head);
+    };
+    request.mount = whole[..whole.len() - path.len()].to_owned();
+    let (root, local) = (mount.root.as_path(), mount.local.as_ref());
     let under = |root: &str| path == root || path.starts_with(&format!("{root}/"));
     let (comments, requests, agent) = (under("/comments"), under("/requests"), under("/agent"));
     if let (Some(local), true) = (local, comments || requests || agent || path == "/editor") {
-        let here = stream.peer_addr()?.ip().is_loopback();
-        let answered = guard(&request, here).and_then(|()| {
+        let answered = guard(&request, request.here).and_then(|()| {
             if comments {
                 let store = (local.comments.as_ref())
                     .ok_or_else(|| Refused::new(404, "this page keeps no comments"))?;
@@ -175,18 +230,7 @@ fn answer(mut stream: TcpStream, root: &Path, local: Option<&Local>) -> std::io:
                 editor(local.editor.as_ref(), &request)
             }
         });
-        let (status, content_type, body) = match answered {
-            // A poll that found no call.
-            Ok((_, body)) if agent && body.is_empty() => (204, "text/plain", body),
-            Ok((content_type, body)) => (200, content_type, body),
-            Err(refused) => (
-                refused.status,
-                "application/json",
-                serde_json::json!({"error": refused.message})
-                    .to_string()
-                    .into_bytes(),
-            ),
-        };
+        let (status, content_type, body) = reply(answered, agent);
         return respond(&mut stream, status, content_type, &body, head);
     }
     if request.method != "GET" && !head {
@@ -211,9 +255,25 @@ fn answer(mut stream: TcpStream, root: &Path, local: Option<&Local>) -> std::io:
     }
 }
 
-type Answer = Result<(&'static str, Vec<u8>), Refused>;
+pub type Answer = Result<(&'static str, Vec<u8>), Refused>;
 
-fn json(value: serde_json::Value) -> Answer {
+/// An answer as a status, its type and its body; an empty answer to the
+/// relay is a poll that found no call.
+fn reply(answered: Answer, relay: bool) -> (u16, &'static str, Vec<u8>) {
+    match answered {
+        Ok((_, body)) if relay && body.is_empty() => (204, "text/plain", body),
+        Ok((content_type, body)) => (200, content_type, body),
+        Err(refused) => (
+            refused.status,
+            "application/json",
+            serde_json::json!({"error": refused.message})
+                .to_string()
+                .into_bytes(),
+        ),
+    }
+}
+
+pub fn json(value: serde_json::Value) -> Answer {
     Ok(("application/json", serde_json::to_vec(&value)?))
 }
 
@@ -265,7 +325,7 @@ fn editor(editor: Option<&Editor>, request: &Request) -> Answer {
 /// A request under `/comments`, answered from the store.
 fn api(store: &Store, request: &Request, path: &str) -> Answer {
     let host = request.host.as_deref().unwrap_or_default();
-    let origin = format!("http://{host}");
+    let origin = format!("http://{host}{}", request.mount);
     let rest = path.trim_start_matches("/comments").trim_start_matches('/');
     match (request.method.as_str(), rest) {
         ("GET" | "HEAD", "") => json(store.list()?),
@@ -306,7 +366,7 @@ fn api(store: &Store, request: &Request, path: &str) -> Answer {
 }
 
 /// A request under `/agent`, answered by the relay.
-fn relayed(relay: &Relay, request: &Request, path: &str) -> Answer {
+pub fn relayed(relay: &Relay, request: &Request, path: &str) -> Answer {
     let rest = path.trim_start_matches("/agent").trim_start_matches('/');
     match (request.method.as_str(), rest) {
         ("GET", "next") => {
@@ -362,7 +422,11 @@ fn relayed(relay: &Relay, request: &Request, path: &str) -> Answer {
 
 /// A request under `/requests`, answered from the library's store.
 fn asked(store: &requests::Store, request: &Request, path: &str) -> Answer {
-    let origin = format!("http://{}", request.host.as_deref().unwrap_or_default());
+    let origin = format!(
+        "http://{}{}",
+        request.host.as_deref().unwrap_or_default(),
+        request.mount
+    );
     let rest = path.trim_start_matches("/requests").trim_start_matches('/');
     let id = |text: &str| {
         text.parse::<u32>()
@@ -389,7 +453,7 @@ fn asked(store: &requests::Store, request: &Request, path: &str) -> Answer {
 }
 
 /// A request's JSON body as what it should hold.
-fn body<T: serde::de::DeserializeOwned>(request: &Request) -> Result<T, Refused> {
+pub fn body<T: serde::de::DeserializeOwned>(request: &Request) -> Result<T, Refused> {
     serde_json::from_slice(&request.body).map_err(|e| Refused::new(400, e.to_string()))
 }
 

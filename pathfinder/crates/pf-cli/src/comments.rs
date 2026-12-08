@@ -67,7 +67,7 @@ pub enum On {
 
 impl On {
     /// The thing as a reader names it, for a title and a list.
-    fn label(&self) -> String {
+    pub(crate) fn label(&self) -> String {
         match self {
             On::Instance { path, .. } => path.clone(),
             On::Net { label, .. } | On::Connection { label, .. } => label.clone(),
@@ -229,6 +229,9 @@ pub struct Store {
     root: PathBuf,
     project: PathBuf,
     sessions: Sessions,
+    /// What a session is told of where the person reads the design, beyond
+    /// the comments: the workspace that holds it, where one does.
+    reading: Option<String>,
     lock: Mutex<()>,
 }
 
@@ -243,7 +246,19 @@ impl Store {
             root: root.to_owned(),
             project,
             sessions,
+            reading: None,
             lock: Mutex::new(()),
+        }
+    }
+
+    /// The store of one design of a workspace: kept beside its root sheet,
+    /// its sessions started in the project's folder, and told how the
+    /// person reads it.
+    pub fn in_workspace(root: &Path, project: &Path, sessions: Sessions, reading: String) -> Self {
+        Self {
+            project: project.to_owned(),
+            reading: Some(reading),
+            ..Self::new(root, sessions)
         }
     }
 
@@ -372,6 +387,9 @@ impl Store {
                     ""
                 }
             );
+        }
+        if let Some(reading) = &self.reading {
+            let _ = writeln!(out, "{reading}");
         }
         let _ = writeln!(
             out,

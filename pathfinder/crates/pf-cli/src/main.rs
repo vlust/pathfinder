@@ -21,6 +21,7 @@ mod sessions;
 #[cfg(test)]
 mod types;
 mod watch;
+mod workspace;
 
 #[derive(Parser)]
 #[command(
@@ -116,6 +117,65 @@ struct Watch {
     /// Cursor or Sublime Text
     #[arg(long, env = "PF_EDITOR", value_name = "COMMAND")]
     editor: Option<String>,
+}
+
+/// How the workspace is served, and how it starts sessions.
+#[derive(Args)]
+struct Opening {
+    /// Address, or bare port, for the workspace
+    #[arg(long, value_name = "ADDR", default_value = "127.0.0.1:8000")]
+    serve: String,
+    /// Serve it without opening it in the browser
+    #[arg(long)]
+    no_browser: bool,
+    /// What changes are compared with: a commit, a branch or a tag; the
+    /// workspace can choose another
+    #[arg(long, default_value = "HEAD", value_name = "REF")]
+    base: String,
+    /// Where a T3 Code thread a comment starts works: `here`, the project's
+    /// folder, so its edits show in the workspace as they are saved, or
+    /// `worktree`. `here` by default where `t3` is installed
+    #[arg(long, value_enum, env = "PF_T3", value_name = "WHERE")]
+    t3: Option<sessions::T3>,
+    /// The agent a copied command starts on the comments' prompt
+    #[arg(
+        long,
+        env = "PF_AGENT",
+        default_value = "claude",
+        value_name = "COMMAND"
+    )]
+    agent: String,
+    /// The editor a line of a sheet is opened in, Alt-clicked: a command,
+    /// with `{file}`, `{line}` and `{column}` where it takes them
+    #[arg(long, env = "PF_EDITOR", value_name = "COMMAND")]
+    editor: Option<String>,
+}
+
+impl Opening {
+    fn options(self, project: PathBuf) -> workspace::Options {
+        // A workspace is where threads are started from: where T3 Code is
+        // installed it starts them in the project unless told otherwise.
+        let t3 = self.t3.or_else(|| {
+            std::process::Command::new("t3")
+                .arg("--version")
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|status| status.success())
+                .then_some(sessions::T3::Here)
+        });
+        workspace::Options {
+            project,
+            serve: self.serve,
+            browser: !self.no_browser,
+            sessions: sessions::Sessions {
+                t3,
+                agent: self.agent,
+            },
+            editor: self.editor,
+            base: self.base,
+        }
+    }
 }
 
 #[derive(Args)]
@@ -370,6 +430,17 @@ enum LibraryCommand {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Develop a project in one workspace in the browser: every design it names
+    /// and every library it loads, rebuilt as their files are saved, each
+    /// change shown against the last commit, and the threads its comments
+    /// started (Ctrl-C to stop)
+    Develop {
+        /// A folder of the project; the current one by default
+        #[arg(default_value = ".")]
+        project: PathBuf,
+        #[command(flatten)]
+        open: Opening,
+    },
     /// Write design.json and a self-contained index.html
     Build(Build),
     /// Validate a design, printing diagnostics and failing on errors
@@ -844,6 +915,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         Command::Zen(args) => return zen(&args),
         Command::Render(args) => draw(args)?,
         Command::Watch(args) => watch::watch(&args)?,
+        Command::Develop { project, open } => workspace::develop(open.options(project))?,
         Command::Library(Library {
             command: None,
             project,

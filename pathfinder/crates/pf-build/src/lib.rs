@@ -44,7 +44,8 @@ pub use files::{
     SolidView, Variant, READS,
 };
 pub use html::{
-    render_explorer, render_html, render_html_against, viewer_files, viewer_revision, VIEWER_DIR,
+    render_explorer, render_html, render_html_against, render_workspace, viewer_files,
+    viewer_revision, VIEWER_DIR,
 };
 
 /// The scene of one part a type describes, as the library explorer shows
