@@ -137,6 +137,9 @@ pub enum AssemblyCrate {
     Harness,
     /// `pf-cabinet`: a cabinet on its panel.
     Cabinet,
+    /// `pf-cabinet`'s `rack`: a 19-inch rack, from the elevation its sheet
+    /// states, each plate in it laid out as a cabinet's.
+    Rack,
     /// `pf-system`: a system's top level, as bodies and parts joined by
     /// runs.
     System,
@@ -151,6 +154,7 @@ impl AssemblyCrate {
         match kind {
             AssemblyKind::Harness => Some(Self::Harness),
             AssemblyKind::Cabinet => Some(Self::Cabinet),
+            AssemblyKind::Rack => Some(Self::Rack),
             AssemblyKind::System => Some(Self::System),
             AssemblyKind::Board => Some(Self::Board),
             // A skid has no crate and no layout yet.
@@ -165,7 +169,7 @@ impl AssemblyCrate {
         match self {
             Self::Harness => Some(pf_harness::FILE_SUFFIX),
             Self::Cabinet => Some(pf_cabinet::FILE_SUFFIX),
-            Self::System | Self::Board => None,
+            Self::Rack | Self::System | Self::Board => None,
         }
     }
 }

@@ -100,7 +100,7 @@ fn accessory(key: &str, part: &Value, holds: &mut Vec<Held>, reaches: &mut Vec<[
 
 /// The parts a strip stands for on a rail, in the order its sheet
 /// states, the strips inside it by theirs: None for anything else.
-pub(crate) fn unit(design: &Design, path: &str) -> Option<Vec<String>> {
+pub fn unit(design: &Design, path: &str) -> Option<Vec<String>> {
     let index = design.index();
     let assembly = index.instance(path)?.aspects.get("assembly")?;
     if assembly.get("kind")?.as_str()? != "strip" {
@@ -119,12 +119,40 @@ fn refuse<T>(message: impl Into<String>) -> Result<T, LayoutError> {
     Err(LayoutError(message.into()))
 }
 
-fn read(requirement: &Requirement) -> Result<Vec<Down>, LayoutError> {
-    let gap = |value: &Value| {
-        millimetres(value.get("gap")).ok_or_else(|| LayoutError("a Gap is a length in mm".into()))
-    };
-    let rails = requirement
-        .params
+fn gap(value: &Value) -> Result<f64, LayoutError> {
+    millimetres(value.get("gap")).ok_or_else(|| LayoutError("a Gap is a length in mm".into()))
+}
+
+/// One rail's contents as a sheet states them, `{"rail": [row or gap]}`.
+fn read_rail(entry: &Value) -> Result<Vec<Along>, LayoutError> {
+    let along = entry
+        .get("rail")
+        .and_then(Value::as_array)
+        .ok_or_else(|| LayoutError("a Panel takes Rail(...) and Gap(...)".into()))?;
+    along
+        .iter()
+        .map(|item| {
+            if item.get("gap").is_some() {
+                return Ok(Along::Gap(gap(item)?));
+            }
+            let parts = (item.get("row").and_then(Value::as_array))
+                .ok_or_else(|| LayoutError("a Rail takes Row(...) and Gap(...)".into()))?
+                .iter()
+                .map(|p| p.as_str().map(str::to_owned))
+                .collect::<Option<Vec<_>>>()
+                .ok_or_else(|| LayoutError("a Row lists parts".into()))?;
+            let ends = item.get("ends").and_then(Value::as_str).unwrap_or("both");
+            Ok(Along::Row(Row {
+                parts,
+                left: matches!(ends, "both" | "left"),
+                right: matches!(ends, "both" | "right"),
+            }))
+        })
+        .collect()
+}
+
+fn read(params: &Value) -> Result<Vec<Down>, LayoutError> {
+    let rails = params
         .get("rails")
         .and_then(Value::as_array)
         .ok_or_else(|| LayoutError("a Panel lists its rails".into()))?;
@@ -134,33 +162,14 @@ fn read(requirement: &Requirement) -> Result<Vec<Down>, LayoutError> {
             if entry.get("gap").is_some() {
                 return Ok(Down::Gap(gap(entry)?));
             }
-            let along = entry
-                .get("rail")
-                .and_then(Value::as_array)
-                .ok_or_else(|| LayoutError("a Panel takes Rail(...) and Gap(...)".into()))?;
-            along
-                .iter()
-                .map(|item| {
-                    if item.get("gap").is_some() {
-                        return Ok(Along::Gap(gap(item)?));
-                    }
-                    let parts = (item.get("row").and_then(Value::as_array))
-                        .ok_or_else(|| LayoutError("a Rail takes Row(...) and Gap(...)".into()))?
-                        .iter()
-                        .map(|p| p.as_str().map(str::to_owned))
-                        .collect::<Option<Vec<_>>>()
-                        .ok_or_else(|| LayoutError("a Row lists parts".into()))?;
-                    let ends = item.get("ends").and_then(Value::as_str).unwrap_or("both");
-                    Ok(Along::Row(Row {
-                        parts,
-                        left: matches!(ends, "both" | "left"),
-                        right: matches!(ends, "both" | "right"),
-                    }))
-                })
-                .collect::<Result<Vec<_>, _>>()
-                .map(Down::Rail)
+            read_rail(entry).map(Down::Rail)
         })
         .collect()
+}
+
+/// A requirement's parameters as one value.
+fn params(requirement: &Requirement) -> Value {
+    Value::Object(requirement.params.clone().into_iter().collect())
 }
 
 /// A layout the sheet described, and the parts it names that are in no
@@ -174,14 +183,157 @@ pub fn solve(design: &Design, path: &str) -> Option<Result<Solved, LayoutError>>
     let index = design.index();
     let instance = index.instance(path)?;
     let (_, requirement) = stated(instance)?;
-    Some(solve_panel(design, path, &requirement))
+    Some(solve_plate(design, path, &params(&requirement)))
 }
 
-fn solve_panel(
+/// What one rail holds, filled as a sheet states it: its parts, gaps,
+/// brackets and covers from the left, how much rail they take, and how far
+/// the part reaching farthest above and below its centre line does.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Fill {
+    pub holds: Vec<Held>,
+    pub length: f64,
+    /// Above and below the centre line, in mm; None for a rail that holds
+    /// nothing that states a height.
+    pub reach: Option<[f64; 2]>,
+}
+
+/// Fill one rail as a sheet states it, `Rail(Row(...), Gap(...))`, with
+/// the policy of the assembly at `path`: its gap between rows and its end
+/// brackets, and each family's end cover. The parts it names that are in no
+/// library are added to `parts`. What a rail holds is the same wherever the
+/// rail is: on a cabinet's plate, or at a fixed mount point of a rack's
+/// panel.
+pub fn fill(
     design: &Design,
     path: &str,
-    requirement: &Requirement,
-) -> Result<Solved, LayoutError> {
+    rail: &Value,
+    parts: &mut BTreeMap<String, Value>,
+) -> Result<Fill, LayoutError> {
+    let policy = policy(design, path).cloned().unwrap_or(json!({}));
+    let gap = millimetres(policy.get("gap")).unwrap_or(10.0);
+    let end = policy.get("end").filter(|v| v.is_object()).cloned();
+    let filled = contents(design, path, &read_rail(rail)?, gap, end.as_ref(), parts)?;
+    if let Some(end) = end.filter(|_| filled.holds.iter().any(is_end)) {
+        parts.insert(END.to_owned(), end);
+    }
+    Ok(filled)
+}
+
+fn is_end(held: &Held) -> bool {
+    matches!(held, Held::Item { part, .. } if part == END)
+}
+
+fn contents(
+    design: &Design,
+    path: &str,
+    along: &[Along],
+    gap: f64,
+    end_part: Option<&Value>,
+    parts: &mut BTreeMap<String, Value>,
+) -> Result<Fill, LayoutError> {
+    let index = design.index();
+    let size = |path: &str| {
+        let part = index
+            .instance(path)
+            .and_then(|i| aspect::<Part>(i, "part").ok().flatten())
+            .map(|part| Value::Object(part.0.into_iter().collect()));
+        let of = |name| part.as_ref().and_then(|p| dimension(p, name));
+        (of("width"), of("height"))
+    };
+    // A family's end cover is its type's: the type says which part closes a
+    // row of it.
+    let cover = |path: &str| -> Option<(String, Value)> {
+        let ty = index.instance(path)?.ty.as_ref()?;
+        let part = design.types.get(ty)?.get("accessories")?.get("end-cover")?;
+        Some((format!("{ty}:end-cover"), part.clone()))
+    };
+    let mut holds = vec![];
+    let mut length = 0.0;
+    // How far each part reaches above and below the rail's centre line.
+    let mut reaches: Vec<[f64; 2]> = vec![];
+    let mut after_row = false;
+    for one in along.iter() {
+        let row = match one {
+            Along::Gap(gap) => {
+                holds.push(Held::Gap { gap: *gap });
+                length += gap;
+                after_row = false;
+                continue;
+            }
+            Along::Row(row) => row,
+        };
+        // Two rows with nothing stated between them keep the policy's gap.
+        if after_row && gap > 0.0 {
+            holds.push(Held::Gap { gap });
+            length += gap;
+        }
+        after_row = true;
+        if row.left {
+            if let Some(end) = end_part {
+                length += accessory(END, end, &mut holds, &mut reaches);
+            }
+        }
+        // A strip stands for its parts, each run closed by its own
+        // last part's cover; the parts between units are one run.
+        let mut runs: Vec<Vec<String>> = vec![];
+        let mut loose: Vec<String> = vec![];
+        for part in &row.parts {
+            match unit(design, part) {
+                Some(inside) => {
+                    if !loose.is_empty() {
+                        runs.push(std::mem::take(&mut loose));
+                    }
+                    runs.push(inside);
+                }
+                None => loose.push(part.clone()),
+            }
+        }
+        if !loose.is_empty() {
+            runs.push(loose);
+        }
+        for run in &runs {
+            for part in run {
+                let Some(relative) = part.strip_prefix(&format!("{path}/")) else {
+                    return refuse(format!(
+                        "the panel places {part}, which is not part of {path}"
+                    ));
+                };
+                let (width, height) = size(part);
+                holds.push(Held::Instance(relative.to_owned()));
+                length += width.unwrap_or(0.0);
+                if let (Some(height), Some(instance)) = (height, index.instance(part)) {
+                    reaches.push(reach(instance, height));
+                }
+            }
+            if let Some((key, part)) = run.last().and_then(|p| cover(p)) {
+                length += accessory(&key, &part, &mut holds, &mut reaches);
+                parts.insert(key, part);
+            }
+        }
+        if row.right {
+            if let Some(end) = end_part {
+                length += accessory(END, end, &mut holds, &mut reaches);
+            }
+        }
+    }
+    let reach = reaches
+        .into_iter()
+        .reduce(|a, b| [a[0].max(b[0]), a[1].max(b[1])]);
+    Ok(Fill {
+        holds,
+        length,
+        reach,
+    })
+}
+
+/// Build the plate a sheet's rails describe, `{"rails": [...], "plate":
+/// {...}}` as a `Panel` states it, for the assembly at `path`: its rails
+/// spaced down the plate, the policy's ducts between them and down each
+/// side, and the plate's size where the params fix none. A rack's side or
+/// a slotted panel in it is laid out the same way, with the plate its
+/// part fixes.
+pub fn solve_plate(design: &Design, path: &str, params: &Value) -> Result<Solved, LayoutError> {
     let index = design.index();
     let policy = policy(design, path).cloned().unwrap_or(json!({}));
     let mm = |name: &str, default: f64| millimetres(policy.get(name)).unwrap_or(default);
@@ -201,22 +353,6 @@ fn solve_panel(
         .unwrap_or(PROFILE);
     let duct = duct_part.as_ref().and_then(|p| dimension(p, "width"));
 
-    let size = |path: &str| {
-        let part = index
-            .instance(path)
-            .and_then(|i| aspect::<Part>(i, "part").ok().flatten())
-            .map(|part| Value::Object(part.0.into_iter().collect()));
-        let of = |name| part.as_ref().and_then(|p| dimension(p, name));
-        (of("width"), of("height"))
-    };
-    // A family's end cover is its type's: the type says which part closes a
-    // row of it.
-    let cover = |path: &str| -> Option<(String, Value)> {
-        let ty = index.instance(path)?.ty.as_ref()?;
-        let part = design.types.get(ty)?.get("accessories")?.get("end-cover")?;
-        Some((format!("{ty}:end-cover"), part.clone()))
-    };
-
     // The plate: the one the sheet fixes, else the enclosure's own panel.
     let enclosure_plate = index
         .instance(path)
@@ -226,85 +362,18 @@ fn solve_panel(
             Some((dimension(panel, "width")?, dimension(panel, "height")?))
         });
 
-    let mut down = read(requirement)?;
+    let down = read(params)?;
     let mut rails = BTreeMap::new();
     let mut content = vec![];
-    for item in down.iter_mut() {
+    for item in down.iter() {
         let Down::Rail(along) = item else { continue };
-        let mut holds = vec![];
-        let mut length = 0.0;
-        // How far each part reaches above and below the rail's centre line.
-        let mut reaches: Vec<[f64; 2]> = vec![];
-        let mut after_row = false;
-        for one in along.iter() {
-            let row = match one {
-                Along::Gap(gap) => {
-                    holds.push(Held::Gap { gap: *gap });
-                    length += gap;
-                    after_row = false;
-                    continue;
-                }
-                Along::Row(row) => row,
-            };
-            // Two rows with nothing stated between them keep the policy's gap.
-            if after_row && gap > 0.0 {
-                holds.push(Held::Gap { gap });
-                length += gap;
-            }
-            after_row = true;
-            if row.left {
-                if let Some(end) = &end_part {
-                    length += accessory(END, end, &mut holds, &mut reaches);
-                }
-            }
-            // A strip stands for its parts, each run closed by its own
-            // last part's cover; the parts between units are one run.
-            let mut runs: Vec<Vec<String>> = vec![];
-            let mut loose: Vec<String> = vec![];
-            for part in &row.parts {
-                match unit(design, part) {
-                    Some(inside) => {
-                        if !loose.is_empty() {
-                            runs.push(std::mem::take(&mut loose));
-                        }
-                        runs.push(inside);
-                    }
-                    None => loose.push(part.clone()),
-                }
-            }
-            if !loose.is_empty() {
-                runs.push(loose);
-            }
-            for run in &runs {
-                for part in run {
-                    let Some(relative) = part.strip_prefix(&format!("{path}/")) else {
-                        return refuse(format!(
-                            "the panel places {part}, which is not part of {path}"
-                        ));
-                    };
-                    let (width, height) = size(part);
-                    holds.push(Held::Instance(relative.to_owned()));
-                    length += width.unwrap_or(0.0);
-                    if let (Some(height), Some(instance)) = (height, index.instance(part)) {
-                        reaches.push(reach(instance, height));
-                    }
-                }
-                if let Some((key, part)) = run.last().and_then(|p| cover(p)) {
-                    length += accessory(&key, &part, &mut holds, &mut reaches);
-                    parts.insert(key, part);
-                }
-            }
-            if row.right {
-                if let Some(end) = &end_part {
-                    length += accessory(END, end, &mut holds, &mut reaches);
-                }
-            }
-        }
-        let farthest = reaches
-            .into_iter()
-            .reduce(|a, b| [a[0].max(b[0]), a[1].max(b[1])]);
+        let Fill {
+            holds,
+            length,
+            reach,
+        } = contents(design, path, along, gap, end_part.as_ref(), &mut parts)?;
         let id = format!("R{}", rails.len() + 1);
-        content.push((id.clone(), length, farthest.unwrap_or([profile / 2.0; 2])));
+        content.push((id.clone(), length, reach.unwrap_or([profile / 2.0; 2])));
         rails.insert(id, holds);
     }
 
@@ -313,7 +382,7 @@ fn solve_panel(
     // without, a rail runs from the margin to the margin. A plate the sheet
     // or its enclosure fixes sets the length; otherwise the longest rail
     // does, with its spare share kept free.
-    let plate = requirement.params.get("plate");
+    let plate = params.get("plate");
     let fixed = plate
         .and_then(|p| Some((millimetres(p.get("width"))?, millimetres(p.get("height"))?)))
         .or(enclosure_plate);
@@ -430,7 +499,7 @@ pub fn rails_stated(
     path: &str,
     requirement: &Requirement,
 ) -> Result<Vec<Vec<String>>, LayoutError> {
-    Ok(read(requirement)?
+    Ok(read(&params(requirement))?
         .into_iter()
         .filter_map(|down| match down {
             Down::Rail(along) => Some(

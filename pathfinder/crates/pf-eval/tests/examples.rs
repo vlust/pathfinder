@@ -5,7 +5,7 @@ use std::path::Path;
 use pf_aspects::mates;
 use pf_ir::InstanceKind;
 
-const EXAMPLES: [&str; 11] = [
+const EXAMPLES: [&str; 12] = [
     "methalox/plant.star",
     "stand-1/plant.star",
     "stand-1-configurable/plant.star",
@@ -17,6 +17,7 @@ const EXAMPLES: [&str; 11] = [
     "layout-placements/plant.star",
     "relay-cabinet/plant.star",
     "explicit-panel/plant.star",
+    "rack-19/plant.star",
 ];
 
 #[test]
@@ -131,7 +132,7 @@ fn a_fuse_joins_nothing_so_the_supply_and_the_fused_rail_are_two_nodes() {
 
 /// The projects whose sheets name nothing in a string: every string a call
 /// is given there is a name being given, a purpose, a doc or a tag.
-const NO_NAMES_IN_STRINGS: [&str; 2] = ["explicit-panel", "methalox"];
+const NO_NAMES_IN_STRINGS: [&str; 3] = ["explicit-panel", "methalox", "rack-19"];
 
 /// Where a string literal stands in a call: as the keyword argument it
 /// is, as the first positional argument, or elsewhere.

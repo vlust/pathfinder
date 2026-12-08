@@ -490,6 +490,8 @@ fn a_schematic_states_nothing_of_how_it_is_built() {
         ("Enclosure(1)", "Enclosure(...) says how the cabinet is built"),
         ("Cabinet(name = 1, wiring = 2)", "Cabinet(...) says how the module is built"),
         ("Harness()", "Harness(...) says how the module is built"),
+        ("Rack(name = 1)", "Rack(...) says how the module is built"),
+        ("Elevation(1)", "Elevation(...) says how the rack is built"),
         ("Section(1, 2, 3)", "Section(...) says how the harness is built"),
         ("Labels()", "Labels(...) says how the harness is built"),
         ("aspect(\"wiring\", {})", "aspect \"wiring\" says how the module is built"),
@@ -502,18 +504,22 @@ fn a_schematic_states_nothing_of_how_it_is_built() {
                 &format!(
                     "{BLOCKS}load(\"types.star\", \"Wire\", \"Pipe\", \"Pair\", \"FERRULE_075\"); \
                      load(\"@pf/layout.star\", \"Panel\", \"Enclosure\"); \
-                     load(\"@pf/harness.star\", \"Section\", \"Labels\")\n{statement}\n"
+                     load(\"@pf/harness.star\", \"Section\", \"Labels\"); \
+                     load(\"@pf/rack.star\", \"Elevation\")\n{statement}\n"
                 ),
             ),
         ]);
         project.fails(expected, "cabinet.star:13");
     }
     // In the layout sheet, the kind's crate reads what it is given.
-    let error = blocks("aspect(\"assembly\", {\"kind\": \"rack\"})\n")
+    let error = blocks("aspect(\"assembly\", {\"kind\": \"gantry\"})\n")
         .build("plant.star")
         .unwrap_err();
     assert!(
-        error.diagnostic.message.contains("unknown variant `rack`"),
+        error
+            .diagnostic
+            .message
+            .contains("unknown variant `gantry`"),
         "{error}"
     );
 }

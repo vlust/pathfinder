@@ -184,6 +184,16 @@ pub fn bench(built: &Built) -> serde_json::Value {
         entry["bill"] = bill_of(path);
         out.push(entry);
     }
+    for rack in &derived.racks {
+        let path = rack.assembly.as_str();
+        let mut entry = about(path);
+        entry["kind"] = "rack".into();
+        entry["wires"] =
+            pf_cabinet::tables::wires(design, &derived.conductors, &derived.terminations, path);
+        entry["strips"] = pf_cabinet::rack::strips(design, &derived.conductors, rack);
+        entry["bill"] = bill_of(path);
+        out.push(entry);
+    }
     serde_json::Value::Array(out)
 }
 
@@ -370,6 +380,10 @@ pub fn bom(built: &Built) -> serde_json::Value {
                 pf_cabinet::mounted(arrangement),
             )
         })
+        .chain(
+            (built.derived.racks.iter())
+                .map(|rack| (rack.assembly.as_str(), pf_cabinet::rack::mounted(rack))),
+        )
         .filter(|(_, lines)| !lines.is_empty())
         .collect();
     for assembly in mounted.keys() {
