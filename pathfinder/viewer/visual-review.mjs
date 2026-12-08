@@ -2,10 +2,9 @@
 // node viewer/visual-review.mjs out/stand-1 out/component-review
 import {chromium} from 'playwright';
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
-import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 const root=fileURLToPath(new URL('../../',import.meta.url)).replace(/\/$/,'');
-const PF=createRequire(import.meta.url)(root+'/pathfinder/viewer/model.js');
+const PF=await import('./src/model.ts');
 const input=process.argv[2]||'out/stand-1';
 const output=process.argv[3]||'out/component-review';mkdirSync(root+'/'+output,{recursive:true});
 const design=JSON.parse(readFileSync(root+'/'+input+'/design.json'));const idx=PF.index(design);
@@ -20,12 +19,15 @@ async function setDomain(domain){
 }
 // Entering a module from the tree, with the branches above it opened first.
 async function open(path){
+  if(await page.locator('#browser').isHidden()) await page.locator('#scope-button').click();
   const parts=path.split('/');
   for(let n=2;n<parts.length;n++){
     const toggle=page.locator(`#instances button[data-toggle="${parts.slice(0,n).join('/')}"]`);
     if(await toggle.count() && await toggle.getAttribute('aria-expanded')==='false') await toggle.click();
   }
-  await page.locator(`#instances button[data-instance="${path}"]`).dblclick();await ready();
+  await page.locator(`#instances button[data-instance="${path}"]`).click();
+  await page.waitForFunction(path=>{const c=document.getElementById('canvas');return c.dataset.render&&c.dataset.scope===path;},path);
+  await page.mouse.move(800,990);await page.keyboard.press("Escape");
 }
 const captures=[],sheets=[],views=[];
 await page.goto('file://'+root+'/'+input+'/index.html');await ready();
@@ -53,7 +55,8 @@ for(const module of design.instances.filter(i=>i.kind==='module')) {
   // Keep the actual shell around each view this scope offers. A report is
   // never captured as stale SVG.
   for (const view of ['schematic','layout','bom','validation']) {
-    if(!await page.locator(`[data-view-choice="${view}"]`).count()) continue;
+    const choice=page.locator(`[data-view-choice="${view}"]`);
+    if(!await choice.count() || await choice.isDisabled()) continue;
     await page.locator(`[data-view-choice="${view}"]`).click();await ready();
     for(const theme of ['light','dark']) {
       // The theme is one button that switches to the other theme.

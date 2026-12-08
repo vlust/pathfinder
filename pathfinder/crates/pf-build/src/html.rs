@@ -3,27 +3,13 @@
 use crate::Built;
 
 const TEMPLATE: &str = include_str!("../../../viewer/index.html");
-/// The look every page shares, the viewer's and the library explorer's.
-pub(crate) const THEME: &str = include_str!("../../../viewer/theme.css");
-/// The viewer's components, which the library explorer wears too.
-const VIEWER_CSS: &str = include_str!("../../../viewer/viewer.css");
-const APP: &str = include_str!("../../../viewer/app.js");
-const MODEL: &str = include_str!("../../../viewer/model.js");
-const UI: &str = include_str!("../../../viewer/ui.js");
-const INSPECTOR: &str = include_str!("../../../viewer/inspector.js");
-const SCHEMATIC: &str = include_str!("../../../viewer/schematic.js");
-const LOOM: &str = include_str!("../../../viewer/loom.js");
-const LAYOUT: &str = include_str!("../../../viewer/layout.js");
-const PANEL: &str = include_str!("../../../viewer/panel.js");
-const BOARD: &str = include_str!("../../../viewer/board.js");
-const SCENE: &str = include_str!("../../../viewer/scene.js");
-const VALIDATION: &str = include_str!("../../../viewer/validation.js");
-const BOM: &str = include_str!("../../../viewer/bom.js");
-const SOURCE: &str = include_str!("../../../viewer/source.js");
-const COMMENTS: &str = include_str!("../../../viewer/comments.js");
-const PRINT: &str = include_str!("../../../viewer/print.js");
+// The viewer and the library explorer, each bundled into one script, and
+// the look they share into one stylesheet, by `viewer/build.mjs`, which this
+// crate's build script runs.
+const VIEWER_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/viewer/viewer.css"));
+const VIEWER_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/viewer/viewer.js"));
+const EXPLORER_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/viewer/explorer.js"));
 const ELK_LICENSE: &str = include_str!("../../../viewer/ELK-LICENSE.md");
-const ELK: &str = include_str!("../../../viewer/elk.bundled.js");
 // The viewer's two typefaces, vendored beside it under the SIL Open Font
 // License 1.1 (viewer/fonts/LICENSE-*.txt), so the page needs no network.
 const RED_HAT_MONO: &[u8] = include_bytes!("../../../viewer/fonts/red-hat-mono.woff2");
@@ -32,7 +18,6 @@ const HANKEN_GROTESK: &[u8] = include_bytes!("../../../viewer/fonts/hanken-grote
 // copy, since it is published without this crate.
 const ICON: &str = include_str!("../../../viewer/icon.svg");
 const EXPLORER: &str = include_str!("../../../explorer/index.html");
-const EXPLORER_JS: &str = include_str!("../../../explorer/explorer.js");
 
 /// Standard base64 with padding, for inlining a font as a data URL.
 fn base64(bytes: &[u8]) -> String {
@@ -126,29 +111,11 @@ pub fn render_html_against(
         ("__PF_PREVIOUS_JSON__", comparison.as_str()),
         ("__PF_SOURCES_JSON__", sources.as_str()),
         ("__PF_BENCH_JSON__", bench.as_str()),
-        // What each domain calls its things, the standard library's table.
-        ("__PF_DOMAINS_JSON__", pf_aspects::table_json()),
-        ("__PF_ELK_JS__", ELK),
         ("__PF_ELK_LICENSE__", ELK_LICENSE),
         ("__PF_ICON__", icon.as_str()),
         ("__PF_FONTS_CSS__", fonts.as_str()),
-        ("__PF_THEME_CSS__", THEME),
         ("__PF_VIEWER_CSS__", VIEWER_CSS),
-        ("__PF_MODEL_JS__", MODEL),
-        ("__PF_UI_JS__", UI),
-        ("__PF_INSPECTOR_JS__", INSPECTOR),
-        ("__PF_SCHEMATIC_JS__", SCHEMATIC),
-        ("__PF_LOOM_JS__", LOOM),
-        ("__PF_PANEL_JS__", PANEL),
-        ("__PF_BOARD_JS__", BOARD),
-        ("__PF_SCENE_JS__", SCENE),
-        ("__PF_LAYOUT_JS__", LAYOUT),
-        ("__PF_BOM_JS__", BOM),
-        ("__PF_SOURCE_JS__", SOURCE),
-        ("__PF_COMMENTS_JS__", COMMENTS),
-        ("__PF_VALIDATION_JS__", VALIDATION),
-        ("__PF_PRINT_JS__", PRINT),
-        ("__PF_APP_JS__", APP),
+        ("__PF_VIEWER_JS__", VIEWER_JS),
     ];
     Ok(TEMPLATE
         .split_inclusive('\n')
@@ -173,13 +140,7 @@ pub fn render_explorer() -> String {
     let replacements = [
         ("__PF_ICON__", icon.as_str()),
         ("__PF_FONTS_CSS__", fonts.as_str()),
-        ("__PF_THEME_CSS__", THEME),
         ("__PF_VIEWER_CSS__", VIEWER_CSS),
-        ("__PF_MODEL_JS__", MODEL),
-        ("__PF_UI_JS__", UI),
-        ("__PF_BOARD_JS__", BOARD),
-        ("__PF_SCENE_JS__", SCENE),
-        ("__PF_SOURCE_JS__", SOURCE),
         ("__PF_EXPLORER_JS__", EXPLORER_JS),
     ];
     EXPLORER

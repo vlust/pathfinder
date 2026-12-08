@@ -7,11 +7,9 @@ import {resolve, join} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {execFileSync, spawn} from 'node:child_process';
 import {createServer} from 'node:http';
-import {createRequire} from 'node:module';
 
-const require=createRequire(import.meta.url);
-const PF=require('./model.js');
-const PFBom=require('./bom.js');
+import * as PF from './src/model.ts';
+import * as PFBom from './src/bom.ts';
 const root=fileURLToPath(new URL('../../',import.meta.url));
 const pf=process.env.PF_BIN || join(root,'pathfinder/target/debug/pf');
 const source=join(root,'examples/stand-1-configurable/plant.star');
@@ -59,6 +57,8 @@ const setTheme=theme;
 async function ready(page) {
   await page.waitForFunction(()=>document.getElementById('canvas').dataset.render);
 }
+// The design a page was built with, as the page holds it.
+const designOf=async page=>JSON.parse(await page.locator('#design').textContent());
 async function open(name) {
   const page=await browser.newPage({viewport:{width:1600,height:1000}});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -3775,8 +3775,8 @@ test('the overview draws one line per connection, named by its designator on hov
     connections:group.dataset.connections?group.dataset.connections.split(' '):[],
     title:group.querySelector('title')?.textContent.split('\n')[0]||'',
     labels:[...group.querySelectorAll('.edge-label')].map(one=>one.textContent)})));
-  const expected=await page.evaluate(()=>{
-    const idx=PF.index(JSON.parse(document.getElementById('design').textContent));
+  const expected=await designOf(page).then(design=>{
+    const idx=PF.index(design);
     const ids=[...idx.conductors.values()].filter(one=>{
       if(idx.nets.get(PF.netOf(idx,one))?.domain!=='electrical') return false;
       return PF.project(idx,'plant/STATION').edges.some(edge=>edge.connections.includes(one.id));
@@ -3821,8 +3821,8 @@ test('the two clamps of a distribution block on one net are one place in the Sch
         edges:[...document.querySelectorAll('#canvas g[data-edge-id]')].map(one=>one.dataset.edgeId).sort()};
     });
     assert.deepEqual(drawn.sockets,[['plant/CAB-EX/X1.P3:1','1–2'],['plant/CAB-EX/X1.P3:bridge','bridge']]);
-    const projected=await page.evaluate(()=>{
-      const idx=PF.index(JSON.parse(document.getElementById('design').textContent));
+    const projected=await designOf(page).then(design=>{
+      const idx=PF.index(design);
       const view=PF.project(idx,'plant/CAB-EX');
       const place=view.sockets.get('socket:plant/CAB-EX/X1.P3:1');
       return view.edges.filter(edge=>edge.a===place.id||edge.b===place.id).map(edge=>edge.label).sort();
@@ -3954,8 +3954,8 @@ test('in the harness Schematic each cable is one box its conductors pass through
   // SP3, from which W29 runs on to structure, and at the avionics to P3.
   const w27=await cableOf(page,`${H}/W27`);
   assert.deepEqual(w27.rows.at(-1).lines,['#a','#b']);
-  const ends=await page.evaluate(H=>{
-    const idx=PF.index(JSON.parse(document.getElementById('design').textContent));
+  const ends=await designOf(page).then(design=>{
+    const idx=PF.index(design);
     const view=PF.project(idx,H);
     const box=id=>view.sockets.get(id).box;
     const far=edge=>[box(edge.a),box(edge.b)].find(one=>!one.startsWith('cable:'));
@@ -3963,16 +3963,16 @@ test('in the harness Schematic each cable is one box its conductors pass through
     const lead=view.edges.find(one=>one.connections.includes(`${H}/connection:W29`));
     return [far(edge(`edge:${H}/connection:W1.S#a`)),far(edge(`edge:${H}/connection:W27.S#a`)),
       far(edge(`edge:${H}/connection:W27.S#b`)),[box(lead.a),box(lead.b)].sort()];
-  },H);
+  });
   assert.deepEqual(ends,[`${H}/P4`,`${H}/SP3`,`${H}/P3`,['@boundary:structure',`${H}/SP3`]]);
   // On the vehicle's sheet the lead arrives at the structure's ground stud,
   // a conductor like every other lead from the harness.
-  const stud=await page.evaluate(H=>{
-    const idx=PF.index(JSON.parse(document.getElementById('design').textContent));
+  const stud=await designOf(page).then(design=>{
+    const idx=PF.index(design);
     const view=PF.project(idx,'plant/VEHICLE');
     const line=view.edges.find(edge=>edge.connections.includes(`${H}/connection:W29`));
     return line && [view.sockets.get(line.a).box,view.sockets.get(line.b).box].sort();
-  },H);
+  });
   assert.deepEqual(stud,['plant/VEHICLE/GND-1',H]);
   // A click on the box selects the cable; on a row, or on a line, the conductor.
   await page.locator(`#canvas g[data-instance="cable:${H}/W1"] rect.box`).dispatchEvent('click');await ready(page);
@@ -4053,11 +4053,11 @@ test('on the skid\'s Schematic a cordset is one box its conductors pass through'
   // Its brown core, the box's +24 V, is cut back at the valve.
   assert.deepEqual(box.rows.map(row=>[row.name,row.lines]),[['1',['#a']],['3',['#a','#b']],['4',['#a','#b']]]);
   // Each line runs between the cable's box and a place, never past it.
-  const ends=await page.evaluate(K=>{
-    const idx=PF.index(JSON.parse(document.getElementById('design').textContent));
+  const ends=await designOf(page).then(design=>{
+    const idx=PF.index(design);
     const view=PF.project(idx,K);
     return view.edges.filter(edge=>edge.cable===`${K}/W301`).map(edge=>[edge.id.slice(-2),...[edge.a,edge.b].map(id=>view.sockets.get(id).box)]);
-  },K);
+  });
   assert.equal(ends.length,5);
   for (const [side,a,b] of ends)
     assert(side==='#a' ? b===`cable:${K}/W301` && a===`${K}/W301.P` : a===`cable:${K}/W301` && b===`${K}/FV-301`,`${side}: ${a} → ${b}`);
@@ -4955,7 +4955,7 @@ test('a pad on the board follows its node into the schematic and the 3D view, an
   const drawn=await page.locator('#scene').evaluate(c=>Number(c.dataset.drawn));
   await page.locator('[data-scene-control="top"]').click();
   await page.waitForFunction(n=>Number(document.getElementById('scene').dataset.drawn)>n,drawn);
-  const seen=await page.evaluate(path=>PFScene.locate({instance:path}),part);
+  const seen=await page.evaluate(path=>document.getElementById('scene').locate({instance:path}),part);
   await page.mouse.click(seen.x,seen.y);await ready(page);
   assert.equal(await canvas.getAttribute('data-selected'),part);
   assert.equal(await canvas.getAttribute('data-followed'),net,'selecting a part on several nodes keeps the trace');
@@ -4967,7 +4967,7 @@ test('a pad on the board follows its node into the schematic and the 3D view, an
   // Copper clicked in 3D follows its node.
   await view(page,'scene');
   const gnd=`node:${FC}/net:+3V3`;
-  const copper=await page.evaluate(node=>PFScene.locate({node}),gnd);
+  const copper=await page.evaluate(node=>document.getElementById('scene').locate({node}),gnd);
   assert.ok(copper,'the +3V3 copper is in the scene');
   assert.deepEqual(errors,[]);await page.close();
 });
@@ -5144,7 +5144,7 @@ test('the view draws a part\'s own model in 3D, turned and zoomed as the 3D view
   const zone=()=>page.evaluate(()=>Object.fromEntries(['picture','picture-frame'].map(id=>{
     const box=document.getElementById(id).getBoundingClientRect();return [id,[Math.round(box.top),Math.round(box.height)]];})));
   const drawn=()=>page.locator('#picture-solid').evaluate(c=>Number(c.dataset.drawn||0));
-  const seen=path=>page.evaluate(path=>PFInspector.locateSolid(path),path);
+  const seen=path=>page.evaluate(path=>document.getElementById('picture-solid')?.locate({instance:path})??null,path);
   await pick(page,`${FC}/U2`);
   const height=await zone();
   await page.locator('#picture-tabs [data-view="3d"]').click();
@@ -5211,7 +5211,7 @@ test('the view draws a part\'s own model in 3D, turned and zoomed as the 3D view
   // The main 3D view draws the board as before, beside it.
   await enter(page,FC);await view(page,'scene');
   assert.equal(await page.locator('#canvas').getAttribute('data-provider'),'scene');
-  assert.ok(await page.evaluate(path=>PFScene.locate({instance:path}),`${FC}/U2`));
+  assert.ok(await page.evaluate(path=>document.getElementById('scene').locate({instance:path}),`${FC}/U2`));
   assert.ok(await seen(`${FC}/U2`),'and the view keeps its own');
   // Layout brings the footprint back.
   await pick(page,`${FC}/U2`);
@@ -5245,7 +5245,7 @@ test('the board itself is drawn in the view as the Layout draws it, and its scen
   assert.equal(await page.locator('#canvas').getAttribute('data-followed'),design.ports.find(one=>one.id===port).net);
   await page.locator('#picture-tabs [data-view="3d"]').click();
   assert.equal(await page.evaluate(()=>document.querySelectorAll('#picture-frame canvas').length),1);
-  for (const path of [`${FC}/U2`,`${FC}/J1`]) assert.ok(await page.evaluate(path=>PFInspector.locateSolid(path),path),path);
+  for (const path of [`${FC}/U2`,`${FC}/J1`]) assert.ok(await page.evaluate(path=>document.getElementById('picture-solid')?.locate({instance:path})??null,path),path);
   assert.equal(scene.items.filter(one=>one.kind==='part').length>40,true);
   assert.deepEqual(errors,[]);await page.close();
 });
