@@ -21,7 +21,7 @@ body { margin:0; height:100vh; height:100dvh; display:flex; flex-direction:colum
 /* The sidebar's width is the reader's: its left edge is dragged, and the
    width is kept (--sidebar-width, set from storage before first paint). */
 .workspace { display:grid; grid-template-columns:minmax(320px,1fr) var(--sidebar-width,360px); gap:1px; flex:1; min-height:0; background:var(--line); }
-.workspace > * { background:var(--paper); }
+.workspace > :not(pf-split-edge) { background:var(--paper); }
 /* In the viewer the workspace is a group of two panes, the drawing and the
    sidebar, with the sidebar's edge on the seam between them: the group lays
    them in a row, the sidebar's pane is as wide as the reader made it, and
