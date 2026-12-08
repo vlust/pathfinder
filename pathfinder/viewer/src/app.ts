@@ -25,6 +25,7 @@ import * as PFSource from "./source.tsx";
 import * as Sidebar from "./sidebar.tsx";
 import * as S from "./state.ts";
 import * as PFUI from "./ui.ts";
+import type * as Workspace from "./workspace/viewer.ts";
 
 const {$} = PFUI;
 const json = (id: string) => JSON.parse($(id).textContent || "null");
@@ -211,9 +212,77 @@ window.addEventListener("afterprint", () => {
   }
 });
 
+// --- In a workspace --------------------------------------------------------------
+// `pf develop` shows this page in a frame of its workspace, which drives it
+// through `pfViewer`: what it shows, what is selected and where a thing is
+// written, so a change listed there is shown here.
+const viewer: Workspace.Viewer = {
+  root: () => S.build.value.design.root,
+  select(kind, id) {
+    const {merged} = S.indexes.value;
+    const owner = S.owner(merged, kind as PF.Kind, id);
+    const scope = kind === "instances" ? merged.instances.get(id)?.parent : owner;
+    if (scope && scope !== S.scope.value && merged.instances.has(scope)) Actions.enter(scope);
+    if (!REPORTS_SHOWN.has(S.view.value)) Actions.setView("schematic");
+    // A thing drawn in one domain only is shown in that domain's schematic.
+    const domains: readonly (string | undefined)[] =
+      kind === "instances"
+        ? PF.instanceDomains(merged, id)
+        : kind === "nets"
+          ? [merged.nets.get(id)?.domain]
+          : kind === "ports"
+            ? [merged.ports.get(id)?.domain]
+            : [];
+    const drawn = domains.filter((one): one is S.Domain => one !== undefined);
+    if (drawn.length && !drawn.includes(S.shownDomain.value)) Actions.setDomain(drawn[0]);
+    Controls.selectThing(kind as S.SelectionKind, id, kind === "nets" ? id : null, true);
+  },
+  reveal: on => PFComments.reveal(on),
+  enter: path => Actions.enter(path),
+  view: name => Actions.setView(name),
+  writtenAt(path) {
+    const at = PFSource.writtenAt(ctx, path);
+    return at ? {file: at.file, line: at.from} : null;
+  },
+  instanceAt(file, line) {
+    const {merged} = S.indexes.value,
+      sources = S.build.value.sources;
+    for (const record of merged.instances.values()) {
+      if (record.kind !== "module" || !record.type) continue;
+      const sheet = sources[record.type];
+      const layout = sheet?.layout ? sources[sheet.layout] : undefined;
+      for (const one of [sheet, layout]) {
+        if (one?.file !== file) continue;
+        const at = one.writes?.find(written => written.from <= line && line <= written.to);
+        const path = at && `${record.path}/${at.name}`;
+        if (path && merged.instances.has(path)) return path;
+      }
+    }
+    return null;
+  },
+  affected: () => [...S.indexes.value.affected],
+};
+const REPORTS_SHOWN = new Set<S.View>(["schematic", "layout", "scene"]);
+(window as Window & {pfViewer?: Workspace.Viewer}).pfViewer = viewer;
+
 // --- A build served live -------------------------------------------------------------
 if (location.protocol === "http:" || location.protocol === "https:") {
   let content = PF.stable(design);
+  // The build compared with, where the server names one (`pf develop`): it
+  // moves when a commit is made or another chosen, and is read again then.
+  let baseline: string | null | undefined;
+  async function readBaseline(named: string | null | undefined) {
+    if (named === baseline || named === undefined) return false;
+    let previous: Built | null = null;
+    if (named) {
+      const read = await fetch(new URL("baseline.json", location.href), {cache: "no-store"});
+      if (!read.ok) return false;
+      previous = await read.json();
+    }
+    baseline = named;
+    Actions.loadBuild(S.build.value.design, null, previous);
+    return true;
+  }
   // The viewer this page was assembled with. A finished build naming
   // another one wrote a page with a newer viewer: this one reloads to it.
   const viewer = document.querySelector<HTMLMetaElement>('meta[name="pf-viewer"]')?.content;
@@ -252,6 +321,8 @@ if (location.protocol === "http:" || location.protocol === "https:") {
         Actions.setFreshness({state: "building"});
         return;
       }
+      if (after && after.state === "ready")
+        await readBaseline((after as S.Freshness & {baseline?: string | null}).baseline ?? null);
       const fingerprint = PF.stable(next);
       if (fingerprint !== content && (!after || after.state === "ready")) {
         let sources: S.Sources | null = null;

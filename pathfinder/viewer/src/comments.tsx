@@ -27,6 +27,7 @@ import * as PFSource from "./source.tsx";
 import "./elements.ts";
 import * as S from "./state.ts";
 import {localName} from "./ui.ts";
+import * as Workspace from "./workspace/viewer.ts";
 
 let ctx: Context = shared;
 // What the server holds is S.served; this is it as last read, to tell a
@@ -229,8 +230,11 @@ async function save(start: boolean) {
     if (start) await session("t3", [comment.id]);
     S.composing.value = null;
     await refresh();
-    // The thread just started is linked from the list, where it is kept.
-    if (start) S.commentsOpen.value = true;
+    // The thread just started is linked from the list, where it is kept;
+    // a workspace shows it in its own threads, beside the design.
+    const workspace = Workspace.host();
+    if (start && workspace) workspace.started(Workspace.designOf(location), comment.id);
+    else if (start) S.commentsOpen.value = true;
   } catch (error) {
     S.composerSaid.value = message(error);
   }
@@ -311,6 +315,7 @@ async function post(on: CommentTarget, text: string, start: boolean) {
   const comment = await call<Comment>("POST", "comments", {text, on});
   if (start) await session("t3", [comment.id]);
   await refresh();
+  if (start) Workspace.host()?.started(Workspace.designOf(location), comment.id);
   return comment;
 }
 
@@ -541,8 +546,14 @@ function CommentsList() {
     </>
   );
 }
-/** Open the list, or put it away. */
+/** Open the list, or put it away. A workspace keeps every design's
+ * comments in its threads, beside the design, and opens those instead. */
 function toggle() {
+  const workspace = Workspace.host();
+  if (workspace) {
+    workspace.openThreads(Workspace.designOf(location));
+    return;
+  }
   if (S.commentsOpen.value) {
     S.commentsOpen.value = false;
     return;
@@ -627,4 +638,5 @@ export {
   onLines,
   open as stillOpen,
   toggle,
+  reveal,
 };
