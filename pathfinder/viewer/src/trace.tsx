@@ -9,6 +9,7 @@ import * as Actions from "./actions.ts";
 import {followedLabel} from "./bars.tsx";
 import {ctx} from "./context.ts";
 import type {Instance} from "./design.gen.ts";
+import {define, dialogById, type OpenChange, type ValueChange} from "./dialogs.ts";
 import * as PF from "./model.ts";
 import {Icon} from "./pictures.tsx";
 import * as PFSchematic from "./schematic.ts";
@@ -35,7 +36,8 @@ function openFromTrace() {
   if (selected.id !== target) ctx.select("instances", selected.id);
 }
 // The trace's head: what it is of, drawing or table, and what can be done
-// with what is selected on it.
+// with what is selected on it. Drawing and Table are the tabs of the
+// trace's two panels; Close is the dialog's.
 function TraceHead() {
   const shows = S.traceShows.value;
   // What is selected on the trace opens in the main view: a module as
@@ -47,21 +49,15 @@ function TraceHead() {
   return (
     <>
       <span id="trace-name">{S.followed.value && S.traceOpen.value ? followedLabel() : ""}</span>
-      <span id="trace-shows" role="tablist" aria-label="Show the trace as">
+      <pf-tab-list id="trace-shows" aria-label="Show the trace as">
         {(["drawing", "table"] as const).map(one => (
-          <button
-            key={one}
-            class="picture-tab"
-            type="button"
-            role="tab"
-            data-shows={one}
-            aria-selected={shows === one ? "true" : "false"}
-            onClick={() => Actions.showTraceAs(one)}
-          >
-            {one === "drawing" ? "Drawing" : "Table"}
-          </button>
+          <pf-tab key={one} value={one}>
+            <button class="picture-tab" type="button" data-shows={one}>
+              {one === "drawing" ? "Drawing" : "Table"}
+            </button>
+          </pf-tab>
         ))}
-      </span>
+      </pf-tab-list>
       <Icon
         id="trace-fit"
         name="fit"
@@ -77,25 +73,28 @@ function TraceHead() {
         disabled={!target || target === S.scope.value}
         onClick={openFromTrace}
       />
-      <button id="trace-close" type="button" onClick={Actions.closeTrace}>
-        Close
-      </button>
+      <pf-dialog-close>
+        <button id="trace-close" type="button">
+          Close
+        </button>
+      </pf-dialog-close>
     </>
   );
 }
 
+// The trace is open while something is followed and the reader keeps it
+// open; it shows the panel the reader chose.
 function renderTrace() {
-  const dialog = $("trace") as HTMLDialogElement,
+  const dialog = dialogById("trace"),
     trace = S.followed.value,
     shows = S.traceShows.value;
   if (!trace || !S.traceOpen.value) {
-    dialog.close();
+    dialog.open = false;
     return;
   }
-  if (!dialog.open) dialog.show();
   dialog.dataset.shows = shows;
-  $("trace-table").hidden = shows !== "table";
-  $("trace-drawing").hidden = shows !== "drawing";
+  traceTabs().value = shows;
+  dialog.open = true;
   if (shows === "table") render(<TraceTable ids={[...trace.ports]} />, $("trace-table"));
   else drawTrace(trace);
 }
@@ -152,7 +151,10 @@ async function drawTrace(trace: S.Trace) {
   );
 }
 
+const traceTabs = () => dialogById("trace").querySelector("pf-tabs") as HTMLElement & {value: string};
+
 export function start() {
+  define();
   // The trace keeps the reader's choice of drawing or table.
   try {
     if (localStorage.getItem("pf-trace") === "table") S.traceShows.value = "table";
@@ -175,5 +177,13 @@ export function start() {
     void [S.indexes.value, S.selected.value, S.scope.value, S.opened.value, S.shownDomain.value];
     renderTrace();
   });
-  $("trace").addEventListener("close", Actions.closeTrace);
+  // Escape, Close or an agent asks; the state answers.
+  dialogById("trace").addEventListener("openchange", event => {
+    if ((event as OpenChange).detail.value) Actions.openTrace();
+    else Actions.closeTrace();
+  });
+  traceTabs().addEventListener("valuechange", event => {
+    const shows = (event as ValueChange).detail.value;
+    if (shows === "drawing" || shows === "table") Actions.showTraceAs(shows);
+  });
 }

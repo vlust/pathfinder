@@ -10,6 +10,9 @@ import * as PF from "./model.ts";
 import * as S from "./state.ts";
 import {Icon, Picture, type PictureName} from "./pictures.tsx";
 import {domainLabel} from "./ui.ts";
+// The SDK elements the bars are made of are defined before they render.
+import "./elements.ts";
+import type {ValueChangeEvent} from "./elements.ts";
 
 // --- Toolbar -----------------------------------------------------------------
 // Every view is always there, in the same place: one this scope has
@@ -20,32 +23,49 @@ const WHY: Partial<Record<S.View, string>> = {
   source: "This build kept no source for this sheet",
 };
 
+// The view and the domain are each one choice, made as toggles: one is
+// always pressed, the arrow keys move between them, and an agent reads and
+// sets them as the reader does.
 function ViewChoices() {
   const view = S.view.value;
   return (
-    // biome-ignore lint/a11y/useSemanticElements: a fieldset would break the toolbar's row of tabs
-    <span id="view-choices" class="view-tabs" role="group" aria-label="View">
+    <ui-toggle-group
+      id="view-choices"
+      class="view-tabs"
+      aria-label="View"
+      deselectable="false"
+      value={[view]}
+      onvaluechange={event => chosen(event, S.isView, Actions.setView)}
+    >
       {(Object.entries(S.VIEWS) as [S.View, string][]).map(([name, label]) => {
         const disabled = !offered(name);
         return (
-          <button
-            key={name}
-            class="view-tab"
-            type="button"
-            data-view-choice={name}
-            data-label={label}
-            disabled={disabled}
-            title={disabled ? WHY[name] || `${label} is not offered here` : undefined}
-            aria-pressed={view === name ? "true" : "false"}
-            onClick={() => Actions.setView(name)}
-          >
-            {label}
-          </button>
+          <ui-toggle key={name} value={name} disabled={disabled}>
+            <button
+              class="view-tab"
+              type="button"
+              data-view-choice={name}
+              data-label={label}
+              title={disabled ? WHY[name] || `${label} is not offered here` : undefined}
+            >
+              {label}
+            </button>
+          </ui-toggle>
         );
       })}
-    </span>
+    </ui-toggle-group>
   );
 }
+/** The one value a choice of one was changed to, as an action. */
+function chosen<T extends string>(
+  event: ValueChangeEvent<string[]>,
+  is: (one: unknown) => one is T,
+  set: (one: T) => void,
+) {
+  const [one] = event.detail.value;
+  if (is(one)) set(one);
+}
+const isDomain = (one: unknown): one is S.Domain => (PF.DOMAINS as readonly unknown[]).includes(one);
 
 // Always there in Schematic, so the reader sees which domain a sheet is in;
 // a domain the scope has nothing of cannot be chosen. Outside Schematic its
@@ -55,33 +75,32 @@ function DomainChoices() {
   const has = S.scopeDomains.value,
     shown = S.shownDomain.value;
   return (
-    // biome-ignore lint/a11y/useSemanticElements: a fieldset would break the toolbar's row of choices
-    <span
+    <ui-toggle-group
       id="domain-choices"
       class={S.view.value === "schematic" ? "switch" : "switch idle"}
-      role="group"
       aria-label="Domain"
+      deselectable="false"
+      value={[shown]}
+      onvaluechange={event => chosen(event, isDomain, Actions.setDomain)}
     >
       {PF.DOMAINS.map(one => {
         const label = domainLabel(one),
           disabled = has.length > 0 && !has.includes(one);
         return (
-          <button
-            key={one}
-            class="toolbar-choice"
-            type="button"
-            data-domain-choice={one}
-            data-label={label}
-            disabled={disabled}
-            title={disabled ? `Nothing here is ${label.toLowerCase()}` : undefined}
-            aria-pressed={shown === one ? "true" : "false"}
-            onClick={() => Actions.setDomain(one)}
-          >
-            {label}
-          </button>
+          <ui-toggle key={one} value={one} disabled={disabled}>
+            <button
+              class="toolbar-choice"
+              type="button"
+              data-domain-choice={one}
+              data-label={label}
+              title={disabled ? `Nothing here is ${label.toLowerCase()}` : undefined}
+            >
+              {label}
+            </button>
+          </ui-toggle>
         );
       })}
-    </span>
+    </ui-toggle-group>
   );
 }
 
@@ -92,22 +111,26 @@ function Frames() {
   const modules = schematic ? Actions.sheetModules() : [];
   return (
     <span id="frames" class={schematic ? "tools" : "tools idle"}>
-      <Icon
-        id="collapse-all"
-        name="collapse"
-        label="Collapse all"
-        title="Close every module drawn open on this sheet"
-        disabled={!modules.some((one: {path: string}) => ctx.drawnOpen(one.path))}
-        onClick={() => Actions.drawAll(false)}
-      />
-      <Icon
-        id="expand-all"
-        name="expand"
-        label="Expand a level"
-        title="Open the next level of modules on this sheet in place"
-        disabled={!schematic || !Actions.closedLevels().length}
-        onClick={() => Actions.drawAll(true)}
-      />
+      <ui-toolbar-button>
+        <Icon
+          id="collapse-all"
+          name="collapse"
+          label="Collapse all"
+          title="Close every module drawn open on this sheet"
+          disabled={!modules.some((one: {path: string}) => ctx.drawnOpen(one.path))}
+          onClick={() => Actions.drawAll(false)}
+        />
+      </ui-toolbar-button>
+      <ui-toolbar-button>
+        <Icon
+          id="expand-all"
+          name="expand"
+          label="Expand a level"
+          title="Open the next level of modules on this sheet in place"
+          disabled={!schematic || !Actions.closedLevels().length}
+          onClick={() => Actions.drawAll(true)}
+        />
+      </ui-toolbar-button>
     </span>
   );
 }
@@ -116,13 +139,21 @@ function Frames() {
 function Zoom() {
   return (
     <span id="zoom" class={S.REPORTS.has(S.view.value) ? "tools idle" : "tools"}>
-      <Icon id="zoom-out" name="zoomOut" label="Zoom out" onClick={() => Canvas.zoomBy(1 / 1.25)} />
-      <Icon id="zoom-in" name="zoomIn" label="Zoom in" onClick={() => Canvas.zoomBy(1.25)} />
-      <Icon id="fit" name="fit" label="Fit" title="Fit the sheet to the view" onClick={Canvas.fit} />
+      <ui-toolbar-button>
+        <Icon id="zoom-out" name="zoomOut" label="Zoom out" onClick={() => Canvas.zoomBy(1 / 1.25)} />
+      </ui-toolbar-button>
+      <ui-toolbar-button>
+        <Icon id="zoom-in" name="zoomIn" label="Zoom in" onClick={() => Canvas.zoomBy(1.25)} />
+      </ui-toolbar-button>
+      <ui-toolbar-button>
+        <Icon id="fit" name="fit" label="Fit" title="Fit the sheet to the view" onClick={Canvas.fit} />
+      </ui-toolbar-button>
     </span>
   );
 }
 
+/** The toolbar's controls. The region they are drawn in is the toolbar
+ * itself (index.html), one stop for Tab with the arrow keys along it. */
 export function Toolbar() {
   return (
     <>

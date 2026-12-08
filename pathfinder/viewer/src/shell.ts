@@ -4,14 +4,15 @@
 import {effect} from "@preact/signals";
 import {h, render} from "preact";
 import {BottomBar, Toolbar} from "./bars.tsx";
+import * as Edges from "./edges.ts";
 import * as S from "./state.ts";
 import * as Trace from "./trace.tsx";
 import * as PFUI from "./ui.ts";
 
 const {$} = PFUI;
-const SIDEBAR_MIN = 280;
 
 export function start() {
+  Edges.define();
   // The theme is the page's, kept where the reader left it.
   S.theme.value = document.documentElement.dataset.theme === "light" ? "light" : "dark";
   effect(() => {
@@ -27,13 +28,6 @@ export function start() {
   Trace.start();
   // The sidebar's width: its left edge is dragged. At its narrowest a
   // Connections table still fits, its values wrapping; at its widest the
-  // drawing keeps the room the grid gives it.
-  PFUI.sizeBy($("sidebar-edge"), {
-    key: "pf-sidebar-width",
-    property: "--sidebar-width",
-    axis: "x",
-    sign: -1,
-    size: () => $("inspector").getBoundingClientRect().width,
-    limits: () => [SIDEBAR_MIN, window.innerWidth - 320],
-  });
+  // drawing keeps the room its pane's least width gives it.
+  Edges.sizedBy({pane: $("sidebar-pane"), state: S.sidebarWidth, property: "--sidebar-width", key: "pf-sidebar-width"});
 }

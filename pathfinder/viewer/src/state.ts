@@ -269,3 +269,12 @@ export type SessionStarted =
   | {via: "command"; command: string; copied: boolean}
   | {via: "error"; error: string};
 export const lastSession = signal<SessionStarted | null>(null);
+
+// --- The sidebar's edges ---------------------------------------------------------
+// The lengths the reader dragged the sidebar's edges to, in px, kept between
+// selections and reloads. Null is the stylesheet's own length.
+
+/** The sidebar's width, as its left edge was dragged. */
+export const sidebarWidth = signal<number | null>(null);
+/** The height of the sidebar's picture, as its upper edge was dragged. */
+export const pictureHeight = signal<number | null>(null);

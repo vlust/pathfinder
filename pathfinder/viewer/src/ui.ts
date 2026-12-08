@@ -182,10 +182,11 @@ function cachedLayout<G, L>(elk: {layout(graph: G): Promise<L>}, limit = 16): (g
     return pending.then(layout => structuredClone(layout));
   };
 }
-// A region whose size is the reader's: dragging its edge sets a length on
-// the document, kept between selections and reloads under `key`. The new
-// length is `size()` plus the pointer's travel along the axis (times
-// `sign`), within what `limits` says the room allows.
+// A region of the library explorer whose size is the reader's (the
+// viewer's edges are the resizable groups of edges.ts): dragging its edge
+// sets a length on the document, kept between selections and reloads under
+// `key`. The new length is `size()` plus the pointer's travel along the axis
+// (times `sign`), within what `limits` says the room allows.
 const stored = (key: string) => {
   try {
     return Number(localStorage.getItem(key)) || 0;

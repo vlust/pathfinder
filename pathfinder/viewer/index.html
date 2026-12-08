@@ -22,9 +22,9 @@
   </script>
 </head>
 <body>
-  <div class="workspace">
-    <main>
-      <div class="toolbar" data-region="toolbar"></div>
+  <pf-split class="workspace">
+    <pf-split-pane id="drawing-pane" min-size="320px"><main>
+      <ui-toolbar class="toolbar" data-region="toolbar" aria-label="Tools"></ui-toolbar>
       <div class="drawing" data-region="drawing">
         <nav id="breadcrumb" aria-label="Scope"></nav>
         <section id="components" aria-label="Drawing"><svg id="canvas" preserveAspectRatio="xMinYMin meet" xmlns="http://www.w3.org/2000/svg" aria-label="Drawing"></svg><div id="zoom-extent" aria-hidden="true"></div></section>
@@ -35,21 +35,24 @@
         <div id="view-notes" class="view-notes" hidden></div>
         <div id="view-tip" class="view-tip" role="tooltip" hidden></div>
       </div>
-    </main>
-    <aside class="inspector" id="inspector" data-region="sidebar" aria-label="Selection">
-      <div id="sidebar-edge" class="edge-handle" role="separator" aria-orientation="vertical" aria-label="Sidebar width"></div>
-      <header id="identity" class="zone" data-zone="identity"></header>
-      <section id="tabs" class="zone" data-zone="tabs"><div id="tab-bar" role="tablist"></div><div id="tab-panel" role="tabpanel"></div></section>
-      <section id="picture" class="zone" data-zone="picture"><div id="picture-edge" class="edge-handle" role="separator" aria-orientation="horizontal" aria-label="View height"></div><div id="picture-bar"><div id="picture-tabs" role="tablist"></div><button id="picture-fit" class="icon" type="button" aria-label="Fit" title="Fit the face to the view"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button></div><div id="picture-frame"></div></section>
-    </aside>
-  </div>
+    </main></pf-split-pane>
+    <pf-split-edge id="sidebar-edge" aria-label="Sidebar width"></pf-split-edge>
+    <pf-split-pane id="sidebar-pane" min-size="280px">
+      <pf-split class="inspector" id="inspector" orientation="vertical" role="complementary" data-region="sidebar" aria-label="Selection">
+        <header id="identity" class="zone" data-zone="identity"></header>
+        <pf-split-pane id="tabs" class="zone" data-zone="tabs" min-size="160px"></pf-split-pane>
+        <pf-split-edge id="picture-edge" aria-label="View height"></pf-split-edge>
+        <pf-split-pane id="picture" class="zone" data-zone="picture" min-size="140px"><div id="picture-bar"></div><div id="picture-frame"></div></pf-split-pane>
+      </pf-split>
+    </pf-split-pane>
+  </pf-split>
   <footer class="bottom-bar" data-region="bottom" aria-label="State"></footer>
-  <div id="browser" role="dialog" aria-label="Modules" hidden></div>
+  <pf-browser-content id="browser" for="browser-popover" aria-label="Modules" anchor="#breadcrumb" align="start" side-offset="6" collision-padding="8" initial-focus="#search" hidden></pf-browser-content>
   <div id="tree-preview" aria-hidden="true" hidden><div class="tree-preview-head"></div><div class="tree-preview-sheet"><svg id="tree-preview-canvas" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet"></svg></div></div>
-  <dialog id="trace" aria-labelledby="trace-name" data-shows="drawing"><div class="trace-head"></div>
-    <div id="trace-table"></div><div id="trace-drawing" hidden><svg id="trace-canvas" xmlns="http://www.w3.org/2000/svg" role="img" preserveAspectRatio="xMidYMid meet"></svg></div></dialog>
-  <dialog id="comments" aria-labelledby="comments-name"></dialog>
-  <dialog id="comment-composer" aria-labelledby="composer-head"></dialog>
+  <pf-dialog id="trace" modal="false" aria-labelledby="trace-name" data-shows="drawing" hidden><pf-tabs class="trace-tabs" value="drawing"><div class="trace-head"></div>
+    <pf-tab-panel id="trace-table" value="table"></pf-tab-panel><pf-tab-panel id="trace-drawing" value="drawing"><svg id="trace-canvas" xmlns="http://www.w3.org/2000/svg" role="img" preserveAspectRatio="xMidYMid meet"></svg></pf-tab-panel></pf-tabs></pf-dialog>
+  <pf-dialog id="comments" modal="false" aria-labelledby="comments-name" hidden></pf-dialog>
+  <pf-dialog id="comment-composer" close-on-outside-press="false" aria-labelledby="composer-head" hidden></pf-dialog>
   <script type="application/json" id="design">__PF_DESIGN_JSON__</script>
   <script type="application/json" id="previous">__PF_PREVIOUS_JSON__</script>
   <script type="application/json" id="sources">__PF_SOURCES_JSON__</script>

@@ -20,11 +20,12 @@ import {effect} from "@preact/signals";
 import {render} from "preact";
 import {type Context, ctx as shared} from "./context.ts";
 import type {Comment, CommentTarget, SessionVia} from "./design.gen.ts";
+import {define, dialogById, type OpenChange} from "./dialogs.ts";
 import * as PF from "./model.ts";
 import {Icon} from "./pictures.tsx";
 import * as PFSource from "./source.tsx";
 import * as S from "./state.ts";
-import {$, localName} from "./ui.ts";
+import {localName} from "./ui.ts";
 
 let ctx: Context = shared;
 // What the server holds is S.served; this is it as last read, to tell a
@@ -235,7 +236,8 @@ async function save(start: boolean) {
 }
 // The composer: what the comment is about, the comment, and what can be
 // done with it. Ctrl+Enter saves: with T3 Code it also starts the thread,
-// the one gesture from a comment to a session working on it.
+// the one gesture from a comment to a session working on it. Cancel closes
+// it, as Escape does.
 function Composer() {
   const on = S.composing.value,
     about = on ? label(on) : "";
@@ -267,9 +269,11 @@ function Composer() {
         <span id="composer-status" role="status">
           {S.composerSaid.value}
         </span>
-        <button id="composer-cancel" type="button" onClick={() => (S.composing.value = null)}>
-          Cancel
-        </button>
+        <pf-dialog-close>
+          <button id="composer-cancel" type="button">
+            Cancel
+          </button>
+        </pf-dialog-close>
         <button id="composer-save" type="button" onClick={() => save(false)}>
           Save
         </button>
@@ -478,9 +482,11 @@ function CommentsList() {
         <button id="comments-filter" type="button" onClick={() => (S.showResolved.value = !showAll)}>
           {showAll ? "Open only" : "Show resolved"}
         </button>
-        <button id="comments-close" type="button" onClick={() => (S.commentsOpen.value = false)}>
-          Close
-        </button>
+        <pf-dialog-close>
+          <button id="comments-close" type="button">
+            Close
+          </button>
+        </pf-dialog-close>
       </div>
       <ul id="comments-list">
         {shown.map(comment => (
@@ -547,26 +553,26 @@ function CommentAction() {
 
 function start(context: Context) {
   ctx = context;
-  const list = $("comments") as HTMLDialogElement,
-    composer = $("comment-composer") as HTMLDialogElement;
+  define();
+  const list = dialogById("comments"),
+    composer = dialogById("comment-composer");
   render(<CommentsList />, list);
   render(<Composer />, composer);
-  // Each dialog is open while its signal says so; closed by the browser
-  // (Esc on the composer), it says so back.
+  // Each dialog is open while its signal says so. Escape, Close or Cancel
+  // ask to close it, and the signal says so back; opening, the composer
+  // puts the cursor in its text.
   effect(() => {
-    const shown = S.commentsOpen.value && !!S.served.value;
-    if (shown && !list.open) list.show();
-    else if (!shown && list.open) list.close();
+    list.open = S.commentsOpen.value && !!S.served.value;
   });
   effect(() => {
-    const on = S.composing.value;
-    if (on && !composer.open) {
-      composer.showModal();
-      $("composer-text").focus();
-    } else if (!on && composer.open) composer.close();
+    composer.open = !!S.composing.value;
   });
-  list.addEventListener("close", () => (S.commentsOpen.value = false));
-  composer.addEventListener("close", () => (S.composing.value = null));
+  list.addEventListener("openchange", event => {
+    S.commentsOpen.value = (event as OpenChange).detail.value;
+  });
+  composer.addEventListener("openchange", event => {
+    if (!(event as OpenChange).detail.value) S.composing.value = null;
+  });
   document.addEventListener("keydown", event => {
     // C comments on what is selected, or, under them, on the lines
     // picked in Source.

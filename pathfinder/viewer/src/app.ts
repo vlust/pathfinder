@@ -80,12 +80,7 @@ Canvas.install();
 document.addEventListener("keydown", event => {
   Canvas.forgetRelease();
   const target = event.target as Element | null;
-  // Esc puts the browser away first, from its search too.
-  if (event.key === "Escape" && Browser.browserOpen()) {
-    Browser.closeBrowser();
-    $("scope-button").focus();
-    return;
-  }
+  // Esc in the browser puts it away (its popover does), and goes no further.
   if (event.key === "Escape" && !target?.matches?.("input,select,textarea")) Actions.stopFollowing();
   // A slash opens the browser on its search, as in most editors.
   if (event.key === "/" && !target?.matches?.("input,select,textarea") && !event.ctrlKey && !event.metaKey) {

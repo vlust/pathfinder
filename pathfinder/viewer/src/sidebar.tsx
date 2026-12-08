@@ -53,7 +53,9 @@ import {Icon} from "./pictures.tsx";
 import * as PFScene from "./scene.ts";
 import * as PFSource from "./source.tsx";
 import * as S from "./state.ts";
-import {$, activate, domainLabel, type Framing, framed, type ViewBox, localName, quantity, sizeBy, svg} from "./ui.ts";
+import * as Edges from "./edges.ts";
+import * as Tabs from "./tabs.ts";
+import {$, activate, domainLabel, type Framing, framed, type ViewBox, localName, quantity, svg} from "./ui.ts";
 import * as PFValidation from "./validation.ts";
 
 const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
@@ -771,23 +773,39 @@ function legible() {
     label.classList.toggle("unread", size * px < READABLE);
   }
 }
-function PictureTabs() {
+// The bar over the frame: the views, Layout and 3D, and Fit at its end. A
+// view with nothing for this selection is dimmed, and still pressable.
+function PictureBar() {
   const {has, shows} = picture.value;
+  const choose = (event: Tabs.TabChange) => {
+    const view = VIEWS.find(([id]) => id === event.detail.value);
+    if (view) S.pictureShows.value = view[0];
+  };
   return (
     <>
-      {VIEWS.map(([id, label]) => (
-        <button
-          key={id}
-          class={has[id] ? "picture-tab" : "picture-tab nil"}
-          type="button"
-          role="tab"
-          data-view={id}
-          aria-selected={id === shows ? "true" : "false"}
-          onClick={() => (S.pictureShows.value = id)}
-        >
-          {label}
-        </button>
-      ))}
+      <pf-tabs id="picture-views" value={shows} onvaluechange={choose}>
+        <pf-tab-list id="picture-tabs">
+          {VIEWS.map(([id, label]) => (
+            <pf-tab key={id} value={id}>
+              <button class={has[id] ? "picture-tab" : "picture-tab nil"} type="button" data-view={id}>
+                {label}
+              </button>
+            </pf-tab>
+          ))}
+        </pf-tab-list>
+      </pf-tabs>
+      <button
+        id="picture-fit"
+        class="icon"
+        type="button"
+        aria-label="Fit"
+        title="Fit the face to the view"
+        onClick={() => (S.pictureShows.value === "3d" ? solidView?.fit() : framing.fit())}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" />
+        </svg>
+      </button>
     </>
   );
 }
@@ -799,21 +817,22 @@ function PictureFrame() {
   const {faces, face, path} = shown;
   if (shown.shows !== "layout" || !faces || !path) return null;
   return (
-    <div id="picture-faces" class="picture-faces" role="tablist">
-      {faces.map(one => (
-        <button
-          key={one.id}
-          class={one.view ? "picture-face" : "picture-face nil"}
-          type="button"
-          role="tab"
-          data-face={one.id}
-          aria-selected={one.id === face?.id ? "true" : "false"}
-          onClick={() => chooseFace(path, one.id)}
-        >
-          {one.label}
-        </button>
-      ))}
-    </div>
+    <pf-tabs
+      id="picture-face-tabs"
+      orientation="vertical"
+      value={face?.id}
+      onvaluechange={event => chooseFace(path, event.detail.value)}
+    >
+      <pf-tab-list id="picture-faces" class="picture-faces">
+        {faces.map(one => (
+          <pf-tab key={one.id} value={one.id}>
+            <button class={one.view ? "picture-face" : "picture-face nil"} type="button" data-face={one.id}>
+              {one.label}
+            </button>
+          </pf-tab>
+        ))}
+      </pf-tab-list>
+    </pf-tabs>
   );
 }
 // The drawing in the frame now: a picture, or the 3D view's canvas.
@@ -906,34 +925,45 @@ function shownTab({key, tabs}: Shown) {
     tabs.find(one => one.id === wanted.tab && (one.fill || wanted.on === key)) || tabs.find(one => one.fill) || tabs[0]
   );
 }
-function TabBar() {
+// The tabs over the shown tab's panel. There is one panel, whose value is
+// the shown tab's: a tab with nothing in it shows a panel with nothing in
+// it, and the panel is the same element, scrolled where the reader left it,
+// whichever tab it shows.
+function SidebarTabs() {
   const one = shown.value;
-  if (!one) return null;
-  const current = shownTab(one);
+  const current = one ? shownTab(one) : null;
+  const choose = (tab: string) => {
+    if (one) S.sidebarTab.value = {tab, on: one.key};
+  };
   return (
-    <>
-      {one.tabs.map(tab => (
-        <button
-          key={tab.id}
-          class={tab.fill ? "tab" : "tab nil"}
-          type="button"
-          role="tab"
-          data-tab={tab.name}
-          aria-selected={tab === current ? "true" : "false"}
-          onClick={() => (S.sidebarTab.value = {tab: tab.id, on: one.key})}
-        >
-          {tab.label || tab.name}
-          {tab.count ? <span class="tab-count">{String(tab.count)}</span> : null}
-        </button>
-      ))}
-    </>
+    <pf-tabs id="sidebar-tabs" value={current?.id} onvaluechange={event => choose(event.detail.value)}>
+      <pf-tab-list id="tab-bar">
+        {one?.tabs.map(tab => (
+          <pf-tab key={tab.id} value={tab.id}>
+            {/* The shown tab, pressed, is the reader's choice too, which the
+                list does not report as a change. */}
+            <button
+              class={tab.fill ? "tab" : "tab nil"}
+              type="button"
+              data-tab={tab.name}
+              onClick={() => tab === current && choose(tab.id)}
+            >
+              {tab.label || tab.name}
+              {tab.count ? <span class="tab-count">{String(tab.count)}</span> : null}
+            </button>
+          </pf-tab>
+        ))}
+      </pf-tab-list>
+      <pf-tab-panel value={current?.id ?? ""}>
+        <div id="tab-panel">{current ? <TabPanel tab={current} /> : null}</div>
+      </pf-tab-panel>
+    </pf-tabs>
   );
 }
 // Opening a row's signals or closing a group draws the same tab again,
 // where the reader was in it.
-function TabPanel() {
-  const one = shown.value;
-  return one ? (shownTab(one).fill?.() ?? null) : null;
+function TabPanel({tab}: {tab: Tab}) {
+  return tab.fill?.() ?? null;
 }
 // A part's and a module's four tabs. Channels is the channels the part
 // states, or those of everything in the module, counted.
@@ -2046,22 +2076,15 @@ const shown = computed(() => (last = describe() ?? last));
 /** The sidebar's zones, each drawn by itself from the state. The picture
  * is framed, fitted and sized once, here. */
 export function start() {
+  Tabs.define();
+  Edges.define();
   framing = framed($("picture-frame"), () => legible());
-  $("picture-fit").addEventListener("click", () => (S.pictureShows.value === "3d" ? solidView?.fit() : framing.fit()));
   // The view's height: its upper edge is dragged, and the height is kept
   // for every selection after. The tabs keep room over it.
-  sizeBy($("picture-edge"), {
-    key: "pf-picture-height",
-    property: "--picture-height",
-    axis: "y",
-    sign: -1,
-    size: () => $("picture").getBoundingClientRect().height,
-    limits: () => [140, $("inspector").clientHeight - $("identity").offsetHeight - 160],
-  });
+  Edges.sizedBy({pane: $("picture"), state: S.pictureHeight, property: "--picture-height", key: "pf-picture-height"});
   render(<Identity />, $("identity"));
-  render(<TabBar />, $("tab-bar"));
-  render(<TabPanel />, $("tab-panel"));
-  render(<PictureTabs />, $("picture-tabs"));
+  render(<SidebarTabs />, $("tabs"));
+  render(<PictureBar />, $("picture-bar"));
   render(<PictureFrame />, $("picture-frame"));
   // What the sidebar shows, as the page says it: the kind of thing
   // selected.

@@ -216,7 +216,7 @@ test('each of the four regions holds only what its row allows',async()=>{
   assert.deepEqual(regions,['toolbar','drawing','sidebar','bottom']);
   // Nothing is drawn outside them.
   const outside=await page.evaluate(()=>[...document.body.children].filter(one=>
-    !['SCRIPT','DIALOG'].includes(one.tagName) && !one.matches('.workspace,[data-region],#browser,#tree-preview')).map(one=>one.outerHTML.slice(0,80)));
+    !['SCRIPT','DIALOG','PF-DIALOG'].includes(one.tagName) && !one.matches('.workspace,[data-region],#browser,#tree-preview')).map(one=>one.outerHTML.slice(0,80)));
   assert.deepEqual(outside,[]);
   assert.equal(await page.locator('body > header, .workspace > header, main > header').count(),0);
   const children=region=>page.locator(`[data-region="${region}"]`).evaluate(node=>

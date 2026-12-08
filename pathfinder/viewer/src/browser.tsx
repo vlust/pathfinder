@@ -3,8 +3,12 @@
  * drawing or by the search at its head, and choosing a module opens its
  * sheet. A module that is an assembly says its kind at the row's end.
  */
-import {effect} from "@preact/signals";
-import {render} from "preact";
+import {batch, computed, effect} from "@preact/signals";
+import {command} from "@ui-sdk/core/command";
+import {popover} from "@ui-sdk/core/popover";
+import {tree} from "@ui-sdk/core/tree";
+import {createParts, wrappedButton, wrappedChild} from "@ui-sdk/web";
+import {type HTMLAttributes, render} from "preact";
 import {useLayoutEffect} from "preact/hooks";
 import * as Actions from "./actions.ts";
 import {ctx} from "./context.ts";
@@ -94,6 +98,32 @@ async function drawPreview(path: string, row: HTMLElement) {
 }
 
 // --- The tree ----------------------------------------------------------------
+// The modules as a tree: arrow keys move along the rows, Right and Left
+// open and close a branch, typing a name goes to it, and Enter or a press
+// on a module's name opens its sheet. The branches open are the reader's
+// (`S.expanded`); the row selected is the open sheet.
+const expandedList = computed(() => [...S.expanded.value]);
+function onExpandedChange(event: CustomEvent<{value: string[]}>) {
+  const next = new Set(event.detail.value),
+    now = S.expanded.value;
+  if (next.size === now.size && [...next].every(path => now.has(path))) return;
+  for (const path of new Set([...next, ...now]))
+    if (next.has(path) !== now.has(path)) Actions.toggleExpanded(path, next.has(path));
+}
+// The row selected follows the sheet that is open, and nothing else.
+function onTreeValueChange(event: CustomEvent<{value: string | null}>) {
+  if (event.detail.value !== S.scope.value) event.preventDefault();
+}
+function onTreeAction(event: CustomEvent<{value: string}>) {
+  closeBrowser();
+  Actions.enter(event.detail.value);
+}
+// A toggle is a button: Space and Enter on it press it, and open or close
+// its branch, rather than choose its row as the tree would.
+function ownKeys(event: KeyboardEvent) {
+  if (event.key === " " || event.key === "Enter") event.stopPropagation();
+}
+
 function Tree() {
   const {merged} = S.indexes.value,
     scope = S.scope.value,
@@ -116,7 +146,7 @@ function Tree() {
       choose = leaf ? `${path}, from a library` : `Open ${path}`,
       toggle = `${isExpanded ? "Collapse" : "Expand"} ${path}`;
     return (
-      <li key={path}>
+      <pf-tree-item key={path} value={path} label={localName(path)} disabled={leaf}>
         <div
           class="tree-row"
           data-path={path}
@@ -124,49 +154,65 @@ function Tree() {
           onPointerLeave={leaf ? undefined : hidePreview}
         >
           {descendants.length ? (
-            <button
-              class="tree-toggle"
-              type="button"
-              data-tree-path={path}
-              data-tree-action="toggle"
-              data-toggle={path}
-              aria-label={toggle}
-              title={toggle}
-              aria-expanded={isExpanded ? "true" : "false"}
-              onClick={() => Actions.toggleExpanded(path)}
-            >
-              {isExpanded ? "▾" : "▸"}
-            </button>
+            <pf-tree-toggle>
+              <button
+                class="tree-toggle"
+                type="button"
+                tabIndex={-1}
+                data-tree-path={path}
+                data-tree-action="toggle"
+                data-toggle={path}
+                aria-label={toggle}
+                title={toggle}
+                aria-expanded={isExpanded ? "true" : "false"}
+                onKeyDown={ownKeys}
+              >
+                {isExpanded ? "▾" : "▸"}
+              </button>
+            </pf-tree-toggle>
           ) : (
             <span class="tree-spacer" />
           )}
-          <button
-            class={`tree-select ${assembly ? "assembly" : ""} ${ctx.mark("instances", path)}`}
-            type="button"
-            data-tree-path={path}
-            data-tree-action="select"
-            data-instance={path}
-            aria-label={choose}
-            title={choose}
-            disabled={leaf}
-            // The open sheet is the one row the browser marks: where the
-            // drawing is.
-            aria-current={path === scope ? "location" : undefined}
-            onClick={() => {
-              closeBrowser();
-              Actions.enter(path);
-            }}
-          >
-            <span class="tree-name">{localName(path)}</span>
-            <Badge kind="instances" id={path} />
-            {assembly?.kind ? <span class="tree-kind">{assembly.kind}</span> : null}
-          </button>
+          <pf-tree-label>
+            <button
+              class={`tree-select ${assembly ? "assembly" : ""} ${ctx.mark("instances", path)}`}
+              type="button"
+              tabIndex={-1}
+              data-tree-path={path}
+              data-tree-action="select"
+              data-instance={path}
+              aria-label={choose}
+              title={choose}
+              disabled={leaf}
+              // The open sheet is the one row the browser marks: where the
+              // drawing is.
+              aria-current={path === scope ? "location" : undefined}
+            >
+              <span class="tree-name">{localName(path)}</span>
+              <Badge kind="instances" id={path} />
+              {assembly?.kind ? <span class="tree-kind">{assembly.kind}</span> : null}
+            </button>
+          </pf-tree-label>
         </div>
-        {descendants.length ? <ul hidden={!isExpanded}>{descendants.map(branch)}</ul> : null}
-      </li>
+        {descendants.length ? <pf-tree-group>{descendants.map(branch)}</pf-tree-group> : null}
+      </pf-tree-item>
     );
   }
-  return <>{(children.get(null) || []).map(branch)}</>;
+  return (
+    <pf-tree
+      id="instances"
+      aria-label="Modules"
+      activation="manual"
+      expand-on-press="false"
+      expanded={expandedList.value}
+      value={scope}
+      onexpandedchange={onExpandedChange}
+      onvaluechange={onTreeValueChange}
+      onaction={onTreeAction}
+    >
+      {(children.get(null) || []).map(branch)}
+    </pf-tree>
+  );
 }
 
 // --- The breadcrumb ----------------------------------------------------------
@@ -194,13 +240,7 @@ function Breadcrumb() {
       aria-expanded={S.browsing.value ? "true" : "false"}
       aria-controls="browser"
       title={`${scope}: browse the design's modules`}
-      onClick={() => {
-        if (hovered) {
-          hovered = false;
-          return;
-        }
-        S.browsing.value ? closeBrowser() : openBrowser();
-      }}
+      onClick={pressed}
     >
       <svg viewBox="0 0 16 16" aria-hidden="true">
         <path d="M2.5 3.5h4M2.5 8h4M2.5 12.5h4M9.5 3.5h4M11 8h2.5M11 12.5h2.5M9.5 3.5v9" />
@@ -218,6 +258,23 @@ function Breadcrumb() {
 }
 
 // --- The search --------------------------------------------------------------
+// A search field over the things it finds, as a command list: typing lists
+// them in place of the tree, the arrow keys move along them while the keys
+// stay in the field, and Enter or a press picks one. What matches is the
+// model's to say (`PF.search`), so the list keeps what it is given.
+const resultValue = (kind: string, id: string) => JSON.stringify([kind, id]);
+function onResult(event: CustomEvent<{value: string}>) {
+  const [kind, id] = JSON.parse(event.detail.value) as [S.SelectionKind & PF.Kind, string];
+  closeBrowser();
+  ctx.pick(kind, id);
+}
+function onQueryChange(event: CustomEvent<{value: string; reason: string}>) {
+  // Escape puts the browser away, from its search too, rather than only
+  // clearing what was typed.
+  if (event.detail.reason === "escape-key") return event.preventDefault();
+  S.searchText.value = event.detail.value;
+}
+
 function Results() {
   const {merged} = S.indexes.value;
   const matches = PF.search(merged, S.searchText.value) as {kind: S.SelectionKind & PF.Kind; id: string}[];
@@ -232,23 +289,20 @@ function Results() {
               ? PF.connectionName(merged, id)
               : PF.netName(merged, id);
         return (
-          <li key={`${kind} ${id}`}>
+          <pf-search-result key={`${kind} ${id}`} value={resultValue(kind, id)}>
             <button
               class="search-result"
               type="button"
+              tabIndex={-1}
               data-result-id={id}
               data-result-kind={kind}
               title={id}
-              onClick={() => {
-                closeBrowser();
-                ctx.pick(kind, id);
-              }}
             >
               <span class="result-name">{name}</span>
               <span class="result-context">{(kind === "instances" ? record.parent : record.owner) || ""}</span>
               <Badge kind={kind} id={id} />
             </button>
-          </li>
+          </pf-search-result>
         );
       })}
     </>
@@ -258,105 +312,172 @@ function Results() {
 function Browser() {
   const searching = !!S.searchText.value.trim();
   return (
-    <>
-      <input
-        id="search"
-        type="search"
-        placeholder="Search parts, nets, wires"
-        aria-label="Search"
-        value={S.searchText.value}
-        onInput={event => {
-          hovered = false;
-          S.searchText.value = event.currentTarget.value;
-        }}
-      />
-      <ul id="results">{searching ? <Results /> : null}</ul>
+    <pf-search query={S.searchText.value} onquerychange={onQueryChange} onaction={onResult}>
+      <pf-search-input>
+        <input id="search" placeholder="Search parts, nets, wires" aria-label="Search" />
+      </pf-search-input>
+      <pf-search-results id="results">{searching ? <Results /> : null}</pf-search-results>
       <div id="tree-scroll" hidden={searching} onScroll={hidePreview}>
-        <ul id="instances" aria-label="Modules">
-          <Tree />
-        </ul>
+        <Tree />
       </div>
-    </>
+    </pf-search>
   );
 }
 
 // --- Opening and closing -----------------------------------------------------
-// Opening the browser shows where the drawing is: the branches above the
-// open sheet are expanded, and its row is in view. The search at its head
-// takes the keys at once.
-let hovered = false,
-  leaving: ReturnType<typeof setTimeout> | undefined;
+// The browser is a popover under the breadcrumb: pointing at the breadcrumb
+// opens it and leaving both puts it away again, unless a search is under
+// way; a press keeps it open until a second press, Escape, or a press
+// elsewhere. Opening it shows where the drawing is: the branches above the
+// open sheet are expanded, and its row is in view. Opened by a press, the
+// search at its head takes the keys at once.
+function onOpenChange(event: CustomEvent<{value: boolean; reason: string; event?: Event}>) {
+  const {value, reason} = event.detail;
+  if (!value && reason === "trigger-hover" && S.searchText.value.trim()) return event.preventDefault();
+  // The Escape that puts the browser away does nothing else: what is
+  // followed stays followed.
+  if (reason === "escape-key") event.detail.event?.stopPropagation();
+  value ? openBrowser() : closeBrowser();
+}
+
+// A press on the breadcrumb while pointing opened the browser keeps it
+// open, and gives the search the keys as a press that opened it would.
+function pressed() {
+  if (S.browsing.value) queueMicrotask(() => S.browsing.value && $("search").focus({preventScroll: true}));
+}
+
+// The popover's content is the page's own `#browser`, beside the
+// workspace, and names this root with its `for`.
+function Popover() {
+  return (
+    <pf-browser
+      id="browser-popover"
+      open={S.browsing.value}
+      open-on-hover
+      delay={0}
+      close-delay={250}
+      onopenchange={onOpenChange}
+    >
+      <pf-browser-trigger>
+        <Breadcrumb />
+      </pf-browser-trigger>
+    </pf-browser>
+  );
+}
+
 export function openBrowser() {
-  S.searchText.value = "";
-  Actions.expandTo(S.scope.value);
-  const anchor = $("breadcrumb").getBoundingClientRect();
-  Object.assign($("browser").style, {left: `${Math.max(8, anchor.left)}px`, top: `${anchor.bottom + 6}px`});
-  S.browsing.value = true;
-  // The tree is drawn by the time the microtasks queued before this one
-  // have run.
-  queueMicrotask(() => {
-    $("instances").querySelector("[aria-current=location]")?.scrollIntoView({block: "nearest"});
-    $("search").focus({preventScroll: true});
+  if (S.browsing.value) return;
+  batch(() => {
+    S.searchText.value = "";
+    Actions.expandTo(S.scope.value);
+    S.browsing.value = true;
   });
+  requestAnimationFrame(() =>
+    $("instances").querySelector("[aria-current=location]")?.scrollIntoView({block: "nearest"}),
+  );
 }
 export function closeBrowser() {
-  hovered = false;
-  clearTimeout(leaving);
   if (!S.browsing.value) return;
   hidePreview();
   S.browsing.value = false;
 }
-export const browserOpen = () => S.browsing.value;
+
+/** The browser's elements: the popover, its search and its tree, made from
+ * UI SDK primitives under the viewer's own names. Defined before anything
+ * renders them, so the properties written on them are theirs. */
+export function define() {
+  createParts(popover, {
+    root: {
+      tag: "pf-browser",
+      defaults: {dismissible: true},
+      state: {open: {get: api => api.isOpen(), set: (api, open: boolean) => api.setOpen(!!open)}},
+    },
+    trigger: {tag: "pf-browser-trigger", target: wrappedButton, display: "contents"},
+    content: {tag: "pf-browser-content"},
+  });
+  createParts(command, {
+    root: {
+      tag: "pf-search",
+      display: "block",
+      defaults: {autoHighlight: true, loop: true},
+      options: () => ({filter: false}),
+      state: {query: {get: api => api.getQuery(), set: (api, query: string) => api.setQuery(query ?? "")}},
+    },
+    input: {tag: "pf-search-input", target: wrappedChild("input"), display: "contents"},
+    list: {tag: "pf-search-results", display: "block"},
+    item: {tag: "pf-search-result", target: wrappedButton, display: "contents"},
+  });
+  createParts(tree, {
+    root: {
+      tag: "pf-tree",
+      display: "block",
+      defaults: {focusableWhenDisabled: true},
+      state: {
+        value: {get: api => api.getValue(), set: (api, value: string | null) => api.setValue(value ?? null)},
+        expanded: {get: api => api.getExpanded(), set: (api, value: string[]) => api.setExpanded(value ?? [])},
+      },
+    },
+    // An item's own group makes it a branch.
+    item: {
+      tag: "pf-tree-item",
+      display: "block",
+      context: el => (el.querySelector(":scope > pf-tree-group") ? {branch: true} : {}),
+    },
+    label: {tag: "pf-tree-label", target: wrappedButton, display: "contents"},
+    indicator: {tag: "pf-tree-toggle", target: wrappedButton, display: "contents"},
+    group: {tag: "pf-tree-group", display: "block"},
+  });
+}
 
 export function start() {
-  render(<Breadcrumb />, $("breadcrumb"));
+  define();
+  render(<Popover />, $("breadcrumb"));
   render(<Browser />, $("browser"));
-  effect(() => {
-    $("browser").hidden = !S.browsing.value;
-  });
   // A tree drawn again drops the sheet it previewed.
   effect(() => {
     void [S.indexes.value, S.scope.value, S.expanded.value];
     hidePreview();
   });
-  // Pointing at the breadcrumb opens the browser, and it goes again when the
-  // pointer leaves both, unless a search is under way; a press keeps it open
-  // until a second press, Escape, or a press elsewhere.
-  const stay = () => clearTimeout(leaving);
-  const leave = () => {
-    stay();
-    if (hovered)
-      leaving = setTimeout(() => {
-        if (hovered && !S.searchText.value.trim()) {
-          hovered = false;
-          closeBrowser();
-        }
-      }, 250);
-  };
-  $("breadcrumb").addEventListener("pointerenter", event => {
-    stay();
-    if (event.pointerType === "mouse" && !S.browsing.value) {
-      openBrowser();
-      hovered = true;
-    }
-  });
-  for (const id of ["breadcrumb", "browser"]) $(id).addEventListener("pointerleave", leave);
-  $("browser").addEventListener("pointerenter", stay);
-  // A press anywhere else puts it away.
-  document.addEventListener(
-    "pointerdown",
-    event => {
-      if (
-        S.browsing.value &&
-        !$("browser").contains(event.target as Node) &&
-        !$("breadcrumb").contains(event.target as Node)
-      )
-        closeBrowser();
-    },
-    true,
-  );
   window.addEventListener("resize", () => {
     keepCrumbEnd();
     closeBrowser();
   });
+}
+
+// The browser's elements, as the JSX above writes them.
+type On<T> = (event: CustomEvent<T>) => void;
+declare module "preact" {
+  namespace JSX {
+    interface IntrinsicElements {
+      "pf-browser": HTMLAttributes<HTMLElement> & {
+        open?: boolean;
+        "open-on-hover"?: boolean;
+        delay?: number;
+        "close-delay"?: number;
+        onopenchange?: On<{value: boolean; reason: string; event?: Event}>;
+      };
+      "pf-browser-trigger": HTMLAttributes<HTMLElement>;
+      "pf-search": HTMLAttributes<HTMLElement> & {
+        query?: string;
+        onquerychange?: On<{value: string; reason: string}>;
+        onaction?: On<{value: string}>;
+      };
+      "pf-search-input": HTMLAttributes<HTMLElement>;
+      "pf-search-results": HTMLAttributes<HTMLElement>;
+      "pf-search-result": HTMLAttributes<HTMLElement> & {value: string};
+      "pf-tree": HTMLAttributes<HTMLElement> & {
+        activation?: "automatic" | "manual";
+        "expand-on-press"?: "false";
+        expanded?: string[];
+        value?: string | null;
+        onexpandedchange?: On<{value: string[]}>;
+        onvaluechange?: On<{value: string | null}>;
+        onaction?: On<{value: string}>;
+      };
+      "pf-tree-item": HTMLAttributes<HTMLElement> & {value: string; label?: string; disabled?: boolean};
+      "pf-tree-toggle": HTMLAttributes<HTMLElement>;
+      "pf-tree-label": HTMLAttributes<HTMLElement>;
+      "pf-tree-group": HTMLAttributes<HTMLElement>;
+    }
+  }
 }
