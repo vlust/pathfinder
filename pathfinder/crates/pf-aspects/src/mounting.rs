@@ -37,6 +37,15 @@ impl Solid {
         ]
     }
 
+    /// What tells this solid from another: its file and its frame. One
+    /// file stated in two frames is two solids.
+    pub fn key(&self) -> String {
+        format!(
+            "{} {:?} {:?} {:?}",
+            self.file, self.right, self.up, self.origin
+        )
+    }
+
     /// The 4 by 4 matrix, column-major, that takes a model point into the
     /// part's frame.
     pub fn placing(&self) -> [f64; 16] {

@@ -760,11 +760,20 @@ g[data-section]:hover .route-fill { stroke:var(--loom-shell); }
 .box.panel-part.red { fill:var(--part-red,#d9655b); } .box.panel-part.green { fill:var(--part-green,#5f9e6e); }
 .box.panel-part.black + .panel-label,.box.panel-part.black ~ text { fill:#f2f2f2; }
 .box.panel-part.unsized { stroke-dasharray:4 3; fill:transparent; }
-/* A part drawn as its maker's model seen from the front: its edges over a
-   faint body in the colour it is moulded in, which stays what is picked. */
-.box.panel-part.outlined { fill-opacity:.3; stroke:transparent; }
-.panel-outline { fill:none; stroke:var(--ink); stroke-width:.6px; stroke-linejoin:round; pointer-events:none; }
+/* Something drawn as its maker's model seen from the front: its silhouette
+   filled with the sheet, hiding what is behind it, faintly in the colour it
+   is moulded in, and its edges over it. Its body under it, unpainted, is
+   still what is picked. */
+.box.panel-part.modelled,.panel-rail.modelled,.panel-duct.modelled,.panel-item.modelled { fill:transparent; stroke:transparent; }
+.panel-solid { pointer-events:none; }
+.panel-silhouette { fill:var(--paper); stroke:none; }
+.panel-silhouette-tint { fill:var(--part-gray,#d6d9de); fill-opacity:.35; stroke:none; }
+.panel-silhouette-tint.blue { fill:var(--part-blue,#7fa6dc); } .panel-silhouette-tint.earth { fill:var(--part-earth,#b9cf5a); }
+.panel-silhouette-tint.black { fill:var(--part-black,#55595f); } .panel-silhouette-tint.red { fill:var(--part-red,#d9655b); }
+.panel-silhouette-tint.green { fill:var(--part-green,#5f9e6e); }
+.panel-outline { fill:none; stroke:var(--ink); stroke-width:.6px; stroke-linejoin:round; }
 .panel-body.on-trace .panel-outline { stroke:var(--ink-strong); }
+.box.panel-part.modelled.selected,.box.panel-part.modelled.highlight { stroke:var(--ink-strong); stroke-width:2.4; }
 .box.panel-part.bridge { fill-opacity:.85; }
 .box.panel-part.highlight { stroke:var(--ink); stroke-width:2.4; }
 /* A followed wire on the plate: its insulation colour on a casing of the

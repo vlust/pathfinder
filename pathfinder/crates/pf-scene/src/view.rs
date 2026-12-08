@@ -8,11 +8,12 @@
 //! [`CREASE`] degrees, at the rim of an open face, and where a curved
 //! surface turns away from the reader, its silhouette. Of each, only what
 //! no nearer face hides is kept: the triangles are drawn into a depth
-//! buffer at about [`CELLS`] cells across, and an edge is kept wherever it
+//! buffer of cells sized by [`CELLS`] and [`ACROSS`], and an edge is kept wherever it
 //! is as near as the buffer in its cell. So a hole seen end on is a ring,
 //! the back of a part is not drawn through its front, and an edge that lies
 //! exactly on another, as a box's back edges lie on its outline, is drawn
-//! once.
+//! once. What the depth buffer covers is the part's silhouette, the
+//! outline a drawing fills so that what is behind the part is hidden.
 
 use serde::{Deserialize, Serialize};
 
@@ -23,8 +24,11 @@ use crate::Model;
 /// drawn: a turned surface's facets meet at less.
 pub const CREASE: f64 = 25.0;
 
-/// How many depth cells the longer side of a part is drawn into.
-pub const CELLS: f64 = 1200.0;
+/// How many depth cells the longer side of a part is drawn into at most,
+/// and the shorter at least: a depth cell is the larger of the two sizes
+/// they give, so a long rail is not drawn into millions of cells.
+pub const CELLS: f64 = 2400.0;
+pub const ACROSS: f64 = 600.0;
 
 /// The shortest run of an edge, in cells, drawn where the rest of the edge
 /// is hidden.
@@ -40,6 +44,11 @@ pub struct FrontView {
     pub path: String,
     /// How many edge runs it is made of.
     pub runs: usize,
+    /// What it covers seen from the front, its silhouette, as an SVG path
+    /// of closed outlines in mm, y up: a hole through the part is an
+    /// outline inside another, so a drawing that fills it with the even-odd
+    /// rule shows what is behind the part through it and nothing else.
+    pub fill: String,
 }
 
 /// One edge of the welded mesh: its two ends, and the faces on it.
@@ -135,8 +144,8 @@ pub fn front(model: &Model, placing: &Matrix) -> Option<FrontView> {
     };
 
     // The depth buffer, nearest z per cell.
-    let span = (high[0] - low[0]).max(high[1] - low[1]).max(1e-3);
-    let cell = span / CELLS;
+    let (wide, tall) = ((high[0] - low[0]).max(1e-3), (high[1] - low[1]).max(1e-3));
+    let cell = (wide.max(tall) / CELLS).max(wide.min(tall) / ACROSS);
     let columns = ((high[0] - low[0]) / cell).ceil() as usize + 3;
     let rows = ((high[1] - low[1]) / cell).ceil() as usize + 3;
     let mut depth = vec![f64::NEG_INFINITY; columns * rows];
@@ -273,10 +282,75 @@ pub fn front(model: &Model, placing: &Matrix) -> Option<FrontView> {
             path.push_str(&format!("{} {}", number(p[0]), number(p[1])));
         }
     }
+    // The silhouette: every cell a face covers, its outlines traced along
+    // the cells' sides with what is covered on their left, each simplified
+    // within a cell.
+    let covered = |x: isize, y: isize| {
+        x >= 0
+            && y >= 0
+            && (x as usize) < columns
+            && (y as usize) < rows
+            && depth[y as usize * columns + x as usize] > f64::NEG_INFINITY
+    };
+    let mut sides: std::collections::HashMap<[isize; 2], Vec<[isize; 2]>> = Default::default();
+    for y in 0..rows as isize {
+        for x in 0..columns as isize {
+            if !covered(x, y) {
+                continue;
+            }
+            for (open, from, to) in [
+                (!covered(x, y - 1), [x, y], [x + 1, y]),
+                (!covered(x + 1, y), [x + 1, y], [x + 1, y + 1]),
+                (!covered(x, y + 1), [x + 1, y + 1], [x, y + 1]),
+                (!covered(x - 1, y), [x, y + 1], [x, y]),
+            ] {
+                if open {
+                    sides.entry(from).or_default().push(to);
+                }
+            }
+        }
+    }
+    let corner = |c: [isize; 2]| {
+        [
+            low[0] + (c[0] as f64 - 1.0) * cell,
+            low[1] + (c[1] as f64 - 1.0) * cell,
+        ]
+    };
+    let mut starts: Vec<[isize; 2]> = sides.keys().copied().collect();
+    starts.sort();
+    let mut fill = String::new();
+    for start in starts {
+        while let Some(next) = sides.get_mut(&start).and_then(Vec::pop) {
+            let mut ring = vec![start, next];
+            let mut at = next;
+            while at != start {
+                let Some(step) = sides.get_mut(&at).and_then(Vec::pop) else {
+                    break;
+                };
+                ring.push(step);
+                at = step;
+            }
+            // A ring of a few cells is a speck, not an outline.
+            if ring.len() < 9 {
+                continue;
+            }
+            let points: Vec<[f64; 2]> = ring.iter().map(|c| corner(*c)).collect();
+            let kept = simplify(&points, cell);
+            if kept.len() < 4 {
+                continue;
+            }
+            for (n, p) in kept[..kept.len() - 1].iter().enumerate() {
+                fill.push(if n == 0 { 'M' } else { 'L' });
+                fill.push_str(&format!("{} {}", number(p[0]), number(p[1])));
+            }
+            fill.push('Z');
+        }
+    }
     Some(FrontView {
         bounds: bounds.map(|v| (v * 100.0).round() / 100.0 + 0.0),
         path,
         runs: count,
+        fill,
     })
 }
 
@@ -359,6 +433,95 @@ fn simplify(line: &[[f64; 2]], tolerance: f64) -> Vec<[f64; 2]> {
     head.pop();
     head.extend(simplify(&line[far..], tolerance));
     head
+}
+
+/// A model bought by length, a rail or a duct, cut to `length` along its
+/// part's x: `placing` puts it in the part's frame, and the result is in
+/// that frame. A model at least as long is cut at `length`, its faces
+/// clipped there, as a perforated rail is the same along all of it; a
+/// shorter one is stretched to it. Either way it runs from its own start.
+pub fn along(model: &Model, placing: &Matrix, length: f64) -> Model {
+    let turn = |n: [f32; 3]| {
+        let n = n.map(f64::from);
+        let m = placing;
+        [0, 1, 2].map(|r| (m[r] * n[0] + m[4 + r] * n[1] + m[8 + r] * n[2]) as f32)
+    };
+    let placed: Vec<(Vec<[f64; 3]>, &crate::Triangles)> = (model.meshes.iter())
+        .map(|mesh| {
+            let points = (mesh.positions.iter())
+                .map(|p| transform::apply(placing, p.map(f64::from)))
+                .collect();
+            (points, mesh)
+        })
+        .collect();
+    let start = (placed.iter())
+        .flat_map(|(points, _)| points.iter().map(|p| p[0]))
+        .fold(f64::INFINITY, f64::min);
+    let end = (placed.iter())
+        .flat_map(|(points, _)| points.iter().map(|p| p[0]))
+        .fold(f64::NEG_INFINITY, f64::max);
+    let reach = start + length;
+    let stretch = if end < reach && end > start {
+        (reach - start) / (end - start)
+    } else {
+        1.0
+    };
+    let mut meshes = vec![];
+    for (points, mesh) in placed {
+        let mut cut = crate::Triangles::new(mesh.color);
+        let corner = |i: u32| {
+            let p = points[i as usize];
+            let at = [start + (p[0] - start) * stretch, p[1], p[2]];
+            (at, turn(mesh.normals[i as usize]))
+        };
+        for t in mesh.indices.as_chunks::<3>().0 {
+            let ring = t.map(corner);
+            for (a, b, c) in clip(&ring, reach) {
+                for (p, n) in [a, b, c] {
+                    cut.positions.push(p.map(|v| v as f32));
+                    cut.normals.push(n);
+                    cut.indices.push(cut.indices.len() as u32);
+                }
+            }
+        }
+        if !cut.indices.is_empty() {
+            meshes.push(cut);
+        }
+    }
+    Model {
+        meshes,
+        problems: model.problems.clone(),
+    }
+}
+
+type Corner = ([f64; 3], [f32; 3]);
+
+/// What of a triangle lies at or before `x`, as triangles.
+fn clip(ring: &[Corner; 3], x: f64) -> Vec<(Corner, Corner, Corner)> {
+    let inside = |c: &Corner| c.0[0] <= x + 1e-9;
+    if ring.iter().all(inside) {
+        return vec![(ring[0], ring[1], ring[2])];
+    }
+    if !ring.iter().any(inside) {
+        return vec![];
+    }
+    // The polygon the plane leaves, in order, then fanned.
+    let mut kept: Vec<Corner> = vec![];
+    for k in 0..3 {
+        let (a, b) = (ring[k], ring[(k + 1) % 3]);
+        if inside(&a) {
+            kept.push(a);
+        }
+        if inside(&a) != inside(&b) {
+            let t = (x - a.0[0]) / (b.0[0] - a.0[0]);
+            let p = [0, 1, 2].map(|i| a.0[i] + (b.0[i] - a.0[i]) * t);
+            let n = [0, 1, 2].map(|i| a.1[i] + (b.1[i] - a.1[i]) * t as f32);
+            kept.push((p, n));
+        }
+    }
+    (1..kept.len() - 1)
+        .map(|k| (kept[0], kept[k], kept[k + 1]))
+        .collect()
 }
 
 /// The part of the edge from `a` to `b` between `from` and `to`, flat.
@@ -464,6 +627,55 @@ mod tests {
         for corner in ["13 60", "23 60", "23 70", "13 70"] {
             assert!(seen.path.contains(corner), "{corner} in {}", seen.path);
         }
+    }
+
+    #[test]
+    fn the_silhouette_is_what_the_part_covers_and_a_hole_through_it_is_open() {
+        let mut t = Triangles::new([1.0; 4]);
+        let outline = Region {
+            outer: vec![[0.0, 0.0], [20.0, 0.0], [20.0, 20.0], [0.0, 20.0]],
+            holes: vec![vec![[5.0, 5.0], [15.0, 5.0], [15.0, 15.0], [5.0, 15.0]]],
+        };
+        t.extrude(&outline, 0.0, 3.0);
+        let seen = view(vec![t]);
+        // Two closed outlines: the part's and the hole's.
+        assert_eq!(seen.fill.matches('Z').count(), 2, "{}", seen.fill);
+        let numbers: Vec<f64> = (seen.fill.split(['M', 'L', 'Z', ' ']))
+            .filter_map(|n| n.parse().ok())
+            .collect();
+        let near = |v: f64, to: &[f64]| to.iter().any(|t| (v - t).abs() < 0.1);
+        assert!(
+            numbers.iter().all(|v| near(*v, &[0.0, 5.0, 15.0, 20.0])),
+            "{}",
+            seen.fill
+        );
+    }
+
+    #[test]
+    fn a_model_bought_by_length_is_cut_to_it_or_stretched_to_it() {
+        let long = Model {
+            meshes: vec![block(100.0, 35.0, 7.5)],
+            problems: vec![],
+        };
+        let extent = |m: &Model| {
+            let xs = m
+                .meshes
+                .iter()
+                .flat_map(|t| t.positions.iter().map(|p| p[0] as f64));
+            let (lo, hi) = xs.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), x| {
+                (a.min(x), b.max(x))
+            });
+            [lo, hi]
+        };
+        let cut = along(&long, &transform::IDENTITY, 60.0);
+        assert_eq!(extent(&cut), [0.0, 60.0]);
+        assert!(cut.triangles() >= long.triangles());
+        let stretched = along(&long, &transform::IDENTITY, 250.0);
+        assert_eq!(extent(&stretched), [0.0, 250.0]);
+        assert_eq!(stretched.triangles(), long.triangles());
+        // Seen from the front, the cut one is 60 long.
+        let seen = front(&cut, &transform::IDENTITY).unwrap();
+        assert_eq!(seen.bounds, [0.0, 0.0, 60.0, 35.0]);
     }
 
     #[test]

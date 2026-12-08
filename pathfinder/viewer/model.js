@@ -553,6 +553,17 @@ const PF = (() => {
       unplaced: rack.unplaced || [], absent: rack.absent || [], source: "Elevation stated on the sheet"};
   }
 
+  // The front view the build projected for a solid, a part type's or a
+  // library part's: the one of its file seen in the same frame.
+  function solidView(design, solid) {
+    if (!solid?.file) return null;
+    const mm = v => typeof v === "object" && v ? v.value : v;
+    const same = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === 3 && b.length === 3 &&
+      a.every((v, k) => Math.abs(mm(v) - mm(b[k])) < 1e-9);
+    return (design.layouts?.views?.[solid.file] || [])
+      .find(one => same(one.right, solid.right) && same(one.up, solid.up) && same(one.origin, solid.origin))?.view || null;
+  }
+
   // Whether an assembly has a formboard or an arrangement to draw.
   const laidOut = (idx, path) => idx.harnesses.has(path) || idx.arrangements.has(path);
   // Whether two accesses are the two halves of a mated pair: the build derived
@@ -1431,7 +1442,7 @@ const PF = (() => {
       return {colours:[],label:'Copper on the board',copper:true};
     return {colours:[],label:'Net — nothing built on it',logical:true};
   }
-  return {kinds, key, records, within, stable, carries, IR_VERSION, index, netName, compare, union, search, project, rackSheet,
+  return {kinds, key, records, within, stable, carries, IR_VERSION, index, netName, compare, union, search, project, rackSheet, solidView,
     DOMAINS, domainSet, drawnOpen, fromLibrary, boundariesOf, boundaryName, accessKind, mated, laidOut, exposedPorts,
     initialDomains, projectSchematic, projectTrace, identity, doc, sourceOf, presented, instanceDomains,
     paragraphs, changedKeys, circuitName, valueOf, symbolFor, placeSymbol, anchorSide, views,

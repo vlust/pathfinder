@@ -1353,28 +1353,73 @@ impl Boxes {
         frame: &PartFrame,
         unread: &mut BTreeSet<String>,
     ) -> bool {
-        use pf_scene::{transform, Item, ItemKind};
         let index = design.index();
         let Some(instance) = index.instance(path) else {
             return false;
         };
-        let (Some(ty), Ok(Some(solid))) = (
-            instance.ty.as_deref(),
-            aspect::<pf_aspects::Solid>(instance, "solid"),
-        ) else {
+        let Ok(Some(solid)) = aspect::<pf_aspects::Solid>(instance, "solid") else {
             return false;
         };
-        let Some(model) = models.get(ty) else {
+        let Some(model) = models.get(&solid.key()) else {
             unread.insert(path.to_owned());
             return false;
         };
+        self.model(&solid.key(), model, &solid.placing(), frame, Some(path));
+        true
+    }
+
+    /// Mounting hardware whose part states a solid, as its model: cut or
+    /// stretched to `length` along its x where it is bought by length, a
+    /// rail or a duct. False where its part states no solid or no model
+    /// was read for it; `name` is what the scene's note calls it.
+    fn hardware(
+        &mut self,
+        models: &BTreeMap<String, pf_scene::Model>,
+        part: Option<&Value>,
+        length: Option<f64>,
+        frame: &PartFrame,
+        name: &str,
+        unread: &mut BTreeSet<String>,
+    ) -> bool {
+        let Some(solid) =
+            (part.and_then(|p| p.get("solid"))).and_then(|s| pf_aspects::Solid::try_from(s).ok())
+        else {
+            return false;
+        };
+        let Some(model) = models.get(&solid.key()) else {
+            unread.insert(name.to_owned());
+            return false;
+        };
+        match length {
+            // Cut once for each length, in its part's frame.
+            Some(length) => {
+                let key = format!("{} cut {length:.1}", solid.key());
+                let cut = (!self.models.contains_key(&key))
+                    .then(|| pf_scene::along(model, &solid.placing(), length));
+                let model = cut.as_ref().unwrap_or(model);
+                self.model(&key, model, &pf_scene::transform::IDENTITY, frame, None);
+            }
+            None => self.model(&solid.key(), model, &solid.placing(), frame, None),
+        }
+        true
+    }
+
+    /// A model stored once by `key`, placed by `placing` in its part's frame
+    /// and by `frame` in the rack.
+    fn model(
+        &mut self,
+        key: &str,
+        model: &pf_scene::Model,
+        placing: &pf_scene::transform::Matrix,
+        frame: &PartFrame,
+        instance: Option<&str>,
+    ) {
+        use pf_scene::{transform, Item, ItemKind};
         let meshes = self
             .models
-            .entry(ty.to_owned())
+            .entry(key.to_owned())
             .or_insert_with(|| {
-                model
-                    .meshes
-                    .iter()
+                (model.meshes.iter())
                     .filter_map(|m| self.builder.mesh(m))
                     .collect()
             })
@@ -1389,12 +1434,16 @@ impl Boxes {
             o[0], o[1], o[2], 0.0, //
             at[0], at[1], at[2], 1.0,
         ];
-        let mut item = Item::new(ItemKind::Part, meshes);
-        item.transform = transform::multiply(&placed, &solid.placing());
-        item.own = Some(solid.placing());
-        item.instance = Some(path.to_owned());
+        let kind = if instance.is_some() {
+            ItemKind::Part
+        } else {
+            ItemKind::Body
+        };
+        let mut item = Item::new(kind, meshes);
+        item.transform = transform::multiply(&placed, placing);
+        item.own = Some(*placing);
+        item.instance = instance.map(str::to_owned);
         self.builder.item(item);
-        true
     }
 
     /// A box between two rack points, as the scene's frame has it: x
@@ -1444,7 +1493,9 @@ impl Boxes {
 /// drawn [`NOMINAL`] deep, and the scene says which.
 ///
 /// A part whose type states a solid is its maker's model instead, from
-/// `models`, by type, as the build tessellated it: placed by its solid in
+/// `models`, by [`pf_aspects::Solid::key`], as the build tessellated it;
+/// so is a rail, a duct or a bracket whose part states one, a rail or a
+/// duct cut to its length ([`pf_scene::along`]). A part is placed by its solid in
 /// its own frame, whose origin is its body's bottom left corner on what
 /// carries it, a rail's face, a plate, the posts, or the back of where it
 /// stands on a shelf. One whose model is not in `models`, as in a saved
@@ -1464,6 +1515,8 @@ pub fn scene(
         meshes: BTreeMap::new(),
         models: BTreeMap::new(),
     };
+    // What states a solid that this build did not read: a part's path, or
+    // a rail's, a duct's or a bracket's name.
     let mut unread: BTreeSet<String> = BTreeSet::new();
     let height = f64::from(rack.units) * U;
     let depth = rack.depth.unwrap_or(0.0);
@@ -1579,8 +1632,26 @@ pub fn scene(
                 None,
             );
         }
-        for rail in arranged.rails.values() {
+        let up = frame.down.map(|v| -v);
+        for (id, rail) in &arranged.rails {
             let half = rail.profile / 2.0;
+            let part_frame = PartFrame {
+                origin: at([rail.at[0], rail.at[1] + half], 0.0),
+                right: frame.right,
+                up,
+                out: frame.out,
+            };
+            let name = format!("rail {id}");
+            if boxes.hardware(
+                models,
+                rail.part.as_ref(),
+                Some(rail.length),
+                &part_frame,
+                &name,
+                &mut unread,
+            ) {
+                continue;
+            }
             boxes.put(
                 at([rail.at[0], rail.at[1] - half], 0.0),
                 at([rail.at[0] + rail.length, rail.at[1] + half], RAIL_DEPTH),
@@ -1589,8 +1660,37 @@ pub fn scene(
                 None,
             );
         }
-        for duct in arranged.ducts.values() {
+        for (id, duct) in &arranged.ducts {
             let half = duct.width / 2.0;
+            // A duct runs right along its x; one that runs down the plate
+            // is turned a quarter, its x up the plate.
+            let across = (duct.from[1] - duct.to[1]).abs() < EPSILON;
+            let part_frame = if across {
+                PartFrame {
+                    origin: at([duct.from[0].min(duct.to[0]), duct.from[1] + half], 0.0),
+                    right: frame.right,
+                    up,
+                    out: frame.out,
+                }
+            } else {
+                PartFrame {
+                    origin: at([duct.from[0] + half, duct.from[1].max(duct.to[1])], 0.0),
+                    right: up,
+                    up: frame.right.map(|v| -v),
+                    out: frame.out,
+                }
+            };
+            let name = format!("duct {id}");
+            if boxes.hardware(
+                models,
+                duct.part.as_ref(),
+                Some(duct.length),
+                &part_frame,
+                &name,
+                &mut unread,
+            ) {
+                continue;
+            }
             let d = (duct.part.as_ref())
                 .and_then(|p| dimension(p, "depth"))
                 .unwrap_or(40.0);
@@ -1613,6 +1713,22 @@ pub fn scene(
                 item.height.unwrap_or(NOMINAL),
             );
             let d = dimension(&item.part, "depth").unwrap_or(NOMINAL);
+            let part_frame = PartFrame {
+                origin: at([item.at[0] - w / 2.0, item.at[1] + h / 2.0], RAIL_DEPTH),
+                right: frame.right,
+                up,
+                out: frame.out,
+            };
+            if boxes.hardware(
+                models,
+                Some(&item.part),
+                None,
+                &part_frame,
+                &item.id,
+                &mut unread,
+            ) {
+                continue;
+            }
             boxes.put(
                 at([item.at[0] - w / 2.0, item.at[1] - h / 2.0], RAIL_DEPTH),
                 at([item.at[0] + w / 2.0, item.at[1] + h / 2.0], RAIL_DEPTH + d),

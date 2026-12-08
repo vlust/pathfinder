@@ -37,7 +37,8 @@ use serde_json::Value;
 
 pub use compare::{differences, Difference, Side};
 pub use files::{
-    formboard_name, layout_name, layouts, lock_name, taken, AssemblyCrate, Input, Layouts, READS,
+    formboard_name, layout_name, layouts, lock_name, taken, AssemblyCrate, Input, Layouts,
+    SolidView, READS,
 };
 pub use html::{render_explorer, render_html, render_html_against};
 
@@ -874,7 +875,7 @@ pub fn load(
             sheet.names = names;
         }
         // Each part type's front view, from the model its solid names.
-        let (views, models, unread) = files::views(&evaluated.design, &roots, root);
+        let (views, models, unread) = files::views(&evaluated.design, &layouts.parts, &roots, root);
         layouts.views = views;
         layouts.models = models;
         let mut diagnostics = evaluated.diagnostics;
