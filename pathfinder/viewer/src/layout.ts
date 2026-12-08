@@ -19,9 +19,8 @@ import * as PFSchematic from "./schematic.ts";
 import * as PFLoom from "./loom.ts";
 import * as PFPanel from "./panel.ts";
 import * as PFBoard from "./board.ts";
-import ELK from "../elk.bundled.cjs";
+import * as Arrange from "./arrange/index.ts";
 const {svg, activate, short, localName, CHANGES, said, ticks} = PFUI;
-const elk = new ELK();
 const HEADER = 62,
   ROW = 36,
   TAB = 13;
@@ -122,16 +121,13 @@ export interface Plan {
   lines: Line[];
   memberOf: Map<string, Member>;
 }
-// The interconnect graph as ELK answers it: every node, port and label placed.
+// The interconnect drawing laid out: every unit, port and label placed.
 interface Rect {
   x: number;
   y: number;
   width: number;
   height: number;
 }
-// ELK's answer: the graph laid out, or what stopped it. Its answer is the
-// graph it was given with every shape placed, which is what is read.
-type Answer = (Laid & {error?: undefined}) | {error: Error; children?: undefined};
 interface Laid extends Rect {
   id: string;
   children: (Rect & {id: string; ports?: (Rect & {id: string})[]})[];
@@ -509,8 +505,9 @@ async function interconnections(ctx: Context, ticket: number, chosen: Offered<"i
     system = chosen.system,
     scope = ctx.scope;
   const plan = planOf(idx, system);
-  // The P&ID's arrangement seeds the layout: the layouter keeps the order
-  // of what it is given, so the process parts stand as they stand there.
+  // The P&ID's arrangement seeds the layout: the process parts keep its
+  // columns and, where that costs no more than a crossing or two, its order
+  // down each, so they stand as they stand there.
   const pid = PF.projectSchematic(idx, scope, "fluidic");
   // It follows the sheet's fluidic hints, as the P&ID does.
   const seated = pid.boxes.length ? await PFSchematic.arrange(idx, pid, scope).catch(() => null) : null;
@@ -566,70 +563,42 @@ async function interconnections(ctx: Context, ticket: number, chosen: Offered<"i
       spare += 240;
     }
 
-  const graph: ELK.ElkNode & {children: ELK.ElkNode[]; edges: ELK.ElkExtendedEdge[]} = {
-    id: "layout",
-    layoutOptions: {
-      "elk.algorithm": "layered",
-      "elk.direction": "RIGHT",
-      "elk.layered.layering.strategy": "INTERACTIVE",
-      "elk.layered.crossingMinimization.strategy": "INTERACTIVE",
-      "elk.layered.cycleBreaking.strategy": "INTERACTIVE",
-      "elk.spacing.nodeNode": "60",
-      "elk.layered.spacing.nodeNodeBetweenLayers": "120",
-      "elk.edgeRouting": "ORTHOGONAL",
-      "elk.spacing.edgeNode": "30",
-      "elk.spacing.edgeEdge": "18",
-      "elk.edgeLabels.placement": "CENTER",
-      "elk.padding": "[top=60,left=48,bottom=48,right=48]",
-    },
-    children: [],
-    edges: [],
-  };
-  const cards: Unit[] = [];
+  // The arranger places and routes it, keeping the order across the flow
+  // the seats give where that costs no more than a crossing or two.
+  const boxes: Arrange.Box[] = [];
+  const captioned = new Map<string, number>();
   for (const unit of plan.units.values()) {
-    const [cx, cy] = seat.get(unit.id)!;
     if (unit.kind === "symbol") {
-      const [width, height] = [unit.width!, unit.height!];
       // Each port stands on the frame where its anchor faces out of it; a
       // stub runs in from there to an anchor inside the frame.
-      const ports = unit.ports.map(port => {
+      // The unit stands with room for its parts' captions, each above its
+      // part or below it where a cable comes in from above, so that no
+      // line crosses them: a line to a port on top runs above that room.
+      const [width, height] = [unit.width!, unit.height!];
+      const below = unit.members.map(member => !!member.cabled && member.cable!.outward?.[1] < -0.5);
+      const room = {top: below.some(one => !one) ? 44 : 8, bottom: below.some(one => one) ? 48 : 8};
+      captioned.set(unit.id, room.top);
+      const pins = new Map<string, {side: Arrange.Side; at: number; depth: number}>();
+      for (const port of unit.ports) {
         const side = sideOf(port.outward!),
           [x, y] = port.at!;
         const onFrame: Record<PF.Side, Pt> = {WEST: [0, y], EAST: [width, y], NORTH: [x, 0], SOUTH: [x, height]};
-        const edge = onFrame[side];
-        port.edge = edge;
-        return {
-          id: port.id,
-          width: 6,
-          height: 6,
-          x: edge[0] - 3,
-          y: edge[1] - 3,
-          layoutOptions: {"elk.port.side": side},
-        };
-      });
-      const captions = captionLines(idx, unit.members[0].path);
-      graph.children.push({
+        port.edge = onFrame[side];
+        const across = side === "WEST" || side === "EAST";
+        pins.set(port.id, {
+          side,
+          at: across ? y + room.top : x,
+          depth: side === "NORTH" ? room.top : side === "SOUTH" ? room.bottom : 0,
+        });
+      }
+      boxes.push({
         id: unit.id,
-        x: cx - width / 2,
-        y: cy - height / 2,
-        width,
-        height,
-        layoutOptions: {
-          "elk.portConstraints": "FIXED_POS",
-          "elk.nodeLabels.placement": "OUTSIDE V_TOP H_CENTER",
-          "elk.spacing.labelNode": "10",
-        },
-        ports,
-        labels: [
-          {
-            id: "caption",
-            text: captions.join("\n"),
-            width: Math.max(...captions.map(line => line.length)) * 7.4,
-            height: captions.length * 15 + 2,
-          },
-        ],
+        pins: [...pins].map(([id, pin]) => ({id, side: pin.side})),
+        shape: () => ({width, height: height + room.top + room.bottom, pins}),
       });
     } else if (unit.kind === "body" || unit.kind === "card") {
+      // A card's marks stand in rows under its head, each on the side that
+      // faces where its line goes.
       const lines = captionLines(idx, unit.id);
       const width = Math.max(
         190,
@@ -637,118 +606,130 @@ async function interconnections(ctx: Context, ticket: number, chosen: Offered<"i
         ...unit.ports.map(port => portName(idx, port).length * 6.4 + 48),
       );
       unit.width = width;
-      unit.height = Math.max(74, HEADER + unit.ports.length * ROW);
-      graph.children.push({
+      boxes.push({
         id: unit.id,
-        x: cx - width / 2,
-        y: cy - unit.height / 2,
-        width,
-        height: unit.height,
-        layoutOptions: {"elk.portConstraints": "FREE", "elk.spacing.portPort": String(ROW)},
-        ports: unit.ports.map(port => ({id: port.id, width: TAB, height: TAB})),
+        pins: unit.ports.map(port => ({id: port.id})),
+        shape: sides => {
+          const rows = {WEST: 0, EAST: 0};
+          const out = {WEST: 2, EAST: 2};
+          const pins = new Map<string, {side: Arrange.Side; at: number; depth: number}>();
+          for (const port of unit.ports) {
+            const side = sides.get(port.id) === "EAST" ? "EAST" : "WEST";
+            // A connector a run is plugged into has the plug standing out
+            // of the wall; the line ends at the plug's back.
+            const plugged = port.legs?.length ? TAB : 2;
+            out[side] = Math.max(out[side], plugged);
+            pins.set(port.id, {side, at: HEADER + rows[side]++ * ROW, depth: -plugged});
+          }
+          unit.height = Math.max(74, HEADER + Math.max(rows.WEST, rows.EAST) * ROW);
+          return {width, height: unit.height, pins, margin: {left: out.WEST, right: out.EAST}};
+        },
       });
-      cards.push(unit);
     } else if (unit.kind === "split") {
-      // One port in and one out: the router joins every line at each.
+      // One pin in and one out: the router joins every line at each.
       unit.width = unit.height = 4;
-      graph.children.push({
+      const pins = new Map(
+        [...new Set(unit.ports.map(port => port.id))].map(id => [
+          id,
+          {side: (id.endsWith("@in") ? "WEST" : "EAST") as Arrange.Side, at: 2},
+        ]),
+      );
+      boxes.push({
         id: unit.id,
-        x: cx - 2,
-        y: cy - 2,
-        width: 4,
-        height: 4,
-        layoutOptions: {"elk.portConstraints": "FIXED_SIDE"},
-        ports: unit.ports
-          .filter((port, n, all) => all.findIndex(one => one.id === port.id) === n)
-          .map(port => ({
-            id: port.id,
-            width: 1,
-            height: 1,
-            layoutOptions: {"elk.port.side": port.id.endsWith("@in") ? "WEST" : "EAST"},
-          })),
+        pins: [...pins].map(([id, pin]) => ({id, side: pin.side})),
+        clearance: 8,
+        shape: () => ({width: 4, height: 4, pins}),
       });
     } else {
+      // A leg that lands on nothing: its mark, and what it goes to below it.
       unit.width = unit.height = 14;
-      graph.children.push({
+      const room = Math.max(unit.leg.io!.length * 6.4, 14) / 2 - 7;
+      boxes.push({
         id: unit.id,
-        x: cx - 7,
-        y: cy - 7,
-        width: 14,
-        height: 14,
-        layoutOptions: {
-          "elk.portConstraints": "FREE",
-          "elk.nodeLabels.placement": "OUTSIDE V_BOTTOM H_CENTER",
-          "elk.spacing.labelNode": "8",
-        },
-        ports: unit.ports.map(port => ({id: port.id, width: 6, height: 6})),
-        labels: [{id: "caption", text: unit.leg.io, width: unit.leg.io!.length * 6.4, height: 13}],
+        pins: unit.ports.map(port => ({id: port.id})),
+        shape: sides => ({
+          width: 14,
+          height: 14,
+          pins: new Map(unit.ports.map(port => [port.id, {side: sides.get(port.id)!, at: 7}])),
+          margin: {bottom: unit.leg.plug ? 30 : 16, left: room, right: room},
+        }),
       });
     }
   }
+  const wires: Arrange.Wire[] = [];
+  const named = new Map<string, string>();
   for (const line of plan.lines) {
     const text = lineLabel(idx, line.run);
-    const label = {id: `label:${line.run.id}`, text, width: text.length * 6.2, height: 13};
-    // A line's name rides on it; a bundle's is written where it splits.
-    line.pairs.forEach(([a, b], n) =>
-      graph.edges.push({
-        id: `line:${line.run.id}#${n}`,
-        sources: [a.id],
-        targets: [b.id],
-        ...(n === 0 && line.pairs.length === 1 ? {labels: [label]} : {}),
-      }),
-    );
+    // A line's name rides on it; a bundle's is written where it splits,
+    // and its legs from there share one trunk.
+    line.pairs.forEach(([a, b], n) => {
+      const id = `line:${line.run.id}#${n}`;
+      const label = n === 0 && line.pairs.length === 1;
+      if (label) named.set(id, text);
+      wires.push({
+        id,
+        a: a.id,
+        b: b.id,
+        ...(line.pairs.length > 1 ? {net: line.run.id} : {}),
+        // A harness is drawn as a jacket wider than a line: its name keeps
+        // clear of it.
+        ...(label ? {label: {width: text.length * 6.2, height: line.run.kind === "harness" ? 22 : 13}} : {}),
+      });
+    });
   }
-  // A card's marks stand in rows under its head, on the side the layouter
-  // turned each to: it is laid out once to learn the sides, and again with
-  // the rows fixed. ELK changes what it is given, so each pass has a copy.
-  const sided: Answer = await (elk.layout(structuredClone(graph)) as Promise<Laid>).catch((error: Error) => ({error}));
-  if (ctx.stale(ticket)) return;
-  // Each mark faces where the other end of its line stands.
-  const centre = new Map((sided.children || []).map(node => [node.id, node.x + node.width / 2]));
-  const towards = new Map<string, string[]>();
-  for (const line of plan.lines)
-    for (const [a, b] of line.pairs)
-      for (const [own, other] of [
-        [a, b],
-        [b, a],
-      ])
-        towards.set(own.id, [...(towards.get(own.id) || []), other.unit]);
-  if (!sided.error)
-    for (const unit of cards) {
-      const node = graph.children.find(one => one.id === unit.id)!,
-        arranged = sided.children.find(one => one.id === unit.id)!;
-      const east = (port: ELK.ElkPort) => {
-        const xs = (towards.get(port.id) || []).map(id => centre.get(id)).filter((x): x is number => x !== undefined);
-        if (xs.length) return xs.reduce((sum, x) => sum + x, 0) / xs.length > centre.get(unit.id)!;
-        const at = arranged.ports!.find(one => one.id === port.id)!;
-        return at.x + at.width / 2 > arranged.width / 2;
+  // The process parts keep the P&ID's columns: each stands after every part
+  // of the column before it.
+  const columns: string[][] = [];
+  for (const [id, at] of [...seat]
+    .filter(([id]) => plan.units.get(id)?.kind === "symbol" && seats.has(id))
+    .sort(([, p], [, q]) => p[0] - q[0])) {
+    const last = columns.at(-1);
+    if (last && at[0] - seat.get(last[0])![0] <= 40) last.push(id);
+    else columns.push([id]);
+  }
+  const chains = columns.slice(1).flatMap((column, n) => columns[n].flatMap(a => column.map(b => [a, b])));
+  const drawing = Arrange.arrange({
+    direction: "right",
+    boxes,
+    wires,
+    hints: {chains},
+    spacing: {box: 60, rank: 120, wire: 18, boxWire: 30},
+    previous: {boxes: new Map([...seat].map(([id, at]) => [id, {rank: 0, across: at[1]}]))},
+  });
+  const PAD = {left: 48, top: 60};
+  const laid: Laid = {
+    id: "layout",
+    x: 0,
+    y: 0,
+    width: drawing.width + 96,
+    height: drawing.height + 108,
+    children: [...drawing.boxes].map(([id, box]) => ({
+      id,
+      x: box.x + PAD.left,
+      y: box.y + PAD.top + (captioned.get(id) || 0),
+      width: box.width,
+      height: plan.units.get(id)?.height ?? box.height,
+      ports: [...box.pins].map(([pin, at]) => ({
+        id: pin,
+        x: at.x - box.x - 1,
+        y: at.y - box.y - (captioned.get(id) || 0) - 1,
+        width: 2,
+        height: 2,
+      })),
+    })),
+    edges: [...drawing.wires].map(([id, wire]) => {
+      const points = wire.points.map(p => ({x: p.x + PAD.left, y: p.y + PAD.top}));
+      return {
+        id,
+        sections: [{startPoint: points[0], endPoint: points.at(-1)!, bendPoints: points.slice(1, -1)}],
+        labels:
+          wire.label && named.has(id)
+            ? [{...wire.label, x: wire.label.x + PAD.left, y: wire.label.y + PAD.top, text: named.get(id)!}]
+            : [],
       };
-      const rows = {west: 0, east: 0};
-      node.layoutOptions!["elk.portConstraints"] = "FIXED_POS";
-      for (const port of node.ports!) {
-        const side = east(port) ? "east" : "west",
-          row = rows[side]++;
-        // A connector a run is plugged into has the plug standing out of
-        // the wall; the line ends at the plug's back.
-        const plugged = unit.ports.find(one => one.id === port.id)?.legs?.length ? TAB : 2;
-        Object.assign(port, {
-          width: plugged,
-          x: side === "east" ? node.width! : -plugged,
-          y: HEADER + row * ROW - TAB / 2,
-          layoutOptions: {"elk.port.side": side === "east" ? "EAST" : "WEST"},
-        });
-      }
-      node.height = unit.height = Math.max(74, HEADER + Math.max(rows.west, rows.east) * ROW);
-    }
-  const laid: Answer = sided.error
-    ? sided
-    : await (elk.layout(structuredClone(graph)) as Promise<Laid>).catch((error: Error) => ({error}));
+    }),
+  };
   if (ctx.stale(ticket)) return;
-  if (laid.error) {
-    console.error(laid.error);
-    ctx.finish(ticket, {view: "layout", provider: "interconnections", availability: "error"});
-    return;
-  }
   draw(ctx, plan, laid, system);
   ctx.setLayout({width: Math.max(laid.width || 0, 400), height: Math.max(laid.height || 0, 250)});
   ctx.finish(ticket, {
@@ -891,14 +872,13 @@ function draw(ctx: Context, plan: Plan, laid: Laid, _system: System) {
     }
     group.append(...over);
     if (caption) {
-      // A harness is drawn as a jacket wider than a line: its name stands
-      // clear of it.
-      const clear = run.kind === "harness" ? 5 : 0;
+      // The name stands at the top of the room kept for it beside the
+      // line, which for a harness takes in half its jacket.
       const text = svg(
         "text",
         {
           x: caption.x + caption.width / 2,
-          y: caption.y + caption.height - 3 + clear,
+          y: caption.y + 10,
           "text-anchor": "middle",
           class: "carrier-label",
         },
