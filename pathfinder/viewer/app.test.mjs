@@ -278,6 +278,19 @@ const sidebar=page=>page.evaluate(()=>({
   selection:document.getElementById('inspector').dataset.selection,
 }));
 
+// The drawing and the sidebar meet on one hairline: the sidebar's edge,
+// drawn in the line colour, not the paper behind it.
+test('a hairline divides the drawing from the sidebar',async()=>{
+  const {page,errors}=await open('methalox');
+  const seam=await page.locator('#sidebar-edge').evaluate(edge=>({
+    width:edge.getBoundingClientRect().width,
+    colour:getComputedStyle(edge).backgroundColor,
+    paper:getComputedStyle(document.getElementById('drawing-pane')).backgroundColor}));
+  assert.equal(seam.width,1);
+  assert.notEqual(seam.colour,seam.paper,'the seam is not painted as paper');
+  assert.deepEqual(errors,[]);
+});
+
 // Every selection has the same three zones, always drawn: identity, tabs and
 // the view. A part and a module have the same four tabs in the same order;
 // anything else has the table of what it is made of, About and Findings. A
