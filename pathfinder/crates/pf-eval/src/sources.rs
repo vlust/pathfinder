@@ -1,14 +1,20 @@
-//! Where a named library comes from: a directory, or a commit of a git
-//! repository that `pf` checks out once and keeps.
+//! What a project is: the designs it builds, and where each named library
+//! comes from, a directory or a commit of a git repository that `pf` checks
+//! out once and keeps.
 //!
-//! `pathfinder.json` names each library a project loads as `@name/...`:
+//! `pathfinder.json` names each design by the root sheet it is built from,
+//! and each library a project loads as `@name/...`:
 //!
 //! ```json
-//! {"libraries": {
+//! {"designs": {"stand": "stand/plant.star", "bench": "bench/plant.star"},
+//!  "libraries": {
 //!   "hardware": "libraries/hardware",
 //!   "pf-library": {"git": "git@github.com:vlust/pf-library.git", "rev": "3f2a…"}
 //! }}
 //! ```
+//!
+//! A design's root sheet is relative to the manifest; [`designs`] reads
+//! them, and `pf develop` builds every one into one workspace.
 //!
 //! A directory is relative to the manifest. A git library is pinned to one
 //! commit, by its full id, so a project builds the same on every machine
@@ -62,8 +68,13 @@ pub struct Refused {
     pub message: String,
 }
 
-/// The libraries one manifest file names, by name.
-pub fn read(manifest: &Path) -> Result<Vec<(String, Source)>, Refused> {
+/// What a manifest may name.
+const MANIFEST_FIELDS: [&str; 2] = ["designs", "libraries"];
+
+/// The text and the object of a manifest, or where it cannot be read.
+fn object(
+    manifest: &Path,
+) -> Result<(String, String, serde_json::Map<String, serde_json::Value>), Refused> {
     let file = manifest.display().to_string();
     let text = crate::cache::read_to_string(manifest).map_err(|error| Refused {
         at: file.clone(),
@@ -73,17 +84,78 @@ pub fn read(manifest: &Path) -> Result<Vec<(String, Source)>, Refused> {
         at: format!("{file}:{}:{}", error.line(), error.column()),
         message: error.to_string(),
     })?;
-    let whole = |message: String| Refused {
-        at: format!("{file}:1:1"),
-        message,
+    let serde_json::Value::Object(object) = value else {
+        return Err(Refused {
+            at: format!("{file}:1:1"),
+            message: "a manifest is an object".into(),
+        });
     };
-    let object = value
-        .as_object()
-        .ok_or_else(|| whole("a manifest is an object".into()))?;
-    if let Some(key) = object.keys().find(|key| *key != "libraries") {
+    Ok((file, text, object))
+}
+
+/// The designs a project's manifest names, by name: each
+/// by its name and its root sheet, resolved against the manifest. A name is
+/// what the workspace shows and addresses it by, so it is a word: letters,
+/// digits, `-` and `_`. A root is a `.star` sheet inside the project.
+pub fn designs(manifest: &Path) -> Result<Vec<(String, PathBuf)>, Refused> {
+    let (file, text, object) = object(manifest)?;
+    let Some(entries) = object.get("designs") else {
+        return Ok(Vec::new());
+    };
+    let entries = entries.as_object().ok_or_else(|| Refused {
+        at: place(&file, &text, "designs", None),
+        message: "\"designs\" is an object from each name to its root sheet".into(),
+    })?;
+    let directory = manifest.parent().unwrap_or(Path::new("."));
+    entries
+        .iter()
+        .map(|(name, entry)| {
+            let refuse = |message: String| Refused {
+                at: place(&file, &text, name, None),
+                message: format!("design {name:?}: {message}"),
+            };
+            if name.is_empty()
+                || !name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+            {
+                return Err(refuse(
+                    "a design's name is letters, digits, '-' and '_'".into(),
+                ));
+            }
+            let serde_json::Value::String(root) = entry else {
+                return Err(refuse(
+                    "a design is the path of its root sheet, a string".into(),
+                ));
+            };
+            let path = Path::new(root);
+            if path.is_absolute()
+                || path
+                    .components()
+                    .any(|c| c == std::path::Component::ParentDir)
+            {
+                return Err(refuse(format!("{root:?} is not inside the project")));
+            }
+            if path.extension().is_none_or(|ext| ext != "star") {
+                return Err(refuse(format!("{root:?} is not a .star sheet")));
+            }
+            Ok((name.clone(), directory.join(path)))
+        })
+        .collect()
+}
+
+/// The libraries one manifest file names, by name.
+pub fn read(manifest: &Path) -> Result<Vec<(String, Source)>, Refused> {
+    let (file, text, object) = object(manifest)?;
+    if let Some(key) = object
+        .keys()
+        .find(|key| !MANIFEST_FIELDS.contains(&key.as_str()))
+    {
         return Err(Refused {
             at: place(&file, &text, key, None),
-            message: format!("unknown manifest field {key:?}; a manifest names only \"libraries\""),
+            message: format!(
+                "unknown manifest field {key:?}; a manifest names \"designs\" and \"libraries\""
+            ),
         });
     }
     let Some(entries) = object.get("libraries") else {
@@ -445,6 +517,50 @@ pub fn update(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_manifest_names_its_designs_by_their_root_sheets() {
+        let dir = temp("designs");
+        let manifest = dir.join("pathfinder.json");
+        fs::write(
+            &manifest,
+            r#"{"designs": {"stand": "stand/plant.star", "bench": "bench.star"}, "libraries": {}}"#,
+        )
+        .unwrap();
+        let designs = designs(&manifest).unwrap();
+        assert_eq!(
+            designs,
+            vec![
+                ("bench".to_owned(), dir.join("bench.star")),
+                ("stand".to_owned(), dir.join("stand/plant.star")),
+            ]
+        );
+        assert!(read(&manifest).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_design_outside_the_project_or_not_a_sheet_is_refused_at_its_name() {
+        let dir = temp("designs-refused");
+        let manifest = dir.join("pathfinder.json");
+        for (root, said) in [
+            ("../other/plant.star", "is not inside the project"),
+            ("plant.json", "is not a .star sheet"),
+        ] {
+            fs::write(
+                &manifest,
+                format!("{{\n  \"designs\": {{\"stand\": \"{root}\"}}\n}}"),
+            )
+            .unwrap();
+            let refused = designs(&manifest).unwrap_err();
+            assert!(refused.message.contains(said), "{}", refused.message);
+            assert!(refused.at.ends_with(":2:15"), "{}", refused.at);
+        }
+        fs::write(&manifest, r#"{"designs": {"a b": "plant.star"}}"#).unwrap();
+        assert!(designs(&manifest)
+            .unwrap_err()
+            .message
+            .contains("letters, digits"));
+    }
 
     fn temp(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("pf-sources-{name}-{}", std::process::id()));
