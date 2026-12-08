@@ -112,6 +112,7 @@ pub fn watch(watch: &Watch) -> Result<(), Box<dyn Error>> {
             editor,
             library: None,
             requests: None,
+            relay: Some(Default::default()),
         };
         match serve::serve(&serve::address(&watch.serve), &output, Some(local)) {
             Ok(address) => eprintln!("serving http://{address}/ from {}", output.display()),

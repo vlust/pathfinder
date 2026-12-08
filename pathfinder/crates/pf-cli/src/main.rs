@@ -12,6 +12,8 @@ use pf_build::{Built, Domain};
 mod comments;
 mod editor;
 mod explore;
+mod mcp;
+mod relay;
 mod requests;
 mod serve;
 mod sessions;
@@ -220,6 +222,14 @@ enum Command {
     Library(Library),
     /// Serve the language server on stdio, for editor navigation and hover
     Lsp,
+    /// Serve the viewer a person has open as MCP tools on stdio, for an
+    /// agent: what is on screen, and acting on it (select, follow,
+    /// highlight), relayed through the `pf watch` serving the page
+    Mcp {
+        /// Address, or bare port, of the `pf watch` server
+        #[arg(long, value_name = "ADDR", default_value = "127.0.0.1:8000")]
+        serve: String,
+    },
     /// Compare two designs record by record and print every difference, by
     /// record and field; exit with 1 when they differ
     Diff {
@@ -615,6 +625,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             }
         }
         Command::Lsp => pf_cli::lsp::serve()?,
+        Command::Mcp { serve: address } => mcp::serve(&serve::address(&address))?,
         Command::Diff { old, new } => {
             let found = pf_build::differences(&design(&old)?, &design(&new)?);
             for difference in &found {

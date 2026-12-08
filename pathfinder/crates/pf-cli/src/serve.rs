@@ -11,6 +11,7 @@ use std::{
 use crate::{
     comments::{Refused, Store},
     editor::{Editor, Open},
+    relay::{self, Relay},
     requests,
 };
 
@@ -26,6 +27,9 @@ pub struct Local {
     /// The library explorer's requests: parts to add or repair, each given
     /// to a session.
     pub requests: Option<requests::Store>,
+    /// The relay between an agent (`pf mcp`) and the viewer the person has
+    /// open, under `/agent`: see [`crate::relay`].
+    pub relay: Option<Relay>,
 }
 
 /// Serve the build output over HTTP so the viewer can poll `design.json`,
@@ -90,6 +94,9 @@ struct Request {
     target: String,
     host: Option<String>,
     origin: Option<String>,
+    /// `Sec-Fetch-Site`: whether a browser sent this from the page's own
+    /// origin, which a read that takes something has to know.
+    fetch_site: Option<String>,
     json: bool,
     body: Vec<u8>,
 }
@@ -101,7 +108,8 @@ fn read_request(stream: &TcpStream) -> std::io::Result<Request> {
     let mut parts = line.split_whitespace();
     let method = parts.next().unwrap_or_default().to_owned();
     let target = parts.next().unwrap_or_default().to_owned();
-    let (mut host, mut origin, mut json, mut length) = (None, None, false, 0usize);
+    let (mut host, mut origin, mut fetch_site, mut json, mut length) =
+        (None, None, None, false, 0usize);
     // Headers are read to the blank line so the client sees a response rather
     // than a connection reset while it is still writing the request.
     loop {
@@ -116,6 +124,7 @@ fn read_request(stream: &TcpStream) -> std::io::Result<Request> {
         match name.trim().to_ascii_lowercase().as_str() {
             "host" => host = Some(value.to_owned()),
             "origin" => origin = Some(value.to_owned()),
+            "sec-fetch-site" => fetch_site = Some(value.to_owned()),
             "content-type" => json = value.split(';').next() == Some("application/json"),
             "content-length" => length = value.parse().unwrap_or(usize::MAX),
             _ => {}
@@ -131,6 +140,7 @@ fn read_request(stream: &TcpStream) -> std::io::Result<Request> {
         target,
         host,
         origin,
+        fetch_site,
         json,
         body: if length > MAX_BODY {
             vec![0; MAX_BODY + 1]
@@ -145,14 +155,18 @@ fn answer(mut stream: TcpStream, root: &Path, local: Option<&Local>) -> std::io:
     let head = request.method == "HEAD";
     let path = request.target.split(['?', '#']).next().unwrap_or_default();
     let under = |root: &str| path == root || path.starts_with(&format!("{root}/"));
-    let (comments, requests) = (under("/comments"), under("/requests"));
-    if let (Some(local), true) = (local, comments || requests || path == "/editor") {
+    let (comments, requests, agent) = (under("/comments"), under("/requests"), under("/agent"));
+    if let (Some(local), true) = (local, comments || requests || agent || path == "/editor") {
         let here = stream.peer_addr()?.ip().is_loopback();
         let answered = guard(&request, here).and_then(|()| {
             if comments {
                 let store = (local.comments.as_ref())
                     .ok_or_else(|| Refused::new(404, "this page keeps no comments"))?;
                 api(store, &request, path)
+            } else if agent {
+                let relay = (local.relay.as_ref())
+                    .ok_or_else(|| Refused::new(404, "this page relays no agent"))?;
+                relayed(relay, &request, path)
             } else if requests {
                 let store = (local.requests.as_ref())
                     .ok_or_else(|| Refused::new(404, "this page takes no requests"))?;
@@ -162,6 +176,8 @@ fn answer(mut stream: TcpStream, root: &Path, local: Option<&Local>) -> std::io:
             }
         });
         let (status, content_type, body) = match answered {
+            // A poll that found no call.
+            Ok((_, body)) if agent && body.is_empty() => (204, "text/plain", body),
             Ok((content_type, body)) => (200, content_type, body),
             Err(refused) => (
                 refused.status,
@@ -289,6 +305,61 @@ fn api(store: &Store, request: &Request, path: &str) -> Answer {
     }
 }
 
+/// A request under `/agent`, answered by the relay.
+fn relayed(relay: &Relay, request: &Request, path: &str) -> Answer {
+    let rest = path.trim_start_matches("/agent").trim_start_matches('/');
+    match (request.method.as_str(), rest) {
+        ("GET", "next") => {
+            // Taking a call is a read that changes something: only the
+            // page's own origin takes one. A browser names where a request
+            // came from; a request without the header is not a browser's.
+            if request
+                .fetch_site
+                .as_deref()
+                .is_some_and(|site| !matches!(site, "same-origin" | "none"))
+            {
+                return Err(Refused::new(403, "only this server's viewer takes calls"));
+            }
+            match relay.next(relay::HOLD) {
+                Some(call) => json(call),
+                None => Ok(("text/plain", vec![])),
+            }
+        }
+        ("GET" | "HEAD", "tools") => json(relay.tools()),
+        ("GET" | "HEAD", "changes") => {
+            let query = request.target.split_once('?').map_or("", |(_, q)| q);
+            let after = query
+                .split('&')
+                .find_map(|pair| pair.strip_prefix("after="))
+                .map_or(Ok(0), str::parse)
+                .map_err(|_| Refused::new(400, "after= takes a number"))?;
+            json(relay.changes(after))
+        }
+        ("POST", "tools") => {
+            #[derive(serde::Deserialize)]
+            struct Tools {
+                tools: serde_json::Value,
+            }
+            relay.set_tools(body::<Tools>(request)?.tools);
+            json(serde_json::json!({"ok": true}))
+        }
+        ("POST", "changes") => {
+            #[derive(serde::Deserialize)]
+            struct Changes {
+                changes: Vec<serde_json::Value>,
+            }
+            relay.record(body::<Changes>(request)?.changes);
+            json(serde_json::json!({"ok": true}))
+        }
+        ("POST", "call") => json(relay.call(body(request)?)?),
+        ("POST", rest) if rest.starts_with("result/") => {
+            relay.answer(&rest["result/".len()..], body(request)?)?;
+            json(serde_json::json!({"ok": true}))
+        }
+        (method, _) => Err(Refused::new(405, format!("{method} {path} is not served"))),
+    }
+}
+
 /// A request under `/requests`, answered from the library's store.
 fn asked(store: &requests::Store, request: &Request, path: &str) -> Answer {
     let origin = format!("http://{}", request.host.as_deref().unwrap_or_default());
@@ -388,6 +459,7 @@ fn respond(
 ) -> std::io::Result<()> {
     let reason = match status {
         200 => "OK",
+        204 => "No Content",
         400 => "Bad Request",
         403 => "Forbidden",
         404 => "Not Found",
@@ -396,6 +468,8 @@ fn respond(
         413 => "Content Too Large",
         415 => "Unsupported Media Type",
         502 => "Bad Gateway",
+        503 => "Service Unavailable",
+        504 => "Gateway Timeout",
         _ => "Internal Server Error",
     };
     // Every response is a fresh read of the file: a watched build changes under
