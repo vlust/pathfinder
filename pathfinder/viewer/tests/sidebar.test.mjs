@@ -2,6 +2,7 @@
 import test, {before, after} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {pathToFileURL} from 'node:url';
 import {setUp, tearDown, browser, build, artifact, theme, ready, open, browse, enter, view, domain, selectedPath, follow, pick, sidebar, PART_TABS, widen, pinout, pinRow, aboutBlocks, state, sidebarText, crumbs, tableRows, headings, faces, searchFor} from './browser.mjs';
 
 before(setUp);
@@ -70,6 +71,29 @@ test('a hairline divides the drawing from the sidebar',async()=>{
   assert.equal(seam.width,1);
   assert.notEqual(seam.colour,seam.paper,'the seam is not painted as paper');
   assert.deepEqual(errors,[]);
+});
+// A page first opened narrow stacks the sidebar under the drawing: its
+// identity, its tabs at their own height and the picture follow one another,
+// each whole, under a seam, and the page past them is paper.
+test('a narrow page stacks the sidebar under the drawing, every zone whole',async()=>{
+  const page=await browser.newPage({viewport:{width:780,height:1000}});
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(pathToFileURL(artifact('methalox','index.html')).href);await ready(page);
+  const zones=await page.evaluate(()=>{
+    const box=id=>{const r=document.getElementById(id).getBoundingClientRect();return {top:r.top,bottom:r.bottom,height:r.height};};
+    const pane=document.getElementById('sidebar-pane');
+    return {drawing:box('drawing-pane'),identity:box('identity'),tabs:box('tabs'),picture:box('picture'),
+      seam:getComputedStyle(pane).borderTopColor,paper:getComputedStyle(document.getElementById('drawing-pane')).backgroundColor,
+      body:getComputedStyle(document.body).backgroundColor};
+  });
+  assert(zones.identity.height>0,'the identity is drawn');
+  assert(zones.identity.top>=zones.drawing.bottom,'the sidebar is under the drawing');
+  assert(zones.tabs.top>=zones.identity.bottom-1&&zones.picture.top>=zones.tabs.bottom-1,'no zone covers the next');
+  assert(zones.tabs.height>300,'the tabs keep their own height');
+  assert.notEqual(zones.seam,zones.paper,'a seam divides the drawing from the sidebar');
+  assert.equal(zones.body,zones.paper,'past the page is paper');
+  assert.deepEqual(errors,[]);
+  await page.close();
 });
 test('every selection shows the same three zones, and its tabs always in their order',async()=>{
   const {page,errors}=await open('methalox');
