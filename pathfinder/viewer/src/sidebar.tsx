@@ -2042,16 +2042,32 @@ function net(idx: PF.Index, id: string): Shown | null {
 }
 // A section of a harness: what it carries, between its two ends.
 function section(idx: PF.Index, harness: string, id: string): Shown {
-  const segment = idx.harnesses.get(harness)?.segments?.[id];
+  // A pigtail's run stands for the sections of its open leads, `S1+S2`:
+  // one run from where they leave, carrying every lead.
+  const ids = id.split("+");
+  const segments = ids.map(one => idx.harnesses.get(harness)?.segments?.[one]).filter(one => !!one);
+  const segment = segments[0];
+  const pigtail = ids.length > 1;
   const nodes = idx.harnesses.get(harness)?.nodes || {};
   const end = (node: string) => {
     const one = nodes[node];
     return one?.label || (one?.instance ? relative(one.instance, harness) : node);
   };
-  const members = segment?.members || [];
+  // A pigtail's leads in the order they are marked, W3 before W16.
+  const members = segments.flatMap(one => one.members || []);
+  if (pigtail)
+    members.sort((x, y) =>
+      PF.connectionName(idx, x.path).localeCompare(PF.connectionName(idx, y.path), undefined, {numeric: true}),
+    );
+  const to = pigtail ? `${ids.length} open leads` : segment ? end(segment.to) : "";
   return {
     key: `section:${harness}:${id}`,
-    lines: {name: id, type: "Harness section", where: where(harness), purpose: segment?.label},
+    lines: {
+      name: pigtail ? `${ids.length} open leads` : id,
+      type: pigtail ? "Harness pigtail" : "Harness section",
+      where: where(harness),
+      purpose: segment?.label,
+    },
     module: null,
     picture: NO_PICTURE,
     tabs: otherTabs(
@@ -2062,7 +2078,7 @@ function section(idx: PF.Index, harness: string, id: string): Shown {
           rows: segment
             ? [
                 ["from", end(segment.from)],
-                ["to", end(segment.to)],
+                ["to", to],
               ]
             : [],
         },

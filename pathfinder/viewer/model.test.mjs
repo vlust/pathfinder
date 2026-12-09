@@ -894,6 +894,37 @@ test('a loom projects the formboard onto the hardware the schematic already has'
   assert.deepEqual(loom.points.find(p=>p.id==='p/H/X2').mm,[600,100]);
 });
 
+// Open leads that leave a connector together, each as long as the others,
+// are one run ending in a pigtail on the loom: the formboard does not draw
+// each free end. A lead of another length keeps its own run.
+test('same-length open leads from one point are one run ending in a pigtail',()=>{
+  const ports=[1,2,3,4,5].map(n=>({id:`p/H/X1:${n}`,instance:'p/H/X1',name:String(n),net:`n${n}`,domain:'electrical'}));
+  const leads=[1,2,3,4,5].map(n=>connection(`W${n}`,`n${n}`,`p/H/X1:${n}`,null,
+    {owner:'p/H',designator:`W${n}`,attributes:{colour:'RD'},b:{io:`f${n}`}}));
+  const nodes={X1:{instance:'p/H/X1',at:[0,0]}}, segments={};
+  for (const n of [1,2,3,4,5]) {
+    nodes[`W${n}`]={instance:`p/H/connection:W${n}`,at:[2000,(n-3)*100]};
+    segments[`S${n}`]={from:'X1',to:`W${n}`,length:n===5?500:2000,carries:[`p/H/connection:W${n}`]};
+  }
+  const idx=PF.index(written({instances:[{path:'p',kind:'module'},
+      {path:'p/H',parent:'p',kind:'module',aspects:{assembly:{kind:'harness'}}},
+      {path:'p/H/X1',parent:'p/H',kind:'component'}],
+    ports,nets:[1,2,3,4,5].map(n=>({id:`n${n}`,owner:'p/H',domain:'electrical',name:`n${n}`})),connections:leads,
+    derived:{harnesses:[{assembly:'p/H',nodes,segments,routes:[]}]}}));
+  const loom=PF.loom(idx,'p/H');
+  // Four leads of 2 m are one run to one pigtail; the 0.5 m lead is its own.
+  assert.deepEqual(loom.sections.map(s=>s.id).sort(),['S1+S2+S3+S4','S5']);
+  const pigtail=loom.points.find(p=>p.kind==='pigtail');
+  assert.deepEqual(pigtail.leads,[1,2,3,4].map(n=>`p/H/connection:W${n}`));
+  assert.equal(pigtail.label,'4 leads · open');
+  assert.deepEqual(loom.points.map(p=>p.id).sort(),['p/H/X1','p/H/connection:W5',pigtail.id].sort());
+  const run=loom.sections.find(s=>s.id==='S1+S2+S3+S4');
+  assert.equal(run.to,pigtail);
+  assert.deepEqual(run.length,{value:2000,unit:'mm'});
+  assert.deepEqual(run.carries,[1,2,3,4].map(n=>`p/H/connection:W${n}`));
+  assert.deepEqual(loom.carried.get('p/H/connection:W2'),['S1+S2+S3+S4']);
+});
+
 test('a run carries cables, and a cable finds its route through its conductors',()=>{
   const end=(owner,name,net)=>({id:`${owner}:${name}`,instance:owner,name,net,domain:'electrical'});
   const idx=PF.index(written({instances:[{path:'p',kind:'module'},
