@@ -9,7 +9,7 @@
 //! built ([`open`]). It is optional: without it every requirement is reported as not
 //! verified, and a design builds all the same.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 mod mating;
 pub use mating::{fit, mating, pinout};
@@ -262,9 +262,34 @@ pub fn open(
                 join(&mut sets, a, b);
             }
         }
+        // A piece a connection takes out of the assembly, a harness's open
+        // lead landed on a terminal outside it, is built where it lands:
+        // the assembly around both sees the whole net and says whether it
+        // is joined there.
+        let inside = |port: &str| {
+            port.strip_prefix(assembly.as_str())
+                .is_some_and(|rest| rest.starts_with('/'))
+        };
+        let mut leaves = vec![false; ports.len()];
+        for (a, b) in joins.get(net).into_iter().flatten() {
+            for (here, there) in [(a, b), (b, a)] {
+                if let Some(&i) = at.get(here.as_str()) {
+                    if inside(here) && !inside(there) && !at.contains_key(there.as_str()) {
+                        leaves[i] = true;
+                    }
+                }
+            }
+        }
+        let gone: BTreeSet<usize> = (0..ports.len())
+            .filter(|&i| leaves[i])
+            .map(|i| find(&mut sets, i))
+            .collect();
         let mut apart: BTreeMap<usize, Vec<String>> = BTreeMap::new();
         for (i, port) in own.iter().enumerate() {
             let root = find(&mut sets, i);
+            if gone.contains(&root) {
+                continue;
+            }
             // A part by its path in the assembly.
             let name = part(port);
             let name = (name.strip_prefix(assembly.as_str()))
