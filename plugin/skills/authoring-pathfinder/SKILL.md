@@ -318,6 +318,22 @@ a link joins two jacks.
 **From:** the owner's Ethernet task, 9 Dec 2026; `examples/methalox/station`
 states both kinds of cord.
 
+### 10. A schematic is built from blocks a reader can follow
+
+Every part of a sheet stands in a block: a `Function` frame, or a module
+whose own sheet is one. Each block is one circuit a reader can follow
+inside its frame, the supply, an input's loop, the door, small enough to
+read whole. A cable the layout sheet states and a jumper bar nobody names
+stand in the block of the parts they join; name the jumper bar where it
+belongs to another. Before you call a design done, render it and read the
+picture of every block, `<scope>/schematic-electrical/<block>.png`, as
+the person checking it would.
+
+**Why:** a cabinet's whole sheet fitted into one picture, about a hundred
+parts, could not be read, even cropped. The blocks are how a schematic says
+how the system works, so each is drawn alone at a scale that reads.
+**From:** agents designing control cabinets, 10 Dec 2026.
+
 ## The shape of the two sheets
 
 As in the reference, top to bottom. The schematic, `<sheet>.star`:
@@ -403,11 +419,14 @@ stands in the P&ID's arrangement.
 - `pathfinder/run check <root sheet>` reports errors and findings.
 - `pathfinder/run render <root sheet> -o out/<name>` builds and writes a
   PNG of every view of the design and of each assembly in it, and prints
-  their paths (`--scope plant/CAB-1` for one cabinet). Open every picture
+  their paths (`--scope plant/CAB-1` for one cabinet, `--block "24 V
+  supply"` for one block). A schematic is one overview fitted whole, and
+  one picture per block at a scale that reads (rule 10). Open every picture
   and look before you call a design done; a clean check does not show a
   drawing. Look for:
-  - **schematic**: labels you cannot read or that overlap, lines crossing a
-    symbol, a part standing alone that should be wired;
+  - **schematic**, in each block's picture: labels you cannot read or that
+    overlap, lines crossing a symbol, a part standing alone that should be
+    wired, a part that belongs in another block;
   - **layout**: a part overlapping a duct, another part or the plate's edge,
     a rail fuller than its length, a part listed as not placed;
   - **3d-front, 3d-iso** (the door drawn open to the left): a door device
