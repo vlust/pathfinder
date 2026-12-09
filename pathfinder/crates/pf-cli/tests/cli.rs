@@ -1733,6 +1733,76 @@ fn a_library_from_another_repository_is_pinned_to_a_commit() {
 }
 
 #[test]
+fn a_project_checks_a_library_it_loads_by_its_name() {
+    let out = Output::new();
+    let (project, library) = (out.0.join("project"), out.0.join("parts"));
+    fs::create_dir_all(&project).unwrap();
+    fs::create_dir_all(&library).unwrap();
+    fs::write(
+        library.join("pathfinder.json"),
+        r#"{"libraries": {"parts": "."}}"#,
+    )
+    .unwrap();
+    fs::write(
+        library.join("fuses.star"),
+        "load(\"@pf/components.star\", \"ComponentType\")\n\
+         Fuse = ComponentType(\"acme.Fuse\", pins = [\"1\", \"2\"], doc = \"A fuse.\")\n",
+    )
+    .unwrap();
+    fs::write(
+        project.join("pathfinder.json"),
+        r#"{"libraries": {"parts": "../parts"}}"#,
+    )
+    .unwrap();
+    let pf = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_pf"))
+            .args(args)
+            .current_dir(&project)
+            .output()
+            .unwrap()
+    };
+    for name in ["parts", "@parts"] {
+        let result = pf(&["library", "check", name]);
+        let text = String::from_utf8(result.stdout).unwrap();
+        assert!(result.status.success(), "{text}");
+        assert!(text.contains("1 types"), "{text}");
+    }
+    // The project's own directory is no library; what it loads is listed.
+    let result = pf(&["library", "check"]);
+    assert!(!result.status.success());
+    let said = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        said.contains(
+            "no pathfinder.json names this directory as a library: a library names itself \
+             in its own, {\"libraries\": {\"<name>\": \".\"}}; the project here loads @pf, \
+             @parts: name one, as `pf library check @parts`"
+        ),
+        "{said}"
+    );
+    let result = pf(&["library", "check", "valves"]);
+    assert!(!result.status.success());
+    let said = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        said.contains(
+            "loads no library by that name, and it is no directory: it loads @pf, @parts"
+        ),
+        "{said}"
+    );
+    // From elsewhere, --project says whose libraries.
+    let result = Command::new(env!("CARGO_BIN_EXE_pf"))
+        .args(["library", "check", "parts", "--project"])
+        .arg(&project)
+        .current_dir(&out.0)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[test]
 fn a_library_says_what_each_part_was_read_from_and_what_it_does_not_state() {
     let library = Output::new();
     fs::create_dir_all(&library.0).unwrap();

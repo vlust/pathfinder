@@ -156,6 +156,43 @@ pub fn library(root: &Path) -> Result<Library, EvalError> {
     Ok(library_at(&store, name, root))
 }
 
+/// The library `which` names, as a project in `project` loads it: by its
+/// name, `parts` or `@parts`, `@pf`, or `//lib`, the project's own; or,
+/// where the project loads none by that name, the library whose directory
+/// `which` is, by the name its own `pathfinder.json` gives it. Where it is
+/// neither, the error lists what the project loads.
+pub fn named(project: &Path, which: &str) -> Result<Library, EvalError> {
+    let loaded = libraries(project)?;
+    let key = which.trim_end_matches('/');
+    let wanted = |name: &str| name == key || name.strip_prefix('@') == Some(key);
+    if let Some(library) = loaded.iter().position(|l| wanted(&l.name)) {
+        return Ok(loaded.into_iter().nth(library).expect("found above"));
+    }
+    let dir = Path::new(which);
+    let names: Vec<&str> = loaded.iter().map(|l| l.name.as_str()).collect();
+    if !dir.is_dir() {
+        return Err(EvalError::new(
+            which,
+            format!(
+                "the project in {} loads no library by that name, and it is no directory: it loads {}",
+                absolute(project).display(),
+                names.join(", ")
+            ),
+        ));
+    }
+    library(dir).map_err(|e| {
+        let example = (names.iter()).find(|n| **n != "@pf").unwrap_or(&"@pf");
+        EvalError::new(
+            e.diagnostic.at.clone(),
+            format!(
+                "{}; the project here loads {}: name one, as `pf library check {example}`",
+                e.diagnostic.message,
+                names.join(", "),
+            ),
+        )
+    })
+}
+
 /// A store that loads files as a project in `project` would, and the
 /// libraries that project names.
 fn store(project: &Path) -> Result<(Store, BTreeMap<String, PathBuf>), EvalError> {

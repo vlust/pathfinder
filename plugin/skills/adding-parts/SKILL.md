@@ -23,7 +23,7 @@ python3 -I ${CLAUDE_SKILL_DIR}/datasheet.py <url-or-file> \
     --into <library> --mpn <mpn> [--pages 3,7]    # 3. keep it, converted
 #                                                   4. read every value, citing its page
 #                                                   5. write the type
-pf library check <library>                        # 6. every file reads; what is unread
+pf library check <library>                        # 6. every file reads; what is unread (its directory, or its @name from a project)
 pf library serve <library>                        # 7. show the reader the part
 ```
 

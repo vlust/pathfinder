@@ -667,9 +667,14 @@ pub fn find(project: &std::path::Path, words: &[String]) -> Result<String, pf_ev
 /// type what it was read from. A file that cannot be read fails the check;
 /// a bought part with no datasheet and a value its source does not state
 /// are listed, since each is a fact about the part to settle, not an error.
-/// Returns the report and whether every file read.
-pub fn check_library(root: &std::path::Path) -> Result<(String, bool), pf_eval::EvalError> {
-    let library = pf_eval::catalogue::library(root)?;
+/// `which` is a library's name as the project in `project` loads it, or
+/// a library's directory (see [`pf_eval::catalogue::named`]). Returns the
+/// report and whether every file read.
+pub fn check_library(
+    project: &std::path::Path,
+    which: &str,
+) -> Result<(String, bool), pf_eval::EvalError> {
+    let library = pf_eval::catalogue::named(project, which)?;
     let mut text = String::new();
     let (mut types, mut sheets, mut dated, mut unread, mut failed) = (0, 0, 0, 0, 0);
     for file in &library.files {
