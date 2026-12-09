@@ -855,6 +855,13 @@ async function arrange(
       : {id: frame.id, frame: frame.frame, padding: {top: 52, left: 24, bottom: 24, right: 24}},
   );
   const memoryKey = `${scope}|${projection.domain}|${frames.map(frame => frame.id).join(",")}`;
+  // A wire alone at both its ends: no other line ends on either place.
+  const ending = new Map<string, number>();
+  for (const edge of edges) for (const end of [edge.a, edge.b]) ending.set(end, (ending.get(end) || 0) + 1);
+  const wired = (edge: (typeof edges)[number]) =>
+    edge.connections.some(id => merged.conductors.get(id)?.by === "conductor") &&
+    ending.get(edge.a) === 1 &&
+    ending.get(edge.b) === 1;
   const drawing = Arrange.arrange({
     direction: hints?.direction || "right",
     boxes: graphBoxes,
@@ -865,9 +872,13 @@ async function arrange(
         id: edge.id,
         a: edge.a,
         b: edge.b,
+        // Lines of one net share their runs, as a net drawn is one node; a
+        // wire landed on a point of its own at both ends is a conductor of
+        // its own and runs on its own, never merged with the wire beside it.
+        // Where two lines end on one place they meet there, at its dot.
         net:
           bridgeNet.get(edge.id) ||
-          (edge.nets.length ? `${edge.domain}|${[...edge.nets].sort().join(",")}` : undefined),
+          (edge.nets.length && !wired(edge) ? `${edge.domain}|${[...edge.nets].sort().join(",")}` : undefined),
         ...((bridgeNet.has(edge.id) ? !bridgeName.has(edge.id) : edge.quiet)
           ? {}
           : {label: {width: Math.min((bridgeName.get(edge.id) || edge.label).length, 42) * 6, height: 14}}),
