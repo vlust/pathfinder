@@ -82,11 +82,25 @@ pub fn render(request: &Request) -> Result<Vec<PathBuf>, Box<dyn Error>> {
     let mut written = vec![];
     for shot in &shots {
         let started = Instant::now();
-        let drawn = chrome
-            .evaluate(&format!("pfRender.show({shot})"), request.timeout)
-            .map_err(|error| format!("{}: {error}", describe(shot)))?;
-        failed(&drawn)?;
-        let rect = Rect::of(&drawn)?;
+        // A view can bring bars of its own (a schematic's domains, the 3D
+        // view's notes), so the drawing is measured again for each shot
+        // and the page resized until it is the size asked for.
+        let mut rect;
+        let mut tries = 0;
+        loop {
+            let drawn = chrome
+                .evaluate(&format!("pfRender.show({shot})"), request.timeout)
+                .map_err(|error| format!("{}: {error}", describe(shot)))?;
+            failed(&drawn)?;
+            rect = Rect::of(&drawn)?;
+            let off = (wanted.0 - rect.width, wanted.1 - rect.height);
+            if (off.0.abs() < 0.5 && off.1.abs() < 0.5) || tries == 3 {
+                break;
+            }
+            tries += 1;
+            page = (page.0 + off.0, page.1 + off.1);
+            chrome.size(page.0.round() as u32, page.1.round() as u32)?;
+        }
         let left = request.timeout.saturating_sub(started.elapsed());
         let png = chrome.screenshot(&rect, left)?;
         let file = request.images.join(file_name(shot));
