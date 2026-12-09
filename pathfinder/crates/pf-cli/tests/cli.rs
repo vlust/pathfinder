@@ -1786,6 +1786,29 @@ Fuse = ComponentType("acme.Fuse", pins = ["1", "2"],
         "{text}"
     );
     assert!(!text.contains("Fuse"), "{text}");
+    // Where no type holds every word, those that hold most of them are
+    // listed, each with the words it lacks.
+    let text = String::from_utf8(pf(&["library", "find", "r-24", "24vdc"]).stdout).unwrap();
+    assert_eq!(
+        text,
+        "no type holds every word; 1 holds some of them:\n\
+         @parts/relays.star:2  Relay  component  Acme R-24  A relay.  (lacks 24vdc)\n"
+    );
+    // Those that lack fewest come first.
+    let text =
+        String::from_utf8(pf(&["library", "find", "acme", "relay", "24vdc"]).stdout).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(
+        lines[0], "no type holds every word; 3 hold some of them:",
+        "{text}"
+    );
+    assert!(lines[1].ends_with("(lacks 24vdc)"), "{text}");
+    assert!(lines[3].ends_with(", 24vdc)"), "{text}");
+    let text = String::from_utf8(pf(&["library", "find", "xyzzy"]).stdout).unwrap();
+    assert_eq!(
+        text,
+        "no type of the libraries this project loads holds \"xyzzy\"\n"
+    );
 
     // The catalogue carries the record: link, day, and what was not read.
     let json: Value = serde_json::from_slice(&pf(&["library", "--json"]).stdout).unwrap();

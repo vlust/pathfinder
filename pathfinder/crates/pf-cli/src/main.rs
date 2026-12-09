@@ -122,10 +122,10 @@ struct Library {
 #[derive(Subcommand)]
 enum LibraryCommand {
     /// Print each type of every library the project can load whose names,
-    /// doc, maker, part number, kind or datasheet hold every word
+    /// doc, maker, part number, kind or datasheet hold every word; when none
+    /// does, those that hold most of them, with the words each lacks
     Find {
-        /// Words to search for, all of which must match: an MPN, a maker,
-        /// a kind such as terminal
+        /// Words to search for: an MPN, a maker, a kind such as terminal
         #[arg(required = true)]
         words: Vec<String>,
         /// The project's directory; the current one by default

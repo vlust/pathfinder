@@ -566,47 +566,99 @@ fn searched(library: &str, file: &str, defined: &pf_eval::catalogue::Defined) ->
     .to_lowercase()
 }
 
+/// A type as `find` lists it, one line: where it is defined, its name,
+/// kind, maker and part number, and its doc.
+fn found(library: &str, file: &str, defined: &pf_eval::catalogue::Defined) -> String {
+    let part = |key: &str| {
+        (defined.record.as_ref())
+            .and_then(|r| r["aspects"]["part"][key].as_str())
+            .unwrap_or("")
+            .to_owned()
+    };
+    let made = [part("manufacturer"), part("mpn")]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let at = match defined.line {
+        Some(line) => format!("{library}/{file}:{line}"),
+        None => format!("{library}/{file}"),
+    };
+    format!(
+        "{at}  {}  {}{}  {}",
+        defined.name,
+        defined.kind.as_str(),
+        if made.is_empty() {
+            String::new()
+        } else {
+            format!("  {made}")
+        },
+        defined.doc.as_deref().unwrap_or("(no doc)")
+    )
+}
+
+/// How many partial matches `find` lists when no type holds every word.
+const PARTIAL: usize = 20;
+
 /// The types of every library a project can load whose names, doc, maker,
-/// part number, kind or datasheet hold every one of `words`, one a line:
-/// where it is defined, its name, kind, maker and part number, and its doc.
+/// part number, kind or datasheet hold every one of `words`, one a line as
+/// [`found`] writes it. When none holds every word, the types that hold
+/// the most of them, best first, each with the words it lacks, so a search
+/// worded otherwise than the library still finds what is there; when none
+/// holds any, a line that says so.
 pub fn find(project: &std::path::Path, words: &[String]) -> Result<String, pf_eval::EvalError> {
     let words: Vec<String> = words.iter().map(|w| w.to_lowercase()).collect();
-    let mut text = String::new();
+    let mut every = String::new();
+    let mut partial: Vec<(usize, String)> = vec![];
     for library in crate::catalogue(project)? {
         for file in &library.files {
             for defined in &file.defines {
                 let haystack = searched(&library.name, &file.path, defined);
-                if !words.iter().all(|word| haystack.contains(word.as_str())) {
-                    continue;
+                let lacks: Vec<&str> = (words.iter())
+                    .filter(|word| !haystack.contains(word.as_str()))
+                    .map(String::as_str)
+                    .collect();
+                let line = found(&library.name, &file.path, defined);
+                if lacks.is_empty() {
+                    every += &format!("{line}\n");
+                } else if lacks.len() < words.len() {
+                    partial.push((
+                        lacks.len(),
+                        format!("{line}  (lacks {})\n", lacks.join(", ")),
+                    ));
                 }
-                let part = |key: &str| {
-                    (defined.record.as_ref())
-                        .and_then(|r| r["aspects"]["part"][key].as_str())
-                        .unwrap_or("")
-                        .to_owned()
-                };
-                let made = [part("manufacturer"), part("mpn")]
-                    .into_iter()
-                    .filter(|s| !s.is_empty())
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                let at = match defined.line {
-                    Some(line) => format!("{}/{}:{line}", library.name, file.path),
-                    None => format!("{}/{}", library.name, file.path),
-                };
-                text += &format!(
-                    "{at}  {}  {}{}  {}\n",
-                    defined.name,
-                    defined.kind.as_str(),
-                    if made.is_empty() {
-                        String::new()
-                    } else {
-                        format!("  {made}")
-                    },
-                    defined.doc.as_deref().unwrap_or("(no doc)")
-                );
             }
         }
+    }
+    if !every.is_empty() {
+        return Ok(every);
+    }
+    if partial.is_empty() {
+        return Ok(format!(
+            "no type of the libraries this project loads holds {}\n",
+            match &words[..] {
+                [one] => format!("\"{one}\""),
+                _ => format!("any of \"{}\"", words.join("\", \"")),
+            }
+        ));
+    }
+    // Fewest words lacking first; among those, in library order.
+    partial.sort_by_key(|(lacks, _)| *lacks);
+    let shown = partial.len().min(PARTIAL);
+    let mut text = format!(
+        "no type holds every word; {} of them{}:\n",
+        match partial.len() {
+            1 => "1 holds some".to_owned(),
+            n => format!("{n} hold some"),
+        },
+        if partial.len() > shown {
+            format!(", the {shown} that hold most")
+        } else {
+            String::new()
+        }
+    );
+    for (_, line) in partial.into_iter().take(shown) {
+        text += &line;
     }
     Ok(text)
 }
