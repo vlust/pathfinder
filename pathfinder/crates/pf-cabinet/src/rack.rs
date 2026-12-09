@@ -482,7 +482,30 @@ fn arrange_stated(
         }
     }
 
-    findings.push(units_finding(design, path, units, depth, &elevation));
+    // A unit's panel is fitted with its parts let reach up and down the
+    // rack: a part taller than its rail unit stands into the units beside
+    // it, and whether those are free is said with the units.
+    for unit in &elevation {
+        let Some(plate) = plates.get(&unit.id) else {
+            continue;
+        };
+        let Some(panel) = &plate.arrangement.panel else {
+            continue;
+        };
+        let top = plate.frame.origin[1];
+        let room = [f64::from(units) * U - top, top - panel.height];
+        findings.extend(crate::fit_within(
+            design,
+            &format!("{path}#{}", unit.id),
+            path,
+            &plate.arrangement,
+            room,
+        ));
+    }
+    let reaching = reach(path, units, &elevation, &plates);
+    findings.push(units_finding(
+        design, path, units, depth, &elevation, reaching,
+    ));
 
     // What the rack is built from and its elevation does not place: its
     // own components, and each nested assembly as the one object it is. A
@@ -634,13 +657,8 @@ fn unit_plate(
         source: Some(SOLVED.into()),
         doc: None,
     };
-    let (arrangement, mut found) = crate::plate(design, path, &layout, &parts).map_err(named)?;
-    found.extend(crate::fit(
-        design,
-        &format!("{path}#{id}"),
-        path,
-        &arrangement,
-    ));
+    // Its fit is the rack's to judge, which knows what is above and below.
+    let (arrangement, found) = crate::plate(design, path, &layout, &parts).map_err(named)?;
     // Its top is the top of its units, less half of what it is short of
     // them; seen from the rear, the rear's left is the rack's right.
     // Its face is `setback` behind its posts, and what is on it stands out
@@ -910,9 +928,10 @@ fn units_finding(
     units: u32,
     depth: Option<f64>,
     elevation: &[UnitUse],
+    reaching: Vec<String>,
 ) -> Finding {
     let index = design.index();
-    let mut problems = vec![];
+    let mut problems = reaching;
     let mut unknown = vec![];
     for unit in elevation {
         if let Some(width) = dimension(&unit.part, "width").filter(|w| *w > PANEL_WIDTH + EPSILON) {
@@ -997,6 +1016,96 @@ fn units_finding(
         vec![path.to_owned()],
         message,
     )
+}
+
+/// What the parts on each unit's panel reach that they may not: another
+/// unit, the rack's top or bottom, or a part of another unit's panel that
+/// stands into the same free unit. A part taller than its rail unit may
+/// stand into the units above and below it where they are free.
+fn reach(
+    path: &str,
+    units: u32,
+    elevation: &[UnitUse],
+    plates: &BTreeMap<String, PlateUse>,
+) -> Vec<String> {
+    let local = |full: &str| {
+        full.strip_prefix(path)
+            .map_or(full, |rest| rest.trim_start_matches('/'))
+            .to_owned()
+    };
+    // Each body on a unit's panel, in the rack: its unit, its name, and
+    // its extent across and up.
+    let mut bodies: Vec<(&UnitUse, String, [f64; 4])> = vec![];
+    for unit in elevation {
+        let Some(plate) = plates.get(&unit.id) else {
+            continue;
+        };
+        let arranged = &plate.arrangement;
+        let mut add = |name: String, at: [f64; 2], w: Option<f64>, h: Option<f64>| {
+            let (Some(w), Some(h)) = (w, h) else { return };
+            let a = plate.frame.point([at[0] - w / 2.0, at[1] - h / 2.0]);
+            let b = plate.frame.point([at[0] + w / 2.0, at[1] + h / 2.0]);
+            bodies.push((
+                unit,
+                name,
+                [
+                    a[0].min(b[0]),
+                    a[1].min(b[1]),
+                    a[0].max(b[0]),
+                    a[1].max(b[1]),
+                ],
+            ));
+        };
+        for (at, placed) in arranged.placed.iter().filter(|(_, p)| p.on.is_empty()) {
+            add(local(at), placed.at, placed.width, placed.height);
+        }
+        for item in &arranged.items {
+            add(item.id.clone(), item.at, item.width, item.height);
+        }
+    }
+    let unit_of = |y: f64| (y / U).floor() as i64 + 1;
+    let mut problems = vec![];
+    for (unit, name, [_, low, _, high]) in &bodies {
+        if *high > f64::from(units) * U + EPSILON {
+            problems.push(format!(
+                "{}'s {name} reaches past the top of the rack",
+                unit.id
+            ));
+        }
+        if *low < -EPSILON {
+            problems.push(format!(
+                "{}'s {name} reaches past the bottom of the rack",
+                unit.id
+            ));
+        }
+        // What stands out of its own unit, above it and below it: units
+        // that overlap their own are said with the units.
+        let (own_from, own_to) = (f64::from(unit.at - 1) * U, f64::from(unit.top()) * U);
+        let out = [(own_to, *high), (*low, own_from)];
+        for other in elevation
+            .iter()
+            .filter(|o| o.side == unit.side && o.id != unit.id)
+        {
+            let (from, to) = (f64::from(other.at - 1) * U, f64::from(other.top()) * U);
+            if out.iter().any(|(a, b)| b.min(to) - a.max(from) > EPSILON) {
+                problems.push(format!("{}'s {name} reaches into {}", unit.id, other.id));
+            }
+        }
+    }
+    for (i, (a, an, ra)) in bodies.iter().enumerate() {
+        for (b, bn, rb) in &bodies[i + 1..] {
+            if a.id == b.id || a.side != b.side {
+                continue;
+            }
+            let across = ra[2].min(rb[2]) - ra[0].max(rb[0]);
+            let up = ra[3].min(rb[3]) - ra[1].max(rb[1]);
+            if across > EPSILON && up > EPSILON {
+                let at = unit_of(ra[1].max(rb[1]) + up / 2.0);
+                problems.push(format!("{}'s {an} and {}'s {bn} meet at U{at}", a.id, b.id));
+            }
+        }
+    }
+    problems
 }
 
 /// The `rack` requirement's finding: every part of the rack placed

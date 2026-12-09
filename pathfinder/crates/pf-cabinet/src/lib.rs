@@ -1463,6 +1463,19 @@ pub fn plate(
 /// something else is, a part on another rail, a duct, a rail it is not
 /// snapped onto. None for a layout with no panel, rail or duct.
 pub fn fit(design: &Design, id: &str, path: &str, arranged: &Arrangement) -> Option<Finding> {
+    fit_within(design, id, path, arranged, [0.0, 0.0])
+}
+
+/// [`fit`], with the parts let reach `room` mm past the panel's top and its
+/// bottom: a rail unit in a rack, whose parts stand into the units above
+/// and below it. Whether they meet anything there is the rack's to say.
+pub fn fit_within(
+    design: &Design,
+    id: &str,
+    path: &str,
+    arranged: &Arrangement,
+    room: [f64; 2],
+) -> Option<Finding> {
     let index = design.index();
     let named = |full: &str| {
         full.strip_prefix(path)
@@ -1541,20 +1554,23 @@ pub fn fit(design: &Design, id: &str, path: &str, arranged: &Arrangement) -> Opt
         let mut clashes = vec![];
         let mut outside = vec![];
         if let Some(panel) = &arranged.panel {
+            // A part may stand into the room; a rail or a duct is on the
+            // plate itself.
             let plate = [0.0, 0.0, panel.width, panel.height];
-            let inside = |r: &Rect| {
+            let room = [0.0, -room[0], panel.width, panel.height + room[1]];
+            let inside = |r: &Rect, plate: &Rect| {
                 r[0] >= plate[0] - EPSILON
                     && r[1] >= plate[1] - EPSILON
                     && r[2] <= plate[2] + EPSILON
                     && r[3] <= plate[3] + EPSILON
             };
             for (name, rect, _) in &bodies {
-                if rect.is_some_and(|r| !inside(&r)) {
+                if rect.is_some_and(|r| !inside(&r, &room)) {
                     outside.push(name.clone());
                 }
             }
             for (name, rect, _) in &fixed {
-                if !inside(rect) {
+                if !inside(rect, &plate) {
                     outside.push(name.clone());
                 }
             }
@@ -1593,9 +1609,14 @@ pub fn fit(design: &Design, id: &str, path: &str, arranged: &Arrangement) -> Opt
         }
         let panel = arranged.panel.as_ref().map(|p| {
             format!(
-                "the {} × {} panel",
+                "the {} × {} panel{}",
                 mm(p.width).trim_end_matches(" mm"),
-                mm(p.height)
+                mm(p.height),
+                if room == [0.0, 0.0] {
+                    ""
+                } else {
+                    " and the rack above and below it"
+                }
             )
         });
         let (outcome, message) = if !outside.is_empty() || !clashes.is_empty() {

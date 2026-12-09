@@ -379,6 +379,8 @@ pub struct SolidView {
     pub up: [f64; 3],
     /// The model point at the part's origin, in mm.
     pub origin: [f64; 3],
+    /// How much of the model it draws: `fine`, `calm` or `coarse`.
+    pub detail: String,
     /// Not flattened: serde buffers a flattened field, and the exact
     /// numbers the workspace keeps do not read back from the buffer.
     pub view: pf_scene::FrontView,
@@ -481,7 +483,8 @@ pub(crate) fn views(
                 .map_err(|e| e.to_string())
                 .and_then(|step| pf_scene::tessellate(&step))
                 .and_then(|model| {
-                    let view = pf_scene::front(&model, &solid.placing())
+                    let detail = pf_scene::Detail::named(&solid.detail).unwrap_or_default();
+                    let view = pf_scene::front(&model, &solid.placing(), &detail)
                         .ok_or_else(|| "the model has no faces".to_owned())?;
                     Ok((view, model))
                 });
@@ -499,6 +502,7 @@ pub(crate) fn views(
                         right: solid.right,
                         up: solid.up,
                         origin: solid.origin,
+                        detail: solid.detail.clone(),
                         view,
                     });
                 models.insert(solid.key(), model);
