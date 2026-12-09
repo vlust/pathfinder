@@ -65,7 +65,7 @@ fn the_kernels_words_are_typed_one_layer_above_it() {
     assert_eq!(Domain::Electrical.to_string(), "electrical");
     let error = AssemblyKind::try_from("Cabinet").unwrap_err().to_string();
     assert!(
-        error.contains("expected board, cabinet, harness, skid, strip, system"),
+        error.contains("expected board, cabinet, harness, rack, skid, strip, system"),
         "{error}"
     );
     assert!(Domain::try_from("software").is_err());
@@ -102,8 +102,8 @@ fn aspects_parse_as_their_owners_types_and_fail_loudly() {
     for (name, value, expected) in [
         (
             "assembly",
-            json!({"kind": "rack"}),
-            "unknown variant `rack`",
+            json!({"kind": "gantry"}),
+            "unknown variant `gantry`",
         ),
         (
             "presentation",

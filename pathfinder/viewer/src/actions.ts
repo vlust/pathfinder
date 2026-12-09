@@ -348,7 +348,9 @@ function selectionKept(one: Selection): boolean {
       ? arranged?.rails?.[id]
       : what === "duct"
         ? arranged?.ducts?.[id]
-        : arranged?.items?.find((item: {id: string}) => item.id === id));
+        : what === "unit"
+          ? arranged?.units?.find(unit => unit.id === id)
+          : arranged?.items?.find((item: {id: string}) => item.id === id));
   }
   if (one.kind === "section") return !!merged.harnesses.get(one.scope)?.segments?.[one.id];
   // A boundary is never kept: the index has no "boundary" kind to look in.

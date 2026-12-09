@@ -12,7 +12,7 @@
  * real positions; no distance there is a length.
  */
 import type {Context} from "./context.ts";
-import type {Arrangement, Attached, BoardLayout, Body, Instance, Leg, Run, System} from "./design.gen.ts";
+import type {Attached, BoardLayout, Body, Instance, Leg, Run, System} from "./design.gen.ts";
 import * as PF from "./model.ts";
 import * as PFUI from "./ui.ts";
 import * as PFSchematic from "./schematic.ts";
@@ -30,7 +30,7 @@ export type Availability = "ready" | "partial" | "unavailable";
 /** What a scope can show physically, which drawing answers it, and what
  * that drawing is drawn from. */
 export type Capability = {availability: Availability; label?: string} & (
-  | {provider: "panel"; provenance: string; arranged: Arrangement; idx: PF.Index}
+  | {provider: "panel"; provenance: string; arranged: PF.Arranged; idx: PF.Index}
   | {provider: "loom"; provenance: string; loom: PF.Loom; unplaced: Instance[]; idx: PF.Index}
   | {provider: "component"; provenance: string; representation: PF.ViewDef; idx: PF.Index; loom?: undefined}
   | {provider: "board"; provenance: string; board: BoardLayout; idx: PF.Index}
@@ -148,7 +148,7 @@ function capability(ctx: Pick<Context, "snapshotFor" | "merged">, scope: string)
     return {
       provider: "panel",
       availability: arranged.unplaced?.length ? "partial" : "ready",
-      label: "Panel layout · to scale",
+      label: arranged.rack ? "Rack elevation · to scale" : "Panel layout · to scale",
       provenance: arranged.source || "Authored layout",
       arranged,
       idx,

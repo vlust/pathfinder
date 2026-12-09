@@ -116,7 +116,8 @@ function Fields({part}: {part: Part}) {
 }
 
 /** What a row is: the ends a termination finishes, the places mounting
- * hardware sits, else the instances, each of which selects itself. */
+ * hardware sits, the components a part is fitted to, else the instances,
+ * each of which selects itself. */
 function Sources({row, scope, merged, select}: {row: ReportRow; scope: string} & Pick<Context, "merged" | "select">) {
   const items = row.current.quantity ? row.current.items : row.previous.items;
   if (row.termination)
@@ -133,7 +134,8 @@ function Sources({row, scope, merged, select}: {row: ReportRow; scope: string} &
     <div class="bom-sources">
       {items.map((item, n) => {
         const kind = merged.connections.has(item.path) ? "connections" : "instances";
-        const label = kind === "connections" ? PF.connectionName(merged, item.path) : relative(item.path, scope);
+        const who = kind === "connections" ? PF.connectionName(merged, item.path) : relative(item.path, scope);
+        const label = item.fitted ? `${item.fitted.role} of ${who}` : who;
         return [
           n ? ", " : null,
           <button
@@ -151,8 +153,9 @@ function Sources({row, scope, merged, select}: {row: ReportRow; scope: string} &
   );
 }
 
-/** One table for the scope: a heading row per assembly, a row per part.
- * The sortable columns sort on a click and reverse on the next. */
+/** One table for the scope: a heading row per assembly, a row per part,
+ * what is made after what is bought under a heading of its own. The
+ * sortable columns sort on a click and reverse on the next. */
 function BomReport({
   data,
   rows,
@@ -203,8 +206,15 @@ function BomReport({
                 {relative(assembly, scope)}
               </th>
             </tr>
-            {items.map(row => (
-              <tr data-bom-row={row.id} key={row.id}>
+            {items.map((row, n) => [
+              row.made && !items[n - 1]?.made ? (
+                <tr class="bom-make" key="made">
+                  <th colSpan={data.comparison ? 7 : 3} scope="rowgroup">
+                    Made
+                  </th>
+                </tr>
+              ) : null,
+              <tr data-bom-row={row.id} data-supply={row.made ? "make" : "buy"} key={row.id}>
                 <td>
                   <div class="bom-title">{named(row.part)}</div>
                   <Fields part={row.part} />
@@ -220,8 +230,8 @@ function BomReport({
                     {row.lengthDelta === null ? "Not recorded" : `${deltaText(row.lengthDelta)} mm`}
                   </td>,
                 ]}
-              </tr>
-            ))}
+              </tr>,
+            ])}
           </tbody>
         ))}
       </table>
@@ -243,5 +253,10 @@ export function render(ctx: Context, ticket: number) {
     `Bill of materials of ${scope}`,
     state,
   );
-  ctx.finish(ticket, {provider: "bom", availability: "ready", rows: String(rows.length)});
+  ctx.finish(ticket, {
+    provider: "bom",
+    availability: "ready",
+    rows: String(rows.length),
+    made: String(rows.filter(row => row.made).length),
+  });
 }

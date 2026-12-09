@@ -525,6 +525,46 @@ const BUILDS=[
     writeFileSync(join(unwired,'cabinet.layout.star'),cabinet.replace(policy,'Cabinet(name = "CAB-EX", layout = Layout)'));
     make(join(unwired,'plant.star'),'panel-unwired');
   }],
+  // A 19-inch rack, and the same rack with one scope left off its shelf.
+  [['rack'],()=>make(ex('rack-19'),'rack')],
+  [['rack-off-shelf'],()=>{
+    const off=copyOf('rack-19','rack-off-shelf-source');
+    const elevation=readFileSync(join(off,'rack.layout.star'),'utf8');
+    assert(elevation.includes('Stack(m3, m4)'));
+    writeFileSync(join(off,'rack.layout.star'),elevation.replace('Stack(m3, m4)','Stack(m3)'));
+    make(join(off,'plant.star'),'rack-off-shelf');
+  }],
+  // A cabinet of two blocks whose type names WAGO's model as its solid and
+  // draws its two terminal points as a face, one whose solid is no model,
+  // and a duct and end brackets that state their own models.
+  [['solids'],()=>{
+    const solids=join(temp,'solids-source');
+    mkdirSync(solids,{recursive:true});
+    cpSync(join(root,'pathfinder/tests/fixtures/step/2002-1204_HI.stp'),join(solids,'2002-1204.stp'));
+    cpSync(join(root,'pathfinder/tests/fixtures/step/cd-40x60-120.stp'),join(solids,'duct.stp'));
+    writeFileSync(join(solids,'broken.stp'),'ISO-10303-21;\nnot a model\n');
+    writeFileSync(join(solids,'parts.star'),[
+      'load("@pf/components.star", "ComponentType", "OnRail", "Solid")',
+      'load("@pf/representations.star", "terminal_face")',
+      'Block = ComponentType("t.Block", pins = {"p": ["1", "2"]}, nets = [["1", "2"]],',
+      '    part = Part(kind = "through-terminal-block", width = mm(5.2), height = mm(48.45)),',
+      '    solid = Solid("2002-1204.stp", right = (0, 0, 1), up = (1, 0, 0), origin = (mm(-28.55), mm(0), mm(0))),',
+      '    representations = [terminal_face("t.Block", ["1", "2"], (5.2, 48.45), columns = 1, radius = 2.6,',
+      '        at = {"1": (2.6, 4.3), "2": (2.6, 44.15)})],',
+      '    mount = OnRail(mm(24)))',
+      'Broken = ComponentType("t.Broken", pins = {"p": "1"},',
+      '    part = Part(kind = "through-terminal-block", width = mm(5.2), height = mm(48.45)),',
+      '    solid = Solid("broken.stp"), mount = OnRail(mm(24)))',
+      'DUCT = Part(kind = "wiring-duct", width = mm(40), depth = mm(60), solid = Solid("duct.stp"))',
+      'END = Part(kind = "end-bracket", width = mm(5.2), height = mm(48.45),',
+      '    solid = Solid("2002-1204.stp", right = (0, 0, 1), up = (1, 0, 0), origin = (mm(-28.55), mm(0), mm(0))))'].join('\n'));
+    writeFileSync(join(solids,'cabinet.star'),'load("parts.star", "Block", "Broken")\nfeed = Net("FEED")\n'+
+      'x1 = Block("X1", p = feed)\nx2 = Block("X2", p = feed)\nx3 = Broken("X3", p = feed)\n');
+    writeFileSync(join(solids,'cabinet.layout.star'),'load("@pf/layout.star", "LayoutPolicy", "Panel", "Rail", "Row")\n'+
+      'load("parts.star", "DUCT", "END")\n'+
+      'Panel(Rail(Row(x1, x2, x3)))\nCabinet(name = "CAB", layout = LayoutPolicy(duct = DUCT, end = END))\n');
+    make(join(solids,'cabinet.star'),'solids');
+  }],
   [['junction'],()=>{
     writeFileSync(join(temp,'junction.star'),'signal = Net("signal")\n'+
       ['X1','X2','X3','X4'].map(name=>`Component("${name}", ports = {"1": signal})`).join('\n'));

@@ -1,5 +1,15 @@
 //! A cabinet laid out: where its hardware sits, what it is mounted on, how full its rails are, and how long a wire between two
-//! placed parts has to be.
+//! placed parts has to be. A 19-inch rack is laid out here too ([`rack`]):
+//! its plates are cabinets' plates, at fixed mount points.
+//!
+//! The plates, rails and ducts are one surface that a cabinet and a rack
+//! both build on, and that a crate of its own could hold: [`Layout`] and
+//! what it is made of, [`plate`], [`fit`], [`run`], [`length`], [`lands`],
+//! [`mounted`], [`Arrangement`], [`Estimate`], [`Mounted`], [`TOOL`];
+//! `solve`'s [`solve::policy`], [`solve::unit`], [`solve::fill`] and
+//! [`solve::solve_plate`]; and [`tables::strips`]. [`rack`] uses nothing
+//! else of this crate, and nothing else here uses [`rack`]: the test
+//! `the_rack_uses_only_the_plate_surface` holds both.
 //!
 //! This is the assembly crate for cabinets, at the explicit stage: it builds
 //! exactly the layout a sheet describes or a layout file ports, derives every
@@ -32,6 +42,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 
 pub mod faces;
+pub mod rack;
 pub mod scene;
 pub mod solve;
 pub mod tables;
@@ -859,6 +870,295 @@ pub fn arrange(
             ));
         }
     }
+    let (mut arranged, mut findings) = plate(design, path, layout, parts)?;
+    let named = |full: &str| {
+        full.strip_prefix(path)
+            .map_or(full, |rest| rest.trim_start_matches('/'))
+            .to_owned()
+    };
+    let placed = &arranged.placed;
+
+    // The nearest placed thing an instance is, or is part of.
+    // A fitted part is where its hosts are and takes no wire of its own.
+    let place_of = |instance: &str| {
+        (placed.iter())
+            .filter(|(_, p)| p.on.is_empty())
+            .filter(|(at, _)| within(instance, at))
+            .max_by_key(|(at, _)| at.len())
+            .map(|(at, placed)| (at.as_str(), placed))
+    };
+
+    // What this assembly is built from and the layout does not mention: its
+    // own components, and each nested assembly as the one object it is.
+    // A cable is laid, not mounted: it has no place on the panel.
+    let cables: BTreeSet<&str> = (conductors.iter())
+        .filter_map(|c| c.cable.as_deref())
+        .collect();
+    // The enclosure's faces, as the sheet describes them: what is on them
+    // is placed there, and what does not fit is a finding.
+    let policy = solve::policy(design, path).cloned().unwrap_or(json!({}));
+    let policy_mm = |name: &str, default: f64| millimetres(policy.get(name)).unwrap_or(default);
+    let enclosure = faces::enclosure(
+        design,
+        path,
+        policy_mm("margin", 30.0),
+        policy_mm("gap", 10.0),
+    );
+    if let Some((_, problems)) = &enclosure {
+        let at = faces::stated(instance).map(|r| r.at).unwrap_or_default();
+        let outcome = if problems.is_empty() {
+            Outcome::Pass
+        } else {
+            Outcome::Fail
+        };
+        let message = if problems.is_empty() {
+            format!(
+                "every part on the faces of {}'s enclosure fits where its sheet states",
+                instance.name()
+            )
+        } else {
+            problems.join("; ")
+        };
+        findings.push(Finding::new(
+            &index,
+            faces::ENCLOSURE,
+            format_args!("{path}#enclosure"),
+            outcome,
+            at,
+            message,
+        ));
+    }
+    let enclosure = enclosure.map(|(used, _)| used);
+    let on_face = |p: &str| enclosure.as_ref().and_then(|e| e.place(p)).is_some();
+    let mut unplaced: Vec<String> = (design.instances.iter())
+        .filter(|i| owner(&index, &i.path) == Some(path))
+        .filter(|i| i.kind == InstanceKind::Component || i.aspects.contains_key("assembly"))
+        .filter(|i| {
+            // A strip is placed where its parts are.
+            let unit = solve::unit(design, &i.path).is_some()
+                && placed.keys().any(|at| within(at, &i.path));
+            !cables.contains(i.path.as_str())
+                && !placed.keys().any(|at| within(&i.path, at))
+                && !unit
+                && !on_face(&i.path)
+        })
+        .map(|i| i.path.clone())
+        .collect();
+    unplaced.sort();
+
+    findings.extend(fit(design, path, path, &arranged));
+
+    // A wire between two placed parts has a length to cover, from where it
+    // lands on one to where it lands on the other, through the ducts; on a
+    // plate with no ducts, straight along the axes.
+    let mut estimates = vec![];
+    {
+        let instance_of: HashMap<&str, &str> = (design.ports.iter())
+            .map(|port| (port.id.as_str(), port.instance.as_str()))
+            .collect();
+        // Where a placed part is in the enclosure: on the plate, which is
+        // its back, centred in it; or on a face.
+        let plate = layout.panel.as_ref().map(|p| [p.width, p.height]);
+        let in_enclosure = |at: &str, lands: Option<[f64; 2]>| -> Option<[f64; 3]> {
+            let enclosure = enclosure.as_ref()?;
+            if let Some(point) = enclosure.place(at) {
+                return Some(point);
+            }
+            let lands = lands?;
+            let [pw, ph] = plate.unwrap_or([enclosure.width, enclosure.height]);
+            Some([
+                (enclosure.width - pw) / 2.0 + lands[0],
+                (enclosure.height - ph) / 2.0 + lands[1],
+                0.0,
+            ])
+        };
+        let face_parts: Vec<String> = (enclosure.iter())
+            .flat_map(|e| {
+                e.faces
+                    .values()
+                    .flat_map(|f| f.items.iter().map(|i| i.id.clone()))
+            })
+            .collect();
+        // Each placed thing an end lands on, with where on it the wire
+        // lands, for one on the plate.
+        type Landed<'p> = (String, Option<(&'p Placed, [f64; 2])>);
+        let end = |end: &pf_aspects::End| -> Vec<Landed<'_>> {
+            let mut at: Vec<Landed<'_>> = (end.lands.iter())
+                .filter_map(|port| Some((port, *instance_of.get(port.as_str())?)))
+                .filter_map(|(port, instance)| {
+                    if face_parts.iter().any(|p| p == instance) {
+                        return Some((instance.to_owned(), None));
+                    }
+                    place_of(instance).map(|(p, placed)| {
+                        let lands = landing(design, &index, p, placed, port);
+                        (p.to_owned(), Some((placed, lands)))
+                    })
+                })
+                .collect();
+            at.sort_by(|x, y| x.0.cmp(&y.0));
+            at.dedup_by(|x, y| x.0 == y.0);
+            at
+        };
+        for conductor in conductors.iter().filter(|c| c.by == "conductor") {
+            if conductor.owner != path && owner(&index, &conductor.owner) != Some(path) {
+                continue;
+            }
+            let wire = conductor.designator.clone();
+            let mut report = |outcome, message: String| {
+                findings.push(Finding::new(
+                    &index,
+                    "conductor-length",
+                    &conductor.id,
+                    outcome,
+                    vec![conductor.id.clone()],
+                    message,
+                ));
+            };
+            let (ends_a, ends_b) = (end(&conductor.a), end(&conductor.b));
+            let (a, b) = match (&ends_a[..], &ends_b[..]) {
+                ([a], [b]) => (a.clone(), b.clone()),
+                (a, b) => {
+                    let (which, at) = if a.len() != 1 { ("a", a) } else { ("b", b) };
+                    report(Outcome::Insufficient, match at.len() {
+                        0 => format!("end {which} of {wire} lands on nothing the layout places, so its length is not estimated"),
+                        _ => format!("end {which} of {wire} lands on {}, and which of them it runs to is not recorded",
+                            at.iter().map(|(p, _)| named(p)).collect::<Vec<_>>().join(" and ")),
+                    });
+                    continue;
+                }
+            };
+            let (length, route, through) = match (a.1, b.1) {
+                (Some((_, la)), Some((_, lb))) => {
+                    let (route, through) = run(&arranged, (&a.0, la), (&b.0, lb));
+                    (route_length(&route), route, through)
+                }
+                // To a part on a face: along the enclosure's three axes.
+                _ => match (
+                    in_enclosure(&a.0, a.1.map(|(_, at)| at)),
+                    in_enclosure(&b.0, b.1.map(|(_, at)| at)),
+                ) {
+                    (Some(x), Some(y)) => {
+                        ((0..3).map(|k| (x[k] - y[k]).abs()).sum(), vec![], vec![])
+                    }
+                    _ => continue,
+                },
+            };
+            let a = (a.0.as_str(), ());
+            let b = (b.0.as_str(), ());
+            let own = design.connections.iter().find(|c| c.id == conductor.id);
+            // A length this tool wrote on an earlier build is not the sheet's.
+            let authored = own
+                .filter(|c| !c.provenance.contains_key("length"))
+                .and_then(|c| millimetres(c.attributes.get("length")));
+            let between = format!("{} and {}", named(a.0), named(b.0));
+            match authored {
+                None => report(Outcome::NotApplicable, format!(
+                    "{wire} states no length; {} between {between} is estimated from the layout", mm(length))),
+                Some(cut) if cut + 1e-6 < length => report(Outcome::Fail, format!(
+                    "{wire} is {} and has {} to cover between {between}: {} short", mm(cut), mm(length), mm(length - cut))),
+                Some(cut) => report(Outcome::Pass, format!(
+                    "{wire} is {} and has {} to cover between {between}: {} to spare", mm(cut), mm(length), mm(cut - length))),
+            }
+            estimates.push(Estimate {
+                conductor: conductor.id.clone(),
+                from: a.0.to_owned(),
+                to: b.0.to_owned(),
+                length,
+                route,
+                ducts: through,
+                authored,
+            });
+        }
+    }
+
+    arranged.unplaced = unplaced;
+    arranged.estimates = estimates;
+    arranged.enclosure = enclosure;
+    Ok((arranged, findings))
+}
+
+/// The way a wire runs on a plate between where it lands on two placed
+/// things, each by its path: from the one into the nearest duct it reaches
+/// without crossing another duct or body, along the ducts, and out the same
+/// way to the other; on a plate with no ducts, straight along the axes. Its
+/// points, every leg along one axis, and the ducts it runs in.
+pub fn run(
+    arranged: &Arrangement,
+    (a, la): (&str, [f64; 2]),
+    (b, lb): (&str, [f64; 2]),
+) -> (Vec<[f64; 2]>, Vec<String>) {
+    // The bodies a wire may not cross between a part and a duct: every
+    // placed one but the part it leaves.
+    let bodies: Vec<(&str, Rect)> = (arranged.placed.iter())
+        .filter(|(_, p)| p.on.is_empty())
+        .filter_map(|(at, p)| {
+            Some((
+                at.as_str(),
+                footprint(p.at, p.width?, p.height?, p.rotation),
+            ))
+        })
+        .collect();
+    let around = |own: &str| -> Vec<Rect> {
+        (bodies.iter())
+            .filter(|(at, _)| *at != own)
+            .map(|(_, r)| *r)
+            .collect()
+    };
+    let (around_a, around_b) = (around(a), around(b));
+    ducted(&arranged.ducts, (la, &around_a), (lb, &around_b)).unwrap_or_else(|| {
+        let mut direct = vec![];
+        leg(&mut direct, la, lb, false);
+        (direct, vec![])
+    })
+}
+
+/// How long a route along the axes is, in mm.
+pub fn length(route: &[[f64; 2]]) -> f64 {
+    route_length(route)
+}
+
+/// The placed thing on a plate a port is on, the nearest one its instance
+/// is or is part of, and where on it a wire to the port lands: the opening
+/// of the port on the part's front where its type draws one, else the
+/// part's centre. A part fitted into others, a bridge, takes no wire of its
+/// own and is never the answer.
+pub fn lands<'a>(
+    design: &Design,
+    arranged: &'a Arrangement,
+    port: &str,
+) -> Option<(&'a str, &'a Placed, [f64; 2])> {
+    let index = design.index();
+    let instance = design
+        .ports
+        .iter()
+        .find(|p| p.id == port)?
+        .instance
+        .as_str();
+    let (at, placed) = (arranged.placed.iter())
+        .filter(|(_, p)| p.on.is_empty())
+        .filter(|(at, _)| within(instance, at))
+        .max_by_key(|(at, _)| at.len())?;
+    Some((
+        at.as_str(),
+        placed,
+        landing(design, &index, at, placed, port),
+    ))
+}
+
+/// Lay out one plate of the assembly at `path`: its rails packed from the
+/// left in the order they are listed, the parts placed off any rail, its
+/// ducts, and every part fitted into placed ones, a bridge, where its hosts
+/// are. One `rail-fill` finding per rail, `{path}#{rail id}`. What makes it
+/// a cabinet, an enclosure and the wires between its parts, is not here:
+/// an assembly of several plates lays out each with this, and measures the
+/// rest itself. The result's `unplaced`, `estimates` and `enclosure` are empty.
+pub fn plate(
+    design: &Design,
+    path: &str,
+    layout: &Layout,
+    parts: &BTreeMap<String, Value>,
+) -> Result<(Arrangement, Vec<Finding>), LayoutError> {
+    let index = design.index();
     let resolved = |reference: &String| -> Result<Value, LayoutError> {
         parts.get(reference).cloned().ok_or_else(|| {
             LayoutError(format!(
@@ -1176,78 +1476,60 @@ pub fn arrange(
         placed.extend(fitted);
     }
 
-    // The nearest placed thing an instance is, or is part of.
-    // A fitted part is where its hosts are and takes no wire of its own.
-    let place_of = |instance: &str| {
-        (placed.iter())
-            .filter(|(_, p)| p.on.is_empty())
-            .filter(|(at, _)| within(instance, at))
-            .max_by_key(|(at, _)| at.len())
-            .map(|(at, placed)| (at.as_str(), placed))
+    let arrangement = Arrangement {
+        assembly: path.to_owned(),
+        panel: layout.panel.clone(),
+        rails,
+        ducts,
+        placed,
+        items,
+        unplaced: vec![],
+        absent,
+        estimates: vec![],
+        enclosure: None,
+        source: layout.source.clone(),
+        doc: layout.doc.clone(),
     };
+    Ok((arrangement, findings))
+}
 
-    // What this assembly is built from and the layout does not mention: its
-    // own components, and each nested assembly as the one object it is.
-    // A cable is laid, not mounted: it has no place on the panel.
-    let cables: BTreeSet<&str> = (conductors.iter())
-        .filter_map(|c| c.cable.as_deref())
-        .collect();
-    // The enclosure's faces, as the sheet describes them: what is on them
-    // is placed there, and what does not fit is a finding.
-    let policy = solve::policy(design, path).cloned().unwrap_or(json!({}));
-    let policy_mm = |name: &str, default: f64| millimetres(policy.get(name)).unwrap_or(default);
-    let enclosure = faces::enclosure(
-        design,
-        path,
-        policy_mm("margin", 30.0),
-        policy_mm("gap", 10.0),
+/// The `panel-fit` finding of a plate, with `id`, about the assembly at
+/// `path`: everything mounted is on the plate, and nothing mounted is where
+/// something else is, a part on another rail, a duct, a rail it is not
+/// snapped onto. None for a layout with no panel, rail or duct.
+pub fn fit(design: &Design, id: &str, path: &str, arranged: &Arrangement) -> Option<Finding> {
+    fit_within(design, id, path, arranged, [0.0, 0.0])
+}
+
+/// [`fit`], with the parts let reach `room` mm past the panel's top and its
+/// bottom: a rail unit in a rack, whose parts stand into the units above
+/// and below it. Whether they meet anything there is the rack's to say.
+pub fn fit_within(
+    design: &Design,
+    id: &str,
+    path: &str,
+    arranged: &Arrangement,
+    room: [f64; 2],
+) -> Option<Finding> {
+    let index = design.index();
+    let named = |full: &str| {
+        full.strip_prefix(path)
+            .map_or(full, |rest| rest.trim_start_matches('/'))
+            .to_owned()
+    };
+    let (placed, items, rails, ducts) = (
+        &arranged.placed,
+        &arranged.items,
+        &arranged.rails,
+        &arranged.ducts,
     );
-    if let Some((_, problems)) = &enclosure {
-        let at = faces::stated(instance).map(|r| r.at).unwrap_or_default();
-        let outcome = if problems.is_empty() {
-            Outcome::Pass
-        } else {
-            Outcome::Fail
-        };
-        let message = if problems.is_empty() {
-            format!(
-                "every part on the faces of {}'s enclosure fits where its sheet states",
-                instance.name()
-            )
-        } else {
-            problems.join("; ")
-        };
-        findings.push(Finding::new(
-            &index,
-            faces::ENCLOSURE,
-            format_args!("{path}#enclosure"),
-            outcome,
-            at,
-            message,
-        ));
-    }
-    let enclosure = enclosure.map(|(used, _)| used);
-    let on_face = |p: &str| enclosure.as_ref().and_then(|e| e.place(p)).is_some();
-    let mut unplaced: Vec<String> = (design.instances.iter())
-        .filter(|i| owner(&index, &i.path) == Some(path))
-        .filter(|i| i.kind == InstanceKind::Component || i.aspects.contains_key("assembly"))
-        .filter(|i| {
-            // A strip is placed where its parts are.
-            let unit = solve::unit(design, &i.path).is_some()
-                && placed.keys().any(|at| within(at, &i.path));
-            !cables.contains(i.path.as_str())
-                && !placed.keys().any(|at| within(&i.path, at))
-                && !unit
-                && !on_face(&i.path)
-        })
-        .map(|i| i.path.clone())
-        .collect();
-    unplaced.sort();
-
     // Everything mounted has to be on the panel, and nothing mounted may be
     // where something else is: a part on another rail, a duct, a rail it is
     // not snapped onto.
-    if layout.panel.is_some() || !rails.is_empty() || !ducts.is_empty() {
+    if arranged.panel.is_none() && rails.is_empty() && ducts.is_empty() {
+        return None;
+    }
+    {
         let mut bodies: Vec<(String, Option<Rect>, Option<&str>)> = vec![];
         // What a body does not state, said for the ones that leave it out.
         let mut missing: Vec<String> = vec![];
@@ -1277,7 +1559,7 @@ pub fn arrange(
                 p.rail.as_deref(),
             );
         }
-        for item in &items {
+        for item in items {
             body(
                 item.id.clone(),
                 item.at,
@@ -1288,7 +1570,7 @@ pub fn arrange(
             );
         }
         let mut fixed: Vec<(String, Rect, Option<&str>)> = vec![];
-        for (id, rail) in &rails {
+        for (id, rail) in rails {
             let half = rail.profile / 2.0;
             fixed.push((
                 format!("rail {id}"),
@@ -1301,26 +1583,29 @@ pub fn arrange(
                 Some(id.as_str()),
             ));
         }
-        for (id, duct) in &ducts {
+        for (id, duct) in ducts {
             fixed.push((format!("duct {id}"), area(duct), None));
         }
         let mut clashes = vec![];
         let mut outside = vec![];
-        if let Some(panel) = &layout.panel {
+        if let Some(panel) = &arranged.panel {
+            // A part may stand into the room; a rail or a duct is on the
+            // plate itself.
             let plate = [0.0, 0.0, panel.width, panel.height];
-            let inside = |r: &Rect| {
+            let room = [0.0, -room[0], panel.width, panel.height + room[1]];
+            let inside = |r: &Rect, plate: &Rect| {
                 r[0] >= plate[0] - EPSILON
                     && r[1] >= plate[1] - EPSILON
                     && r[2] <= plate[2] + EPSILON
                     && r[3] <= plate[3] + EPSILON
             };
             for (name, rect, _) in &bodies {
-                if rect.is_some_and(|r| !inside(&r)) {
+                if rect.is_some_and(|r| !inside(&r, &room)) {
                     outside.push(name.clone());
                 }
             }
             for (name, rect, _) in &fixed {
-                if !inside(rect) {
+                if !inside(rect, &plate) {
                     outside.push(name.clone());
                 }
             }
@@ -1357,11 +1642,16 @@ pub fn arrange(
                 }
             }
         }
-        let panel = layout.panel.as_ref().map(|p| {
+        let panel = arranged.panel.as_ref().map(|p| {
             format!(
-                "the {} × {} panel",
+                "the {} × {} panel{}",
                 mm(p.width).trim_end_matches(" mm"),
-                mm(p.height)
+                mm(p.height),
+                if room == [0.0, 0.0] {
+                    ""
+                } else {
+                    " and the rack above and below it"
+                }
             )
         });
         let (outcome, message) = if !outside.is_empty() || !clashes.is_empty() {
@@ -1388,7 +1678,7 @@ pub fn arrange(
                 format!(
                     "{}, so whether {} is not known",
                     missing.join(", "),
-                    if layout.panel.is_some() {
+                    if arranged.panel.is_some() {
                         "everything fits the panel without overlapping"
                     } else {
                         "anything overlaps"
@@ -1409,177 +1699,15 @@ pub fn arrange(
                 ),
             )
         };
-        findings.push(Finding::new(
+        Some(Finding::new(
             &index,
             "panel-fit",
-            path,
+            id,
             outcome,
             vec![path.to_owned()],
             message,
-        ));
+        ))
     }
-
-    // A wire between two placed parts has a length to cover, from where it
-    // lands on one to where it lands on the other, through the ducts; on a
-    // plate with no ducts, straight along the axes.
-    let mut estimates = vec![];
-    {
-        // The bodies a wire may not cross between a part and a duct: every
-        // placed one but the part it leaves.
-        let bodies: Vec<(&str, Rect)> = (placed.iter())
-            .filter(|(_, p)| p.on.is_empty())
-            .filter_map(|(at, p)| {
-                Some((
-                    at.as_str(),
-                    footprint(p.at, p.width?, p.height?, p.rotation),
-                ))
-            })
-            .collect();
-        let around = |own: &str| -> Vec<Rect> {
-            (bodies.iter())
-                .filter(|(at, _)| *at != own)
-                .map(|(_, r)| *r)
-                .collect()
-        };
-        let instance_of: HashMap<&str, &str> = (design.ports.iter())
-            .map(|port| (port.id.as_str(), port.instance.as_str()))
-            .collect();
-        // Where a placed part is in the enclosure: on the plate, which is
-        // its back, centred in it; or on a face.
-        let plate = layout.panel.as_ref().map(|p| [p.width, p.height]);
-        let in_enclosure = |at: &str, lands: Option<[f64; 2]>| -> Option<[f64; 3]> {
-            let enclosure = enclosure.as_ref()?;
-            if let Some(point) = enclosure.place(at) {
-                return Some(point);
-            }
-            let lands = lands?;
-            let [pw, ph] = plate.unwrap_or([enclosure.width, enclosure.height]);
-            Some([
-                (enclosure.width - pw) / 2.0 + lands[0],
-                (enclosure.height - ph) / 2.0 + lands[1],
-                0.0,
-            ])
-        };
-        let face_parts: Vec<String> = (enclosure.iter())
-            .flat_map(|e| {
-                e.faces
-                    .values()
-                    .flat_map(|f| f.items.iter().map(|i| i.id.clone()))
-            })
-            .collect();
-        // Each placed thing an end lands on, with where on it the wire
-        // lands, for one on the plate.
-        type Landed<'p> = (String, Option<(&'p Placed, [f64; 2])>);
-        let end = |end: &pf_aspects::End| -> Vec<Landed<'_>> {
-            let mut at: Vec<Landed<'_>> = (end.lands.iter())
-                .filter_map(|port| Some((port, *instance_of.get(port.as_str())?)))
-                .filter_map(|(port, instance)| {
-                    if face_parts.iter().any(|p| p == instance) {
-                        return Some((instance.to_owned(), None));
-                    }
-                    place_of(instance).map(|(p, placed)| {
-                        let lands = landing(design, &index, p, placed, port);
-                        (p.to_owned(), Some((placed, lands)))
-                    })
-                })
-                .collect();
-            at.sort_by(|x, y| x.0.cmp(&y.0));
-            at.dedup_by(|x, y| x.0 == y.0);
-            at
-        };
-        for conductor in conductors.iter().filter(|c| c.by == "conductor") {
-            if conductor.owner != path && owner(&index, &conductor.owner) != Some(path) {
-                continue;
-            }
-            let wire = conductor.designator.clone();
-            let mut report = |outcome, message: String| {
-                findings.push(Finding::new(
-                    &index,
-                    "conductor-length",
-                    &conductor.id,
-                    outcome,
-                    vec![conductor.id.clone()],
-                    message,
-                ));
-            };
-            let (ends_a, ends_b) = (end(&conductor.a), end(&conductor.b));
-            let (a, b) = match (&ends_a[..], &ends_b[..]) {
-                ([a], [b]) => (a.clone(), b.clone()),
-                (a, b) => {
-                    let (which, at) = if a.len() != 1 { ("a", a) } else { ("b", b) };
-                    report(Outcome::Insufficient, match at.len() {
-                        0 => format!("end {which} of {wire} lands on nothing the layout places, so its length is not estimated"),
-                        _ => format!("end {which} of {wire} lands on {}, and which of them it runs to is not recorded",
-                            at.iter().map(|(p, _)| named(p)).collect::<Vec<_>>().join(" and ")),
-                    });
-                    continue;
-                }
-            };
-            let (length, route, through) = match (a.1, b.1) {
-                (Some((_, la)), Some((_, lb))) => {
-                    let (around_a, around_b) = (around(&a.0), around(&b.0));
-                    let (route, through) = ducted(&ducts, (la, &around_a), (lb, &around_b))
-                        .unwrap_or_else(|| {
-                            let mut direct = vec![];
-                            leg(&mut direct, la, lb, false);
-                            (direct, vec![])
-                        });
-                    (route_length(&route), route, through)
-                }
-                // To a part on a face: along the enclosure's three axes.
-                _ => match (
-                    in_enclosure(&a.0, a.1.map(|(_, at)| at)),
-                    in_enclosure(&b.0, b.1.map(|(_, at)| at)),
-                ) {
-                    (Some(x), Some(y)) => {
-                        ((0..3).map(|k| (x[k] - y[k]).abs()).sum(), vec![], vec![])
-                    }
-                    _ => continue,
-                },
-            };
-            let a = (a.0.as_str(), ());
-            let b = (b.0.as_str(), ());
-            let own = design.connections.iter().find(|c| c.id == conductor.id);
-            // A length this tool wrote on an earlier build is not the sheet's.
-            let authored = own
-                .filter(|c| !c.provenance.contains_key("length"))
-                .and_then(|c| millimetres(c.attributes.get("length")));
-            let between = format!("{} and {}", named(a.0), named(b.0));
-            match authored {
-                None => report(Outcome::NotApplicable, format!(
-                    "{wire} states no length; {} between {between} is estimated from the layout", mm(length))),
-                Some(cut) if cut + 1e-6 < length => report(Outcome::Fail, format!(
-                    "{wire} is {} and has {} to cover between {between}: {} short", mm(cut), mm(length), mm(length - cut))),
-                Some(cut) => report(Outcome::Pass, format!(
-                    "{wire} is {} and has {} to cover between {between}: {} to spare", mm(cut), mm(length), mm(cut - length))),
-            }
-            estimates.push(Estimate {
-                conductor: conductor.id.clone(),
-                from: a.0.to_owned(),
-                to: b.0.to_owned(),
-                length,
-                route,
-                ducts: through,
-                authored,
-            });
-        }
-    }
-
-    let arrangement = Arrangement {
-        assembly: path.to_owned(),
-        panel: layout.panel.clone(),
-        rails,
-        ducts,
-        placed,
-        items,
-        unplaced,
-        absent,
-        estimates,
-        enclosure,
-        source: layout.source.clone(),
-        doc: layout.doc.clone(),
-    };
-    Ok((arrangement, findings))
 }
 
 /// Give each conductor the sheet states no length for the length its layout

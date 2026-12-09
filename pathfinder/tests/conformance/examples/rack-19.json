@@ -1,0 +1,122 @@
+{
+  "boundaries": [
+    {
+      "field": "mains.L",
+      "inside": [
+        "plant/RACK-19/G1:L",
+        "plant/RACK-19/Q0:L",
+        "plant/RACK-19/X0.L:1",
+        "plant/RACK-19/X0.L:2"
+      ],
+      "module": "plant/RACK-19",
+      "outside": [
+        "plant/MAINS:L"
+      ]
+    },
+    {
+      "field": "mains.N",
+      "inside": [
+        "plant/RACK-19/G1:N",
+        "plant/RACK-19/Q0:N",
+        "plant/RACK-19/X0.N:1",
+        "plant/RACK-19/X0.N:2"
+      ],
+      "module": "plant/RACK-19",
+      "outside": [
+        "plant/MAINS:N"
+      ]
+    },
+    {
+      "field": "mains.PE",
+      "inside": [
+        "plant/RACK-19/G1:PE",
+        "plant/RACK-19/Q0:PE",
+        "plant/RACK-19/X0.PE:1",
+        "plant/RACK-19/X0.PE:2"
+      ],
+      "module": "plant/RACK-19",
+      "outside": [
+        "plant/MAINS:PE"
+      ]
+    }
+  ],
+  "nodes": [
+    [
+      "plant/MAINS:L",
+      "plant/RACK-19/G1:L",
+      "plant/RACK-19/Q0:L",
+      "plant/RACK-19/X0.L:1",
+      "plant/RACK-19/X0.L:2",
+      "plant/RACK-19/X0.L:bridge"
+    ],
+    [
+      "plant/MAINS:N",
+      "plant/RACK-19/G1:N",
+      "plant/RACK-19/Q0:N",
+      "plant/RACK-19/X0.N:1",
+      "plant/RACK-19/X0.N:2",
+      "plant/RACK-19/X0.N:bridge"
+    ],
+    [
+      "plant/MAINS:PE",
+      "plant/RACK-19/G1:PE",
+      "plant/RACK-19/Q0:PE",
+      "plant/RACK-19/X0.PE:1",
+      "plant/RACK-19/X0.PE:2",
+      "plant/RACK-19/X0.PE:bridge",
+      "plant/RACK-19/X0.PE:rail"
+    ],
+    [
+      "plant/RACK-19/F1:1",
+      "plant/RACK-19/G1:+"
+    ],
+    [
+      "plant/RACK-19/F1:2",
+      "plant/RACK-19/X1.P1:1",
+      "plant/RACK-19/X1.P1:2",
+      "plant/RACK-19/X1.P1:bridge",
+      "plant/RACK-19/X1.P2:1",
+      "plant/RACK-19/X1.P2:2",
+      "plant/RACK-19/X1.P2:bridge"
+    ],
+    [
+      "plant/RACK-19/G1:-",
+      "plant/RACK-19/X1.M1:1",
+      "plant/RACK-19/X1.M1:2",
+      "plant/RACK-19/X1.M1:bridge",
+      "plant/RACK-19/X1.M2:1",
+      "plant/RACK-19/X1.M2:2",
+      "plant/RACK-19/X1.M2:bridge"
+    ],
+    [
+      "plant/RACK-19/G1:13"
+    ],
+    [
+      "plant/RACK-19/G1:14"
+    ],
+    [
+      "plant/RACK-19/M1:A"
+    ],
+    [
+      "plant/RACK-19/M1:B"
+    ],
+    [
+      "plant/RACK-19/M2:A"
+    ],
+    [
+      "plant/RACK-19/M2:B"
+    ],
+    [
+      "plant/RACK-19/M3:A"
+    ],
+    [
+      "plant/RACK-19/M3:B"
+    ],
+    [
+      "plant/RACK-19/M4:A"
+    ],
+    [
+      "plant/RACK-19/M4:B"
+    ]
+  ]
+}

@@ -8,7 +8,17 @@
  * here touches the page.
  */
 import {computed, signal} from "@preact/signals";
-import type {Built, Comment, CommentTarget, DuctUse, OnFace, RailItem, RailUse, Sheet} from "./design.gen.ts";
+import type {
+  JsonValue,
+  Built,
+  Comment,
+  CommentTarget,
+  DuctUse,
+  OnFace,
+  RailItem,
+  RailUse,
+  Sheet,
+} from "./design.gen.ts";
 import * as PF from "./model.ts";
 
 /** The question being asked of a scope. */
@@ -39,7 +49,8 @@ export type Selection =
 export type MountingRecord =
   | ({kind: "duct"; id: string} & DuctUse)
   | ({kind: "rail"; id: string} & RailUse)
-  | ({kind: "item"} & (RailItem | Pick<OnFace, "id" | "part">));
+  | ({kind: "item"} & (RailItem | Pick<OnFace, "id" | "part">))
+  | {kind: "unit"; id: string; part?: JsonValue; label?: string};
 export type SelectionKind = Selection["kind"];
 export const NOTHING: Selection = {kind: "none"};
 

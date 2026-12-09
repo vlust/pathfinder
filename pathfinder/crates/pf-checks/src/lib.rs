@@ -135,8 +135,9 @@ pub fn requirements(design: &Design, nodes: &[Node]) -> Result<Vec<Finding>, Asp
 
 /// The assembly kinds whose nets are built from stored connections: a
 /// system is the whole, and a board's copper is its layout tool's.
-const BUILT_IN: [pf_aspects::AssemblyKind; 3] = [
+const BUILT_IN: [pf_aspects::AssemblyKind; 4] = [
     pf_aspects::AssemblyKind::Cabinet,
+    pf_aspects::AssemblyKind::Rack,
     pf_aspects::AssemblyKind::Harness,
     pf_aspects::AssemblyKind::Skid,
 ];
@@ -146,8 +147,10 @@ const BUILT_IN: [pf_aspects::AssemblyKind; 3] = [
 /// one that is not is a finding on the net, naming the parts not joined.
 /// Each assembly builds the part of a net inside it: the ports whose
 /// nearest assembly is a cabinet, a harness or a skid have to be joined
-/// among themselves there. What lies outside every one is not checked,
-/// since nothing says it is built there. A conductor's end a sheet passed
+/// among themselves there, through the ports of any such assembly inside,
+/// a harness in a cabinet, which pass the net on and are not named. What
+/// lies outside every one is not checked, since nothing says it is built
+/// there. A conductor's end a sheet passed
 /// nowhere is free, and a finding names it, insufficient, unless the sheet
 /// marked it `NotConnected(end)`: a screen cut back on purpose.
 pub fn open(
@@ -159,28 +162,47 @@ pub fn open(
     let group_of: HashMap<&str, usize> = (groups.iter().enumerate())
         .flat_map(|(i, g)| g.ports.iter().map(move |p| (p.as_str(), i)))
         .collect();
-    // The nearest assembly a part is in, when it is one that builds its nets.
-    // A strip is built in its cabinet, and its ports are the cabinet's
-    // to join: the cabinet wires to it, and it to itself, on one panel.
-    let builds = |part: &str| -> Option<String> {
+    // The assemblies that build a part's nets, nearest first: its own, and
+    // every one around it, up to the first that does not build its nets. A
+    // strip is built in its cabinet, and its ports are the cabinet's to
+    // join: the cabinet wires to it, and it to itself, on one panel.
+    let builds = |part: &str| -> Vec<String> {
+        let mut found = vec![];
         let mut at = index.instance(part).and_then(|i| i.parent.clone());
         while let Some(path) = at {
-            let instance = index.instance(&path)?;
-            if let Some(found) = pf_aspects::aspect::<pf_aspects::Assembly>(instance, "assembly")
+            let Some(instance) = index.instance(&path) else {
+                break;
+            };
+            if let Some(assembly) = pf_aspects::aspect::<pf_aspects::Assembly>(instance, "assembly")
                 .ok()
                 .flatten()
                 .filter(|found| found.kind != pf_aspects::AssemblyKind::Strip)
             {
-                return BUILT_IN.contains(&found.kind).then_some(path);
+                if !BUILT_IN.contains(&assembly.kind) {
+                    break;
+                }
+                found.push(path.clone());
             }
             at = instance.parent.clone();
         }
-        None
+        found
     };
+    // A port is its nearest assembly's to join. An assembly inside another,
+    // a harness in a cabinet, is a part of the outer one's net too: what
+    // joins its ports joins the outer one's through it, so its ports are
+    // passed through there, and never named.
     let mut on: BTreeMap<(&str, String), Vec<&str>> = BTreeMap::new();
+    let mut through: BTreeMap<(&str, String), Vec<&str>> = BTreeMap::new();
     for port in &design.ports {
-        if let Some(assembly) = builds(&port.instance) {
+        let mut assemblies = builds(&port.instance).into_iter();
+        if let Some(assembly) = assemblies.next() {
             on.entry((port.net.as_str(), assembly))
+                .or_default()
+                .push(port.id.as_str());
+        }
+        for outer in assemblies {
+            through
+                .entry((port.net.as_str(), outer))
                 .or_default()
                 .push(port.id.as_str());
         }
@@ -208,10 +230,12 @@ pub fn open(
         .collect();
     let part = |port: &str| port.rsplit_once(':').map_or(port, |(i, _)| i).to_owned();
     let mut findings = vec![];
-    for ((net, assembly), ports) in &on {
-        if ports.len() < 2 {
+    for ((net, assembly), own) in &on {
+        if own.len() < 2 {
             continue;
         }
+        let passed = through.get(&(*net, assembly.clone())).into_iter().flatten();
+        let ports: Vec<&str> = own.iter().copied().chain(passed.copied()).collect();
         // Union the ports: through a part or by mounting, and through the
         // connections that build this net.
         let at: HashMap<&str, usize> = ports.iter().enumerate().map(|(i, p)| (*p, i)).collect();
@@ -239,7 +263,7 @@ pub fn open(
             }
         }
         let mut apart: BTreeMap<usize, Vec<String>> = BTreeMap::new();
-        for (i, port) in ports.iter().enumerate() {
+        for (i, port) in own.iter().enumerate() {
             let root = find(&mut sets, i);
             // A part by its path in the assembly.
             let name = part(port);

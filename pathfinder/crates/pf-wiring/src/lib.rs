@@ -398,9 +398,32 @@ pub fn realize_locked(
         }
         false
     };
+    // A port on a board, below `owner`: the board's copper joins it, which
+    // its layout lays, so no policy lands a conductor on it, whichever
+    // assembly around the board states one.
+    let on_board = |port: &Port, owner: &str| {
+        let mut at = Some(port.instance.as_str());
+        while let Some(here) = at {
+            if here == owner {
+                return false;
+            }
+            let kind = (index.instance(here))
+                .and_then(|i| i.aspects.get("assembly"))
+                .and_then(|a| a.get("kind"))
+                .and_then(Value::as_str);
+            if kind == Some("board") {
+                return true;
+            }
+            at = index.instance(here).and_then(|i| i.parent.as_deref());
+        }
+        false
+    };
     // The module that wires a port of a net its owner does not wire: the
     // outermost assembly with a policy that holds the port, below the owner.
     let wired_by = |port: &Port, owner: &str| -> Option<String> {
+        if on_board(port, owner) {
+            return None;
+        }
         let mut found = None;
         let mut at = index
             .instance(&port.instance)
@@ -513,6 +536,10 @@ pub fn realize_locked(
         }
         let ports = on.get(net.id.as_str()).cloned().unwrap_or_default();
         if policies.contains_key(&net.owner) && in_assembly(&net.owner) {
+            let ports = ports
+                .into_iter()
+                .filter(|p| !on_board(p, &net.owner))
+                .collect();
             scopes.push((net, net.owner.clone(), ports));
             continue;
         }

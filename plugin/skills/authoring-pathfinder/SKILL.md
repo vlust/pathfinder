@@ -321,8 +321,34 @@ The layout sheet, `<sheet>.layout.star`, with none for a plain module:
    alone.
 5. What the outside reaches, `expose(...)`, and where the leads of a
    sub-assembly below land, `land(...)`.
-6. The `Panel`, which names every part it places, and the enclosure.
-7. The kind call (`Cabinet(...)`, `Harness(...)`, `System(...)`), last.
+6. The `Panel`, which names every part it places, and the enclosure; for a
+   rack, its `Elevation` (`@pf/rack.star`), as `examples/rack-19` states it.
+7. The kind call (`Cabinet(...)`, `Rack(...)`, `Harness(...)`, `System(...)`), last.
+
+## Mechanical parts
+
+A part with no connectivity is still written out, as rule 1 says, and
+nothing about it is a string:
+
+- One fitted to a component, a printed holder or a guard, is
+  `Fitted(PART, role = "...", offset = (...), right = ..., up = ...)` in
+  that component's `fitted = [...]`, or in its type's for every one. The
+  placing is in the frame a `Solid` of the component's own would be placed
+  in: x right, y up, z out of its front. It is on the bill with its host,
+  and drawn with it.
+- One standing on its own, a stand on a shelf, is
+  `Mechanical("H1", part = PART)`, placed in a `Stack`, a `Unit` or a `Row`
+  as any part is. The electrical checks have nothing to say about it.
+- A part made rather than bought states `made = Made("x.scad", process =
+  "...")` in its record, and its `solid` is the model made from that
+  source, an `.stl` as OpenSCAD writes it. The bill lists it under what is
+  made, and a model older than its source is a `made-model` finding: make
+  it again. `examples/rack-19` has one of each.
+
+**Why:** a workshop needs every part, bought or made, and a drawing that
+shows where each goes; a part that is only a comment is not on the bill
+and not in the drawing. **From:** the owner's printed holders for the rig's
+PicoScopes and shunt, 9 Dec 2026.
 
 ## Placement hints
 

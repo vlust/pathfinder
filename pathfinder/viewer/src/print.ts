@@ -61,7 +61,7 @@ interface Bench {
   assembly: string;
   name?: string | null;
   sheet?: string | null;
-  kind: "harness" | "cabinet";
+  kind: "harness" | "cabinet" | "rack";
   bill?: BillItem[];
   cutlist?: {
     designator?: string;

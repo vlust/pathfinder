@@ -21,32 +21,60 @@ use crate::BuildError;
 #[serde(deny_unknown_fields)]
 pub struct Layouts {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub formboards: BTreeMap<String, Formboard>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub placements: BTreeMap<String, Layout>,
     /// The library parts the layouts name, as their libraries defined them
     /// when the build read them: a rail, a duct, an end bracket. Kept with
     /// the build, so a saved one bills and draws the same parts.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub parts: BTreeMap<String, Value>,
     /// The wiring each sheet's assemblies were built with, as `pf lock`
     /// wrote it: input, like a layout, so a saved build is held to it too.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub locks: BTreeMap<String, pf_wiring::Lock>,
     /// Attribute values from outside the source, by the file they came from:
     /// a measured length, a parameter database. Kept with the build.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub inputs: BTreeMap<String, Input>,
     /// The placement hints beside each sheet that has them: the flow its
     /// Schematic is arranged in ([`crate::flow`]). Input, like a layout.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub flows: BTreeMap<String, crate::flow::Flow>,
     /// The text of the KiCad board each board sheet has
     /// ([`pf_board::layout_file`]), as `pcb layout` and whoever placed and
     /// routed it left it. Input, like a layout: a saved build reads the same
     /// copper and the same embedded models again.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub boards: BTreeMap<String, String>,
+    /// Each solid's front view, by its file, each with the frame it was
+    /// seen in: a part type's, or a library part's that is mounting
+    /// hardware, a rail, a duct, an end bracket. The visible edges of its
+    /// maker's model and its silhouette, seen as the part stands on its
+    /// carrier ([`pf_scene::front`]). Input, like a layout: what the model
+    /// was when the build read it, so a saved build draws the same outline.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(optional, as = "Option<_>")]
+    pub views: BTreeMap<String, Vec<SolidView>>,
+    /// The same solids' models as triangles, by [`pf_aspects::Solid::key`],
+    /// which a rack's scene stands them in. Read with the build and not
+    /// kept with it: a saved build draws them as boxes, and its scene says
+    /// so.
+    #[serde(skip)]
+    #[ts(skip)]
+    pub models: BTreeMap<String, pf_scene::Model>,
+    /// Each made part whose model is older than the file it is made from,
+    /// as the build found the files. Input, like the views.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
+    pub behind: Vec<Behind>,
 }
 
 /// One file of attribute values from outside the source: what supplied them,
@@ -125,6 +153,8 @@ impl Layouts {
             && self.inputs.is_empty()
             && self.flows.is_empty()
             && self.boards.is_empty()
+            && self.views.is_empty()
+            && self.behind.is_empty()
     }
 }
 
@@ -137,6 +167,9 @@ pub enum AssemblyCrate {
     Harness,
     /// `pf-cabinet`: a cabinet on its panel.
     Cabinet,
+    /// `pf-cabinet`'s `rack`: a 19-inch rack, from the elevation its sheet
+    /// states, each plate in it laid out as a cabinet's.
+    Rack,
     /// `pf-system`: a system's top level, as bodies and parts joined by
     /// runs.
     System,
@@ -151,6 +184,7 @@ impl AssemblyCrate {
         match kind {
             AssemblyKind::Harness => Some(Self::Harness),
             AssemblyKind::Cabinet => Some(Self::Cabinet),
+            AssemblyKind::Rack => Some(Self::Rack),
             AssemblyKind::System => Some(Self::System),
             AssemblyKind::Board => Some(Self::Board),
             // A skid has no crate and no layout yet.
@@ -165,7 +199,7 @@ impl AssemblyCrate {
         match self {
             Self::Harness => Some(pf_harness::FILE_SUFFIX),
             Self::Cabinet => Some(pf_cabinet::FILE_SUFFIX),
-            Self::System | Self::Board => None,
+            Self::Rack | Self::System | Self::Board => None,
         }
     }
 }
@@ -349,4 +383,195 @@ pub(crate) fn absent(diagnostics: &mut Vec<Diagnostic>, file: String, messages: 
         at: file.clone(),
         message: message.clone(),
     }));
+}
+
+/// A model's front view, and the frame it was seen in: a solid's file is
+/// stated with one frame in one place and another elsewhere, and each is
+/// its own view.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+pub struct SolidView {
+    pub right: [f64; 3],
+    pub up: [f64; 3],
+    /// The model point at the part's origin, in mm.
+    pub origin: [f64; 3],
+    /// How much of the model it draws: `fine`, `calm` or `coarse`.
+    pub detail: String,
+    /// Not flattened: serde buffers a flattened field, and the exact
+    /// numbers the workspace keeps do not read back from the buffer.
+    pub view: pf_scene::FrontView,
+}
+
+/// A solid as a design states it: what states it, and the file a made
+/// part is made from, where it is one.
+type Stated = (pf_aspects::Solid, String, Option<String>);
+
+/// A made part whose model is older than the file it is made from: made
+/// again from its source, it would not be the model drawn.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+pub struct Behind {
+    /// What states it: a part type, or a library part's designation.
+    pub part: String,
+    /// Its model and its source, as `load()` names them.
+    pub model: String,
+    pub source: String,
+}
+
+/// Every solid `value` states anywhere in it, with what states it: a part
+/// type's `solid` aspect, or a `solid` a library's `Part` record carries,
+/// a rail, a duct, an end bracket, a rack's panel.
+fn stated_solids(value: &Value, by: &str, into: &mut Vec<Stated>) {
+    match value {
+        Value::Object(fields) => {
+            let by = (fields.get("designation").or(fields.get("mpn")))
+                .and_then(Value::as_str)
+                .filter(|_| fields.contains_key("kind"))
+                .unwrap_or(by);
+            if let Some(solid) = fields.get("solid").filter(|s| s.get("file").is_some()) {
+                if let Ok(solid) = pf_aspects::Solid::try_from(solid) {
+                    let made = (fields.get("made"))
+                        .and_then(|m| m.get("source"))
+                        .and_then(Value::as_str)
+                        .map(str::to_owned);
+                    into.push((solid, by.to_owned(), made));
+                }
+            }
+            for (key, inner) in fields {
+                if key != "solid" {
+                    stated_solids(inner, by, into);
+                }
+            }
+        }
+        Value::Array(items) => items.iter().for_each(|item| stated_solids(item, by, into)),
+        _ => {}
+    }
+}
+
+/// The front view of every solid `design` and `parts` state, by its file,
+/// from the model it names, found as `load()` would find it from `origin`;
+/// the model itself as triangles, by [`pf_aspects::Solid::key`]; and each
+/// model that could not be read or seen, as a warning at its file. What
+/// states such a solid is drawn as its box.
+///
+/// A model is read and projected once per file, as it is on disk, and
+/// placing: `pf watch` builds again on every change, and a model that did
+/// not change is not read again.
+#[allow(clippy::type_complexity)]
+pub(crate) fn views(
+    design: &Design,
+    parts: &BTreeMap<String, Value>,
+    roots: &pf_eval::ModuleRoots,
+    origin: &std::path::Path,
+) -> (
+    BTreeMap<String, Vec<SolidView>>,
+    BTreeMap<String, pf_scene::Model>,
+    Vec<Behind>,
+    Vec<Diagnostic>,
+) {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    type Seen = Result<(pf_scene::FrontView, pf_scene::Model), String>;
+    static READ: OnceLock<Mutex<HashMap<String, Seen>>> = OnceLock::new();
+    let read = READ.get_or_init(Default::default);
+    let mut stated = vec![];
+    for instance in &design.instances {
+        let by = instance.ty.as_deref().unwrap_or(&instance.path);
+        for value in instance.aspects.values() {
+            stated_solids(value, by, &mut stated);
+        }
+        // A part type's own solid is an aspect of the instance.
+        if let Ok(Some(solid)) = aspect::<pf_aspects::Solid>(instance, "solid") {
+            let made = (instance.aspects.get("part"))
+                .and_then(|p| p.get("made"))
+                .and_then(|m| m.get("source"))
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            stated.push((solid, by.to_owned(), made));
+        }
+    }
+    for (name, part) in parts {
+        stated_solids(part, name, &mut stated);
+    }
+    let mut views: BTreeMap<String, Vec<SolidView>> = BTreeMap::new();
+    let mut models = BTreeMap::new();
+    let mut unread = vec![];
+    let mut behind = vec![];
+    let mut done = std::collections::BTreeSet::new();
+    for (solid, by, made) in stated {
+        if !done.insert(solid.key()) {
+            continue;
+        }
+        // A made part's model has to be as new as its source. Two files
+        // a checkout writes together are a moment apart, not older.
+        if let Some(source) = &made {
+            let modified = |label: &str| {
+                let path = roots.resolve(label, origin).ok()?;
+                std::fs::metadata(path).ok()?.modified().ok()
+            };
+            if let (Some(model), Some(made_from)) = (modified(&solid.file), modified(source)) {
+                if made_from
+                    .duration_since(model)
+                    .is_ok_and(|d| d.as_secs_f64() > 2.0)
+                {
+                    behind.push(Behind {
+                        part: by.clone(),
+                        model: solid.file.clone(),
+                        source: source.clone(),
+                    });
+                }
+            }
+        }
+        let warn = |message: String| Diagnostic {
+            level: pf_eval::Level::Warning,
+            at: solid.file.clone(),
+            message,
+        };
+        let path = match roots.resolve(&solid.file, origin) {
+            Ok(path) => path,
+            Err(error) => {
+                unread.push(warn(format!(
+                    "{by} names a solid that is not found: {error}"
+                )));
+                continue;
+            }
+        };
+        let stamp = std::fs::metadata(&path)
+            .map(|m| format!("{:?} {}", m.modified().ok(), m.len()))
+            .unwrap_or_default();
+        let key = format!("{} {stamp} {:?}", path.display(), solid.placing());
+        let cached = read.lock().ok().and_then(|cache| cache.get(&key).cloned());
+        let seen = cached.unwrap_or_else(|| {
+            let seen = std::fs::read(&path)
+                .map_err(|e| e.to_string())
+                .and_then(|bytes| pf_scene::read_model(&solid.file, &bytes))
+                .and_then(|model| {
+                    let detail = pf_scene::Detail::named(&solid.detail).unwrap_or_default();
+                    let view = pf_scene::front(&model, &solid.placing(), &detail)
+                        .ok_or_else(|| "the model has no faces".to_owned())?;
+                    Ok((view, model))
+                });
+            if let Ok(mut cache) = read.lock() {
+                cache.insert(key, seen.clone());
+            }
+            seen
+        });
+        match seen {
+            Ok((view, model)) => {
+                views
+                    .entry(solid.file.clone())
+                    .or_default()
+                    .push(SolidView {
+                        right: solid.right,
+                        up: solid.up,
+                        origin: solid.origin,
+                        detail: solid.detail.clone(),
+                        view,
+                    });
+                models.insert(solid.key(), model);
+            }
+            Err(error) => unread.push(warn(format!(
+                "{by}'s solid is not drawn, and what states it is drawn as a box: {error}"
+            ))),
+        }
+    }
+    (views, models, behind, unread)
 }

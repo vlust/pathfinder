@@ -6,6 +6,19 @@
  * it. Nothing here is arranged for legibility: a 5.2 mm terminal block is
  * drawn 5.2 mm wide, and zooming in is how its name is read.
  *
+ * A rack is drawn on the same sheet (`PF.rackSheet`): its front and rear
+ * elevations, the posts numbered by unit, each unit's outline across its
+ * ears, each plate at its unit with its rails, ducts and parts as a
+ * cabinet's plate is drawn, what stands on each shelf, and its sides and
+ * door beside them. What the elevation does not place is listed under it.
+ *
+ * Something whose part states a solid is drawn as its maker's model seen
+ * from the front, the edges and the silhouette the build projected: the
+ * silhouette hides what is behind it, and the body over it, unpainted, is
+ * still what is picked. A rail or a duct is its model cut to its length.
+ * Where the part also has an authored face, only the face's terminal
+ * points are drawn over the model, each where the face puts it.
+ *
  * What a part does not state is drawn as not stated. A part with a width and
  * no height stands at a nominal height in a dashed outline, and the sheet says
  * which; a part with no position is listed, never put somewhere.
@@ -20,7 +33,7 @@
  * way each one runs, and picking one of them follows that wire alone.
  */
 import type {Context} from "./context.ts";
-import type {Estimate, JsonValue} from "./design.gen.ts";
+import type {Estimate, FrontView, JsonValue} from "./design.gen.ts";
 import type {Offered} from "./layout.ts";
 import type {MountingRecord, Selection} from "./state.ts";
 import * as PF from "./model.ts";
@@ -74,7 +87,6 @@ const TINTS: Record<string, string> = {
   green: "green",
 };
 const tint = (part: JsonValue | undefined) => TINTS[text(part && fieldsOf(part).colour).toLowerCase()] || "";
-
 function render(ctx: Context, ticket: number, capability: Offered<"panel">) {
   const canvas = PFUI.$("canvas"),
     merged = capability.idx,
@@ -114,6 +126,11 @@ function render(ctx: Context, ticket: number, capability: Offered<"panel">) {
   const ducts = entries(arranged.ducts);
   const items = arranged.items || [];
   const extent = {minX: 0, minY: 0, maxX: arranged.panel?.width || 0, maxY: arranged.panel?.height || 0};
+  const sheets = arranged.sheets || [],
+    units = arranged.units || [],
+    unplaced = arranged.rack ? arranged.unplaced || [] : [];
+  // A line of the list of what is not placed, in mm of the sheet.
+  const LINE = 6;
   if (!arranged.panel) {
     const grow = (x: number, y: number) => {
       extent.minX = Math.min(extent.minX, x);
@@ -121,6 +138,17 @@ function render(ctx: Context, ticket: number, capability: Offered<"panel">) {
       extent.minY = Math.min(extent.minY, y);
       extent.maxY = Math.max(extent.maxY, y);
     };
+    // A rack's views, with its posts and their numbers beside them.
+    for (const sheet of sheets) {
+      const beside = sheet.units ? (sheet.post ?? 0) + (sheet.postWidth ?? 0) + 14 : 0;
+      grow(sheet.x - beside, sheet.y);
+      grow(sheet.x + sheet.width + beside, sheet.y + sheet.height);
+    }
+    for (const unit of units) {
+      grow(unit.at[0] - unit.width / 2, unit.at[1] - unit.height / 2);
+      grow(unit.at[0] + unit.width / 2, unit.at[1] + unit.height / 2);
+    }
+    if (unplaced.length) grow(extent.minX, extent.maxY + 12 + LINE * (unplaced.length + 1));
     for (const [, rail] of rails) {
       grow(rail.at[0], rail.at[1] - rail.profile / 2);
       grow(rail.at[0] + rail.length, rail.at[1] + rail.profile / 2);
@@ -171,6 +199,85 @@ function render(ctx: Context, ticket: number, capability: Offered<"panel">) {
       )
     : [];
   const ductsOnTrace = new Set(wires.flatMap(one => one.ducts || []));
+  // A solid's front view as the build projected it, in its part's frame
+  // with y up, drawn with the frame's origin at `origin` on the sheet: its
+  // silhouette filled, so what is behind it is hidden, faintly in the
+  // colour it is moulded in, and its edges over it. Something bought by
+  // length is cut to `length` along its x, or stretched to it where its
+  // model is shorter; `up` turns it a quarter, its x up the sheet, and
+  // `rotation` turns it clockwise about `about`.
+  let clips = 0;
+  const drawSolid = (
+    group: Element,
+    seen: FrontView,
+    origin: [number, number],
+    {
+      length = null,
+      up = false,
+      rotation = 0,
+      about = [0, 0],
+      part,
+    }: {length?: number | null; up?: boolean; rotation?: number; about?: [number, number]; part?: JsonValue} = {},
+  ) => {
+    const right = seen.bounds[2];
+    const stretch = length && right > 0 && length > right ? length / right : 1;
+    const transform =
+      `${rotation ? `rotate(${rotation} ${about[0]} ${about[1]}) ` : ""}` +
+      `translate(${X(origin[0])} ${Y(origin[1])})${up ? " rotate(-90)" : ""} scale(${SCALE * stretch} ${-SCALE})`;
+    const drawn = svg("g", {transform, class: "panel-solid", "data-solid": ""});
+    if (length && stretch === 1) {
+      const id = `panel-cut-${++clips}`;
+      const clip = svg("clipPath", {id});
+      clip.appendChild(svg("rect", {x: -1000, y: -1000, width: length + 1000, height: 3000}));
+      drawn.appendChild(clip);
+      drawn.setAttribute("clip-path", `url(#${id})`);
+    }
+    drawn.append(
+      svg("path", {d: seen.fill, class: "panel-silhouette", "fill-rule": "evenodd"}),
+      svg("path", {d: seen.fill, class: `panel-silhouette-tint ${tint(part)}`, "fill-rule": "evenodd"}),
+      svg("path", {d: seen.path, class: "panel-outline", "vector-effect": "non-scaling-stroke"}),
+    );
+    group.appendChild(drawn);
+    return drawn;
+  };
+  const seenOf = (solid: JsonValue | undefined) => PF.solidView(merged.design, solid);
+  // The parts fitted to an instance that state a model, each drawn over it
+  // where its placing puts it in the instance's frame: `origin` on the
+  // sheet, turned `rotation` about `about` as the instance is. One turned
+  // out of the sheet's plane is seen from another side than its view, and
+  // is left to the 3D view.
+  const drawFitted = (
+    group: Element,
+    path: string,
+    origin: [number, number],
+    rotation = 0,
+    about: [number, number] = [0, 0],
+  ) => {
+    const fitted = merged.instances.get(path)?.aspects?.["pf.parts"];
+    if (!Array.isArray(fitted)) return;
+    for (const one of fitted) {
+      const record = fieldsOf(one);
+      const place = fieldsOf(record.place ?? null);
+      const seen = seenOf(fieldsOf(record.part ?? null).solid);
+      const numbers = (value: JsonValue | undefined) =>
+        Array.isArray(value) && value.length === 3 ? value.map(v => PF.mmValue(v) ?? Number.NaN) : null;
+      const offset = numbers(place.offset),
+        right = numbers(place.right),
+        up = numbers(place.up);
+      if (!seen || !offset || !right || !up || [...offset, ...right, ...up].some(Number.isNaN)) continue;
+      if (Math.abs(right[2]) > 1e-9 || Math.abs(right[0] * up[1] - right[1] * up[0] - 1) > 1e-9) continue;
+      const host = svg("g", {transform: rotation ? `rotate(${rotation} ${about[0]} ${about[1]})` : ""});
+      const at: [number, number] = [origin[0] + offset[0], origin[1] - offset[1]];
+      const turned = (-Math.atan2(right[1], right[0]) * 180) / Math.PI;
+      const drawn = drawSolid(host, seen, at, {
+        rotation: turned,
+        about: [X(at[0]), Y(at[1])],
+        part: record.part,
+      });
+      drawn.setAttribute("data-fitted", typeof record.role === "string" ? record.role : "part");
+      group.appendChild(host);
+    }
+  };
 
   // The plate, with its size written along its top edge.
   if (arranged.panel) {
@@ -183,6 +290,88 @@ function render(ctx: Context, ticket: number, capability: Offered<"panel">) {
         `Mounting plate ${mmText(width)} × ${mmText(height)}`,
       ),
     );
+  }
+
+  // A rack's views: each outline, its title, and on an elevation its posts
+  // with every unit numbered beside the left one, U1 at the bottom.
+  for (const sheet of sheets) {
+    const group = svg("g", {"data-sheet": sheet.id, class: "rack-sheet"});
+    group.append(
+      svg("rect", {
+        x: X(sheet.x),
+        y: Y(sheet.y),
+        width: sheet.width * SCALE,
+        height: sheet.height * SCALE,
+        class: sheet.units ? "rack-opening" : "panel-plate face-plate",
+      }),
+      svg(
+        "text",
+        {x: X(sheet.x + sheet.width / 2), y: Y(sheet.y) - 14, "text-anchor": "middle", class: "panel-dimension"},
+        sheet.units
+          ? `${sheet.title} · ${sheet.units} U`
+          : `${sheet.title} ${mmText(sheet.width)} × ${mmText(sheet.height)}`,
+      ),
+    );
+    if (sheet.units && sheet.unit && sheet.post !== undefined && sheet.postWidth !== undefined) {
+      for (const centre of [sheet.x - sheet.post, sheet.x + sheet.width + sheet.post])
+        group.appendChild(
+          svg("rect", {
+            x: X(centre - sheet.postWidth / 2),
+            y: Y(sheet.y),
+            width: sheet.postWidth * SCALE,
+            height: sheet.height * SCALE,
+            class: "rack-post",
+          }),
+        );
+      for (let u = 1; u <= sheet.units; u++)
+        group.appendChild(
+          svg(
+            "text",
+            {
+              x: X(sheet.x - sheet.post - sheet.postWidth / 2) - 6,
+              y: Y(sheet.y + sheet.height - (u - 0.5) * sheet.unit) + 3,
+              "text-anchor": "end",
+              class: "panel-label quiet",
+              "data-u": String(u),
+            },
+            `${u}`,
+          ),
+        );
+    }
+    canvas.appendChild(group);
+  }
+  // Each unit on the posts, across its ears, and each panel's plate in it.
+  for (const unit of units) {
+    const box = {
+      x: X(unit.at[0] - unit.width / 2),
+      y: Y(unit.at[1] - unit.height / 2),
+      width: unit.width * SCALE,
+      height: unit.height * SCALE,
+    };
+    if (unit.kind === "plate") {
+      canvas.appendChild(svg("rect", {...box, class: "panel-plate", "data-plate": unit.plate || ""}));
+      continue;
+    }
+    const group = svg("g", {
+      "data-unit": unit.id,
+      class: `rack-unit-group ${chosen("mounting", `unit:${unit.id}`) ? "selected" : ""}`,
+    });
+    const rect = svg("rect", {...box, class: "rack-unit"});
+    const label = unit.label || unit.id;
+    group.append(
+      rect,
+      svg(
+        "text",
+        {x: box.x + 4, y: box.y - 4, class: "panel-label quiet"},
+        `${label} · ${unit.instance ? named(unit.instance) : partName(unit.part)}`,
+      ),
+      svg("title", {}, `${label}\n${partName(unit.part)}`),
+    );
+    if (!unit.instance) {
+      activate(rect, mounting(`unit:${unit.id}`, label, {kind: "unit", id: unit.id, part: unit.part, label}));
+      rect.setAttribute("aria-label", `${label} · ${partName(unit.part)}`);
+    }
+    canvas.appendChild(group);
   }
 
   // Ducts under everything, each with its fingers across its run.
@@ -198,15 +387,26 @@ function render(ctx: Context, ticket: number, capability: Offered<"panel">) {
         `panel-duct-group ${chosen("mounting", `duct:${id}`) ? "selected" : ""} ` +
         `${ductsOnTrace.has(id) ? "on-trace" : ""}`,
     });
+    const seen = seenOf(fieldsOf(duct.part || null).solid);
     const rect = svg("rect", {
       x: X(box[0]),
       y: Y(box[1]),
       width: box[2] * SCALE,
       height: box[3] * SCALE,
-      class: "panel-duct",
+      class: `panel-duct ${seen ? "modelled" : ""}`,
     });
     group.appendChild(rect);
-    // A slot every 12.5 mm along each wall, as a slotted duct is cut.
+    // Its model, where its part has one, along the duct from its start; its
+    // body stays over it, unpainted, to be picked and to show it picked.
+    if (seen) {
+      drawSolid(group, seen, horizontal ? [x0, duct.from[1] + half] : [duct.from[0] + half, y1], {
+        length: duct.length,
+        up: !horizontal,
+        part: duct.part,
+      });
+      group.appendChild(rect);
+    }
+    // Else a slot every 12.5 mm along each wall, as a slotted duct is cut.
     const along = horizontal ? box[2] : box[3];
     const fingers = [];
     for (let at = 6.25; at < along; at += 12.5) {
@@ -218,7 +418,7 @@ function render(ctx: Context, ticket: number, capability: Offered<"panel">) {
           : `M ${X(ax)} ${Y(ay)} h ${depth * SCALE} M ${X(ax + duct.width)} ${Y(ay)} h ${-depth * SCALE}`,
       );
     }
-    group.appendChild(svg("path", {d: fingers.join(" "), class: "panel-duct-slot"}));
+    if (!seen) group.appendChild(svg("path", {d: fingers.join(" "), class: "panel-duct-slot"}));
     group.appendChild(
       svg(
         "text",
@@ -241,18 +441,26 @@ function render(ctx: Context, ticket: number, capability: Offered<"panel">) {
       "data-rail": id,
       class: `panel-rail-group ${chosen("mounting", `rail:${id}`) ? "selected" : ""}`,
     });
+    const seen = seenOf(fieldsOf(rail.part || null).solid);
     const rect = svg("rect", {
       x: X(rail.at[0]),
       y: Y(rail.at[1] - half),
       width: rail.length * SCALE,
       height: rail.profile * SCALE,
-      class: "panel-rail",
+      class: `panel-rail ${seen ? "modelled" : ""}`,
     });
     group.appendChild(rect);
-    const slots = [];
-    for (let at = 5; at + 15 <= rail.length; at += 25)
-      slots.push(`M ${X(rail.at[0] + at)} ${Y(rail.at[1])} h ${15 * SCALE}`);
-    group.appendChild(svg("path", {d: slots.join(" "), class: "panel-rail-slot"}));
+    // Its model cut to its length, where its part has one; else the slots
+    // of a perforated profile.
+    if (seen) {
+      drawSolid(group, seen, [rail.at[0], rail.at[1] + half], {length: rail.length, part: rail.part});
+      group.appendChild(rect);
+    } else {
+      const slots = [];
+      for (let at = 5; at + 15 <= rail.length; at += 25)
+        slots.push(`M ${X(rail.at[0] + at)} ${Y(rail.at[1])} h ${15 * SCALE}`);
+      group.appendChild(svg("path", {d: slots.join(" "), class: "panel-rail-slot"}));
+    }
     group.appendChild(
       svg(
         "text",
@@ -331,13 +539,18 @@ function render(ctx: Context, ticket: number, capability: Offered<"panel">) {
       "data-item": item.id,
       class: `panel-item-group ${chosen("mounting", id) ? "selected" : ""}`,
     });
-    const rect = svg("rect", {...box, class: `panel-item ${tint(item.part)}`});
+    const seen = item.width && item.height ? seenOf(fieldsOf(item.part).solid) : null;
+    const rect = svg("rect", {...box, class: `panel-item ${tint(item.part)} ${seen ? "modelled" : ""}`});
     activate(rect, mounting(id, item.id, {kind: "item", ...item}));
     rect.setAttribute("aria-label", `${item.id} · ${partName(item.part)}`);
     group.append(
       rect,
       svg("title", {}, `${item.id} · ${partName(item.part)}\non rail ${item.rail} at ${mmText(item.offset)}`),
     );
+    if (seen && item.width && item.height) {
+      drawSolid(group, seen, [item.at[0] - item.width / 2, item.at[1] + item.height / 2], {part: item.part});
+      group.appendChild(rect);
+    }
     canvas.appendChild(group);
   }
 
@@ -360,6 +573,10 @@ function render(ctx: Context, ticket: number, capability: Offered<"panel">) {
         return port && shown.has(port.domain) && PF.within(port.instance, path);
       });
     const selected = chosen("instances", path);
+    // A part whose type has a solid is drawn as its maker's model seen
+    // from the front, in the part's frame: its origin the body's bottom
+    // left corner, y up.
+    const outline = !fitted && one.width && one.height && instance ? seenOf(PF.aspects(instance).solid) : null;
     // A module placed on the plate is entered by a double click.
     const group = svg("g", {
       "data-placed": path,
@@ -371,13 +588,31 @@ function render(ctx: Context, ticket: number, capability: Offered<"panel">) {
       rx: 0,
       class:
         `box panel-part ${tint(part)} ${fitted ? "bridge" : ""} ${(one.width && one.height) || fitted ? "" : "unsized"} ` +
+        `${outline ? "modelled" : ""} ` +
         `${ctx.mark("instances", path)} ${followed ? "highlight" : ""} ${selected ? "selected" : ""}`,
     });
     activate(rect, () => ctx.pick("instances", path));
     rect.setAttribute("aria-label", `${path} · ${identity.type}`);
     group.appendChild(rect);
+    if (outline && one.width && one.height) {
+      drawSolid(group, outline, [one.at[0] - one.width / 2, one.at[1] + one.height / 2], {
+        rotation: one.rotation,
+        about: [X(one.at[0]), Y(one.at[1])],
+        part: part as JsonValue,
+      });
+    }
+    if (!fitted && one.width && one.height) {
+      drawFitted(group, path, [one.at[0] - one.width / 2, one.at[1] + one.height / 2], one.rotation, [
+        X(one.at[0]),
+        Y(one.at[1]),
+      ]);
+      if (group.lastChild !== rect) group.appendChild(rect);
+    }
     // A face drawn to the same size as the body is the body seen from the
-    // front, ports where they are: only then is it drawn in place.
+    // front, ports where they are: only then is it drawn in place. Over a
+    // model, only its terminal points, each point's region: the model
+    // already draws what the face's art would, and where it differs the
+    // model is the part.
     const face = !fitted && PF.views(merged, path).find((view): view is PF.ViewDef => !view.missing);
     const fits = face && one.width && one.height && Math.abs(face.width / face.height - one.width / one.height) < 0.02;
     if (fits) {
@@ -393,7 +628,9 @@ function render(ctx: Context, ticket: number, capability: Offered<"panel">) {
       // The face is the part seen from the front: a click on it selects the
       // part, and a click on one of its ports selects the part with
       // that port's node highlighted, so its row is marked.
-      drawPhysical(ctx, drawn, face, path, {
+      const view = outline ? {...face, draw: []} : face;
+      if (outline) drawn.setAttribute("class", "panel-points");
+      drawPhysical(ctx, drawn, view, path, {
         idx: merged,
         filterDomains: true,
         onPort: port => ctx.select("instances", path, port.net),
@@ -573,6 +810,30 @@ function render(ctx: Context, ticket: number, capability: Offered<"panel">) {
     canvas.appendChild(group);
   }
 
+  // What the rack's elevation does not place, each selectable.
+  if (unplaced.length) {
+    const top =
+      Math.max(...sheets.map(sheet => sheet.y + sheet.height), ...units.map(unit => unit.at[1] + unit.height / 2)) + 12;
+    const group = svg("g", {"data-unplaced": "", class: "rack-unplaced"});
+    group.appendChild(svg("text", {x: X(extent.minX), y: Y(top), class: "panel-dimension"}, "Not in the elevation"));
+    unplaced.forEach((path, n) => {
+      const line = svg(
+        "text",
+        {
+          x: X(extent.minX),
+          y: Y(top + LINE * (n + 1)),
+          class: "panel-label",
+          "data-unplaced-part": path,
+          style: "pointer-events:auto;cursor:pointer",
+        },
+        named(path),
+      );
+      activate(line, () => ctx.pick("instances", path));
+      group.appendChild(line);
+    });
+    canvas.appendChild(group);
+  }
+
   ctx.finish(ticket, {
     view: "layout",
     provider: "panel",
@@ -582,6 +843,9 @@ function render(ctx: Context, ticket: number, capability: Offered<"panel">) {
     ducts: String(ducts.length),
     wires: String(wires.length),
     faces: faces.map(([name]) => name).join(" "),
+    sheets: sheets.map(sheet => sheet.id).join(" "),
+    units: String(units.filter(unit => unit.kind === "unit").length),
+    unplaced: String(unplaced.length),
   });
   if (focusedPort)
     canvas

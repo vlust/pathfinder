@@ -130,7 +130,7 @@ def Insert(family, name, gender, cavities, landing, size = None, arrangement = N
             "positions": positions}
 
 def Housing(family, name, role, takes, style = None, part = None, datasheet = None, shell = False, screen = None,
-            doc = None):
+            solid = None, doc = None):
     """A housing: the shell an insert sits in, the plug or the receptacle
     side of a mate.
 
@@ -149,6 +149,11 @@ def Housing(family, name, role, takes, style = None, part = None, datasheet = No
         band: the `Landing` of the screen there. The connector then has a
         `screen` port, joined to its shell, so a screen reaches the mating
         shell.
+      solid: its maker's 3D model, `Solid(...)`, in the frame of a part on a
+        wall: its origin the bottom left corner of its outline, its `front`,
+        as seen from outside, on the wall's outside, z out of the wall. A
+        connector is seen as its housing, the insert inside it, so its type
+        takes the housing's solid.
       doc: what it is.
 
     Examples:
@@ -166,8 +171,10 @@ def Housing(family, name, role, takes, style = None, part = None, datasheet = No
         fail("a housing's screen is the Landing a screen is terminated on behind it")
     if screen != None and not shell:
         fail("a housing that terminates a screen has a shell for it to reach")
+    if solid != None and (type(solid) != "dict" or solid.get("pf") != "solid"):
+        fail("a housing's solid is its model, Solid(...); got %s" % type(solid))
     return {"pf": "housing", "family": family, "name": name, "role": role, "takes": takes, "style": style,
-            "part": part, "datasheet": datasheet, "shell": shell, "screen": screen, "doc": doc}
+            "part": part, "datasheet": datasheet, "shell": shell, "screen": screen, "solid": solid, "doc": doc}
 
 def _check(value, kind, what):
     if type(value) != "dict" or value.get("pf") != kind:
@@ -252,6 +259,7 @@ def configured(name, housing, insert, key = None, type_name = None, part = None,
             gender = insert["gender"], arrangement = insert["arrangement"] or insert["name"],
             source = insert["datasheet"]),
         landing = landing,
+        solid = housing.get("solid"),
         doc = "\n\n".join([d for d in [insert["doc"], housing["doc"]] if d]) or None)
     # A spare cavity takes its contact and a sealing plug, fitted at the
     # factory or the bench: the bill says which goes where.

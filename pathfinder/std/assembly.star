@@ -71,6 +71,30 @@ def Cabinet(**attrs):
     layout_only("Cabinet(...) says how the module is built")
     _assembly("cabinet", attrs)
 
+def Rack(**attrs):
+    """This module is built as one 19-inch rack.
+
+    `pf-cabinet` lays it out from the `Elevation` its layout sheet states
+    (`@pf/rack.star`): each unit at the unit of the posts it names, each
+    panel's rails and each shelf's stacks, and its sides and door. A rail
+    in a rack is a cabinet's rail, so its parts are placed, wired and
+    tabled as in a cabinet.
+
+    Args:
+      **attrs: what the module's own sheet says about the unit, such as its
+        `name`; `wiring = WiringPolicy(...)` and `layout = LayoutPolicy(...)`
+        are the policies the assembly and every assembly inside it that states
+        none of its own follow.
+
+    Examples:
+
+    ```python
+    Rack(name = "RACK-1", wiring = ControlWiring, layout = RackLayout)
+    ```
+    """
+    layout_only("Rack(...) says how the module is built")
+    _assembly("rack", attrs)
+
 def Harness(**attrs):
     """This module is built as one harness.
 
@@ -329,6 +353,14 @@ def Part(**fields):
     the whole record is the grouping key. A part states its dimensions as the
     datasheet gives them: `width` along a rail, `height` on the panel, `depth`
     off it.
+
+    Mounting hardware a layout names, a rail, a duct, an end bracket, a
+    rack's panel, is a part record and no component type, and states its
+    maker's model as a field, `solid = Solid(...)`, in the same frame a
+    component type's does (`@pf/components.star`). A layout draws it as that
+    model seen from the front and a rack's 3D view stands it there; a rail
+    or a duct, bought by length, is its model cut to its length, or
+    stretched where the model is shorter.
 
     Args:
       **fields: the part's identity and data: `kind`, `manufacturer`, `mpn`,

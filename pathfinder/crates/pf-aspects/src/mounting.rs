@@ -12,7 +12,8 @@ use serde_json::Value;
 use crate::AspectError;
 
 /// The `solid` aspect: the maker's model, a STEP file, and how it lies in
-/// the part's frame.
+/// the part's frame. The model's axes are those the file places it in,
+/// any assembly placement it states applied, as it is tessellated.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Solid {
     /// The file, as `load()` names it: `@library/...`.
@@ -23,6 +24,9 @@ pub struct Solid {
     pub up: [f64; 3],
     /// The model point at the part's origin, in the model's axes, in mm.
     pub origin: [f64; 3],
+    /// How much of the model a drawing of the part from the front draws:
+    /// `fine`, `calm` (the default) or `coarse`.
+    pub detail: String,
 }
 
 impl Solid {
@@ -34,6 +38,15 @@ impl Solid {
             r[2] * u[0] - r[0] * u[2],
             r[0] * u[1] - r[1] * u[0],
         ]
+    }
+
+    /// What tells this solid from another: its file and its frame. One
+    /// file stated in two frames is two solids.
+    pub fn key(&self) -> String {
+        format!(
+            "{} {:?} {:?} {:?} {}",
+            self.file, self.right, self.up, self.origin, self.detail
+        )
     }
 
     /// The 4 by 4 matrix, column-major, that takes a model point into the
@@ -84,11 +97,23 @@ impl TryFrom<&Value> for Solid {
         if across.abs() > 1e-6 {
             return Err(wrong("its right and up are not at right angles"));
         }
+        let detail = match value.get("detail") {
+            None | Some(Value::Null) => "calm".to_owned(),
+            Some(Value::String(level)) if ["fine", "calm", "coarse"].contains(&level.as_str()) => {
+                level.clone()
+            }
+            Some(other) => {
+                return Err(wrong(&format!(
+                    "its detail is fine, calm or coarse; got {other}"
+                )))
+            }
+        };
         Ok(Solid {
             file,
             right,
             up,
             origin,
+            detail,
         })
     }
 }
@@ -158,6 +183,40 @@ mod tests {
         // Its top at the model's x 63.8, its right side at z 12, its front
         // at y 60.4.
         assert!(close(apply(&m, [63.8, 60.4, 12.0]), [12.0, 100.0, 60.4]));
+    }
+
+    #[test]
+    fn a_solid_whose_up_runs_down_a_models_axis_turns_it_that_way() {
+        // A supply whose model's height runs down its z from 129.65 and
+        // whose front is at its y 123: up is -z, so out of the wall is
+        // right x up = +y.
+        let mm = |v: f64| json!({"value": v, "unit": "mm"});
+        let solid = Solid::try_from(&json!({
+            "file": "@lib/t.stp",
+            "right": [1, 0, 0],
+            "up": [0, 0, -1],
+            "origin": [mm(0.0), mm(0.0), mm(129.65)],
+        }))
+        .unwrap();
+        assert_eq!(solid.out(), [0.0, 1.0, 0.0]);
+        let m = solid.placing();
+        let close = |a: [f64; 3], b: [f64; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-9);
+        // Its bottom left on the wall, its top right at the front.
+        assert!(close(apply(&m, [0.0, 0.0, 129.65]), [0.0, 0.0, 0.0]));
+        assert!(close(apply(&m, [36.0, 123.0, 0.0]), [36.0, 129.65, 123.0]));
+        // A right that runs down an axis turns the part about its height.
+        let solid = Solid::try_from(&json!({
+            "file": "@lib/t.stp",
+            "right": [-1, 0, 0],
+            "up": [0, 1, 0],
+            "origin": [mm(36.0), mm(0.0), mm(0.0)],
+        }))
+        .unwrap();
+        assert_eq!(solid.out(), [0.0, 0.0, -1.0]);
+        assert!(close(
+            apply(&solid.placing(), [0.0, 10.0, -5.0]),
+            [36.0, 10.0, 5.0]
+        ));
     }
 
     #[test]

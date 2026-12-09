@@ -8,6 +8,7 @@
 import type {
   Arrangement,
   Assembly,
+  FrontView,
   BoardLayout,
   Boundary,
   Built,
@@ -31,6 +32,7 @@ import type {
   Part,
   Port,
   Presentation,
+  Rack,
   Scene,
   Function as SheetFunction,
   Signal,
@@ -59,6 +61,8 @@ export interface Aspects {
   presentation?: Presentation;
   mating?: Mating;
   functions?: SheetFunction[];
+  /** The maker's model, a `Solid(...)`: its file, its frame and its detail. */
+  solid?: JsonValue;
 }
 // One entry of a build's types table, as the standard library writes it:
 // only what the viewer reads. Drawings in it are stored unread, so they
@@ -187,7 +191,7 @@ export interface Index {
   cables: Map<string, string[]>;
   harnesses: Map<string, Harness>;
   systems: Map<string, System>;
-  arrangements: Map<string, Arrangement>;
+  arrangements: Map<string, Arranged>;
   boards: Map<string, BoardLayout>;
   scenes: Map<string, Scene>;
   boundaries: Map<string, Access>;
@@ -459,6 +463,7 @@ const ASSEMBLY_TYPES: Record<string, string> = {
   board: "PCB",
   cabinet: "Cabinet",
   harness: "Harness",
+  rack: "Rack",
   strip: "Terminal strip",
   skid: "Skid",
   system: "System",
@@ -928,7 +933,10 @@ function index(design: Built): Index {
   // and where every run between them lands. The viewer draws it and
   // decides none of it.
   const systems = new Map((derived.systems || []).map(one => [one.assembly, one]));
-  const arrangements = new Map((derived.arrangements || []).map(one => [one.assembly, one]));
+  const arrangements = new Map<string, Arranged>((derived.arrangements || []).map(one => [one.assembly, one]));
+  // A rack is drawn as a cabinet's plate is, its elevations and plates
+  // side by side on one sheet.
+  for (const rack of derived.racks || []) arrangements.set(rack.assembly, rackSheet(rack));
   // A board's layout as pf-board read it back, and the scene of anything
   // that has one, by the assembly. The viewer draws them and derives no
   // copper of its own: every pad, track and solid already names its node
@@ -1086,6 +1094,211 @@ function netOfNode(idx: Pick<Index, "nodes">, node: string): string | null {
   const own = node.replace(/^node:/, "");
   return record.nets.includes(own) ? own : record.nets[0] || null;
 }
+/** A view of a rack's sheet: an elevation with its posts and the units
+ * numbered beside them, or a side or the door, in mm of the sheet. */
+export interface RackView {
+  id: string;
+  title: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  units?: number;
+  unit?: number;
+  post?: number;
+  postWidth?: number;
+}
+/** A unit on a rack's posts, or a panel's plate in it, centred at `at`. */
+export interface RackBox {
+  id: string;
+  kind: "unit" | "plate";
+  at: [number, number];
+  width: number;
+  height: number;
+  plate?: string;
+  label?: string;
+  part?: JsonValue;
+  instance?: string;
+}
+/** What a Layout sheet draws to scale: a cabinet's arrangement, or a
+ * rack's views laid side by side in the same records. */
+export type Arranged = Arrangement & {rack?: boolean; sheets?: RackView[]; units?: RackBox[]};
+
+// A rack as one sheet, in mm, as a cabinet's arrangement is drawn: its
+// front elevation, its rear elevation as seen from the rear, then its
+// sides and its door, side by side. The build placed everything in the
+// rack's frame (x across the opening, y up from U1, z back); this only
+// lays those views out next to each other. Each plate keeps its own
+// coordinates, moved to where its view puts its top left corner, so its
+// rails, ducts, parts and the wires routed on it are the build's. The
+// EIA-310 sizes are pf-cabinet's: a unit, the opening between the posts,
+// a panel across its ears, and how far outside the opening each post's
+// holes are.
+const RACK_U = 44.45,
+  OPENING = 450,
+  PANEL_WIDTH = 482.6,
+  POST = 7.55,
+  POST_WIDTH = 16,
+  SHEET_GAP = 260;
+const mmValue = (value: JsonValue | undefined): number | undefined => {
+  if (typeof value === "number") return value;
+  if (value && typeof value === "object" && !Array.isArray(value) && typeof value.value === "number")
+    return value.value;
+  return undefined;
+};
+function rackSheet(rack: Rack): Arranged {
+  const H = rack.units * RACK_U;
+  const sheets: RackView[] = [],
+    units: RackBox[] = [];
+  const rails: NonNullable<Arrangement["rails"]> = {},
+    ducts: NonNullable<Arrangement["ducts"]> = {},
+    placed: Arrangement["placed"] = {};
+  const items: NonNullable<Arrangement["items"]> = [],
+    estimates: NonNullable<Arrangement["estimates"]> = [];
+  let x = 0;
+  const view = (id: string, title: string, width: number, top = 0, height = H, posts = false): RackView => {
+    const sheet: RackView = {
+      id,
+      title,
+      x,
+      y: top,
+      width,
+      height,
+      ...(posts ? {units: rack.units, unit: RACK_U, post: POST, postWidth: POST_WIDTH} : {}),
+    };
+    sheets.push(sheet);
+    x += width + SHEET_GAP;
+    return sheet;
+  };
+  const plates = Object.entries(rack.plates || {}).filter(
+    (entry): entry is [string, NonNullable<(typeof entry)[1]>] => entry[1] !== undefined,
+  );
+  const front = view("front", "Front", OPENING, 0, H, true);
+  const rear =
+    (rack.elevation || []).some(unit => unit.side === "rear") || plates.some(([id]) => id.startsWith("rear-"))
+      ? view("rear", "Rear, seen from the rear", OPENING, 0, H, true)
+      : null;
+  // A side or the door is its plate, centred on the units as the build
+  // centred it.
+  const plateViews: Record<string, RackView> = {};
+  for (const [id, title] of [
+    ["left", "Left side, seen from outside"],
+    ["right", "Right side, seen from outside"],
+    ["door", "Door, its inside"],
+  ]) {
+    const plate = rack.plates?.[id];
+    if (!plate?.arrangement.panel) continue;
+    plateViews[id] = view(
+      id,
+      title,
+      plate.arrangement.panel.width,
+      H - plate.frame.origin[1],
+      plate.arrangement.panel.height,
+    );
+  }
+  // Where a point of the rack is drawn in a view of its posts.
+  const onSide = (side: string) => (side === "rear" && rear ? rear : front);
+  const toView = (sheet: RackView, p: number[]): [number, number] =>
+    sheet.id === "rear" ? [sheet.x + OPENING - p[0], H - p[1]] : [sheet.x + p[0], H - p[1]];
+  // Each plate: its own coordinates, moved to where its top left corner is
+  // drawn.
+  for (const [id, plate] of plates) {
+    const arranged = plate.arrangement,
+      frame = plate.frame;
+    const sheet = plateViews[id] || onSide(id.startsWith("rear-") ? "rear" : "front");
+    const [ox, oy] = plateViews[id] ? [sheet.x, sheet.y] : toView(sheet, frame.origin);
+    const at = ([px, py]: [number, number] | number[]): [number, number] => [ox + px, oy + py];
+    if (arranged.panel && !plateViews[id])
+      units.push({
+        id: `${id}:plate`,
+        kind: "plate",
+        plate: id,
+        at: at([arranged.panel.width / 2, arranged.panel.height / 2]),
+        width: arranged.panel.width,
+        height: arranged.panel.height,
+      });
+    for (const [rid, rail] of Object.entries(arranged.rails || {})) if (rail) rails[rid] = {...rail, at: at(rail.at)};
+    for (const [did, duct] of Object.entries(arranged.ducts || {}))
+      if (duct) ducts[did] = {...duct, from: at(duct.from), to: at(duct.to)};
+    for (const item of arranged.items || []) items.push({...item, at: at(item.at)});
+    for (const [path, one] of Object.entries(arranged.placed || {})) if (one) placed[path] = {...one, at: at(one.at)};
+    for (const one of arranged.estimates || []) estimates.push({...one, route: (one.route || []).map(p => at(p))});
+  }
+  // Each unit on the posts, from its lowest unit up: its outline across
+  // its ears, and the component it is, where it is one.
+  for (const unit of rack.elevation || []) {
+    const sheet = onSide(unit.side);
+    const bottom = (unit.at - 1) * RACK_U,
+      tall = unit.units * RACK_U;
+    const centre = toView(sheet, [OPENING / 2, bottom + tall / 2]);
+    units.push({
+      id: unit.id,
+      kind: "unit",
+      at: centre,
+      width: PANEL_WIDTH,
+      height: tall,
+      part: unit.part,
+      instance: unit.instance,
+      label: unit.units > 1 ? `U${unit.at}–U${unit.at + unit.units - 1}` : `U${unit.at}`,
+    });
+    if (unit.instance) {
+      const part = unit.part && typeof unit.part === "object" && !Array.isArray(unit.part) ? unit.part : {};
+      placed[unit.instance] = {
+        at: centre,
+        width: Math.min(mmValue(part.width) || PANEL_WIDTH, PANEL_WIDTH),
+        height: mmValue(part.height) || tall - 0.79,
+      };
+    }
+  }
+  // What stands on each shelf, seen from the side its shelf is on.
+  for (const [id, shelf] of Object.entries(rack.shelves || {})) {
+    if (!shelf) continue;
+    const sheet = onSide(id.startsWith("rear-") ? "rear" : "front");
+    for (const part of shelf.stacks.flatMap(stack => stack.parts))
+      placed[part.path] = {
+        at: toView(sheet, part.at),
+        width: part.size[0] ?? undefined,
+        height: part.size[1] ?? undefined,
+      };
+  }
+  return {
+    assembly: rack.assembly,
+    rack: true,
+    sheets,
+    units,
+    rails,
+    ducts,
+    placed,
+    items,
+    estimates,
+    unplaced: rack.unplaced || [],
+    absent: rack.absent || [],
+    source: "Elevation stated on the sheet",
+  };
+}
+
+/** The front view the build projected for a solid, a part type's or a
+ * library part's: the one of its file seen in the same frame and at the
+ * same detail. */
+function solidView(design: Built, solid: JsonValue | undefined): FrontView | null {
+  if (!solid || typeof solid !== "object" || Array.isArray(solid) || typeof solid.file !== "string") return null;
+  const same = (a: JsonValue | number[] | undefined, b: JsonValue | number[] | undefined) =>
+    Array.isArray(a) &&
+    Array.isArray(b) &&
+    a.length === 3 &&
+    b.length === 3 &&
+    a.every((v, k) => Math.abs((mmValue(v) ?? Number.NaN) - (mmValue(b[k]) ?? Number.NaN)) < 1e-9);
+  const detail = typeof solid.detail === "string" ? solid.detail : "calm";
+  const found = (design.layouts?.views?.[solid.file] || []).find(
+    one =>
+      same(one.right, solid.right) &&
+      same(one.up, solid.up) &&
+      same(one.origin, solid.origin) &&
+      (one.detail || "calm") === detail,
+  );
+  return found?.view || null;
+}
+
 // Whether an assembly has a formboard or an arrangement to draw.
 const laidOut = (idx: Index, path: string) => idx.harnesses.has(path) || idx.arrangements.has(path);
 // Whether two accesses are the two halves of a mated pair: the build derived
@@ -1280,6 +1493,7 @@ function union(before: Built | null | undefined, after: Built): Built {
       harnesses: merge(was.harnesses, now.harnesses, one => one.assembly),
       systems: merge(was.systems, now.systems, one => one.assembly),
       arrangements: merge(was.arrangements, now.arrangements, one => one.assembly),
+      racks: merge(was.racks, now.racks, one => one.assembly),
       mates: merge(was.mates, now.mates, one => one.id),
     } as Derived,
   };
@@ -2335,6 +2549,9 @@ function edgeColour(idx: Index, edge: {connections?: readonly string[]}, scope?:
 }
 
 export {
+  rackSheet,
+  solidView,
+  mmValue,
   aspects,
   typeRecord,
   kinds,

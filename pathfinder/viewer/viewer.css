@@ -475,6 +475,8 @@ button.icon.source-add:hover { color:var(--on-fill); background:var(--run-fill);
 .bom-table td:first-child { min-width:230px; max-width:440px; overflow-wrap:anywhere; }
 .bom-table tbody tr:hover { background:var(--hover); }
 .bom-table tr.selected { background:var(--selection); box-shadow:inset 4px 0 var(--ink); }
+/* What is made, not bought: under a heading of its own after what is bought. */
+.bom-table tr.bom-make th { position:static; height:28px; color:var(--ink-strong); }
 .bom-table .link { height:auto; text-align:left; font:600 11.5px var(--mono); min-height:24px; color:var(--ink-strong); }
 .bom-title { font:600 11.5px var(--mono); color:var(--ink-strong); }
 /* A part's record as its fields: each key a small label over its value,
@@ -784,6 +786,11 @@ g[data-section]:hover .route-fill { stroke:var(--loom-shell); }
    the colour they are moulded in, which says what they look like and
    nothing about what they carry. */
 .panel-plate { fill:var(--paper); stroke:var(--frame); stroke-width:1.5; }
+/* A rack's opening, its posts, and each unit's outline across its ears. */
+.rack-opening { fill:var(--surface); stroke:var(--frame); stroke-width:1; }
+.rack-post { fill:var(--sheet); stroke:var(--frame); stroke-width:max(1px,var(--hairline)); }
+.rack-unit { fill:transparent; stroke:var(--muted); stroke-width:1; stroke-dasharray:6 4; cursor:pointer; }
+.rack-unit-group.selected .rack-unit { stroke:var(--ink-strong); stroke-width:2.4; fill:var(--selection); }
 .panel-dimension { fill:var(--muted); font:11px var(--sans); }
 .panel-duct { fill:var(--surface); stroke:var(--frame); stroke-width:max(1px,var(--hairline)); cursor:pointer; }
 .panel-duct-slot { fill:none; stroke:var(--control-line); stroke-width:max(1px,var(--hairline)); pointer-events:none; }
@@ -800,6 +807,20 @@ g[data-section]:hover .route-fill { stroke:var(--loom-shell); }
 .box.panel-part.red { fill:var(--part-red,#d9655b); } .box.panel-part.green { fill:var(--part-green,#5f9e6e); }
 .box.panel-part.black + .panel-label,.box.panel-part.black ~ text { fill:#f2f2f2; }
 .box.panel-part.unsized { stroke-dasharray:4 3; fill:transparent; }
+/* Something drawn as its maker's model seen from the front: its silhouette
+   filled with the sheet, hiding what is behind it, faintly in the colour it
+   is moulded in, and its edges over it. Its body under it, unpainted, is
+   still what is picked. */
+.box.panel-part.modelled,.panel-rail.modelled,.panel-duct.modelled,.panel-item.modelled { fill:transparent; stroke:transparent; }
+.panel-solid { pointer-events:none; }
+.panel-silhouette { fill:var(--paper); stroke:none; }
+.panel-silhouette-tint { fill:var(--part-gray,#d6d9de); fill-opacity:.35; stroke:none; }
+.panel-silhouette-tint.blue { fill:var(--part-blue,#7fa6dc); } .panel-silhouette-tint.earth { fill:var(--part-earth,#b9cf5a); }
+.panel-silhouette-tint.black { fill:var(--part-black,#55595f); } .panel-silhouette-tint.red { fill:var(--part-red,#d9655b); }
+.panel-silhouette-tint.green { fill:var(--part-green,#5f9e6e); }
+.panel-outline { fill:none; stroke:var(--ink); stroke-width:.6px; stroke-linejoin:round; }
+.panel-body.on-trace .panel-outline { stroke:var(--ink-strong); }
+.box.panel-part.modelled.selected,.box.panel-part.modelled.highlight { stroke:var(--ink-strong); stroke-width:2.4; }
 .box.panel-part.bridge { fill-opacity:.85; }
 .box.panel-part.highlight { stroke:var(--ink); stroke-width:2.4; }
 /* A followed wire on the plate: its insulation colour on a casing of the

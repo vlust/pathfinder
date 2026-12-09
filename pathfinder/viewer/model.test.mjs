@@ -1073,7 +1073,7 @@ test('BOM ordering and CSV export describe exactly the rows the table shows',()=
     "an unknown total sorts last instead of counting as zero");
   const rows=PFBom.ordered(data,{sort:"part"}), csv=PFBom.csv(data,rows).split("\r\n");
   assert.equal(csv.length,rows.length+2,"one header, one row each, and a trailing newline");
-  assert.match(csv[0],/^"Assembly","Part","Specification","Quantity"/);
+  assert.match(csv[0],/^"Assembly","Part","Supply","Specification","Quantity"/);
   assert(!csv[0].includes("Previous quantity"),"a single build exports no comparison columns");
   const wire=csv.find(line=>line.includes('""specification"":""0.5""'));
   assert.match(wire,/"2","","100","1","electrical; unclassified","p\/CAB\/W\/W1; p\/CAB\/W\/W2","W1; W2"/,
@@ -1461,7 +1461,7 @@ test('mounting hardware is billed where its layout places it, and a ferrule says
   assert.equal(data.mountingCount,3);
   const finished=data.rows.find(one=>one.termination);
   assert.equal(finished.items[0].termination.fittedAt,'p/X1:1');
-  assert.match(PFBom.csv(PFBom.report(idx,null,'p'),PFBom.ordered(PFBom.report(idx,null,'p'))).split('\r\n')[0],/"Mounted"$/);
+  assert.match(PFBom.csv(PFBom.report(idx,null,'p'),PFBom.ordered(PFBom.report(idx,null,'p'))).split('\r\n')[0],/"Mounted","Fitted"$/);
 });
 
 test('each domain names its things from the one table, and a domain it does not name says port and net',()=>{
@@ -1674,4 +1674,54 @@ test('a pin carries one signal, its node counts the others, and a signal is ever
   // A build without signals has none, and nothing carries anything.
   assert.equal(PF.carriedBy(idx,'anything'),null);
   assert.deepEqual(PF.channelsIn(idx,design.root),[]);
+});
+
+// A rack as pf-cabinet writes one: 10 U, a panel at U5 on the front with a
+// rail and a part, a shelf at U2 with a stack of two, a device on the rear
+// posts at U8, and a plate on the left side, its top 20 mm over the units.
+test('a rack is one sheet: its elevations, sides and door side by side, each plate moved whole',()=>{
+  const U=44.45, H=10*U;
+  const rack={assembly:'p/R',units:10,depth:400,unplaced:['p/R/X9'],
+    elevation:[
+      {id:'front-U2',side:'front',at:2,units:1,part:{kind:'rack-shelf'},holes:[]},
+      {id:'front-U5',side:'front',at:5,units:3,part:{kind:'rack-din-panel',designation:'DIN panel'},holes:[]},
+      {id:'rear-U8',side:'rear',at:8,units:1,instance:'p/R/Q1',part:{kind:'pdu',width:{value:482.6,unit:'mm'},height:{value:43.66,unit:'mm'}},holes:[]}],
+    plates:{
+      'front-U5':{frame:{origin:[0,7*U,0],right:[1,0,0],down:[0,-1,0],out:[0,0,-1]},
+        arrangement:{panel:{width:450,height:132.56},rails:{'front-U5/R1':{at:[25,80],length:400,profile:35,holds:['p/R/X1']}},
+          ducts:{},items:[],placed:{'p/R/X1':{at:[40,80],width:5,height:50,rail:'front-U5/R1'}},
+          estimates:[{conductor:'p/R/connection:W1',from:'p/R/X1',to:'p/R/X2',length:10,route:[[40,80],[40,20]],ducts:[]}]}},
+      left:{frame:{origin:[0,H+20,600],right:[0,0,-1],down:[0,-1,0],out:[-1,0,0]},
+        arrangement:{panel:{width:600,height:H+40},rails:{'left/R1':{at:[30,50],length:540,profile:35,holds:[]}},ducts:{},items:[],placed:{}}}},
+    shelves:{'front-U2':{width:440,clear:100,stacks:[{left:0,parts:[
+      {path:'p/R/M1',bottom:0,size:[140,20,90],at:[75,U+10,45]},{path:'p/R/M2',bottom:20,size:[140,20,90],at:[75,U+30,45]}]}]}},
+    estimates:[]};
+  const sheet=PF.rackSheet(rack);
+  // Millimetres, to a thousandth.
+  const near=(a,b,what)=>assert.deepEqual(JSON.parse(JSON.stringify(a,(k,v)=>typeof v==='number'?Math.round(v*1000)/1000:v)),
+    JSON.parse(JSON.stringify(b,(k,v)=>typeof v==='number'?Math.round(v*1000)/1000:v)),what);
+  assert.equal(sheet.rack,true);
+  // The front, then the rear seen from the rear, then the left side.
+  assert.deepEqual(sheet.sheets.map(one=>[one.id,one.x,one.units ?? null]),[['front',0,10],['rear',710,10],['left',1420,null]]);
+  assert.equal(sheet.sheets[2].y,-20,'a side is centred on the units as the build centred it');
+  // A plate keeps its own coordinates, moved to its top left corner: U5's
+  // top is the top of U7, 3 U below the top of the rack.
+  near(sheet.rails['front-U5/R1'].at,[25,3*U+80]);
+  near(sheet.placed['p/R/X1'].at,[40,3*U+80]);
+  near(sheet.estimates[0].route,[[40,3*U+80],[40,3*U+20]]);
+  assert.deepEqual(sheet.rails['left/R1'].at,[1450,30]);
+  // Each unit across its ears, labelled by its units; the rear's is
+  // mirrored into the rear view, and the component it is stands in it.
+  const unit=id=>sheet.units.find(one=>one.id===id);
+  assert.equal(unit('front-U5').label,'U5–U7');
+  near(unit('front-U5').at,[225,H-5.5*U]);
+  assert.equal(unit('rear-U8').label,'U8');
+  near(sheet.placed['p/R/Q1'],{at:[710+225,H-7.5*U],width:482.6,height:43.66});
+  // What stands on a shelf, seen from the front, stacked from the bottom.
+  near(sheet.placed['p/R/M2'],{at:[75,H-U-30],width:140,height:20});
+  assert.deepEqual(sheet.unplaced,['p/R/X9']);
+  // An index draws it as an arrangement.
+  const one=PF.index(written({root:'p',instances:[{path:'p',kind:'module'},
+    {path:'p/R',parent:'p',kind:'module',aspects:{assembly:{kind:'rack'}}}],derived:{racks:[rack]}}));
+  assert.equal(one.arrangements.get('p/R').rack,true);
 });

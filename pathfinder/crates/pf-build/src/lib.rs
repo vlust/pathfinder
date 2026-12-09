@@ -37,7 +37,8 @@ use serde_json::Value;
 
 pub use compare::{differences, Difference, Side};
 pub use files::{
-    formboard_name, layout_name, layouts, lock_name, taken, AssemblyCrate, Input, Layouts, READS,
+    formboard_name, layout_name, layouts, lock_name, taken, AssemblyCrate, Behind, Input, Layouts,
+    SolidView, READS,
 };
 pub use html::{
     render_explorer, render_html, render_html_against, viewer_files, viewer_revision, VIEWER_DIR,
@@ -152,6 +153,10 @@ pub struct Derived {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<_>")]
     pub arrangements: Vec<Arrangement>,
+    /// Each rack whose sheet states its elevation: its units, each plate
+    /// laid out as a cabinet's, its shelves, and its wires' lengths.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub racks: Vec<pf_cabinet::rack::Rack>,
     /// Each harness that has a formboard, with the route of everything in it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<_>")]
@@ -168,7 +173,8 @@ pub struct Derived {
     #[ts(optional, as = "Option<_>")]
     pub boards: Vec<pf_board::layout::BoardLayout>,
     /// Each assembly that can be shown in 3D: a board, its body, copper and
-    /// parts as triangles, every solid with the instance or node it is.
+    /// parts as triangles, every solid with the instance or node it is; a
+    /// rack, its posts, units, plates and parts as boxes.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<_>")]
     pub scenes: Vec<pf_scene::Scene>,
@@ -443,7 +449,10 @@ pub fn build(
     findings.extend(finish(&mut design, &locks)?);
     findings.extend(inputs(&mut design, &layouts, &mut diagnostics));
     findings.extend(flow::findings(&design, &layouts.flows));
+    findings.extend(made_models(&design, &layouts.behind));
     let (arrangements, measured) = measure_cabinets(&mut design, &layouts, &mut diagnostics)?;
+    findings.extend(measured);
+    let (racks, measured) = measure_racks(&mut design, &mut diagnostics)?;
     findings.extend(measured);
     let conductors = conductors(&design).map_err(BuildError::Aspect)?;
     design.clear_derived(pf_harness::TOOL);
@@ -476,7 +485,18 @@ pub fn build(
         systems.push(derived);
         checked.extend(found);
     }
-    let (boards, scenes, laid) = lay_out_boards(&design, &nodes, &layouts, &mut diagnostics)?;
+    let (boards, mut scenes, laid) = lay_out_boards(&design, &nodes, &layouts, &mut diagnostics)?;
+    // Each cabinet in space, from its plate and its enclosure, and each
+    // rack from its elevation.
+    scenes.extend(
+        (arrangements.iter())
+            .map(|arranged| pf_cabinet::scene::cabinet(&design, arranged, &layouts.models)),
+    );
+    scenes.extend(
+        racks
+            .iter()
+            .map(|rack| pf_cabinet::rack::scene(&design, rack, &layouts.models)),
+    );
     checked.extend(laid);
     // Which signal each pin carries and each channel shows.
     let (
@@ -499,6 +519,7 @@ pub fn build(
         carried,
         terminations,
         arrangements,
+        racks,
         harnesses,
         systems,
         boards,
@@ -546,6 +567,11 @@ fn place(design: &Design, layouts: &Layouts) -> Result<BTreeMap<String, [f64; 2]
                     .into_iter()
                     .map(|(path, placed)| (path, placed.at)),
             );
+        }
+    }
+    for rack in taken(design, AssemblyCrate::Rack) {
+        if let Some(Ok((arranged, _))) = pf_cabinet::rack::arrange(design, &unwired, &rack.path) {
+            positions.extend(pf_cabinet::rack::positions(&arranged));
         }
     }
     Ok(positions)
@@ -612,6 +638,55 @@ fn measure_cabinets(
     }
     pf_cabinet::annotate(design, &arrangements);
     Ok((arrangements, findings))
+}
+
+/// Lay out each rack from the elevation its sheet states, and measure its
+/// wires, as each cabinet is measured. It runs after the cabinets, whose
+/// measuring forgot every length this crate wrote before.
+fn measure_racks(
+    design: &mut Design,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Result<(Vec<pf_cabinet::rack::Rack>, Vec<Finding>), BuildError> {
+    // What this crate derived before was forgotten with the cabinets'.
+    let stated = conductors(design).map_err(BuildError::Aspect)?;
+    let mut racks = vec![];
+    let mut findings = vec![];
+    for rack in taken(design, AssemblyCrate::Rack) {
+        let sheet = rack.ty.as_deref().unwrap_or_default().to_owned();
+        let Some(arranged) = pf_cabinet::rack::arrange(design, &stated, &rack.path) else {
+            continue;
+        };
+        let (arranged, found) =
+            arranged.map_err(|error| BuildError::Layout(sheet.clone(), error))?;
+        absent(diagnostics, sheet, &arranged.absent);
+        racks.push(arranged);
+        findings.extend(found);
+    }
+    pf_cabinet::rack::annotate(design, &racks);
+    Ok((racks, findings))
+}
+
+/// A made part's model older than the file it is made from is drawn as it
+/// was, not as it is made now: one `made-model` finding for each, not
+/// failed, since the model may still be right, but not known to be.
+fn made_models(design: &Design, behind: &[files::Behind]) -> Vec<Finding> {
+    let index = design.index();
+    behind
+        .iter()
+        .map(|one| {
+            Finding::new(
+                &index,
+                "made-model",
+                &one.model,
+                Outcome::Insufficient,
+                vec![],
+                format!(
+                    "{}'s model {} is older than {}, which it is made from: make it again",
+                    one.part, one.model, one.source
+                ),
+            )
+        })
+        .collect()
 }
 
 /// Measure each harness on the formboard beside its sheet. One without a
@@ -709,6 +784,8 @@ enum Verifier {
     Checks,
     /// `pf-cabinet`, for a check about a cabinet's panel, with its layout.
     Cabinet,
+    /// `pf-cabinet`, for a rack's elevation.
+    Rack,
 }
 
 /// Each crate says which checks it implements; the module stating the
@@ -717,8 +794,15 @@ fn verifier(module: &pf_ir::Instance, check: &str) -> Option<Verifier> {
     if pf_checks::IMPLEMENTED.contains(&check) {
         return Some(Verifier::Checks);
     }
-    let cabinet = kind_of(module).and_then(AssemblyCrate::of) == Some(AssemblyCrate::Cabinet);
-    (cabinet && pf_cabinet::IMPLEMENTED.contains(&check)).then_some(Verifier::Cabinet)
+    match kind_of(module).and_then(AssemblyCrate::of) {
+        Some(AssemblyCrate::Cabinet) if pf_cabinet::IMPLEMENTED.contains(&check) => {
+            Some(Verifier::Cabinet)
+        }
+        Some(AssemblyCrate::Rack) if pf_cabinet::rack::IMPLEMENTED.contains(&check) => {
+            Some(Verifier::Rack)
+        }
+        _ => None,
+    }
 }
 
 /// What the sheets require, in the order they stated it: what `pf-checks`
@@ -767,7 +851,7 @@ pub fn load(
             ..Default::default()
         };
         let evaluated = pf_eval::evaluate_with_options(root, &options)?;
-        let layouts = layouts(&evaluated)?;
+        let mut layouts = layouts(&evaluated)?;
         // The project's own sheets; a library's is a leaf nobody opens. A
         // root given by its bare name, `plant.star`, has an empty folder,
         // which is where it is run.
@@ -868,7 +952,15 @@ pub fn load(
             });
             sheet.names = names;
         }
-        (evaluated.design, evaluated.diagnostics, layouts)
+        // Each part type's front view, from the model its solid names.
+        let (views, models, behind, unread) =
+            files::views(&evaluated.design, &layouts.parts, &roots, root);
+        layouts.views = views;
+        layouts.models = models;
+        layouts.behind = behind;
+        let mut diagnostics = evaluated.diagnostics;
+        diagnostics.extend(unread);
+        (evaluated.design, diagnostics, layouts)
     };
     for file in inputs {
         let input = Input::parse(&std::fs::read_to_string(file)?)

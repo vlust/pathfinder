@@ -73,6 +73,46 @@ fn a_heavycon_is_a_housing_and_an_insert_and_a_misfit_stops_at_the_line() {
     assert!(at.starts_with("plant.star:8:"), "{at}");
 }
 
+/// A connector on a wall is seen as its housing, so a housing's solid is
+/// the solid of every connector made with it; anything else is refused at
+/// the line.
+#[test]
+fn a_heavycon_takes_its_housings_solid() {
+    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("connectors-housing-solid");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("bwd.stp"), "ISO-10303-21;\n").unwrap();
+    std::fs::write(
+        root.join("plant.star"),
+        format!("{HEAD}{}", "load('@pf/connector.star', 'Housing')\nload('@pf/components.star', 'Solid')\n\
+         BWD = Housing('phoenix.HEAVYCON-B', 'HC-STA-B10-BWD-ELC-AL', 'receptacle', takes = ['B10'],\n\
+             part = HC_STA_B10_BWD['part'], solid = Solid('bwd.stp', origin = (mm(1.43), mm(5.32), mm(0))))\n\
+         Heavycon('X1', housing = BWD, insert = HC_B10_I_UT_F)\n\
+         Heavycon('X2', housing = HC_STA_B10_BWD, insert = HC_B10_I_UT_F)\n"),
+    )
+    .unwrap();
+    let design = pf_eval::evaluate(&root.join("plant.star"))
+        .unwrap_or_else(|e| panic!("{e}"))
+        .design;
+    let aspects = |path: &str| {
+        &(design.instances.iter())
+            .find(|i| i.path == path)
+            .unwrap()
+            .aspects
+    };
+    let solid = &aspects("plant/X1")["solid"];
+    assert!(
+        solid["file"].as_str().unwrap().ends_with("bwd.stp"),
+        "{solid}"
+    );
+    assert_eq!(solid["origin"][0]["value"], 1.43);
+    assert!(aspects("plant/X2").get("solid").is_none());
+    fails(
+        "\nload('@pf/connector.star', 'Housing')\n\
+         Housing('phoenix.HEAVYCON-B', 'H', 'receptacle', takes = ['B10'], solid = 'bwd.stp')\n",
+        "a housing's solid is its model, Solid(...); got string",
+    );
+}
+
 #[test]
 fn a_d38999_part_number_is_derived_and_a_spare_cavity_bills_its_contact_and_plug() {
     let design = sheet(

@@ -1,0 +1,254 @@
+solid bnc_guard
+  facet normal 0 0 -1
+    outer loop
+      vertex 0 0 0
+      vertex 0 15 0
+      vertex 142 15 0
+    endloop
+  endfacet
+  facet normal 0 0 -1
+    outer loop
+      vertex 0 0 0
+      vertex 142 15 0
+      vertex 142 0 0
+    endloop
+  endfacet
+  facet normal 0 0 1
+    outer loop
+      vertex 0 0 3
+      vertex 142 0 3
+      vertex 142 15 3
+    endloop
+  endfacet
+  facet normal 0 0 1
+    outer loop
+      vertex 0 0 3
+      vertex 142 15 3
+      vertex 0 15 3
+    endloop
+  endfacet
+  facet normal 0 -1 0
+    outer loop
+      vertex 0 0 0
+      vertex 142 0 0
+      vertex 142 0 3
+    endloop
+  endfacet
+  facet normal 0 -1 0
+    outer loop
+      vertex 0 0 0
+      vertex 142 0 3
+      vertex 0 0 3
+    endloop
+  endfacet
+  facet normal 0 1 0
+    outer loop
+      vertex 142 15 0
+      vertex 0 15 0
+      vertex 0 15 3
+    endloop
+  endfacet
+  facet normal 0 1 0
+    outer loop
+      vertex 142 15 0
+      vertex 0 15 3
+      vertex 142 15 3
+    endloop
+  endfacet
+  facet normal 1 0 0
+    outer loop
+      vertex 142 0 0
+      vertex 142 15 0
+      vertex 142 15 3
+    endloop
+  endfacet
+  facet normal 1 0 0
+    outer loop
+      vertex 142 0 0
+      vertex 142 15 3
+      vertex 142 0 3
+    endloop
+  endfacet
+  facet normal -1 0 0
+    outer loop
+      vertex 0 15 0
+      vertex 0 0 0
+      vertex 0 0 3
+    endloop
+  endfacet
+  facet normal -1 0 0
+    outer loop
+      vertex 0 15 0
+      vertex 0 0 3
+      vertex 0 15 3
+    endloop
+  endfacet
+  facet normal 0 0 -1
+    outer loop
+      vertex 0 0 0
+      vertex 0 15 0
+      vertex 4 15 0
+    endloop
+  endfacet
+  facet normal 0 0 -1
+    outer loop
+      vertex 0 0 0
+      vertex 4 15 0
+      vertex 4 0 0
+    endloop
+  endfacet
+  facet normal 0 0 1
+    outer loop
+      vertex 0 0 12
+      vertex 4 0 12
+      vertex 4 15 12
+    endloop
+  endfacet
+  facet normal 0 0 1
+    outer loop
+      vertex 0 0 12
+      vertex 4 15 12
+      vertex 0 15 12
+    endloop
+  endfacet
+  facet normal 0 -1 0
+    outer loop
+      vertex 0 0 0
+      vertex 4 0 0
+      vertex 4 0 12
+    endloop
+  endfacet
+  facet normal 0 -1 0
+    outer loop
+      vertex 0 0 0
+      vertex 4 0 12
+      vertex 0 0 12
+    endloop
+  endfacet
+  facet normal 0 1 0
+    outer loop
+      vertex 4 15 0
+      vertex 0 15 0
+      vertex 0 15 12
+    endloop
+  endfacet
+  facet normal 0 1 0
+    outer loop
+      vertex 4 15 0
+      vertex 0 15 12
+      vertex 4 15 12
+    endloop
+  endfacet
+  facet normal 1 0 0
+    outer loop
+      vertex 4 0 0
+      vertex 4 15 0
+      vertex 4 15 12
+    endloop
+  endfacet
+  facet normal 1 0 0
+    outer loop
+      vertex 4 0 0
+      vertex 4 15 12
+      vertex 4 0 12
+    endloop
+  endfacet
+  facet normal -1 0 0
+    outer loop
+      vertex 0 15 0
+      vertex 0 0 0
+      vertex 0 0 12
+    endloop
+  endfacet
+  facet normal -1 0 0
+    outer loop
+      vertex 0 15 0
+      vertex 0 0 12
+      vertex 0 15 12
+    endloop
+  endfacet
+  facet normal 0 0 -1
+    outer loop
+      vertex 138 0 0
+      vertex 138 15 0
+      vertex 142 15 0
+    endloop
+  endfacet
+  facet normal 0 0 -1
+    outer loop
+      vertex 138 0 0
+      vertex 142 15 0
+      vertex 142 0 0
+    endloop
+  endfacet
+  facet normal 0 0 1
+    outer loop
+      vertex 138 0 12
+      vertex 142 0 12
+      vertex 142 15 12
+    endloop
+  endfacet
+  facet normal 0 0 1
+    outer loop
+      vertex 138 0 12
+      vertex 142 15 12
+      vertex 138 15 12
+    endloop
+  endfacet
+  facet normal 0 -1 0
+    outer loop
+      vertex 138 0 0
+      vertex 142 0 0
+      vertex 142 0 12
+    endloop
+  endfacet
+  facet normal 0 -1 0
+    outer loop
+      vertex 138 0 0
+      vertex 142 0 12
+      vertex 138 0 12
+    endloop
+  endfacet
+  facet normal 0 1 0
+    outer loop
+      vertex 142 15 0
+      vertex 138 15 0
+      vertex 138 15 12
+    endloop
+  endfacet
+  facet normal 0 1 0
+    outer loop
+      vertex 142 15 0
+      vertex 138 15 12
+      vertex 142 15 12
+    endloop
+  endfacet
+  facet normal 1 0 0
+    outer loop
+      vertex 142 0 0
+      vertex 142 15 0
+      vertex 142 15 12
+    endloop
+  endfacet
+  facet normal 1 0 0
+    outer loop
+      vertex 142 0 0
+      vertex 142 15 12
+      vertex 142 0 12
+    endloop
+  endfacet
+  facet normal -1 0 0
+    outer loop
+      vertex 138 15 0
+      vertex 138 0 0
+      vertex 138 0 12
+    endloop
+  endfacet
+  facet normal -1 0 0
+    outer loop
+      vertex 138 15 0
+      vertex 138 0 12
+      vertex 138 15 12
+    endloop
+  endfacet
+endsolid bnc_guard

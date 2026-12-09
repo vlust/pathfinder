@@ -48,7 +48,7 @@ export type Assembly = { kind: AssemblyKind } & { [key in string]?: JsonValue };
 /**
  * Which physical unit a module is built as.
  */
-export type AssemblyKind = "board" | "cabinet" | "harness" | "skid" | "strip" | "system";
+export type AssemblyKind = "board" | "cabinet" | "harness" | "rack" | "skid" | "strip" | "system";
 
 /**
  * A part joined to another at one of its ports with nothing built between
@@ -69,6 +69,20 @@ part: string, port: string,
  * The part it is attached to, and the port it touches there.
  */
 to: string, at: string, };
+
+/**
+ * A made part whose model is older than the file it is made from: made
+ * again from its source, it would not be the model drawn.
+ */
+export type Behind = { 
+/**
+ * What states it: a part type, or a library part's designation.
+ */
+part: string, 
+/**
+ * Its model and its source, as `load()` names them.
+ */
+model: string, source: string, };
 
 /**
  * One footprint on the board: a part of the design, or the layout's own.
@@ -531,6 +545,11 @@ terminations?: Array<Termination>,
  */
 arrangements?: Array<Arrangement>, 
 /**
+ * Each rack whose sheet states its elevation: its units, each plate
+ * laid out as a cabinet's, its shelves, and its wires' lengths.
+ */
+racks: Array<Rack>, 
+/**
  * Each harness that has a formboard, with the route of everything in it.
  */
 harnesses?: Array<Harness>, 
@@ -547,7 +566,8 @@ systems?: Array<System>,
 boards?: Array<BoardLayout>, 
 /**
  * Each assembly that can be shown in 3D: a board, its body, copper and
- * parts as triangles, every solid with the instance or node it is.
+ * parts as triangles, every solid with the instance or node it is; a
+ * rack, its posts, units, plates and parts as boxes.
  */
 scenes?: Array<Scene>, 
 /**
@@ -775,6 +795,31 @@ instance?: string,
  * Where the drawing puts it. The sheet is a diagram and not to scale.
  */
 at: [number, number], label?: string, };
+
+/**
+ * A part seen from the front, in mm in its own frame, y up.
+ */
+export type FrontView = { 
+/**
+ * The box its drawn edges span: left, bottom, right, top.
+ */
+bounds: [number, number, number, number], 
+/**
+ * Its visible edges as an SVG path, `M x y L x y …`, to 0.01 mm. The
+ * y axis runs up, so a drawing with y down flips it.
+ */
+path: string, 
+/**
+ * How many edge runs it is made of.
+ */
+runs: number, 
+/**
+ * What it covers seen from the front, its silhouette, as an SVG path
+ * of closed outlines in mm, y up: a hole through the part is an
+ * outline inside another, so a drawing that fills it with the even-odd
+ * rule shows what is behind the part through it and nothing else.
+ */
+fill: string, };
 
 /**
  * One job a module's parts do together, which a schematic frames: the
@@ -1014,7 +1059,21 @@ flows?: { [key in string]?: Flow },
  * routed it left it. Input, like a layout: a saved build reads the same
  * copper and the same embedded models again.
  */
-boards?: { [key in string]?: string }, };
+boards?: { [key in string]?: string }, 
+/**
+ * Each solid's front view, by its file, each with the frame it was
+ * seen in: a part type's, or a library part's that is mounting
+ * hardware, a rail, a duct, an end bracket. The visible edges of its
+ * maker's model and its silhouette, seen as the part stands on its
+ * carrier ([`pf_scene::front`]). Input, like a layout: what the model
+ * was when the build read it, so a saved build draws the same outline.
+ */
+views?: { [key in string]?: Array<SolidView> }, 
+/**
+ * Each made part whose model is older than the file it is made from,
+ * as the build found the files. Input, like the views.
+ */
+behind?: Array<Behind>, };
 
 /**
  * One leg of a run on the interconnect drawing: one place it lands.
@@ -1348,6 +1407,24 @@ nominal?: boolean,
 round?: boolean, };
 
 /**
+ * One part standing in a stack.
+ */
+export type OnShelf = { path: string, 
+/**
+ * How high its own underside is above the shelf, in mm: above what is
+ * fitted to it and stands lower, a tray it sits in.
+ */
+bottom: number, 
+/**
+ * Its size as its part states it: across, up, back.
+ */
+size: [number | null, number | null, number | null], 
+/**
+ * Its centre in the rack.
+ */
+at: [number, number, number], };
+
+/**
  * Ends of a run that leave it at one io field of its owner and land on
  * nothing there: a spare leg nobody has landed yet.
  */
@@ -1464,6 +1541,13 @@ export type Placement = { at: [number, number],
 rotation?: number, };
 
 /**
+ * Where a plate is in space, a rack's or a cabinet's: the point of its top
+ * left corner as it is seen, the directions its x and y run in, and the
+ * one its parts stand out towards, the side it is seen from.
+ */
+export type PlateFrame = { origin: [number, number, number], right: [number, number, number], down: [number, number, number], out: [number, number, number], };
+
+/**
  * One place on a component where a connection ends, in one domain, on
  * exactly one net owned by an ancestor module.
  */
@@ -1504,6 +1588,102 @@ export type Provenance = { "origin": "input", source: string, } | { "origin": "d
  * wire size is approved for a crimp contact specified in the other.
  */
 export type Quantity = { value: number, unit: string, };
+
+/**
+ * A rack with its elevation read against the design: what its build
+ * drawing, its bill and its wire lengths are made from.
+ */
+export type Rack = { assembly: string, part: JsonValue, 
+/**
+ * Its height in units.
+ */
+units: number, 
+/**
+ * How far apart its front and rear posts are, where its part says.
+ */
+depth?: number, 
+/**
+ * What is on its posts, front and rear, each from the bottom.
+ */
+elevation: Array<RackUnit>, 
+/**
+ * Every plate, by the unit that is it or by `left`, `right`, `door`.
+ */
+plates?: { [key in string]?: RackPlate }, 
+/**
+ * Every shelf and drawer, by its unit.
+ */
+shelves?: { [key in string]?: RackShelf }, 
+/**
+ * What the rack is built from and its elevation does not place.
+ */
+unplaced?: Array<string>, 
+/**
+ * What a plate places that this build does not contain.
+ */
+absent?: Array<string>, 
+/**
+ * The wires from one surface to another. A wire on one plate is that
+ * plate's, routed through its ducts.
+ */
+estimates?: Array<Estimate>, };
+
+/**
+ * A plate in the rack, a unit's panel or a side or the door, laid out as
+ * a cabinet's plate is.
+ */
+export type RackPlate = { frame: PlateFrame, arrangement: Arrangement, };
+
+/**
+ * A shelf or a drawer and what stands on it.
+ */
+export type RackShelf = { 
+/**
+ * How wide and deep it is to stand on, in mm.
+ */
+width: number, depth?: number, 
+/**
+ * How much height its stacks have: a drawer's own, else up to the
+ * next unit above it or the top of the rack.
+ */
+clear: number, stacks: Array<RackStack>, };
+
+/**
+ * Parts standing on one another, from the bottom.
+ */
+export type RackStack = { 
+/**
+ * How far its left edge is from the shelf's, in mm.
+ */
+left: number, parts: Array<OnShelf>, };
+
+/**
+ * One thing on the posts.
+ */
+export type RackUnit = { 
+/**
+ * Its side and lowest unit, `front-U20`: what its plate or shelf, its
+ * findings and its bill line are called.
+ */
+id: string, side: string, 
+/**
+ * The lowest unit it takes, from U1 at the bottom, and how many.
+ */
+at: number, units: number, 
+/**
+ * The rack's component it is, where it is one.
+ */
+instance?: string, part: JsonValue, 
+/**
+ * How far it reaches back from its posts, where its part says.
+ */
+depth?: number, 
+/**
+ * The post holes it covers, on its side's posts, from the bottom and
+ * the left post first as its side is seen: across the opening's frame
+ * as the rack's x runs, and up from the bottom of U1, in mm.
+ */
+holes: Array<[number, number]>, };
 
 /**
  * A mounting rail, running right from `at`, the left end of its centre
@@ -1862,6 +2042,26 @@ channel?: string, };
  * One accepted conductor size: a size as listed, or a range.
  */
 export type Size = { "size": Quantity } | { "range": [Quantity, Quantity] };
+
+/**
+ * A model's front view, and the frame it was seen in: a solid's file is
+ * stated with one frame in one place and another elsewhere, and each is
+ * its own view.
+ */
+export type SolidView = { right: [number, number, number], up: [number, number, number], 
+/**
+ * The model point at the part's origin, in mm.
+ */
+origin: [number, number, number], 
+/**
+ * How much of the model it draws: `fine`, `calm` or `coarse`.
+ */
+detail: string, 
+/**
+ * Not flattened: serde buffers a flattened field, and the exact
+ * numbers the workspace keeps do not read back from the buffer.
+ */
+view: FrontView, };
 
 /**
  * One layer of the physical stack.
