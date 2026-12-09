@@ -244,9 +244,10 @@ fn strings(source: &str) -> Vec<(usize, String, Stands)> {
 fn a_sheet_names_nothing_in_a_string() {
     // A string in a sheet is a name being given (the first argument of a
     // part, a net, a module, an assembly's name, a net class where it is
-    // declared, the kind of thing a module is), a purpose, a doc, or a tag.
-    // Everything else is a value, so a wrong one fails at the sheet line.
-    const ALLOWED: [&str; 6] = ["name", "purpose", "doc", "tag", "kind", "netclass"];
+    // declared, the kind of thing a module is), a purpose, a doc, a tag, or
+    // the role a fitted part has, which is words like a purpose. Everything
+    // else is a value, so a wrong one fails at the sheet line.
+    const ALLOWED: [&str; 7] = ["name", "purpose", "doc", "tag", "kind", "netclass", "role"];
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../examples");
     let mut found = vec![];
     for project in NO_NAMES_IN_STRINGS {

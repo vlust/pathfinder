@@ -212,6 +212,8 @@ pub fn cables(built: &Built) -> serde_json::Value {
 
 /// Count each instance's part once under its nearest assembly (or the root).
 /// Full part metadata is the grouping key, preserving distinct generic specs.
+/// A part that states how it is `made` is under the assembly's `made`, not
+/// its `items`: it is made from its source, not bought.
 pub fn bom(built: &Built) -> serde_json::Value {
     let design = &built.design;
     let instances: BTreeMap<_, _> = design
@@ -466,7 +468,16 @@ pub fn bom(built: &Built) -> serde_json::Value {
                     }
                     item
                 })).collect();
-                serde_json::json!({"assembly": assembly, "items": items})
+                // What is made rather than bought is its own list: a
+                // workshop makes it from its source, and nobody orders it.
+                let (made, bought): (Vec<_>, Vec<_>) = items
+                    .into_iter()
+                    .partition(|item| item["part"].get("made").is_some());
+                let mut bill = serde_json::json!({"assembly": assembly, "items": bought});
+                if !made.is_empty() {
+                    bill["made"] = serde_json::json!(made);
+                }
+                bill
             })
             .collect(),
     )

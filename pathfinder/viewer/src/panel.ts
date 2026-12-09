@@ -275,6 +275,43 @@ function render(ctx: Context, ticket: number, capability: Offered<"panel">) {
     return drawn;
   };
   const seenOf = (solid: JsonValue | undefined) => PF.solidView(merged.design, solid);
+  // The parts fitted to an instance that state a model, each drawn over it
+  // where its placing puts it in the instance's frame: `origin` on the
+  // sheet, turned `rotation` about `about` as the instance is. One turned
+  // out of the sheet's plane is seen from another side than its view, and
+  // is left to the 3D view.
+  const drawFitted = (
+    group: Element,
+    path: string,
+    origin: [number, number],
+    rotation = 0,
+    about: [number, number] = [0, 0],
+  ) => {
+    const fitted = merged.instances.get(path)?.aspects?.["pf.parts"];
+    if (!Array.isArray(fitted)) return;
+    for (const one of fitted) {
+      const record = fieldsOf(one);
+      const place = fieldsOf(record.place ?? null);
+      const seen = seenOf(fieldsOf(record.part ?? null).solid);
+      const numbers = (value: JsonValue | undefined) =>
+        Array.isArray(value) && value.length === 3 ? value.map(v => PF.mmValue(v) ?? Number.NaN) : null;
+      const offset = numbers(place.offset),
+        right = numbers(place.right),
+        up = numbers(place.up);
+      if (!seen || !offset || !right || !up || [...offset, ...right, ...up].some(Number.isNaN)) continue;
+      if (Math.abs(right[2]) > 1e-9 || Math.abs(right[0] * up[1] - right[1] * up[0] - 1) > 1e-9) continue;
+      const host = svg("g", {transform: rotation ? `rotate(${rotation} ${about[0]} ${about[1]})` : ""});
+      const at: [number, number] = [origin[0] + offset[0], origin[1] - offset[1]];
+      const turned = (-Math.atan2(right[1], right[0]) * 180) / Math.PI;
+      const drawn = drawSolid(host, seen, at, {
+        rotation: turned,
+        about: [X(at[0]), Y(at[1])],
+        part: record.part,
+      });
+      drawn.setAttribute("data-fitted", typeof record.role === "string" ? record.role : "part");
+      group.appendChild(host);
+    }
+  };
 
   // The plate, with its size written along its top edge.
   if (arranged.panel) {
@@ -597,7 +634,13 @@ function render(ctx: Context, ticket: number, capability: Offered<"panel">) {
         about: [X(one.at[0]), Y(one.at[1])],
         part: part as JsonValue,
       });
-      group.appendChild(rect);
+    }
+    if (!fitted && one.width && one.height) {
+      drawFitted(group, path, [one.at[0] - one.width / 2, one.at[1] + one.height / 2], one.rotation, [
+        X(one.at[0]),
+        Y(one.at[1]),
+      ]);
+      if (group.lastChild !== rect) group.appendChild(rect);
     }
     // A face drawn to the same size as the body is the body seen from the
     // front, ports where they are: only then is it drawn in place. Over a

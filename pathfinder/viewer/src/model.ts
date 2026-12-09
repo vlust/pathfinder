@@ -2551,6 +2551,7 @@ function edgeColour(idx: Index, edge: {connections?: readonly string[]}, scope?:
 export {
   rackSheet,
   solidView,
+  mmValue,
   aspects,
   typeRecord,
   kinds,

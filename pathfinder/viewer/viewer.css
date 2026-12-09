@@ -475,6 +475,8 @@ button.icon.source-add:hover { color:var(--on-fill); background:var(--run-fill);
 .bom-table td:first-child { min-width:230px; max-width:440px; overflow-wrap:anywhere; }
 .bom-table tbody tr:hover { background:var(--hover); }
 .bom-table tr.selected { background:var(--selection); box-shadow:inset 4px 0 var(--ink); }
+/* What is made, not bought: under a heading of its own after what is bought. */
+.bom-table tr.bom-make th { position:static; height:28px; color:var(--ink-strong); }
 .bom-table .link { height:auto; text-align:left; font:600 11.5px var(--mono); min-height:24px; color:var(--ink-strong); }
 .bom-title { font:600 11.5px var(--mono); color:var(--ink-strong); }
 /* A part's record as its fields: each key a small label over its value,

@@ -37,7 +37,7 @@ use serde_json::Value;
 
 pub use compare::{differences, Difference, Side};
 pub use files::{
-    formboard_name, layout_name, layouts, lock_name, taken, AssemblyCrate, Input, Layouts,
+    formboard_name, layout_name, layouts, lock_name, taken, AssemblyCrate, Behind, Input, Layouts,
     SolidView, READS,
 };
 pub use html::{
@@ -449,6 +449,7 @@ pub fn build(
     findings.extend(finish(&mut design, &locks)?);
     findings.extend(inputs(&mut design, &layouts, &mut diagnostics));
     findings.extend(flow::findings(&design, &layouts.flows));
+    findings.extend(made_models(&design, &layouts.behind));
     let (arrangements, measured) = measure_cabinets(&mut design, &layouts, &mut diagnostics)?;
     findings.extend(measured);
     let (racks, measured) = measure_racks(&mut design, &mut diagnostics)?;
@@ -658,6 +659,29 @@ fn measure_racks(
     }
     pf_cabinet::rack::annotate(design, &racks);
     Ok((racks, findings))
+}
+
+/// A made part's model older than the file it is made from is drawn as it
+/// was, not as it is made now: one `made-model` finding for each, not
+/// failed, since the model may still be right, but not known to be.
+fn made_models(design: &Design, behind: &[files::Behind]) -> Vec<Finding> {
+    let index = design.index();
+    behind
+        .iter()
+        .map(|one| {
+            Finding::new(
+                &index,
+                "made-model",
+                &one.model,
+                Outcome::Insufficient,
+                vec![],
+                format!(
+                    "{}'s model {} is older than {}, which it is made from: make it again",
+                    one.part, one.model, one.source
+                ),
+            )
+        })
+        .collect()
 }
 
 /// Measure each harness on the formboard beside its sheet. One without a
@@ -924,9 +948,11 @@ pub fn load(
             sheet.names = names;
         }
         // Each part type's front view, from the model its solid names.
-        let (views, models, unread) = files::views(&evaluated.design, &layouts.parts, &roots, root);
+        let (views, models, behind, unread) =
+            files::views(&evaluated.design, &layouts.parts, &roots, root);
         layouts.views = views;
         layouts.models = models;
+        layouts.behind = behind;
         let mut diagnostics = evaluated.diagnostics;
         diagnostics.extend(unread);
         (evaluated.design, diagnostics, layouts)

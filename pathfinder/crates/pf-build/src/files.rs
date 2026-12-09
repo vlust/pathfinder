@@ -70,6 +70,11 @@ pub struct Layouts {
     #[serde(skip)]
     #[ts(skip)]
     pub models: BTreeMap<String, pf_scene::Model>,
+    /// Each made part whose model is older than the file it is made from,
+    /// as the build found the files. Input, like the views.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
+    pub behind: Vec<Behind>,
 }
 
 /// One file of attribute values from outside the source: what supplied them,
@@ -149,6 +154,7 @@ impl Layouts {
             && self.flows.is_empty()
             && self.boards.is_empty()
             && self.views.is_empty()
+            && self.behind.is_empty()
     }
 }
 
@@ -395,10 +401,25 @@ pub struct SolidView {
     pub view: pf_scene::FrontView,
 }
 
+/// A solid as a design states it: what states it, and the file a made
+/// part is made from, where it is one.
+type Stated = (pf_aspects::Solid, String, Option<String>);
+
+/// A made part whose model is older than the file it is made from: made
+/// again from its source, it would not be the model drawn.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+pub struct Behind {
+    /// What states it: a part type, or a library part's designation.
+    pub part: String,
+    /// Its model and its source, as `load()` names them.
+    pub model: String,
+    pub source: String,
+}
+
 /// Every solid `value` states anywhere in it, with what states it: a part
 /// type's `solid` aspect, or a `solid` a library's `Part` record carries,
 /// a rail, a duct, an end bracket, a rack's panel.
-fn stated_solids(value: &Value, by: &str, into: &mut Vec<(pf_aspects::Solid, String)>) {
+fn stated_solids(value: &Value, by: &str, into: &mut Vec<Stated>) {
     match value {
         Value::Object(fields) => {
             let by = (fields.get("designation").or(fields.get("mpn")))
@@ -407,7 +428,11 @@ fn stated_solids(value: &Value, by: &str, into: &mut Vec<(pf_aspects::Solid, Str
                 .unwrap_or(by);
             if let Some(solid) = fields.get("solid").filter(|s| s.get("file").is_some()) {
                 if let Ok(solid) = pf_aspects::Solid::try_from(solid) {
-                    into.push((solid, by.to_owned()));
+                    let made = (fields.get("made"))
+                        .and_then(|m| m.get("source"))
+                        .and_then(Value::as_str)
+                        .map(str::to_owned);
+                    into.push((solid, by.to_owned(), made));
                 }
             }
             for (key, inner) in fields {
@@ -439,6 +464,7 @@ pub(crate) fn views(
 ) -> (
     BTreeMap<String, Vec<SolidView>>,
     BTreeMap<String, pf_scene::Model>,
+    Vec<Behind>,
     Vec<Diagnostic>,
 ) {
     use std::collections::HashMap;
@@ -454,7 +480,12 @@ pub(crate) fn views(
         }
         // A part type's own solid is an aspect of the instance.
         if let Ok(Some(solid)) = aspect::<pf_aspects::Solid>(instance, "solid") {
-            stated.push((solid, by.to_owned()));
+            let made = (instance.aspects.get("part"))
+                .and_then(|p| p.get("made"))
+                .and_then(|m| m.get("source"))
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            stated.push((solid, by.to_owned(), made));
         }
     }
     for (name, part) in parts {
@@ -463,10 +494,31 @@ pub(crate) fn views(
     let mut views: BTreeMap<String, Vec<SolidView>> = BTreeMap::new();
     let mut models = BTreeMap::new();
     let mut unread = vec![];
+    let mut behind = vec![];
     let mut done = std::collections::BTreeSet::new();
-    for (solid, by) in stated {
+    for (solid, by, made) in stated {
         if !done.insert(solid.key()) {
             continue;
+        }
+        // A made part's model has to be as new as its source. Two files
+        // a checkout writes together are a moment apart, not older.
+        if let Some(source) = &made {
+            let modified = |label: &str| {
+                let path = roots.resolve(label, origin).ok()?;
+                std::fs::metadata(path).ok()?.modified().ok()
+            };
+            if let (Some(model), Some(made_from)) = (modified(&solid.file), modified(source)) {
+                if made_from
+                    .duration_since(model)
+                    .is_ok_and(|d| d.as_secs_f64() > 2.0)
+                {
+                    behind.push(Behind {
+                        part: by.clone(),
+                        model: solid.file.clone(),
+                        source: source.clone(),
+                    });
+                }
+            }
         }
         let warn = |message: String| Diagnostic {
             level: pf_eval::Level::Warning,
@@ -490,7 +542,7 @@ pub(crate) fn views(
         let seen = cached.unwrap_or_else(|| {
             let seen = std::fs::read(&path)
                 .map_err(|e| e.to_string())
-                .and_then(|step| pf_scene::tessellate(&step))
+                .and_then(|bytes| pf_scene::read_model(&solid.file, &bytes))
                 .and_then(|model| {
                     let detail = pf_scene::Detail::named(&solid.detail).unwrap_or_default();
                     let view = pf_scene::front(&model, &solid.placing(), &detail)
@@ -521,5 +573,5 @@ pub(crate) fn views(
             ))),
         }
     }
-    (views, models, unread)
+    (views, models, behind, unread)
 }

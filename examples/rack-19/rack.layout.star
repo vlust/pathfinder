@@ -8,7 +8,7 @@ stacks, and `pf-cabinet` derives every millimetre.
 
     front U20-U23  DIN panel: a duct on its first rail mount;
                    X0 | G1 | F1 | X1 on its second
-    front U12      shelf: M1 on M2, and M3 on M4
+    front U12      shelf: M2 on M1 on the stand H1, and M4 on M3
     rear  U22      Q0, the mains inlet
 """
 load("@pf/colours.star", "BK", "BU", "GNYE", "RD", "WH")
@@ -57,7 +57,7 @@ Elevation(RACK_24U_600,
                 Row(f1),
                 Row(x1_p1, x1_p2, x1_m1, x1_m2),
             )),
-        Unit(U(12), SHELF_1U, Stack(m1, m2), Gap(mm(20)), Stack(m3, m4)),
+        Unit(U(12), SHELF_1U, Stack(h1, m1, m2), Gap(mm(20)), Stack(m3, m4)),
     ],
     rear = [Unit(U(22), q0)])
 

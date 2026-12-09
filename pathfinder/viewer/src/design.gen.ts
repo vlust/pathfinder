@@ -71,6 +71,20 @@ part: string, port: string,
 to: string, at: string, };
 
 /**
+ * A made part whose model is older than the file it is made from: made
+ * again from its source, it would not be the model drawn.
+ */
+export type Behind = { 
+/**
+ * What states it: a part type, or a library part's designation.
+ */
+part: string, 
+/**
+ * Its model and its source, as `load()` names them.
+ */
+model: string, source: string, };
+
+/**
  * One footprint on the board: a part of the design, or the layout's own.
  */
 export type BoardFootprint = { 
@@ -1054,7 +1068,12 @@ boards?: { [key in string]?: string },
  * carrier ([`pf_scene::front`]). Input, like a layout: what the model
  * was when the build read it, so a saved build draws the same outline.
  */
-views?: { [key in string]?: Array<SolidView> }, };
+views?: { [key in string]?: Array<SolidView> }, 
+/**
+ * Each made part whose model is older than the file it is made from,
+ * as the build found the files. Input, like the views.
+ */
+behind?: Array<Behind>, };
 
 /**
  * One leg of a run on the interconnect drawing: one place it lands.

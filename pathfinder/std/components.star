@@ -563,7 +563,8 @@ def Solid(file, right = (1, 0, 0), up = (0, 1, 0), origin = (mm(0), mm(0), mm(0)
     or a rack's plate as the model is seen from the front: the edges a
     reader sees, projected onto the part's frame, where its body is. A
     model that does not read is a warning, and its parts are drawn as
-    boxes. STEP AP214 and AP242 B-rep models read; a model that is only
+    boxes. STEP AP214 and AP242 B-rep models read, and STL meshes as they
+    are, without tessellating them again; a STEP file that is only
     triangles, or that holds no solid, does not.
 
     Named as `load()` names a file, from the file that states it, and
@@ -572,8 +573,10 @@ def Solid(file, right = (1, 0, 0), up = (0, 1, 0), origin = (mm(0), mm(0), mm(0)
     simulation puts in a part's place.
 
     Args:
-      file: the `.step` or `.stp` file: relative to the file that states
-        it, `//...` from the root sheet's directory, or `@library/...`.
+      file: the `.step` or `.stp` file, or an `.stl` mesh, a printed part
+        as OpenSCAD writes it, its units taken as mm: relative to the file
+        that states it, `//...` from the root sheet's directory, or
+        `@library/...`.
       right: the model's direction that is the part's right, along its
         width, as a unit vector: `(0, 0, 1)` is the model's z.
       up: the model's direction that is the part's up, along its height,
@@ -597,8 +600,8 @@ def Solid(file, right = (1, 0, 0), up = (0, 1, 0), origin = (mm(0), mm(0), mm(0)
         mount = OnRail(mm(36.2)))
     ```
     """
-    if type(file) != "string" or not (file.lower().endswith(".step") or file.lower().endswith(".stp")):
-        fail("a solid is a STEP file, .step or .stp; got %r" % (file,))
+    if type(file) != "string" or not [one for one in [".step", ".stp", ".stl"] if file.lower().endswith(one)]:
+        fail("a solid is a STEP file, .step or .stp, or an STL mesh, .stl; got %r" % (file,))
     right, up = _direction(right, "right"), _direction(up, "up")
     if abs(right[0] * up[0] + right[1] * up[1] + right[2] * up[2]) > 1e-6:
         fail("a solid's right %r and up %r are not at right angles" % (right, up))
@@ -611,6 +614,111 @@ def Solid(file, right = (1, 0, 0), up = (0, 1, 0), origin = (mm(0), mm(0), mm(0)
             fail("a solid's detail is FINE, CALM or COARSE; got %r" % (detail,))
         solid["detail"] = detail["detail"]
     return solid
+
+def Made(source, process):
+    """A part that is made rather than bought: what it is made from and how.
+    A part record carries it as `made = Made(...)`; the bill lists such a
+    part with what makes it instead of a part number, and `pf check` says
+    where its `solid` is older than its source, so the model is made again.
+
+    Args:
+      source: the file it is made from, a generator or an OpenSCAD `.scad`,
+        named as `load()` names a file.
+      process: how it is made, in words: `"3D print, PETG"`.
+
+    Examples:
+
+    ```python
+    DIN_CLIP = Part(kind = "din-clip", width = mm(12), height = mm(40), depth = mm(10),
+        made = Made("//mechanical/din-clip.scad", process = "3D print, PETG"),
+        solid = Solid("//mechanical/din-clip.stl"))
+    ```
+    """
+    if type(process) != "string" or not process.strip():
+        fail("Made needs a process, such as \"3D print, PETG\"")
+    return {"pf": "made", "source": File(source), "process": process.strip()}
+
+def Fitted(part, role, at = None, offset = (mm(0), mm(0), mm(0)), right = (1, 0, 0), up = (0, 1, 0)):
+    """A part fitted to a component and bought or made with it: a housing,
+    a printed holder. It has no connectivity of its own; the bill lists it
+    with its host, and a drawing places it with its host, in the host's
+    frame (`Solid`): `offset` is where the fitted part's origin is, and
+    `right` and `up` are the host's directions that are its own.
+
+    Given to a type, `ComponentType(fitted = [...])`, every part of the type
+    has it; given to one component, `fitted = [...]`, that one does.
+
+    Args:
+      part: the fitted part's record, from a library; a `solid` in it is
+        drawn where it is placed.
+      role: what it is to its host, in words: `"rail holder"`.
+      at: the host's port it is fitted at, where it is one: a contact in a
+        cavity.
+      offset: where its origin is in its host's frame: three lengths.
+      right: the host's direction that is the fitted part's right.
+      up: the host's direction that is its up.
+
+    Examples:
+
+    ```python
+    RSA_50 = ComponentType("bourns.RSA_50", ...,
+        fitted = [Fitted(RSA_HOLDER, role = "rail holder", offset = (mm(0), mm(-10), mm(0)))])
+    ```
+    """
+    if type(part) != "dict" or "kind" not in part:
+        fail("Fitted takes a part record from a library")
+    if type(role) != "string" or not role.strip():
+        fail("Fitted needs the role the part has, such as \"rail holder\"")
+    right, up = _direction(right, "right"), _direction(up, "up")
+    if abs(right[0] * up[0] + right[1] * up[1] + right[2] * up[2]) > 1e-6:
+        fail("a fitted part's right %r and up %r are not at right angles" % (right, up))
+    if type(offset) not in ["tuple", "list"] or len(offset) != 3:
+        fail("a fitted part's offset is a point of its host's frame, three lengths; got %r" % (offset,))
+    fitted = {"role": role.strip(), "part": part, "place": {
+        "offset": [_length(c, "each coordinate of a fitted part's offset") for c in offset],
+        "right": right, "up": up}}
+    if at != None:
+        fitted["at"] = at
+    return fitted
+
+def Mechanical(name, part, mount = None, purpose = None):
+    """A part with no connectivity at all, standing in an assembly on its
+    own: a printed stand on a shelf, a blank on a rack's posts, a cable
+    clip on a rail. It is on its assembly's bill and in its 3D view, and is
+    placed as any part is, in a `Stack(...)`, a `Unit(...)` or a `Row(...)`;
+    the electrical checks have nothing to say about it.
+
+    Args:
+      name: what the sheet calls it, `H1`.
+      part: its record, from a library: what it is, its size, and where it
+        has one, its `solid` and how it is `made`.
+      mount: what carries it, `OnRail(...)` or `OnWall()`, for one on a rail
+        or a plate.
+      purpose: what this one is for.
+
+    Examples:
+
+    ```python
+    h1 = Mechanical("H1", part = SCOPE_STAND, purpose = "stand for M1 and M2")
+    ```
+    """
+    if type(part) != "dict" or "kind" not in part:
+        fail("Mechanical takes a part record from a library, such as SCOPE_STAND")
+    aspects = {"part": {key: value for key, value in part.items() if key != "solid"}}
+    solid = part.get("solid")
+    if solid != None:
+        if type(solid) != "dict" or solid.get("pf") != "solid":
+            fail("a part's solid takes Solid(...)")
+        aspects["solid"] = {key: solid[key] for key in ["file", "right", "up", "origin", "detail"] if key in solid}
+    if mount != None:
+        if type(mount) != "dict" or mount.get("pf") != "mount":
+            fail("Mechanical: mount takes OnRail(...) or OnWall()")
+        aspects["mount"] = {key: value for key, value in mount.items() if key != "pf"}
+    if purpose != None:
+        if type(purpose) != "string" or not purpose.strip():
+            fail("Mechanical: purpose must not be empty")
+        aspects["presentation"] = {"purpose": purpose.strip()}
+    return Component(name, ports = {}, aspects = aspects)
 
 def OnRail(line):
     """A part that snaps onto a mounting rail, a DIN rail, and where the
@@ -723,7 +831,8 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
                   symbol = None, doc = None, nets = [], purpose = None, part_attributes = {},
                   representations = [], mating = None, model = None, draw = None,
                   aspects = {}, construction = [],
-                  landing = {}, accessories = {}, footprint = None, solid = None, mount = None, shown = []):
+                  landing = {}, accessories = {}, footprint = None, solid = None, mount = None, shown = [],
+                  fitted = []):
     """Define a component type: a library record and the constructor that makes
     one component of it.
 
@@ -788,6 +897,8 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
       mount: what carries it, the `mount` aspect every instance carries:
         `OnRail(...)`, a rail across it at a line, or `OnWall()`, a
         plate or a wall behind it.
+      fitted: parts every component of the type has fitted to it,
+        `Fitted(...)`: a printed holder its maker's model leaves out.
       shown: the attributes a drawing writes beside a part, in order, as
         its value: `["value", "tolerance"]` reads `14.7 kΩ 1%`. With none,
         a part shows its part number.
@@ -983,7 +1094,7 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
     if solid != None:
         if type(solid) != "dict" or solid.get("pf") != "solid":
             fail(type_name + ": solid takes Solid(...), a STEP file")
-        fixed["solid"] = {key: solid[key] for key in ["file", "right", "up", "origin"]}
+        fixed["solid"] = {key: solid[key] for key in ["file", "right", "up", "origin", "detail"] if key in solid}
     if mount != None:
         if type(mount) != "dict" or mount.get("pf") != "mount":
             fail(type_name + ": mount takes OnRail(...) or OnWall()")
@@ -991,6 +1102,10 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
     fixed = fixed | _copy(aspects)
     if footprint != None:
         _check_footprint(type_name, footprint, declared_ports, attributes)
+
+    if type(fitted) != "list" or not all([type(f) == "dict" and "part" in f and "role" in f for f in fitted]):
+        fail(type_name + ": fitted is a list of Fitted(...)")
+    fitted_to_every = list(fitted)
 
     def instantiate(name, pins = {}, ports = {}, tag = None, purpose = purpose, describe = False, fitted = [], **values):
         # A type can be described without being instantiated: the library
@@ -1096,6 +1211,7 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
         # contacts and plugs. The bill lists them beside it.
         if type(fitted) != "list" or not all([type(f) == "dict" and "part" in f and "role" in f for f in fitted]):
             fail(type_name + ": fitted is a list of {\"role\": ..., \"part\": ...}")
+        fitted = fitted_to_every + fitted
         if fitted:
             stated["pf.parts"] = fitted
         return Component(name, ports = connected,

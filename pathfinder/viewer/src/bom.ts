@@ -7,8 +7,9 @@
 import type {JsonValue, Part, Quantity} from "./design.gen.ts";
 import * as PF from "./model.ts";
 
-/** One thing bought: an instance with a part, a conductor or a pipe with
- * one, a termination's part, or a piece of mounting hardware. */
+/** One thing bought or made: an instance with a part, a conductor or a
+ * pipe with one, a termination's part, a part fitted to a component, or a
+ * piece of mounting hardware. */
 export interface Item {
   /** Where it is found and filtered: an instance path or a connection id. */
   path: string;
@@ -20,6 +21,8 @@ export interface Item {
   termination?: {label: string; form: string; ends: string[]; at: string | null; fittedAt: string | null};
   /** Mounting hardware: its name in the layout, and where it sits there. */
   mounting?: {label: string; where: string};
+  /** A part fitted to a component: what it is to it, and to which. */
+  fitted?: {label: string; role: string};
   domains: string[];
   /** Its length in millimetres, where one is recorded. */
   length: number | null;
@@ -42,6 +45,9 @@ export interface Row extends Summary {
   part: Part;
   termination: boolean;
   mounting: boolean;
+  fitted: boolean;
+  /** It is made from its source rather than bought: its part says how. */
+  made: boolean;
 }
 /** A scope's bill in one snapshot. */
 export interface Snapshot {
@@ -59,6 +65,8 @@ export interface ReportRow {
   part: Part;
   termination: boolean;
   mounting: boolean;
+  fitted: boolean;
+  made: boolean;
   current: Summary;
   previous: Summary;
   delta: number;
@@ -98,6 +106,10 @@ const lengthOf = (record: {attributes?: {[key: string]: JsonValue | undefined}})
 // A part as the build writes it is a JSON record; a part list may hold
 // anything JSON, and what is not a record is still a part of the bill.
 const partOf = (value: JsonValue | undefined) => value as Part;
+/** Whether a part is made rather than bought: its record says how. */
+export const isMade = (part: Part) => part.made != null;
+// An item that is an instance or a connection, and not a part of one.
+const own = (item: Item) => !item.termination && !item.mounting && !item.fitted;
 
 /** Everything bought in the build, each by the assembly that buys it. */
 export function inventory(idx: PF.Index): Item[] {
@@ -150,6 +162,15 @@ export function inventory(idx: PF.Index): Item[] {
       length: lengthOf(connection),
     });
   }
+  // A part fitted to a component, a housing or a printed holder, is on the
+  // bill of the component's assembly, named by what it is to it.
+  for (const item of [...items])
+    for (const one of (idx.instances.get(item.path)?.aspects?.["pf.parts"] as JsonValue[] | undefined) || []) {
+      if (!one || typeof one !== "object" || Array.isArray(one) || one.part == null) continue;
+      const role = typeof one.role === "string" ? one.role : "part";
+      const label = typeof one.at === "string" ? `${role} at ${item.path}:${one.at}` : `${role} of ${item.path}`;
+      items.push({...item, part: partOf(one.part), tag: label, fitted: {label, role}, length: null});
+    }
   // A termination's parts are on the bill of the assembly that builds it.
   // They are no instance: each is named by the ends it finishes and the
   // port it is made at, as `pf bom` names it, and points at the conductor
@@ -242,7 +263,7 @@ function summarize(items: Item[]): Summary {
   const known = measured.reduce((sum, item) => sum + (item.length ?? 0), 0);
   return {
     quantity: items.length,
-    instances: items.filter(item => !item.termination && !item.mounting).map(item => item.path),
+    instances: items.filter(own).map(item => item.path),
     terminations: items.flatMap(item => (item.termination ? [item.termination.label] : [])),
     mounted: items.flatMap(item => (item.mounting ? [item.mounting.label] : [])),
     items,
@@ -267,6 +288,7 @@ export function snapshot(idx: PF.Index | null | undefined, scope: string, domain
       item.part,
       ...(item.termination ? ["termination"] : []),
       ...(item.mounting ? ["mounting"] : []),
+      ...(item.fitted ? ["fitted"] : []),
     ]);
     let group = groups.get(id);
     if (!group) {
@@ -276,14 +298,16 @@ export function snapshot(idx: PF.Index | null | undefined, scope: string, domain
         part: item.part,
         termination: !!item.termination,
         mounting: !!item.mounting,
+        fitted: !!item.fitted,
+        made: isMade(item.part),
         items: [],
       };
       groups.set(id, group);
     }
     group.items.push(item);
   }
-  const order = (item: Item) => item.termination?.label ?? item.mounting?.label ?? item.path;
-  const instance = (item: Item) => !item.termination && !item.mounting;
+  const order = (item: Item) => item.termination?.label ?? item.mounting?.label ?? item.fitted?.label ?? item.path;
+  const instance = own;
   return {
     fullCount: all.filter(instance).length,
     count: items.filter(instance).length,
@@ -296,6 +320,8 @@ export function snapshot(idx: PF.Index | null | undefined, scope: string, domain
       part: row.part,
       termination: row.termination,
       mounting: row.mounting,
+      fitted: row.fitted,
+      made: row.made,
       ...summarize(row.items.sort((a, b) => order(a).localeCompare(order(b)))),
     })),
   };
@@ -313,7 +339,8 @@ const FIRST = ["kind", "series", "width", "height", "depth", "length"];
  * its unit, a list joined, a record's own values under its key and
  * theirs. What kind of part it is comes first, then its series and its
  * size, then the rest by name. The maker and the part number are its
- * heading, and its prose and datasheet describe it rather than specify it. */
+ * heading, and its prose, its datasheet and its model describe it rather
+ * than specify it. */
 export function fields(part: Part): [string, string][] {
   const out: [string, string][] = [];
   const value = (item: JsonValue | undefined): string | null => {
@@ -327,10 +354,12 @@ export function fields(part: Part): [string, string][] {
       if (text !== "") out.push([key, text]);
       return;
     }
-    if (item && typeof item === "object") for (const [inner, one] of Object.entries(item)) add(`${key} ${inner}`, one);
+    // A record's `pf` names what std made it as, and says nothing of the part.
+    if (item && typeof item === "object")
+      for (const [inner, one] of Object.entries(item)) if (inner !== "pf") add(`${key} ${inner}`, one);
   };
   const keys = Object.keys(part)
-    .filter(key => !["manufacturer", "mpn", "doc", "datasheet"].includes(key))
+    .filter(key => !["manufacturer", "mpn", "doc", "datasheet", "solid"].includes(key))
     .sort((a, b) => (FIRST.indexOf(a) + 1 || 99) - (FIRST.indexOf(b) + 1 || 99) || a.localeCompare(b));
   for (const key of keys) add(key, part[key]);
   return out;
@@ -362,6 +391,8 @@ export function report(
           part: item.part,
           termination: item.termination,
           mounting: item.mounting,
+          fitted: item.fitted,
+          made: item.made,
           current: summarize([]),
           previous: summarize([]),
           delta: 0,
@@ -382,8 +413,8 @@ export function report(
   }
   return {scope, comparison: !!previous, current: now, previous: before, rows: [...rows.values()]};
 }
-/** The rows as the table lists them: by assembly, then by the column
- * sorted on, an unrecorded value last. */
+/** The rows as the table lists them: by assembly, what is bought before
+ * what is made, then by the column sorted on, an unrecorded value last. */
 export function ordered(data: Report, state: Order = {}): ReportRow[] {
   const key = (row: ReportRow): string | number | null =>
     state.sort === "quantity"
@@ -392,7 +423,7 @@ export function ordered(data: Report, state: Order = {}): ReportRow[] {
         ? (row.current.total_length?.value ?? null)
         : title(row.part);
   return [...data.rows].sort((a, b) => {
-    const group = a.assembly.localeCompare(b.assembly);
+    const group = a.assembly.localeCompare(b.assembly) || Number(a.made) - Number(b.made);
     if (group) return group;
     const x = key(a),
       y = key(b);
@@ -420,6 +451,7 @@ export function csv(data: Report, rows: ReportRow[]): string {
   const header = [
     "Assembly",
     "Part",
+    "Supply",
     "Specification",
     "Quantity",
     "Total length (mm)",
@@ -430,6 +462,7 @@ export function csv(data: Report, rows: ReportRow[]): string {
     "Tags",
     "Terminations",
     "Mounted",
+    "Fitted",
   ];
   if (data.comparison)
     header.push(
@@ -450,6 +483,7 @@ export function csv(data: Report, rows: ReportRow[]): string {
     const values: (string | number | null | undefined)[] = [
       row.assembly,
       title(row.part),
+      row.made ? "make" : "buy",
       specification(row.part),
       current.quantity,
       current.total_length?.value,
@@ -458,13 +492,14 @@ export function csv(data: Report, rows: ReportRow[]): string {
       domains.join("; "),
       current.instances.join("; "),
       current.items
-        .filter(item => !item.termination && !item.mounting)
+        .filter(own)
         .map(item => item.tag)
         .join("; "),
       current.terminations.join("; "),
       current.items
         .flatMap(item => (item.mounting ? [`${item.mounting.label}: ${item.mounting.where}`] : []))
         .join("; "),
+      current.items.flatMap(item => (item.fitted ? [item.fitted.label] : [])).join("; "),
     ];
     if (data.comparison)
       values.push(

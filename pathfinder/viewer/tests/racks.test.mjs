@@ -123,3 +123,51 @@ test('a part with a solid is drawn as its model seen from the front, hiding what
   assert.equal(await page.locator('#canvas').getAttribute('data-selected'),'cabinet/X1');
   assert.deepEqual(errors,[]);await page.close();
 });
+
+// A printed part is made, not bought: the bill lists it after what is
+// bought, under a heading of its own, and says what it is made from. A
+// stand stands on the shelf as any part does, drawn as its model; a guard
+// fitted to a scope is drawn over the scope on the Layout, and stands with
+// it in 3D, where its placing in the scope's frame puts it: in front of it.
+test('printed parts are made, not bought, and fitted and standalone ones stand where they are placed',async()=>{
+  const {page,errors}=await open('rack');
+  await enter(page,RACK);
+  await bom(page);
+  const canvas=page.locator('#canvas');
+  assert.equal(await canvas.getAttribute('data-made'),'2');
+  const supply=await page.locator('.bom-table tbody tr[data-bom-row]').evaluateAll(rows=>rows.map(row=>
+    [row.dataset.supply,row.querySelector('.bom-title').textContent]));
+  const made=supply.filter(([one])=>one==='make').map(([,title])=>title);
+  assert.deepEqual(made.sort(),['printed-guard','printed-stand']);
+  // What is made comes after everything bought, under its heading.
+  const first=supply.findIndex(([one])=>one==='make');
+  assert.ok(supply.slice(first).every(([one])=>one==='make'),'made after bought');
+  assert.deepEqual(await page.locator('.bom-table tr.bom-make th').allTextContents(),['Made']);
+  const guard=page.locator('.bom-table tr[data-supply="make"]').filter({hasText:'printed-guard'});
+  assert.match(await guard.locator('[data-field="made process"] dd').textContent(),/3D print/);
+  assert.match(await guard.locator('[data-field="made source"] dd').textContent(),/bnc-guard\.scad$/);
+  assert.equal(await guard.locator('[data-bom-instance]').textContent(),'BNC guard of M1');
+  // On the Layout: the stand as its model, the guard over M1.
+  await view(page,'layout');
+  assert.equal(await page.locator(`#canvas [data-placed="${RACK}/H1"] [data-solid]`).count(),1);
+  assert.equal(await page.locator(`#canvas [data-placed="${RACK}/M1"] [data-fitted="BNC guard"]`).count(),1);
+  const within=await page.evaluate(rack=>{
+    const host=document.querySelector(`#canvas [data-placed="${rack}/M1"] rect.box`).getBoundingClientRect();
+    const guard=document.querySelector(`#canvas [data-placed="${rack}/M1"] [data-fitted] .panel-outline`).getBoundingClientRect();
+    const near=(a,b)=>Math.abs(a-b)<1;
+    return near(guard.left,host.left) && near(guard.right,host.right) && near(guard.bottom,host.bottom) && guard.top>host.top;
+  },RACK);
+  assert.ok(within,'the guard is across the bottom of M1');
+  // In 3D: the stand under M1, and the guard in front of M1.
+  const at=await page.evaluate(rack=>{
+    const scene=JSON.parse(document.getElementById('design').textContent).derived.scenes.find(one=>one.assembly===rack);
+    const corners=path=>scene.items.filter(one=>one.instance===path).map(one=>one.transform.slice(12,15));
+    return {h1:corners(`${rack}/H1`),m1:corners(`${rack}/M1`)};
+  },RACK);
+  assert.equal(at.h1.length,1);
+  assert.equal(at.m1.length,2);
+  const [box,fitted]=[...at.m1].sort((a,b)=>b[1]-a[1]);
+  assert.ok(fitted[1]<box[1],'the guard is in front of M1');
+  assert.ok(at.h1[0][2]<box[2],'the stand is under M1');
+  assert.deepEqual(errors,[]);await page.close();
+});

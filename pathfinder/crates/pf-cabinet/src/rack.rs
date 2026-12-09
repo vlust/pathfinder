@@ -1527,6 +1527,75 @@ impl Boxes {
         true
     }
 
+    /// The parts fitted to the part at `path` that state a model, each
+    /// where its placing puts it in the part's frame, and the part's frame
+    /// where `frame` puts it in the rack. One whose model was not read is
+    /// said, by its host and its role.
+    fn fitted(
+        &mut self,
+        design: &Design,
+        models: &BTreeMap<String, pf_scene::Model>,
+        path: &str,
+        frame: &PartFrame,
+        unread: &mut BTreeSet<String>,
+    ) {
+        let index = design.index();
+        let Some(Value::Array(fitted)) =
+            index.instance(path).and_then(|i| i.aspects.get("pf.parts"))
+        else {
+            return;
+        };
+        for one in fitted {
+            let Some(place) = one.get("place") else {
+                continue;
+            };
+            let Some(solid) = (one.get("part"))
+                .and_then(|p| p.get("solid"))
+                .and_then(|s| pf_aspects::Solid::try_from(s).ok())
+            else {
+                continue;
+            };
+            let role = one.get("role").and_then(Value::as_str).unwrap_or("part");
+            let Some(model) = models.get(&solid.key()) else {
+                unread.insert(format!("{path}'s {role}"));
+                continue;
+            };
+            let triple = |key: &str, read: &dyn Fn(&Value) -> Option<f64>| -> Option<[f64; 3]> {
+                let items = place.get(key)?.as_array()?;
+                let v: Vec<f64> = items.iter().filter_map(read).collect();
+                (v.len() == 3).then(|| [v[0], v[1], v[2]])
+            };
+            let length = |v: &Value| millimetres(Some(v)).or_else(|| v.as_f64());
+            let (Some(offset), Some(right), Some(up)) = (
+                triple("offset", &length),
+                triple("right", &Value::as_f64),
+                triple("up", &Value::as_f64),
+            ) else {
+                continue;
+            };
+            let out = [
+                right[1] * up[2] - right[2] * up[1],
+                right[2] * up[0] - right[0] * up[2],
+                right[0] * up[1] - right[1] * up[0],
+            ];
+            // A direction of the host's frame, in the rack.
+            let host = |d: [f64; 3]| {
+                add(
+                    add(frame.right.map(|v| v * d[0]), frame.up, d[1]),
+                    frame.out,
+                    d[2],
+                )
+            };
+            let placed = PartFrame {
+                origin: add(frame.origin, host(offset), 1.0),
+                right: host(right),
+                up: host(up),
+                out: host(out),
+            };
+            self.model(&solid.key(), model, &solid.placing(), &placed, Some(path));
+        }
+    }
+
     /// A model stored once by `key`, placed by `placing` in its part's frame
     /// and by `frame` in the rack.
     fn model(
@@ -1704,6 +1773,7 @@ pub fn scene(
                     out: [0.0, 0.0, -1.0],
                 }
             };
+            boxes.fitted(design, models, path, &frame, &mut unread);
             if boxes.solid(design, models, path, &frame, &mut unread) {
                 shallow.remove(path);
                 continue;
@@ -1876,6 +1946,7 @@ pub fn scene(
                 up: frame.down.map(|v| -v),
                 out: frame.out,
             };
+            boxes.fitted(design, models, path, &frame, &mut unread);
             if placed.width.is_some()
                 && placed.height.is_some()
                 && boxes.solid(design, models, path, &frame, &mut unread)
@@ -1918,6 +1989,7 @@ pub fn scene(
                 out: [0.0, 0.0, -1.0],
             }
         };
+        boxes.fitted(design, models, &part.path, &frame, &mut unread);
         if part.size.iter().all(Option::is_some)
             && boxes.solid(design, models, &part.path, &frame, &mut unread)
         {

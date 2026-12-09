@@ -5,7 +5,7 @@ ones and typical catalogue values, so the example shows what a rack's
 parts state without standing in for anyone's datasheet. A project names
 the real parts it buys from a library.
 """
-load("@pf/components.star", "ComponentType", "Pin")
+load("@pf/components.star", "ComponentType", "Made", "Pin", "Solid")
 load("@pf/specs.star", "Form", "Landing", "UNLIMITED")
 load("@pf/terminations.star", "Bare")
 load("@hardware/ferrules.star", "FERRULES")
@@ -28,6 +28,27 @@ DIN_PANEL_4U = Part(kind = "rack-din-panel", designation = "19-inch DIN-rail pan
 # A cantilever shelf, fixed to the front posts.
 SHELF_1U = Part(kind = "rack-shelf", designation = "19-inch cantilever shelf, 1 U, 350 mm deep",
     units = 1, depth = mm(350), usable_width = mm(440))
+
+# --- Printed parts -----------------------------------------------------------------
+# Made here, not bought: each states the OpenSCAD source it is made from and
+# the model made from it, so the bill lists it under what is made and a
+# check says when the model is older than its source. Each model is in mm,
+# x across, y from the front to the back, z up; its origin is the back of
+# its bottom left edge, where a part's frame has it.
+
+# A stand for a stack of scopes on the shelf, the lowest held in its rim.
+SCOPE_STAND = Part(kind = "printed-stand", designation = "scope stand, 150 x 100 mm",
+    width = mm(150), height = mm(10), depth = mm(100),
+    solid = Solid("mechanical/scope-stand.stl", right = (1, 0, 0), up = (0, 0, 1),
+        origin = (mm(0), mm(100), mm(0))),
+    made = Made("mechanical/scope-stand.scad", process = "3D print, PETG, 0.2 mm layers"))
+
+# A guard under a scope's front that stands out in front of its sockets.
+BNC_GUARD = Part(kind = "printed-guard", designation = "BNC guard, 142 mm",
+    width = mm(142), height = mm(12), depth = mm(15),
+    solid = Solid("mechanical/bnc-guard.stl", right = (1, 0, 0), up = (0, 0, 1),
+        origin = (mm(0), mm(15), mm(0))),
+    made = Made("mechanical/bnc-guard.scad", process = "3D print, PETG, 0.2 mm layers"))
 
 # --- Rack devices ------------------------------------------------------------------
 

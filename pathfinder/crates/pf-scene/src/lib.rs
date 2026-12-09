@@ -419,6 +419,91 @@ pub fn alone(assembly: &str, step: &[u8]) -> Result<Scene, String> {
     Ok(scene.finish())
 }
 
+/// The colour a mesh with none is drawn in: an STL states no colour.
+const UNCOLOURED: [f32; 4] = [0.72, 0.74, 0.76, 1.0];
+
+/// An STL mesh as a model: already triangles, binary or ASCII, its units
+/// taken as millimetres, as OpenSCAD writes them. Each triangle's normal is
+/// its own face's, so its edges stay sharp. A file that holds no triangle
+/// is an error in words.
+pub fn read_stl(bytes: &[u8]) -> Result<Model, String> {
+    let mut mesh = Triangles::new(UNCOLOURED);
+    let mut add = |corners: [[f32; 3]; 3]| {
+        let [a, b, c] = corners;
+        let (u, v) = (
+            [b[0] - a[0], b[1] - a[1], b[2] - a[2]],
+            [c[0] - a[0], c[1] - a[1], c[2] - a[2]],
+        );
+        let n = [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ];
+        let length = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        if !(length > 0.0 && length.is_finite()) {
+            return;
+        }
+        let normal = n.map(|v| v / length);
+        for corner in corners {
+            mesh.indices.push(mesh.positions.len() as u32);
+            mesh.positions.push(corner);
+            mesh.normals.push(normal);
+        }
+    };
+    // A binary file is 80 bytes of header, a count, and 50 bytes a
+    // triangle; an ASCII one starts `solid` and says `facet` and `vertex`.
+    let binary = bytes.len() >= 84 && {
+        let count = u32::from_le_bytes([bytes[80], bytes[81], bytes[82], bytes[83]]) as usize;
+        bytes.len() == 84 + 50 * count
+    };
+    if binary {
+        let float = |at: usize| {
+            f32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
+        };
+        // Each facet: its normal, which is recomputed, then three corners.
+        for at in (84..bytes.len()).step_by(50) {
+            let corner = |k: usize| [0, 1, 2].map(|i| float(at + 12 + 12 * k + 4 * i));
+            add([corner(0), corner(1), corner(2)]);
+        }
+    } else {
+        let text = std::str::from_utf8(bytes)
+            .map_err(|_| "the STL file is neither binary nor text".to_owned())?;
+        let mut corners: Vec<[f32; 3]> = vec![];
+        for line in text.lines() {
+            let mut words = line.split_whitespace();
+            if words.next() != Some("vertex") {
+                continue;
+            }
+            let at: Vec<f32> = words.filter_map(|w| w.parse().ok()).collect();
+            let [x, y, z] = at[..] else {
+                return Err(format!("an STL vertex is three numbers; got {line:?}"));
+            };
+            corners.push([x, y, z]);
+            if corners.len() == 3 {
+                add([corners[0], corners[1], corners[2]]);
+                corners.clear();
+            }
+        }
+    }
+    if mesh.indices.is_empty() {
+        return Err("the STL file holds no triangle".into());
+    }
+    Ok(Model {
+        meshes: vec![mesh],
+        problems: vec![],
+    })
+}
+
+/// A maker's model as a model, by what its file is: an STL mesh as it is,
+/// anything else as a STEP file tessellated.
+pub fn read_model(file: &str, bytes: &[u8]) -> Result<Model, String> {
+    if file.to_ascii_lowercase().ends_with(".stl") {
+        read_stl(bytes)
+    } else {
+        tessellate(bytes)
+    }
+}
+
 /// Tessellate a STEP file, keeping the colours it states. A model that
 /// cannot be read, or yields no triangle, is an error in words; one that
 /// loses some faces is a model with `problems`. Foxtrot can panic on a
@@ -798,6 +883,31 @@ mod tests {
         let scene = builder.finish();
         assert_eq!(scene.bounds, [[10.0, 0.0, -5.0], [11.0, 1.0, -4.0]]);
         assert_eq!(scene.meshes.len(), 1);
+    }
+
+    #[test]
+    fn an_stl_mesh_is_read_as_it_is_binary_or_text() {
+        let text = "solid t\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 10 0 0\nvertex 0 5 0\nendloop\nendfacet\nendsolid t\n";
+        let model = read_stl(text.as_bytes()).unwrap();
+        assert_eq!(model.triangles(), 1);
+        assert_eq!(
+            model.meshes[0].bounds().unwrap(),
+            [[0.0, 0.0, 0.0], [10.0, 5.0, 0.0]]
+        );
+        let mut binary = vec![0u8; 80];
+        binary.extend(1u32.to_le_bytes());
+        for v in [
+            0.0f32, 0.0, 1.0, 0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 5.0, 2.0,
+        ] {
+            binary.extend(v.to_le_bytes());
+        }
+        binary.extend([0u8, 0]);
+        let model = read_model("part.STL", &binary).unwrap();
+        assert_eq!(
+            model.meshes[0].bounds().unwrap(),
+            [[0.0, 0.0, 0.0], [10.0, 5.0, 2.0]]
+        );
+        assert!(read_stl(b"solid empty\nendsolid empty\n").is_err());
     }
 
     #[test]

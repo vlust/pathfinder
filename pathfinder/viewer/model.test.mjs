@@ -1073,7 +1073,7 @@ test('BOM ordering and CSV export describe exactly the rows the table shows',()=
     "an unknown total sorts last instead of counting as zero");
   const rows=PFBom.ordered(data,{sort:"part"}), csv=PFBom.csv(data,rows).split("\r\n");
   assert.equal(csv.length,rows.length+2,"one header, one row each, and a trailing newline");
-  assert.match(csv[0],/^"Assembly","Part","Specification","Quantity"/);
+  assert.match(csv[0],/^"Assembly","Part","Supply","Specification","Quantity"/);
   assert(!csv[0].includes("Previous quantity"),"a single build exports no comparison columns");
   const wire=csv.find(line=>line.includes('""specification"":""0.5""'));
   assert.match(wire,/"2","","100","1","electrical; unclassified","p\/CAB\/W\/W1; p\/CAB\/W\/W2","W1; W2"/,
@@ -1461,7 +1461,7 @@ test('mounting hardware is billed where its layout places it, and a ferrule says
   assert.equal(data.mountingCount,3);
   const finished=data.rows.find(one=>one.termination);
   assert.equal(finished.items[0].termination.fittedAt,'p/X1:1');
-  assert.match(PFBom.csv(PFBom.report(idx,null,'p'),PFBom.ordered(PFBom.report(idx,null,'p'))).split('\r\n')[0],/"Mounted"$/);
+  assert.match(PFBom.csv(PFBom.report(idx,null,'p'),PFBom.ordered(PFBom.report(idx,null,'p'))).split('\r\n')[0],/"Mounted","Fitted"$/);
 });
 
 test('each domain names its things from the one table, and a domain it does not name says port and net',()=>{

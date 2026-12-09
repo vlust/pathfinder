@@ -4,10 +4,13 @@ on a shelf.
 
 Mains comes into Q0 at the rear and crosses to X0 on the panel; G1 makes
 24 V from it, F1 fuses it, and X1 shares it out. The scopes are read over
-USB and connect to nothing here. How the rack is built is rack.layout.star.
+USB and connect to nothing here; two stand on a printed stand, H1, and
+one has a printed guard fitted under its sockets. How the rack is built is
+rack.layout.star.
 """
+load("@pf/components.star", "Fitted", "Mechanical")
 load("@hardware/phoenix.star", "PT_2_5", "PT_2_5_BU", "PT_2_5_PE", "PT_4_HESI", "QUINT4_PS_1AC_24DC_5")
-load("//hardware.star", "MainsDistribution1U", "UsbScope")
+load("//hardware.star", "BNC_GUARD", "MainsDistribution1U", "SCOPE_STAND", "UsbScope")
 load("//interfaces.star", "Ac230", "Dc0", "Dc24", "Pe")
 
 mains = io(Ac230)
@@ -34,14 +37,18 @@ x1_m1 = PT_2_5_BU("X1.M1", p = zero_v, purpose = "0 V distribution")
 x1_m2 = PT_2_5_BU("X1.M2", p = zero_v, purpose = "0 V distribution")
 
 # --- The scopes on the shelf ------------------------------------------------------------
-m1 = UsbScope("M1", purpose = "scope 1")
+# The guard stands out of M1's front: its frame's origin is the back of
+# M1's bottom left edge, and M1 is 92 mm deep.
+m1 = UsbScope("M1", purpose = "scope 1",
+    fitted = [Fitted(BNC_GUARD, role = "BNC guard", offset = (mm(0), mm(0), mm(92)))])
 m2 = UsbScope("M2", purpose = "scope 2")
 m3 = UsbScope("M3", purpose = "scope 3")
 m4 = UsbScope("M4", purpose = "scope 4")
+h1 = Mechanical("H1", part = SCOPE_STAND, purpose = "stand under M1 and M2")
 
 Function("Mains in", q0, x0_l, x0_n, x0_pe,
     doc = "Mains enters Q0 at the rear and crosses to X0 on the panel.")
 Function("24 V supply", g1, f1, x1_p1, x1_p2, x1_m1, x1_m2,
     doc = "G1 makes 24 V from the mains on X0; F1 fuses it, X1 shares it out.")
-Function("Scopes", m1, m2, m3, m4,
+Function("Scopes", m1, m2, m3, m4, h1,
     doc = "Four USB oscilloscopes on the shelf, read by the PC over USB.")
