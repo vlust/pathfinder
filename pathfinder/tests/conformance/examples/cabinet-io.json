@@ -318,6 +318,12 @@
       "plant/PS-1:PE"
     ],
     [
+      "plant/CAB-IO/K1:X1"
+    ],
+    [
+      "plant/CAB-IO/K1:X2"
+    ],
+    [
       "plant/CAB-IO/K2:1",
       "plant/CAB-IO/X1.1:1",
       "plant/CAB-IO/X1.1:2",

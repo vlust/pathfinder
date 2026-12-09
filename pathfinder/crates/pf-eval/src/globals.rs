@@ -496,7 +496,7 @@ fn state_conductor<'v>(
         Some(value) => value
             .downcast_ref::<NetType>()
             .map(|ty| ty.domain.clone())
-            .ok_or_else(|| anyhow!("{shown}: domain is a net type, Net or Line"))?,
+            .ok_or_else(|| anyhow!("{shown}: domain is a net type, Net, Line or Link"))?,
         None => Domain::Electrical.as_str().into(),
     };
     let cable = cable_path(cable, &name, eval)?;
@@ -530,8 +530,8 @@ fn state_conductor<'v>(
 pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     /// The nets of one domain, as a type and as a constructor.
     ///
-    /// `net("electrical")` is the type std calls `Net` and `net("fluidic")`
-    /// the one it calls `Line`: it declares an io, an interface field or a
+    /// `net("electrical")` is the type std calls `Net`, `net("fluidic")`
+    /// the one it calls `Line` and `net("network")` the one it calls `Link`: it declares an io, an interface field or a
     /// port, and calling it makes a net. A net assigned to a top-level
     /// variable takes its name; one made inside a function or a loop is
     /// given a name. A list of parts, `Net(["X1.N5", "1"])`, is joined with
@@ -540,9 +540,9 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     ///
     /// # Arguments
     ///
-    /// * `domain`: a net type of the domain, `Net` or `Line`, as a sheet
-    ///   writes it; std's prelude, which defines those two, names the domain,
-    ///   `"electrical"` or `"fluidic"`.
+    /// * `domain`: a net type of the domain, `Net`, `Line` or `Link`, as a
+    ///   sheet writes it; std's prelude, which defines those three, names the
+    ///   domain, `"electrical"`, `"fluidic"` or `"network"`.
     /// * `name`: makes one net with this name instead of returning the type.
     /// * `netclass`: what the type's nets carry, one word such as `"dc24v"`;
     ///   `class` is a Starlark keyword.
@@ -564,7 +564,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             (Some(ty), _) => ty.domain.clone(),
             (None, Some(word)) => word.to_owned(),
             _ => bail!(
-                "net takes the net type of its domain, Net or Line; got {}",
+                "net takes the net type of its domain, Net, Line or Link; got {}",
                 domain.get_type()
             ),
         };
@@ -630,7 +630,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
                     .downcast_ref::<NetType>()
                     .map(|ty| ty.domain.clone())
                     .ok_or_else(|| {
-                        anyhow!("NotConnected takes a net type such as Net or Line, a conductor's end, or nothing")
+                        anyhow!("NotConnected takes a net type such as Net, Line or Link, a conductor's end, or nothing")
                     })
             })
             .transpose()?;
@@ -957,8 +957,8 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     /// * `name`: its name in this module; a composed name is a list of parts.
     /// * `a`: the port its end a lands on, or a termination stated on one.
     /// * `b`: the port its end b lands on, on the same net as end a's.
-    /// * `by`: what builds it: `conductor` or `pipe`.
-    /// * `domain`: its net type, `Net` or `Line`.
+    /// * `by`: what builds it: `conductor`, `pipe` or `cord`.
+    /// * `domain`: its net type, `Net`, `Line` or `Link`.
     /// * `designator`: what is printed on it, when that is not its name.
     /// * `type`: the library type's name, or a record with a `name`.
     /// * `cable`: the cable it is one of several in, by its name in this

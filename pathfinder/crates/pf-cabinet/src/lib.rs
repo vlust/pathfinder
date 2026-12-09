@@ -999,7 +999,7 @@ pub fn arrange(
             at.dedup_by(|x, y| x.0 == y.0);
             at
         };
-        for conductor in conductors.iter().filter(|c| c.by == "conductor") {
+        for conductor in (conductors.iter()).filter(|c| c.by == "conductor" || c.by == pf_aspects::CORD) {
             if conductor.owner != path && owner(&index, &conductor.owner) != Some(path) {
                 continue;
             }
@@ -1051,12 +1051,23 @@ pub fn arrange(
                 .filter(|c| !c.provenance.contains_key("length"))
                 .and_then(|c| millimetres(c.attributes.get("length")));
             let between = format!("{} and {}", named(a.0), named(b.0));
-            match authored {
-                None => report(Outcome::NotApplicable, format!(
+            // A cord is bought in the lengths it is sold in: the shortest
+            // that covers the run, or none.
+            let cord = own.and_then(|c| pf_aspects::Cord::of(design, c).ok().flatten());
+            match (authored, &cord) {
+                (None, Some(cord)) => match cord.bought(length) {
+                    Some(bought) => report(Outcome::NotApplicable, format!(
+                        "{wire} states no length; {} between {between} is estimated from the layout, and it is bought as {}",
+                        mm(length), mm(bought))),
+                    None => report(Outcome::Fail, format!(
+                        "{wire} has {} to cover between {between}, and the longest it is sold in is {}",
+                        mm(length), mm(cord.lengths().into_iter().fold(0.0, f64::max)))),
+                },
+                (None, None) => report(Outcome::NotApplicable, format!(
                     "{wire} states no length; {} between {between} is estimated from the layout", mm(length))),
-                Some(cut) if cut + 1e-6 < length => report(Outcome::Fail, format!(
+                (Some(cut), _) if cut + 1e-6 < length => report(Outcome::Fail, format!(
                     "{wire} is {} and has {} to cover between {between}: {} short", mm(cut), mm(length), mm(length - cut))),
-                Some(cut) => report(Outcome::Pass, format!(
+                (Some(cut), _) => report(Outcome::Pass, format!(
                     "{wire} is {} and has {} to cover between {between}: {} to spare", mm(cut), mm(length), mm(cut - length))),
             }
             estimates.push(Estimate {
@@ -1711,16 +1722,29 @@ pub fn fit_within(
 }
 
 /// Give each conductor the sheet states no length for the length its layout
-/// estimates, recorded as derived by this tool. An authored length stands:
-/// it is the constraint the estimate was held against.
+/// estimates, recorded as derived by this tool, and each cord the shortest
+/// length it is sold in that covers it; a cord no length covers gets none.
+/// An authored length stands: it is the constraint the estimate was held
+/// against.
 pub fn annotate(design: &mut Design, arrangements: &[Arrangement]) {
     let estimated: HashMap<&str, f64> = (arrangements.iter())
         .flat_map(|a| &a.estimates)
         .filter(|estimate| estimate.authored.is_none())
         .map(|estimate| (estimate.conductor.as_str(), estimate.length))
         .collect();
+    let bought: HashMap<String, Option<f64>> = (design.connections.iter())
+        .filter_map(|c| {
+            let length = estimated.get(c.id.as_str())?;
+            let cord = pf_aspects::Cord::of(design, c).ok().flatten()?;
+            Some((c.id.clone(), cord.bought(*length)))
+        })
+        .collect();
     for connection in &mut design.connections {
-        if let Some(length) = estimated.get(connection.id.as_str()) {
+        let length = match bought.get(&connection.id) {
+            Some(bought) => *bought,
+            None => estimated.get(connection.id.as_str()).copied(),
+        };
+        if let Some(length) = length {
             let rounded = (length * 10.0).round() / 10.0;
             connection.derive("length", json!({"value": rounded, "unit": "mm"}), TOOL);
         }

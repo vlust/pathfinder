@@ -11,11 +11,11 @@ This file and what it loads are evaluated with the builtins alone.
 load("@pf/assembly.star", _Board = "Board", _Cabinet = "Cabinet", _Harness = "Harness", _Rack = "Rack",
      _Strip = "Strip", _Skid = "Skid", _System = "System", _Presentation = "Presentation", _Function = "Function",
      _require = "require", _Part = "Part",
-     _OVERVIEW = "OVERVIEW", _ELECTRICAL = "ELECTRICAL", _FLUIDIC = "FLUIDIC",
+     _OVERVIEW = "OVERVIEW", _ELECTRICAL = "ELECTRICAL", _FLUIDIC = "FLUIDIC", _NETWORK = "NETWORK",
      _BOX = "BOX", _FRAME = "FRAME", _CONNECTION = "CONNECTION")
 load("@pf/components.star", _Channel = "Channel")
 
-# The two domains as net types: a type where one is declared (`io(Net)`, a
+# The domains as net types: a type where one is declared (`io(Net)`, a
 # port, an interface field), a constructor where one is made (`pe = Net()`).
 """The electrical net type, `net("electrical")`: a port, an io or an
 interface field declared `Net` is electrical, and `Net()` makes a net.
@@ -25,6 +25,10 @@ Net = net("electrical")
 port, and `Line()` makes one.
 """
 Line = net("fluidic")
+"""The network net type, `net("network")`: a link between two jacks, which
+a cord plugged into both builds, and `Link()` makes one.
+"""
+Link = net("network")
 
 """This module is built as one printed circuit board; see `Board`."""
 Board = _Board
@@ -58,6 +62,8 @@ OVERVIEW = _OVERVIEW
 ELECTRICAL = _ELECTRICAL
 """The fluidic lens; see `Presentation`."""
 FLUIDIC = _FLUIDIC
+"""The network lens; see `Presentation`."""
+NETWORK = _NETWORK
 """Drawn closed, as a box; see `Presentation`."""
 BOX = _BOX
 """Drawn open, in a frame on the parent's sheet; see `Presentation`."""

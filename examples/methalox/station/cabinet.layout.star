@@ -4,6 +4,7 @@ load("@pf/layout.star", "Enclosure", "Face", "Gap", "Panel", "RIGHT", "Rail", "R
 load("@hardware/phoenix.star", "C_S6_A_600X600X210", "G_INS_M20")
 load("@hardware/cables.star", "hookup_wire")
 load("@hardware/ferrules.star", "TWIN_FERRULE_075")
+load("//lib/ethernet.star", "ZK1090_9191")
 load("@pf/colours.star", "BU", "RD")
 load("//lib/policies.star", "Layout", "Wiring")
 
@@ -21,6 +22,10 @@ charge_ret("WC4", x2_2.p2, x11.back2, length = mm(500))
 # wiring: two wires leave each data block's point 1, in one twin ferrule.
 TWIN_FERRULE_075(x2_3.p1)
 TWIN_FERRULE_075(x2_4.p1)
+
+# EtherCAT from K1's out to the wall feedthrough: a patch cord, bought in
+# the shortest length that covers the run.
+ZK1090_9191("WE1", k1.x2, x12.inside)
 
 # --- Where everything goes ------------------------------------------------------
 Panel(
@@ -45,16 +50,18 @@ Panel(
     ))
 
 # The enclosure, and what is on its faces: the start button and the lamp on
-# the door; on the bottom, where the field harness and the umbilical plug in
-# and the mains cable enters, the two wall connectors and a gland.
+# the door; on the bottom, where the field harness, the umbilical and the
+# skid's EtherCAT cord plug in and the mains cable enters, the two wall
+# connectors, the feedthrough and a gland.
 Enclosure(C_S6_A_600X600X210,
     door = Face(
         Row(s1, h1),
     ),
     bottom = Face(
-        Row(x10, x11, G_INS_M20),
+        Row(x10, x11, x12, G_INS_M20),
     ))
 
-# Mains lands on X0; the field harness and the umbilical plug into the wall.
-expose(x0_l, x0_n, x0_pe, x10.face, x11.face)
+# Mains lands on X0; the field harness, the umbilical and the EtherCAT cord
+# plug into the wall.
+expose(x0_l, x0_n, x0_pe, x10.face, x11.face, x12.outside)
 Cabinet(name = "CAB-1", wiring = Wiring, layout = Layout)

@@ -482,6 +482,24 @@ impl Build {
             aspects.insert(NOT_CONNECTED.into(), serde_json::json!(open));
         }
 
+        // A link joins two jacks: a cord plugs into each, and a third
+        // would need a second cord on one of them.
+        for (pin, on) in &pins {
+            let PortNet::On(net) = on else { continue };
+            if net.domain != pf_aspects::Domain::Network.as_str() {
+                continue;
+            }
+            let on_it: Vec<String> = (self.design.ports.iter())
+                .filter(|p| p.net == net.id)
+                .map(|p| self.port_name(&p.id))
+                .collect();
+            ensure!(
+                on_it.len() < 2,
+                "{name}: jack {pin} is given link {}, which already joins {}: a link joins two jacks, each with a cord's plug in it; a switch joins several links, one at each of its jacks",
+                self.net_name(&net.id),
+                on_it.join(" and ")
+            );
+        }
         let mut instance = self.child(&name, InstanceKind::Component)?;
         let path = instance.path.clone();
         instance.ty = ty;
@@ -1247,6 +1265,9 @@ impl Build {
                 self.net_name(y)
             );
         }
+        if spec.by == pf_aspects::CORD {
+            self.plugged(&shown, spec.ty.as_deref(), &chosen)?;
+        }
         let net = chosen.iter().flatten().next().map(|(_, net)| net.clone());
         let (id, shown) = self.state(spec, net)?;
         for (k, end) in ends.into_iter().enumerate() {
@@ -1309,6 +1330,66 @@ impl Build {
             self.place(&item, &To::Port(port), end.ports.len() > 1)?;
         }
         Ok((id, shown))
+    }
+
+    /// Whether a cord goes between the jacks its ends name: one at each
+    /// end, each of its plug's face and taking no other cord, and its
+    /// category carrying what the slower of the two runs.
+    fn plugged(
+        &self,
+        shown: &str,
+        ty: Option<&str>,
+        chosen: &[Option<(String, String)>; 2],
+    ) -> anyhow::Result<()> {
+        let cord = match ty {
+            Some(ty) => pf_aspects::Cord::of_type(&self.design, ty)?,
+            None => None,
+        }
+        .ok_or_else(|| {
+            anyhow::anyhow!("{shown} is a cord of no cord type: a cord's type says its plugs, CordType(...)")
+        })?;
+        let mut jacks = vec![];
+        for (k, end) in chosen.iter().enumerate() {
+            let Some((port, _)) = end else {
+                bail!(
+                    "{shown}'s end {} plugs into no jack: a cord plugs into a jack at each end",
+                    side(k)
+                );
+            };
+            let record = (self.design.ports.iter())
+                .find(|p| p.id == *port)
+                .expect("chosen from the design's ports");
+            let named = self.port_name(port);
+            let ty = (self.design.instances.iter())
+                .find(|i| i.path == record.instance)
+                .and_then(|i| i.ty.clone());
+            let jack = match ty.as_deref() {
+                Some(ty) => pf_aspects::jack(&self.design, ty, &record.name)?,
+                None => None,
+            }
+            .ok_or_else(|| {
+                anyhow::anyhow!("{shown}'s end {} is given {named}, which is no jack: a cord plugs into a jack a type states, Jack(...)", side(k))
+            })?;
+            if let Some(other) = (self.design.connections.iter()).find(|c| {
+                c.by == pf_aspects::CORD
+                    && [&c.a, &c.b].into_iter().any(|end| end.port() == Some(port))
+            }) {
+                bail!(
+                    "{named} already takes {}: a jack takes one cord",
+                    self.shown(&other.id)
+                );
+            }
+            cord.plugs(k, &jack)
+                .map_err(|why| anyhow::anyhow!("{shown} does not plug into {named}: {why}"))?;
+            jacks.push(jack);
+        }
+        cord.carries(&jacks.iter().collect::<Vec<_>>()).map_err(|why| {
+            anyhow::anyhow!(
+                "{shown} between {} and {}: {why}; take a cord of a category that carries it",
+                self.port_name(&chosen[0].as_ref().expect("both ends checked").0),
+                self.port_name(&chosen[1].as_ref().expect("both ends checked").0)
+            )
+        })
     }
 
     /// Keep a termination a layout sheet stated on `ports`: given to a

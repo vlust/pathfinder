@@ -225,8 +225,8 @@ test('a module lists its io and no pin of anything inside it',async()=>{
   const rows=await page.locator('#tab-panel table.connections tbody tr[data-io]').evaluateAll(rows=>rows.map(row=>row.dataset.io));
   // One row per io field, in the order the sheet declares them.
   assert.deepEqual(rows.slice(0,5),['mains.L','mains.N','mains.PE','field.p','field.n']);
-  assert.deepEqual(rows.slice(-2),['umbilical.present_feed','umbilical.present_sig']);
-  assert.equal(rows.length,13);
+  assert.deepEqual(rows.slice(-3),['umbilical.present_feed','umbilical.present_sig','ethercat']);
+  assert.equal(rows.length,14);
   assert.equal(await page.locator('#tab-panel [data-port-id]').count(),0);
   // What each io reaches is outside the module.
   const reached=await page.locator('#tab-panel table.connections [data-select]').evaluateAll(links=>links.map(one=>one.dataset.select));
@@ -240,7 +240,8 @@ test('a pinout is one table per domain under its band, and a domain the part has
   // A valve: its coil electrical, its process side fluidic, two tables.
   await pick(page,'plant/VEHICLE/FV-101');
   let shown=await pinout(page);
-  assert.deepEqual(shown.map(one=>[one.domain,one.off,one.text]),[['electrical',false,'Electrical'],['fluidic',false,'Fluidic']]);
+  assert.deepEqual(shown.map(one=>[one.domain,one.off,one.text]),
+    [['electrical',false,'Electrical'],['fluidic',false,'Fluidic'],['network',true,'Network']]);
   assert.deepEqual(shown[0].headings,['Pin','Signal','Via','To','Net','Description']);
   assert.deepEqual(shown[1].headings,['Port','Via','To','Line','Description'],'fluidic has no Signal');
   assert.deepEqual(shown[0].loose.concat(...shown[0].groups.map(one=>one.rows)).sort(),
@@ -261,12 +262,14 @@ test('a pinout is one table per domain under its band, and a domain the part has
   // table and no words under it.
   await pick(page,'plant/STATION/CAB-1/K4');
   shown=await pinout(page);
-  assert.deepEqual(shown.map(one=>[one.domain,one.off,one.headings.length>0]),[['electrical',false,true],['fluidic',true,false]]);
-  assert.equal(await page.locator('#tab-panel .domain-band.fluidic').evaluate(band=>band.nextElementSibling),null);
+  assert.deepEqual(shown.map(one=>[one.domain,one.off,one.headings.length>0]),
+    [['electrical',false,true],['fluidic',true,false],['network',true,false]]);
+  assert.equal(await page.locator('#tab-panel .domain-band.fluidic').evaluate(band=>band.nextElementSibling?.className),
+    'domain-band network off');
   // A tank is the other way round.
   await pick(page,'plant/VEHICLE/TK-101');
   shown=await pinout(page);
-  assert.deepEqual(shown.map(one=>[one.domain,one.off]),[['electrical',true],['fluidic',false]]);
+  assert.deepEqual(shown.map(one=>[one.domain,one.off]),[['electrical',true],['fluidic',false],['network',true]]);
   assert.deepEqual(shown[1].loose,['plant/VEHICLE/TK-101:N1','plant/VEHICLE/TK-101:N2','plant/VEHICLE/TK-101:N4','plant/VEHICLE/TK-101:well1']);
   // The domains' tables hold no word that explains a state or a control.
   for (const path of ['plant/VEHICLE/AV-1/J1','plant/VEHICLE/PT-101','plant/STATION/CAB-1/K4','plant/VEHICLE/FV-101','plant/VEHICLE/AV-1']) {

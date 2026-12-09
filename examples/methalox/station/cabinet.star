@@ -5,8 +5,8 @@ A Phoenix stainless enclosure. On the mounting plate, the mains strip, a
 umbilical, a Beckhoff EtherCAT block, and the two terminal strips the wall
 connectors are wired from. On the door, the start button and the
 lamp; on the bottom wall, two HEAVYCON bulkhead connectors, X10 to the
-skid's junction box and X11 to the umbilical, and the gland the mains
-cable enters by.
+skid's junction box and X11 to the umbilical, the EtherCAT feedthrough X12
+to the skid's box, and the gland the mains cable enters by.
 
     Rail 1  X0.L X0.N X0.PE | G1 | G2 | F1
     Rail 2  K1 K2 K3 K4 K5 K6
@@ -14,13 +14,16 @@ cable enters by.
 
 The wires are derived from the nets by the project's wiring policy; the
 charge current's are stated, since they are larger than the policy's. Both,
-and where everything goes, are cabinet.layout.star.
+the patch cord from K1 to X12, and where everything goes, are
+cabinet.layout.star. The EtherCAT master is outside the station, so K1's
+in, X1, is left open.
 """
 load("@hardware/beckhoff.star", "EK1100", "EL1008", "EL2008", "EL3054", "EL6021", "EL9011")
 load("@hardware/phoenix.star", "PT_2_5", "PT_2_5_BU", "PT_2_5_PE", "PT_4_HESI", "QUINT4_PS_1AC_24DC_5",
      "QUINT4_CHARGER_1AC_24DC_10", "FBS_2_5", "PHT22_FR_GN_PT10", "PHT22_PL_GN")
 load("@hardware/heavycon.star", "Heavycon", "HC_STA_B10_BWD", "HC_B10_I_UT_F")
 load("@hardware/interfaces.star", "Loop420")
+load("//lib/ethernet.star", "IE_M12_ADAP_S")
 load("//lib/interfaces.star", "Ac230", "Dc0", "Dc24", "Pe", "Umbilical")
 
 mains = io(Ac230)
@@ -28,6 +31,8 @@ mains = io(Ac230)
 field = io(Loop420)
 field2 = io(Loop420)
 umbilical = io(Umbilical)
+# EtherCAT on to the skid's box, at the wall feedthrough's M12.
+ethercat = io(Link)
 
 Presentation(kind = "control cabinet", lens = ELECTRICAL)
 
@@ -38,6 +43,7 @@ zero_v = Dc0("0V")
 pe_rail = Pe("PE-RAIL")
 pc_24v = Net("PC24")
 pc_0v = Net("PC0")
+ecat_out = Link("ECAT-OUT")
 # Behind each wall connector, the circuits on their way to the strips; and
 # past the strips, at the terminals that read and drive them.
 pt301_in = Loop420("PT-301.in")
@@ -67,7 +73,7 @@ g2 = QUINT4_CHARGER_1AC_24DC_10("G2", L = mains.L, N = mains.N, PE = mains.PE, b
 f1 = PT_4_HESI("F1", p1 = psu_p, p2 = fused, purpose = "24 V DC control circuit fuse")
 
 # --- Rail 2: EtherCAT block -----------------------------------------------------------
-k1 = EK1100("K1", us_p = fused, up_p = fused, us_n = zero_v, up_n = zero_v,
+k1 = EK1100("K1", us_p = fused, up_p = fused, us_n = zero_v, up_n = zero_v, x2 = ecat_out,
     pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail, purpose = "EtherCAT coupler")
 k2 = EL1008("K2", in1 = present_sig, in2 = start, pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail,
     purpose = "umbilical present, start button")
@@ -120,6 +126,8 @@ x11 = Heavycon("X11", housing = HC_STA_B10_BWD, insert = HC_B10_I_UT_F,
     back5 = umb.present_feed, back6 = umb.present_sig,
     back7 = NotConnected(), back8 = NotConnected(), back9 = NotConnected(), back10 = NotConnected(),
     backPE = NotConnected(), purpose = "to the umbilical")
+# EtherCAT through the wall: RJ45 inside, from K1's out, M12 outside.
+x12 = IE_M12_ADAP_S("X12", inside = ecat_out, outside = ethercat, purpose = "EtherCAT to the skid")
 
 # --- What the parts do together -------------------------------------------------
 # One frame per job on the schematic; a wire that leaves a frame is broken
@@ -141,10 +149,10 @@ Function("Umbilical", x11, x2_3, x2_4, x2_5, x2_6, k5,
 Function("Skid loops", x10, x1_1, x1_2, x1_3, x1_4, k4,
     doc = """X10 brings the skid's two 4-20 mA loops, PT-301 and PT-302, in
     from the junction box. X1 lands them, and K4 supplies and reads both.""")
-Function("Controller", k1, k2, k3, k6,
+Function("Controller", k1, k2, k3, k6, x12,
     doc = """The EtherCAT block: K1 couples it and feeds its power contacts,
     K2 reads the present loop and the start button, K3 drives the lamp, K6
-    closes the bus.""")
+    closes the bus. K1's out goes on through X12 to the skid's box.""")
 Function("Operator door", s1, h1,
     doc = """On the door: S1 starts fuelling, H1 shows the vehicle is
     connected.""")

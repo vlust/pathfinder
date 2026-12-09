@@ -412,6 +412,71 @@ fn a_wire_with_no_stated_length_takes_the_one_its_layout_estimates() {
     );
 }
 
+/// W3 made a cord of a type sold in `lengths`, in mm.
+fn corded(lengths: &[f64]) -> Design {
+    let mut design = cabinet();
+    let sold: Vec<Value> = (lengths.iter())
+        .map(|l| json!({"length": {"value": l, "unit": "mm"}, "part": {"kind": "patch-cord", "mpn": format!("P-{l}")}}))
+        .collect();
+    let face = json!({"name": "RJ45", "family": "8P8C"});
+    design.types.insert(
+        "t.Patch".into(),
+        json!({"by": "cord", "cord": {"ends": [face, face],
+            "category": {"name": "Cat.5e", "mbit": 1000}, "shielded": true, "sold": sold}}),
+    );
+    let w3 = (design.connections.iter_mut())
+        .find(|c| c.id.ends_with("connection:W3"))
+        .unwrap();
+    w3.by = "cord".into();
+    w3.ty = Some("t.Patch".into());
+    w3.aspects.insert("part".into(), json!({"kind": "patch-cord"}));
+    design
+}
+
+#[test]
+fn a_cord_takes_the_shortest_length_it_is_sold_in_that_covers_its_run() {
+    let mut design = corded(&[100.0, 500.0, 200.0]);
+    let (cab, findings) = arranged(&design, &file(&|_| {}).unwrap());
+    assert_eq!(
+        said(&findings, "conductor-length:plant/CAB/connection:W3"),
+        (
+            Outcome::NotApplicable,
+            "W3 states no length; 137 mm between X1.3 and K2 is estimated from the layout, and it is bought as 200 mm"
+                .into()
+        )
+    );
+    annotate(&mut design, std::slice::from_ref(&cab));
+    let w3 = (design.connections.iter())
+        .find(|c| c.id.ends_with("connection:W3"))
+        .unwrap();
+    assert_eq!(
+        w3.attributes["length"],
+        json!({"value": 200.0, "unit": "mm"})
+    );
+    assert_eq!(
+        w3.provenance["length"],
+        Provenance::Derived { tool: TOOL.into() }
+    );
+    // The bill buys it as the part of that length.
+    assert_eq!(pf_aspects::billed(&design, w3).unwrap()["mpn"], "P-200");
+
+    // Sold no longer than the run, it takes no length, and says so.
+    let mut design = corded(&[100.0]);
+    let (cab, findings) = arranged(&design, &file(&|_| {}).unwrap());
+    assert_eq!(
+        said(&findings, "conductor-length:plant/CAB/connection:W3"),
+        (
+            Outcome::Fail,
+            "W3 has 137 mm to cover between X1.3 and K2, and the longest it is sold in is 100 mm".into()
+        )
+    );
+    annotate(&mut design, &[cab]);
+    let w3 = (design.connections.iter())
+        .find(|c| c.id.ends_with("connection:W3"))
+        .unwrap();
+    assert!(!w3.attributes.contains_key("length"));
+}
+
 #[test]
 fn what_a_layout_does_not_say_is_reported_and_never_guessed() {
     let design = cabinet();

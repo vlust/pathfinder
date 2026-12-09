@@ -706,7 +706,7 @@ fn the_prelude_gives_every_sheet_the_std_names_it_would_load_first() {
         ),
         (
             "Presentation(lens = 'electrical')",
-            "Presentation lens is OVERVIEW, ELECTRICAL or FLUIDIC; got string",
+            "Presentation lens is OVERVIEW, ELECTRICAL, FLUIDIC or NETWORK; got string",
         ),
         (
             "Presentation(draw = 'frame')",

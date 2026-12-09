@@ -383,10 +383,10 @@ test('a cabinet\'s layout shows each face of its enclosure beside the plate, wit
   await view(page,'layout');
   assert.equal(await page.locator('#canvas').getAttribute('data-faces'),'bottom door');
   // The door holds the start button and the lamp; the bottom the two wall
-  // connectors and a gland, which opens its part.
+  // connectors, the EtherCAT feedthrough and a gland, which opens its part.
   const on=face=>page.locator(`#canvas g[data-face="${face}"] [data-on-face]`).evaluateAll(rects=>rects.map(r=>r.dataset.onFace));
   assert.deepEqual(await on('door'),['plant/STATION/CAB-1/S1','plant/STATION/CAB-1/H1']);
-  assert.deepEqual(await on('bottom'),['plant/STATION/CAB-1/X10','plant/STATION/CAB-1/X11','bottom:1.3']);
+  assert.deepEqual(await on('bottom'),['plant/STATION/CAB-1/X10','plant/STATION/CAB-1/X11','plant/STATION/CAB-1/X12','bottom:1.4']);
   await page.locator('#canvas [data-on-face="plant/STATION/CAB-1/S1"]').click();await ready(page);
   assert.equal(await page.locator('#inspector').getAttribute('data-selection'),'component');
   assert.deepEqual(errors,[]);await page.close();

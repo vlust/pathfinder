@@ -268,14 +268,14 @@ pub fn bom(built: &Built) -> serde_json::Value {
             .or_default()
             .push(&instance.path);
     }
-    // A conductor or a pipe on its own is bought by its part too, and is on
-    // the bill of the assembly that states it. One of a cable's is the
-    // cable's.
+    // A conductor, a pipe or a cord on its own is bought by its part too,
+    // and is on the bill of the assembly that states it; a cord as the part
+    // of the length it takes. One of a cable's is the cable's.
     let mut lengths: BTreeMap<&str, &serde_json::Value> = (design.instances.iter())
         .filter_map(|i| Some((i.path.as_str(), i.attributes.get("length")?)))
         .collect();
     for connection in design.connections.iter().filter(|c| c.cable.is_none()) {
-        let Some(part) = connection.aspects.get("part") else {
+        let Some(part) = pf_aspects::billed(design, connection) else {
             continue;
         };
         let mut owner = instances[connection.owner.as_str()];
@@ -291,7 +291,7 @@ pub fn bom(built: &Built) -> serde_json::Value {
         groups
             .entry(&owner.path)
             .or_default()
-            .entry(serde_json::to_string(part).expect("JSON part metadata"))
+            .entry(serde_json::to_string(&part).expect("JSON part metadata"))
             .or_default()
             .push(&connection.id);
     }

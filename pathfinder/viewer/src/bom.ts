@@ -106,6 +106,32 @@ const lengthOf = (record: {attributes?: {[key: string]: JsonValue | undefined}})
 // A part as the build writes it is a JSON record; a part list may hold
 // anything JSON, and what is not a record is still a part of the bill.
 const partOf = (value: JsonValue | undefined) => value as Part;
+// A cord is bought in the lengths its type says it is sold in, each its
+// own part: one of such a length is that part, and any other connection,
+// or a cord of no length yet, its own.
+const billed = (
+  idx: PF.Index,
+  connection: {
+    type?: string;
+    attributes?: {[key: string]: JsonValue | undefined};
+    aspects?: {[key: string]: JsonValue | undefined};
+  },
+) => {
+  const length = lengthOf(connection);
+  const cord = (idx.design.types?.[String(connection.type)] as {cord?: {sold?: JsonValue}} | undefined)?.cord;
+  const sold = Array.isArray(cord?.sold) ? cord.sold : [];
+  const one = sold.find(
+    s =>
+      s &&
+      typeof s === "object" &&
+      !Array.isArray(s) &&
+      length != null &&
+      lengthOf({attributes: {length: s.length}}) === length,
+  );
+  return one && typeof one === "object" && !Array.isArray(one) && one.part != null
+    ? one.part
+    : connection.aspects?.part;
+};
 /** Whether a part is made rather than bought: its record says how. */
 export const isMade = (part: Part) => part.made != null;
 // An item that is an instance or a connection, and not a part of one.
@@ -145,9 +171,10 @@ export function inventory(idx: PF.Index): Item[] {
         length: lengthOf(instance),
       };
     });
-  // A conductor or a pipe on its own is bought by its part too, and is on
-  // the bill of the assembly that states it. One of a cable's is the
-  // cable's, which is a part like any other.
+  // A conductor, a pipe or a cord on its own is bought by its part too,
+  // and is on the bill of the assembly that states it; a cord as the part
+  // of its length. One of a cable's is the cable's, which is a part like
+  // any other.
   for (const connection of idx.connections.values()) {
     if (connection.cable || connection.aspects?.part == null) continue;
     let owner = idx.instances.get(connection.owner);
@@ -156,7 +183,7 @@ export function inventory(idx: PF.Index): Item[] {
     items.push({
       path: connection.id,
       assembly: owner?.path || connection.owner,
-      part: partOf(connection.aspects.part),
+      part: partOf(billed(idx, connection)),
       tag: PF.connectionName(idx, connection.id),
       domains: domain ? [domain] : [],
       length: lengthOf(connection),

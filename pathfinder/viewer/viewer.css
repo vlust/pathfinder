@@ -388,6 +388,7 @@ button.icon:is(:disabled,[aria-disabled=true]),button.icon:is(:disabled,[aria-di
   color:var(--muted); background:transparent; font:500 10px var(--mono); letter-spacing:.06em; }
 #domain-choices .toolbar-choice::before { content:""; width:7px; height:7px; flex:none; background:var(--electrical); }
 #domain-choices .toolbar-choice[data-domain-choice=fluidic]::before { background:var(--fluidic); }
+#domain-choices .toolbar-choice[data-domain-choice=network]::before { background:var(--network); }
 #domain-choices .toolbar-choice:hover { color:var(--ink-strong); background:var(--hover); }
 #domain-choices .toolbar-choice:is(:disabled,[aria-disabled=true]),#domain-choices .toolbar-choice:is(:disabled,[aria-disabled=true]):hover { color:var(--muted); background:transparent; cursor:default; opacity:.4; }
 #domain-choices .toolbar-choice[aria-pressed=true],#domain-choices .toolbar-choice[aria-pressed=true]:hover { color:var(--ink-strong); background:var(--selection); }
@@ -523,6 +524,7 @@ button.icon.source-add:hover { color:var(--on-fill); background:var(--run-fill);
 .plug-flange { fill:var(--loom-boot); stroke:var(--loom-edge); stroke-width:1; pointer-events:none; }
 .boundary-access.quiet .plug-flange { fill:var(--line); stroke:var(--line); }
 .carrier.pipe { --kind:var(--fluidic); }
+.carrier.cord { --kind:var(--network); }
 /* On the interconnect drawing a cable or a pipe is one line in its
    domain's colour: blue is electrical, orange fluidic. */
 :is(#canvas,.print-drawing) .run.carrier .run-line { fill:none; stroke:var(--kind); stroke-width:1.8; }
@@ -530,7 +532,7 @@ button.icon.source-add:hover { color:var(--on-fill); background:var(--run-fill);
 :is(#canvas,.print-drawing) .run.carrier.carrying .run-line { stroke-width:2.6; }
 .carrier.pipe .carrier-casing { stroke-width:6.4; }
 .carrier.pipe .carrier-fill { stroke-width:3.4; stroke:var(--sheet); }
-.carrier.wiring .carrier-label,.carrier.pipe .carrier-label { fill:var(--kind); }
+.carrier.wiring .carrier-label,.carrier.pipe .carrier-label,.carrier.cord .carrier-label { fill:var(--kind); }
 /* A harness's colour is its jacket's edge, near black in the dark theme:
    its name is in the ink instead. */
 .carrier.harness .carrier-label { fill:var(--ink); }
@@ -668,6 +670,9 @@ button.icon.source-add:hover { color:var(--on-fill); background:var(--run-fill);
 .pin-rule { stroke:var(--line); }
 .edge { fill:none; stroke:var(--symbol); stroke-width:max(1.5px,var(--hairline)); stroke-linejoin:round; stroke-linecap:round; cursor:pointer; }
 .edge-hit { fill:none; stroke:transparent; stroke-width:13; cursor:pointer; }
+/* A link is one cord, never the conductors inside it: one line, thick, in
+   the network's colour. */
+.edge.network { stroke:var(--network); stroke-width:max(2.6px,calc(2 * var(--hairline))); }
 /* A function: a job the sheet's parts do together. A plain frame its
    parts stand in, its name and doc at the top, quieter than a card and
    steadier than a module drawn open. */
@@ -1094,6 +1099,7 @@ g[data-section]:hover .route-fill { stroke:var(--loom-shell); }
   font:600 10px var(--mono); letter-spacing:.08em; text-transform:uppercase; color:var(--ink-strong); }
 .domain-band i { flex:none; width:8px; height:8px; background:var(--electrical); }
 .domain-band.fluidic i { background:var(--fluidic); }
+.domain-band.network i { background:var(--network); }
 .domain-band.off { color:var(--muted); }
 .domain-band.off i { opacity:.38; }
 .pin-table + .domain-band,.domain-band + .domain-band { margin-top:14px; }

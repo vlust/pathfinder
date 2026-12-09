@@ -192,6 +192,7 @@ struct Zen {
 enum DomainArg {
     Electrical,
     Fluidic,
+    Network,
 }
 
 #[derive(Args)]
@@ -657,6 +658,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             let domain = match domain {
                 DomainArg::Electrical => Domain::Electrical,
                 DomainArg::Fluidic => Domain::Fluidic,
+                DomainArg::Network => Domain::Network,
             };
             println!(
                 "{}",
