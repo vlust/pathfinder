@@ -298,6 +298,57 @@ fn a_twin_ferrule_at_a_port_takes_the_two_conductors_derived_there_and_counts_ot
 }
 
 #[test]
+fn a_point_short_of_conductors_says_what_would_take_them() {
+    // K2 sits between K1 and K3 on a chain and has one point on the net:
+    // its point takes two in a twin ferrule, so the finding says to state
+    // one there.
+    let chain = "s = Net(\"s\")\nk1 = Card(\"K1\", a = s)\nk2 = Card(\"K2\", a = s)\nk3 = Card(\"K3\", a = s)\n";
+    let mut design = sheets(chain, "Cabinet(name = \"CAB\", wiring = Policy)\n");
+    let (_, findings) = finish(&mut design);
+    assert!(
+        findings.iter().any(|f| f.message.ends_with(
+            "which has 1 free points: plant/K2:a takes 2 in one twin-ferrule: \
+             state one there in the layout sheet, and it takes 2 of them"
+        )),
+        "{findings:?}"
+    );
+    // Stated, it does.
+    let mut design = sheets(
+        chain,
+        "TWIN(k2.a)\nCabinet(name = \"CAB\", wiring = Policy)\n",
+    );
+    let (_, findings) = finish(&mut design);
+    assert!(findings.is_empty(), "{findings:?}");
+
+    // A point that takes one ferrule refuses a twin, and says what it takes
+    // and what would take the two.
+    let one = "One = ComponentType(\"t.One\", pins = [\"a\"], landing = {\"a\": Landing(forms = [Form(SINGLE)])})\n\
+               s = Net(\"s\")\nk1 = One(\"K1\", a = s)\nk2 = One(\"K2\", a = s)\nk3 = One(\"K3\", a = s)\n";
+    let mut design = sheets(
+        one,
+        "TWIN(k2.a)\nCabinet(name = \"CAB\", wiring = Policy)\n",
+    );
+    let (_, findings) = finish(&mut design);
+    assert!(
+        findings.iter().any(|f| f.message
+            == "plant/K2:a takes no twin-ferrule of 2 ends: it takes ferrule. 2 conductors there need 2 \
+                points: a block with more clamps on its net, or one joined to it by a jumper"),
+        "{findings:?}"
+    );
+    // And unstated, the chain is short a point, and nothing there takes two.
+    let mut design = sheets(one, "Cabinet(name = \"CAB\", wiring = Policy)\n");
+    let (_, findings) = finish(&mut design);
+    assert!(
+        findings.iter().any(|f| f.message.ends_with(
+            "which has 1 free points: none of its points takes two conductors in one termination, \
+             so a part with more points on s takes the rest: a block with more clamps, or one joined \
+             to it by a jumper and put on the net"
+        )),
+        "{findings:?}"
+    );
+}
+
+#[test]
 fn an_end_nothing_finishes_is_reported_and_a_missing_part_says_which() {
     // The port's ferrule form names no ferrule for 1.5 mm2: the end is
     // left, with the reason.

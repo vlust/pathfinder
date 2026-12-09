@@ -404,9 +404,21 @@ pub fn terminate_locked(
                     .chain([at.clone()])
                     .collect(),
                 format!(
-                    "{at} takes no {} of {count} end{}",
+                    "{at} takes no {} of {count} end{}: it takes {}{}",
                     termination.form,
-                    if count == 1 { "" } else { "s" }
+                    if count == 1 { "" } else { "s" },
+                    (landing.forms.iter())
+                        .map(described)
+                        .collect::<Vec<_>>()
+                        .join("; or "),
+                    if count > 1 {
+                        format!(
+                            ". {count} conductors there need {count} points: a block with more clamps \
+                             on its net, or one joined to it by a jumper"
+                        )
+                    } else {
+                        String::new()
+                    }
                 ),
             ));
         }

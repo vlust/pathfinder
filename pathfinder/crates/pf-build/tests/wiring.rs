@@ -179,7 +179,9 @@ Card("K3", a = s)
     assert_eq!(finding.outcome, Outcome::Fail);
     assert_eq!(
         finding.message,
-        "s needs 2 conductors at the group of plant/K2:a, which has 1 free points"
+        "s needs 2 conductors at the group of plant/K2:a, which has 1 free points: none of its points \
+         takes two conductors in one termination, so a part with more points on s takes the rest: a \
+         block with more clamps, or one joined to it by a jumper and put on the net"
     );
     assert!(wires(&design).is_empty());
 

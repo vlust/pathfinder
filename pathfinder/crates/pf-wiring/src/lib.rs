@@ -686,6 +686,29 @@ pub fn realize_locked(
             needs[*b] += 1;
         }
         if let Some(k) = (0..order.len()).find(|&k| points[k].len() < needs[k]) {
+            // What would take the rest: a free point whose landing takes
+            // several ends in one termination, stated there, or more points.
+            let several = (points[k].iter())
+                .filter(|id| stated.get(*id).is_none_or(|n| *n < 2))
+                .find_map(|id| {
+                    let port = design.ports.iter().find(|p| p.id == *id)?;
+                    let ty = index.instance(&port.instance)?.ty.as_deref()?;
+                    let form = (tables.get(ty)?.get(&port.name)?.forms.iter())
+                        .find(|f| f.conductors.unwrap_or(1) > 1)?;
+                    Some((id.clone(), form.termination.clone(), form.conductors?))
+                });
+            let words = pf_aspects::words(&net.domain);
+            let built = words.built();
+            let remedy = match several {
+                Some((port, form, n)) => format!(
+                    "{port} takes {n} in one {form}: state one there in the layout sheet, and it takes {n} of them"
+                ),
+                None => format!(
+                    "none of its points takes two {built}s in one termination, so a part with more points on \
+                     {} takes the rest: a block with more clamps, or one joined to it by a jumper and put on the net",
+                    net.name
+                ),
+            };
             findings.push(Finding::new(
                 &index,
                 "wiring",
@@ -693,10 +716,9 @@ pub fn realize_locked(
                 Outcome::Fail,
                 vec![net.id.clone()],
                 format!(
-                    "{} needs {} {}s at the group of {}, which has {} free points{cause}",
+                    "{} needs {} {built}s at the group of {}, which has {} free points: {remedy}{cause}",
                     net.name,
                     needs[k],
-                    pf_aspects::words(&net.domain).built(),
                     groups[order[k]].ports[0],
                     points[k].len()
                 ),
