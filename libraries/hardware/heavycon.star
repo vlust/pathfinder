@@ -165,7 +165,8 @@ def Heavycon(name, housing, insert, purpose = None, tag = None, **given):
       purpose: what this one is for.
       tag: its tag on drawings.
       **given: per position `face1` to `face10`, `facePE`, and `back1` to
-        `backPE`.
+        `backPE`; or the face whole, `face = wall`, an instance of the
+        interface its mate carries, with fields `pin1` to `pin10` and `PE`.
 
     Examples:
 

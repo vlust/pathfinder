@@ -230,6 +230,87 @@ fn a_mate_pairs_cavities_by_position_and_every_cavity_is_connected_or_spare() {
 }
 
 #[test]
+fn a_face_takes_the_interface_of_its_mate_whole_and_a_field_that_is_no_cavity_stops_at_the_line() {
+    const MATES: &str = "Wall = interface(pin1 = Net, pin2 = Net, PE = Net)\nPlate = interface(A = Net, C = Net)\n\
+        Loop = interface(p = Net, n = Net)\nNested = interface(pin1 = Loop)\nOdd = interface(pinPE = Net)\n\
+        wall = Wall('wall')\nplate = Plate('plate')\n";
+    // A face given whole lands field by field, as though each cavity were
+    // passed alone: the same ports on the same nets, and the same mates.
+    let whole = sheet(&format!(
+        "{MATES}\
+         Heavycon('X1', housing = HC_STA_B10_BWD, insert = HC_B10_I_UT_F, face = wall)\n\
+         Heavycon('X2', housing = HC_STA_B10_HLFD, insert = HC_B10_I_CT_M, face = wall)\n\
+         D38999('P1', style = PLUG, arrangement = A_11_98, contacts = SOCKETS, key = KEY_N, face = plate)\n\
+         D38999('J1', style = JAM_NUT, arrangement = A_11_98, contacts = PINS, key = KEY_N, face = plate)\n"
+    ));
+    let each = sheet(&format!(
+        "{MATES}\
+         Heavycon('X1', housing = HC_STA_B10_BWD, insert = HC_B10_I_UT_F,\n\
+             face1 = wall.pin1, face2 = wall.pin2, facePE = wall.PE)\n\
+         Heavycon('X2', housing = HC_STA_B10_HLFD, insert = HC_B10_I_CT_M,\n\
+             face1 = wall.pin1, face2 = wall.pin2, facePE = wall.PE)\n\
+         D38999('P1', style = PLUG, arrangement = A_11_98, contacts = SOCKETS, key = KEY_N,\n\
+             faceA = plate.A, faceC = plate.C)\n\
+         D38999('J1', style = JAM_NUT, arrangement = A_11_98, contacts = PINS, key = KEY_N,\n\
+             faceA = plate.A, faceC = plate.C)\n"
+    ));
+    assert_eq!(whole.ports, each.ports);
+    assert_eq!(whole.nets, each.nets);
+    let nets: Vec<_> = mates(&whole)
+        .unwrap()
+        .iter()
+        .map(|mate| mate.nets.clone())
+        .collect();
+    assert_eq!(
+        nets,
+        [
+            vec!["plant/net:plate.A", "plant/net:plate.C"],
+            vec![
+                "plant/net:wall.PE",
+                "plant/net:wall.pin1",
+                "plant/net:wall.pin2"
+            ]
+        ]
+    );
+    // A face that is not its insert's cavities stops at the sheet line
+    // that passed it.
+    let x1 = "Heavycon('X1', housing = HC_STA_B10_BWD, insert = HC_B10_I_UT_F";
+    for (given, expected) in [
+        (
+            "face = wall, face1 = plate.A",
+            "X1: cavity 1 is given through both face and face1; a cavity is given once",
+        ),
+        (
+            "face = plate",
+            "X1: face is given an interface with a field A, and insert HC-B 10-I-UT-F has cavities 1, 2",
+        ),
+        (
+            "face = Loop('l')",
+            "a field of a mate's interface is a cavity, A, or pin1 for cavity 1",
+        ),
+        (
+            "face = Odd('o')",
+            "X1: face is given an interface with a field pinPE, and insert HC-B 10-I-UT-F has cavities 1, 2",
+        ),
+        (
+            "face = Nested('n')",
+            "X1: face is given an interface whose field pin1 is an interface itself; a cavity carries one net",
+        ),
+        (
+            "face = Wall",
+            "X1: face takes one instance of the interface its mate carries, whose fields are the cavities, such as lox; got the interface, not an instance of it",
+        ),
+        (
+            "face = plate.A",
+            "X1: face takes one instance of the interface its mate carries, whose fields are the cavities, such as lox; got a net",
+        ),
+    ] {
+        let at = fails(&format!("{MATES}{x1}, {given})\n"), expected);
+        assert!(at.starts_with("plant.star:14:"), "{given}: {at}");
+    }
+}
+
+#[test]
 fn a_harness_states_its_sections_and_the_crate_derives_its_board_and_its_lengths() {
     let design = harness(
         "a = Net('a')\nb = Net('b')\nc = Net('c')\n\

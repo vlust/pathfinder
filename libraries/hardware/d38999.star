@@ -192,7 +192,9 @@ def D38999(name, style, arrangement, contacts, key, cls = CLASS_F, backshell = N
       tag: its tag on drawings.
       type_name: the type, for a device that brings this connector as its
         own face.
-      **given: per cavity `faceX` and `backX`, and `shell` and `screen`.
+      **given: per cavity `faceX` and `backX`, and `shell` and `screen`; or
+        the face whole, `face = lox`, an instance of the interface its
+        mate carries, whose fields are cavities, `A`.
 
     Examples:
 
