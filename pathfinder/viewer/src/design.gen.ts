@@ -1541,9 +1541,9 @@ export type Placement = { at: [number, number],
 rotation?: number, };
 
 /**
- * Where a plate is in the rack: the rack point of its top left corner as
- * it is seen, the rack directions its x and y run in, and the one its
- * parts stand out towards, the side it is seen from.
+ * Where a plate is in space, a rack's or a cabinet's: the point of its top
+ * left corner as it is seen, the directions its x and y run in, and the
+ * one its parts stand out towards, the side it is seen from.
  */
 export type PlateFrame = { origin: [number, number, number], right: [number, number, number], down: [number, number, number], out: [number, number, number], };
 

@@ -619,17 +619,22 @@ test('selecting one thing after another never moves the tabs, nor the view or it
 });
 
 // A view with nothing to draw is an empty frame: no drawing, no sentence,
-// and its tab dimmed. 3D is empty until a part has a model.
+// and its tab dimmed. 3D is empty for a part in no scene, a skid's; a
+// cabinet and every part in it stand in the cabinet's.
 test('a view with nothing to show is an empty frame, and its tab is dimmed',async()=>{
   const {page,errors}=await open('methalox');
   const viewTabs=()=>page.locator('#picture-tabs .picture-tab').evaluateAll(tabs=>tabs.map(tab=>
     [tab.dataset.view,tab.textContent,tab.classList.contains('nil'),tab.getAttribute('aria-selected')]));
   const frame=()=>page.locator('#picture-frame').evaluate(node=>({svg:node.querySelectorAll('svg').length,text:node.innerText.trim()}));
   await pick(page,'plant/STATION/CAB-1/K2');
+  assert.deepEqual(await viewTabs(),[['layout','Layout',false,'true'],['3d','3D',false,'false']]);
+  await pick(page,'plant/STATION/CAB-1');
+  assert.deepEqual(await viewTabs(),[['layout','Layout',true,'true'],['3d','3D',false,'false']]);
+  await pick(page,'plant/STATION/SKID-1/A1');
   assert.deepEqual(await viewTabs(),[['layout','Layout',false,'true'],['3d','3D',true,'false']]);
   assert.equal((await frame()).svg,1);
   assert.equal(await page.locator('#picture-fit').isDisabled(),false);
-  for (const [path,kind,id] of [['plant/VEHICLE/TK-101'],['plant/STATION/CAB-1'],
+  for (const [path,kind,id] of [['plant/VEHICLE/TK-101'],['plant/VEHICLE/W-VEH-1'],
     ['W1/1','connections','plant/VEHICLE/W-VEH-1/connection:W1.1']]) {
     if (kind) await searchFor(page,path,kind,id); else await pick(page,path);
     assert.deepEqual(await viewTabs(),[['layout','Layout',true,'true'],['3d','3D',true,'false']],path);
@@ -640,7 +645,7 @@ test('a view with nothing to show is an empty frame, and its tab is dimmed',asyn
   // brings the drawing back.
   await page.locator('#picture-tabs [data-view="3d"]').click();
   assert.deepEqual(await frame(),{svg:0,text:''});
-  await pick(page,'plant/STATION/CAB-1/K2');
+  await pick(page,'plant/STATION/SKID-1/A1');
   assert.deepEqual(await frame(),{svg:0,text:''});
   assert.equal(await page.locator('#picture-tabs [data-view="3d"]').getAttribute('aria-selected'),'true');
   await page.locator('#picture-tabs [data-view="layout"]').click();

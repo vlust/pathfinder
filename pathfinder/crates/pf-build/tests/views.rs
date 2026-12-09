@@ -235,6 +235,114 @@ fn a_racks_ducts_and_brackets_stand_as_their_models_cut_to_their_lengths() {
     }
 }
 
+/// The blocks on a cabinet's plate, 200 by 300 mm, in an enclosure 300
+/// wide, 400 tall and 150 deep, with a lamp 30 mm square on its door that
+/// states no solid and no depth.
+fn cabinet_in_enclosure() -> std::path::PathBuf {
+    let root = project();
+    let parts = std::fs::read_to_string(root.join("parts.star")).unwrap();
+    std::fs::write(
+        root.join("parts.star"),
+        parts
+            + "Lamp = ComponentType(\"t.Lamp\", pins = {\"p\": \"1\"},\n\
+               \x20   part = Part(kind = \"indicator\", width = mm(30), height = mm(30)))\n\
+               BOX = Part(kind = \"enclosure\", width = mm(300), height = mm(400), depth = mm(150))\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("cabinet.star"),
+        "load(\"parts.star\", \"Block\", \"Broken\", \"Lamp\")\nfeed = Net(\"FEED\")\n\
+         x1 = Block(\"X1\", p = feed)\nx2 = Block(\"X2\", p = feed)\nx3 = Broken(\"X3\", p = feed)\n\
+         h1 = Lamp(\"H1\", p = feed)\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("cabinet.layout.star"),
+        "load(\"@pf/layout.star\", \"Enclosure\", \"Face\", \"Panel\", \"Rail\", \"Row\")\n\
+         load(\"parts.star\", \"BOX\")\n\
+         Panel(Rail(Row(x1, x2, x3, ends = None)), plate = (mm(200), mm(300)))\n\
+         Enclosure(BOX, door = Face(Row(h1)))\n\
+         Cabinet(name = \"CAB\")\n",
+    )
+    .unwrap();
+    root
+}
+
+#[test]
+fn a_cabinet_stands_in_3d_its_plate_in_its_enclosure_and_its_door_open() {
+    let root = cabinet_in_enclosure();
+    let built = pf_build::load(&root.join("cabinet.star"), BTreeMap::new(), &[]).unwrap();
+    let scene = (built.derived.scenes.iter())
+        .find(|s| s.assembly == "cabinet")
+        .expect("the cabinet has a scene");
+    let item = |path: &str| {
+        (scene.items.iter())
+            .find(|i| i.instance.as_deref() == Some(path))
+            .unwrap_or_else(|| panic!("{path} is not in the scene"))
+    };
+    // X1 and X2 are WAGO's model, placed by their solid; X3's does not
+    // read, and it is its box.
+    for path in ["cabinet/X1", "cabinet/X2"] {
+        assert!(item(path).own.is_some(), "{path}");
+    }
+    assert_eq!(item("cabinet/X3").own, None);
+    // X1's model origin, its body's bottom left on the rail's face, is
+    // where the plate puts it: the plate centred in the enclosure, 50 mm in
+    // from its left and 50 mm down from its top, its front 2 mm in front of
+    // the back wall, the rail's face 7.5 mm in front of that. The scene's
+    // y runs back from the door, its z up.
+    let arranged = &built.derived.arrangements[0];
+    let body = &arranged.placed["cabinet/X1"];
+    let placed = pf_scene::transform::apply(&item("cabinet/X1").transform, [-28.55, 0.0, 0.0]);
+    let expected = [
+        50.0 + body.at[0] - 2.6,
+        150.0 - 2.0 - 7.5,
+        400.0 - 50.0 - body.at[1] - 48.45 / 2.0,
+    ];
+    for k in 0..3 {
+        assert!(
+            (placed[k] - expected[k]).abs() < 1e-6,
+            "{placed:?} {expected:?}"
+        );
+    }
+    // The lamp is a box on the open door: the door turned a quarter about
+    // its left edge, so the lamp is in front of the cabinet, standing out
+    // to the left from the door's outside, 20 mm as it states no depth.
+    let lamp = item("cabinet/H1");
+    let mesh = &scene.meshes[lamp.meshes[0]];
+    let corners: Vec<[f64; 3]> = (decode(&mesh.positions).as_chunks::<12>().0.iter())
+        .map(|p| {
+            let f = |k: usize| f32::from_le_bytes([p[k], p[k + 1], p[k + 2], p[k + 3]]) as f64;
+            pf_scene::transform::apply(&lamp.transform, [f(0), f(4), f(8)])
+        })
+        .collect();
+    let low = [0, 1, 2].map(|k| corners.iter().map(|c| c[k]).fold(f64::INFINITY, f64::min));
+    let high = [0, 1, 2].map(|k| {
+        corners
+            .iter()
+            .map(|c| c[k])
+            .fold(f64::NEG_INFINITY, f64::max)
+    });
+    let face = &arranged.enclosure.as_ref().unwrap().faces["door"].items[0];
+    let close = |a: f64, b: f64| (a - b).abs() < 1e-3;
+    assert!(
+        close(high[0], -1.5) && close(low[0], -21.5),
+        "{low:?} {high:?}"
+    );
+    assert!(
+        close(-low[1], face.at[0] + 15.0) && close(-high[1], face.at[0] - 15.0),
+        "{low:?} {high:?}"
+    );
+    assert!(close(low[2], 400.0 - face.at[1] - 15.0), "{low:?} {high:?}");
+    assert_eq!(
+        scene.notes,
+        [
+            "X3 states a solid this build did not read, and is drawn as a box",
+            "H1, X3 state no depth, and are drawn 20 mm deep"
+        ]
+    );
+}
+
 /// Base64, as a scene's meshes are written.
 fn decode(text: &str) -> Vec<u8> {
     let value = |c: u8| match c {

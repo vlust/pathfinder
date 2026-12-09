@@ -486,7 +486,12 @@ pub fn build(
         checked.extend(found);
     }
     let (boards, mut scenes, laid) = lay_out_boards(&design, &nodes, &layouts, &mut diagnostics)?;
-    // Each rack in space, from its elevation.
+    // Each cabinet in space, from its plate and its enclosure, and each
+    // rack from its elevation.
+    scenes.extend(
+        (arrangements.iter())
+            .map(|arranged| pf_cabinet::scene::cabinet(&design, arranged, &layouts.models)),
+    );
     scenes.extend(
         racks
             .iter()

@@ -55,6 +55,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::scene::{fitted_parts, tint, Boxes, Frame, PartFrame, METAL, NOMINAL, SHEET};
 use crate::{Arrangement, Duct, Estimate, Layout, LayoutError, Mounted, Panel, Rail, TOOL};
 use pf_aspects::{
     aspect, Assembly, AssemblyKind, Conductor, Finding, Outcome, Part, Requirement, Requirements,
@@ -125,25 +126,6 @@ fn mm(value: f64) -> String {
 
 fn add(a: [f64; 3], b: [f64; 3], k: f64) -> [f64; 3] {
     [a[0] + k * b[0], a[1] + k * b[1], a[2] + k * b[2]]
-}
-
-/// Where a plate is in the rack: the rack point of its top left corner as
-/// it is seen, the rack directions its x and y run in, and the one its
-/// parts stand out towards, the side it is seen from.
-#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
-#[ts(rename = "PlateFrame")]
-pub struct Frame {
-    pub origin: [f64; 3],
-    pub right: [f64; 3],
-    pub down: [f64; 3],
-    pub out: [f64; 3],
-}
-
-impl Frame {
-    /// The rack point of a point on the plate.
-    pub fn point(&self, at: [f64; 2]) -> [f64; 3] {
-        add(add(self.origin, self.right, at[0]), self.down, at[1])
-    }
 }
 
 /// One thing on the posts.
@@ -290,51 +272,6 @@ fn owner<'a>(index: &Index<'a>, path: &str) -> Option<&'a str> {
 fn part_of(instance: &Instance) -> Option<Value> {
     let part = aspect::<Part>(instance, "part").ok().flatten()?;
     Some(Value::Object(part.0.into_iter().collect()))
-}
-
-/// A part fitted to a component, as its host places it: what it is to its
-/// host, its part, and its placing in the host's frame, its origin and the
-/// host's directions that are its right, its up and its out.
-struct FittedPart<'a> {
-    role: &'a str,
-    part: &'a Value,
-    origin: [f64; 3],
-    right: [f64; 3],
-    up: [f64; 3],
-    out: [f64; 3],
-}
-
-/// The parts fitted to `instance` that state where they are placed.
-fn fitted_parts(instance: &Instance) -> Vec<FittedPart<'_>> {
-    let Some(Value::Array(fitted)) = instance.aspects.get("pf.parts") else {
-        return vec![];
-    };
-    fn read(one: &Value) -> Option<FittedPart<'_>> {
-        let place = one.get("place")?;
-        let triple = |key: &str, read: &dyn Fn(&Value) -> Option<f64>| -> Option<[f64; 3]> {
-            let items = place.get(key)?.as_array()?;
-            let v: Vec<f64> = items.iter().filter_map(read).collect();
-            (v.len() == 3).then(|| [v[0], v[1], v[2]])
-        };
-        let length = |v: &Value| millimetres(Some(v)).or_else(|| v.as_f64());
-        let (right, up) = (
-            triple("right", &Value::as_f64)?,
-            triple("up", &Value::as_f64)?,
-        );
-        Some(FittedPart {
-            role: one.get("role").and_then(Value::as_str).unwrap_or("part"),
-            part: one.get("part")?,
-            origin: triple("offset", &length)?,
-            right,
-            up,
-            out: [
-                right[1] * up[2] - right[2] * up[1],
-                right[2] * up[0] - right[0] * up[2],
-                right[0] * up[1] - right[1] * up[0],
-            ],
-        })
-    }
-    fitted.iter().filter_map(read).collect()
 }
 
 /// What a part takes with the parts fitted to it, in its own frame: the
@@ -1523,239 +1460,11 @@ pub fn strips(design: &Design, conductors: &[Conductor], rack: &Rack) -> Value {
     )
 }
 
-const METAL: [f32; 4] = [0.74, 0.76, 0.79, 1.0];
-const SHEET: [f32; 4] = [0.58, 0.6, 0.63, 1.0];
-const DUCT_GREY: [f32; 4] = [0.84, 0.85, 0.85, 1.0];
-const PART: [f32; 4] = [0.3, 0.42, 0.58, 1.0];
-
-/// The colour a part is moulded in, from its part record's `colour`.
-fn tint(part: Option<&Value>) -> [f32; 4] {
-    match part.and_then(|p| p.get("colour")).and_then(Value::as_str) {
-        Some("gray" | "grey" | "light gray") => [0.66, 0.68, 0.7, 1.0],
-        Some("blue") => [0.2, 0.4, 0.75, 1.0],
-        Some("green-yellow") => [0.55, 0.72, 0.2, 1.0],
-        Some("black") => [0.16, 0.16, 0.17, 1.0],
-        Some("red") => [0.75, 0.2, 0.2, 1.0],
-        Some("green") => [0.2, 0.6, 0.3, 1.0],
-        _ => PART,
-    }
-}
-
-/// How deep a part with no stated depth is drawn, and how wide and tall
-/// one with no stated size, in mm.
-const NOMINAL: f64 = 20.0;
-
-/// Boxes for a scene, one mesh for each size and colour, and each part
-/// type's model, stored once.
-struct Boxes {
-    builder: pf_scene::Builder,
-    meshes: BTreeMap<String, usize>,
-    models: BTreeMap<String, Vec<usize>>,
-}
-
-/// A part's own frame in the rack: where its origin is, and the rack
-/// directions of its right, its up and its out of the wall.
-struct PartFrame {
-    origin: [f64; 3],
-    right: [f64; 3],
-    up: [f64; 3],
-    out: [f64; 3],
-}
-
-impl Boxes {
-    /// The part at `path` as its maker's model, placed by its solid in its
-    /// own frame and by `frame` in the rack. False where its type has no
-    /// solid or no model was read for it.
-    fn solid(
-        &mut self,
-        design: &Design,
-        models: &BTreeMap<String, pf_scene::Model>,
-        path: &str,
-        frame: &PartFrame,
-        unread: &mut BTreeSet<String>,
-    ) -> bool {
-        let index = design.index();
-        let Some(instance) = index.instance(path) else {
-            return false;
-        };
-        let Ok(Some(solid)) = aspect::<pf_aspects::Solid>(instance, "solid") else {
-            return false;
-        };
-        let Some(model) = models.get(&solid.key()) else {
-            unread.insert(path.to_owned());
-            return false;
-        };
-        self.model(&solid.key(), model, &solid.placing(), frame, Some(path));
-        true
-    }
-
-    /// Mounting hardware whose part states a solid, as its model: cut or
-    /// stretched to `length` along its x where it is bought by length, a
-    /// rail or a duct. False where its part states no solid or no model
-    /// was read for it; `name` is what the scene's note calls it.
-    fn hardware(
-        &mut self,
-        models: &BTreeMap<String, pf_scene::Model>,
-        part: Option<&Value>,
-        length: Option<f64>,
-        frame: &PartFrame,
-        name: &str,
-        unread: &mut BTreeSet<String>,
-    ) -> bool {
-        let Some(solid) =
-            (part.and_then(|p| p.get("solid"))).and_then(|s| pf_aspects::Solid::try_from(s).ok())
-        else {
-            return false;
-        };
-        let Some(model) = models.get(&solid.key()) else {
-            unread.insert(name.to_owned());
-            return false;
-        };
-        match length {
-            // Cut once for each length, in its part's frame.
-            Some(length) => {
-                let key = format!("{} cut {length:.1}", solid.key());
-                let cut = (!self.models.contains_key(&key))
-                    .then(|| pf_scene::along(model, &solid.placing(), length));
-                let model = cut.as_ref().unwrap_or(model);
-                self.model(&key, model, &pf_scene::transform::IDENTITY, frame, None);
-            }
-            None => self.model(&solid.key(), model, &solid.placing(), frame, None),
-        }
-        true
-    }
-
-    /// The parts fitted to the part at `path` that state a model, each
-    /// where its placing puts it in the part's frame, and the part's frame
-    /// where `frame` puts it in the rack. One whose model was not read is
-    /// said, by its host and its role.
-    fn fitted(
-        &mut self,
-        design: &Design,
-        models: &BTreeMap<String, pf_scene::Model>,
-        path: &str,
-        frame: &PartFrame,
-        unread: &mut BTreeSet<String>,
-    ) {
-        let index = design.index();
-        let Some(instance) = index.instance(path) else {
-            return;
-        };
-        for fitted in fitted_parts(instance) {
-            let Some(solid) =
-                (fitted.part.get("solid")).and_then(|s| pf_aspects::Solid::try_from(s).ok())
-            else {
-                continue;
-            };
-            let Some(model) = models.get(&solid.key()) else {
-                unread.insert(format!("{path}'s {}", fitted.role));
-                continue;
-            };
-            // A direction of the host's frame, in the rack.
-            let host = |d: [f64; 3]| {
-                add(
-                    add(frame.right.map(|v| v * d[0]), frame.up, d[1]),
-                    frame.out,
-                    d[2],
-                )
-            };
-            let placed = PartFrame {
-                origin: add(frame.origin, host(fitted.origin), 1.0),
-                right: host(fitted.right),
-                up: host(fitted.up),
-                out: host(fitted.out),
-            };
-            self.model(&solid.key(), model, &solid.placing(), &placed, Some(path));
-        }
-    }
-
-    /// A model stored once by `key`, placed by `placing` in its part's frame
-    /// and by `frame` in the rack.
-    fn model(
-        &mut self,
-        key: &str,
-        model: &pf_scene::Model,
-        placing: &pf_scene::transform::Matrix,
-        frame: &PartFrame,
-        instance: Option<&str>,
-    ) {
-        use pf_scene::{transform, Item, ItemKind};
-        let meshes = self
-            .models
-            .entry(key.to_owned())
-            .or_insert_with(|| {
-                (model.meshes.iter())
-                    .filter_map(|m| self.builder.mesh(m))
-                    .collect()
-            })
-            .clone();
-        // The rack's y is the scene's z: each column of the part's frame
-        // in the rack, its rows swapped.
-        let scene = |p: [f64; 3]| [p[0], p[2], p[1]];
-        let [r, u, o, at] = [frame.right, frame.up, frame.out, frame.origin].map(scene);
-        let placed = [
-            r[0], r[1], r[2], 0.0, //
-            u[0], u[1], u[2], 0.0, //
-            o[0], o[1], o[2], 0.0, //
-            at[0], at[1], at[2], 1.0,
-        ];
-        let kind = if instance.is_some() {
-            ItemKind::Part
-        } else {
-            ItemKind::Body
-        };
-        let mut item = Item::new(kind, meshes);
-        item.transform = transform::multiply(&placed, placing);
-        item.own = Some(*placing);
-        item.instance = instance.map(str::to_owned);
-        self.builder.item(item);
-    }
-
-    /// A box between two rack points, as the scene's frame has it: x
-    /// across, y back, z up.
-    fn put(
-        &mut self,
-        a: [f64; 3],
-        b: [f64; 3],
-        colour: [f32; 4],
-        kind: pf_scene::ItemKind,
-        instance: Option<&str>,
-    ) {
-        use pf_scene::{transform, Item, Region, Triangles};
-        let scene = |p: [f64; 3]| [p[0], p[2], p[1]];
-        let (a, b) = (scene(a), scene(b));
-        let low = [0, 1, 2].map(|k| a[k].min(b[k]));
-        let size = [0, 1, 2].map(|k| (a[k] - b[k]).abs().max(0.5));
-        let key = format!("{:.2} {:.2} {:.2} {colour:?}", size[0], size[1], size[2]);
-        let mesh = match self.meshes.get(&key) {
-            Some(mesh) => *mesh,
-            None => {
-                let mut triangles = Triangles::new(colour);
-                let [w, d, h] = size;
-                let outline = Region {
-                    outer: vec![[0.0, 0.0], [w, 0.0], [w, d], [0.0, d]],
-                    holes: vec![],
-                };
-                triangles.extrude(&outline, 0.0, h);
-                let Some(mesh) = self.builder.mesh(&triangles) else {
-                    return;
-                };
-                self.meshes.insert(key, mesh);
-                mesh
-            }
-        };
-        let mut item = Item::new(kind, vec![mesh]);
-        item.transform = transform::translation(low);
-        item.instance = instance.map(str::to_owned);
-        self.builder.item(item);
-    }
-}
-
 /// The rack in space, as boxes at the sizes its parts state: its posts,
 /// each unit, each plate with its rails, ducts and parts standing out from
 /// it, and what stands on each shelf. Each part's box is the instance it
 /// is, so selecting it selects the part. A part with no stated depth is
-/// drawn [`NOMINAL`] deep, and the scene says which.
+/// drawn [`NOMINAL`](crate::scene::NOMINAL) deep, and the scene says which.
 ///
 /// A part whose type states a solid is its maker's model instead, from
 /// `models`, by [`pf_aspects::Solid::key`], as the build tessellated it;
@@ -1773,28 +1482,15 @@ pub fn scene(
     rack: &Rack,
     models: &BTreeMap<String, pf_scene::Model>,
 ) -> pf_scene::Scene {
-    use pf_scene::{Builder, ItemKind};
+    use pf_scene::ItemKind;
     let index = design.index();
-    let mut boxes = Boxes {
-        builder: Builder::new(rack.assembly.as_str()),
-        meshes: BTreeMap::new(),
-        models: BTreeMap::new(),
-    };
+    let mut boxes = Boxes::new(&rack.assembly);
     // What states a solid that this build did not read: a part's path, or
     // a rail's, a duct's or a bracket's name.
     let mut unread: BTreeSet<String> = BTreeSet::new();
     let height = f64::from(rack.units) * U;
     let depth = rack.depth.unwrap_or(0.0);
     let mut shallow: BTreeSet<String> = BTreeSet::new();
-    let part_depth = |path: &str, shallow: &mut BTreeSet<String>| {
-        let part = index.instance(path).and_then(part_of);
-        part.as_ref()
-            .and_then(|p| dimension(p, "depth"))
-            .unwrap_or_else(|| {
-                shallow.insert(path.to_owned());
-                NOMINAL
-            })
-    };
 
     // The four posts, along their hole lines.
     let posts = if depth > 0.0 {
@@ -1882,160 +1578,16 @@ pub fn scene(
     }
 
     // Each plate, and what stands out from it towards the side it is seen
-    // from: a rail its profile's depth, a part on a rail from the rail's
-    // face.
-    const RAIL_DEPTH: f64 = 7.5;
+    // from.
     for plate in rack.plates.values() {
-        let frame = &plate.frame;
-        let arranged = &plate.arrangement;
-        let at = |p: [f64; 2], out: f64| add(frame.point(p), frame.out, out);
-        if let Some(panel) = &arranged.panel {
-            boxes.put(
-                at([0.0, 0.0], -2.0),
-                at([panel.width, panel.height], 0.0),
-                SHEET,
-                ItemKind::Body,
-                None,
-            );
-        }
-        let up = frame.down.map(|v| -v);
-        for (id, rail) in &arranged.rails {
-            let half = rail.profile / 2.0;
-            let part_frame = PartFrame {
-                origin: at([rail.at[0], rail.at[1] + half], 0.0),
-                right: frame.right,
-                up,
-                out: frame.out,
-            };
-            let name = format!("rail {id}");
-            if boxes.hardware(
-                models,
-                rail.part.as_ref(),
-                Some(rail.length),
-                &part_frame,
-                &name,
-                &mut unread,
-            ) {
-                continue;
-            }
-            boxes.put(
-                at([rail.at[0], rail.at[1] - half], 0.0),
-                at([rail.at[0] + rail.length, rail.at[1] + half], RAIL_DEPTH),
-                METAL,
-                ItemKind::Body,
-                None,
-            );
-        }
-        for (id, duct) in &arranged.ducts {
-            let half = duct.width / 2.0;
-            // A duct runs right along its x; one that runs down the plate
-            // is turned a quarter, its x up the plate.
-            let across = (duct.from[1] - duct.to[1]).abs() < EPSILON;
-            let part_frame = if across {
-                PartFrame {
-                    origin: at([duct.from[0].min(duct.to[0]), duct.from[1] + half], 0.0),
-                    right: frame.right,
-                    up,
-                    out: frame.out,
-                }
-            } else {
-                PartFrame {
-                    origin: at([duct.from[0] + half, duct.from[1].max(duct.to[1])], 0.0),
-                    right: up,
-                    up: frame.right.map(|v| -v),
-                    out: frame.out,
-                }
-            };
-            let name = format!("duct {id}");
-            if boxes.hardware(
-                models,
-                duct.part.as_ref(),
-                Some(duct.length),
-                &part_frame,
-                &name,
-                &mut unread,
-            ) {
-                continue;
-            }
-            let d = (duct.part.as_ref())
-                .and_then(|p| dimension(p, "depth"))
-                .unwrap_or(40.0);
-            let (low, high) = if (duct.from[1] - duct.to[1]).abs() < EPSILON {
-                (
-                    [duct.from[0].min(duct.to[0]), duct.from[1] - half],
-                    [duct.from[0].max(duct.to[0]), duct.from[1] + half],
-                )
-            } else {
-                (
-                    [duct.from[0] - half, duct.from[1].min(duct.to[1])],
-                    [duct.from[0] + half, duct.from[1].max(duct.to[1])],
-                )
-            };
-            boxes.put(at(low, 0.0), at(high, d), DUCT_GREY, ItemKind::Body, None);
-        }
-        for item in &arranged.items {
-            let (w, h) = (
-                item.width.unwrap_or(NOMINAL),
-                item.height.unwrap_or(NOMINAL),
-            );
-            let d = dimension(&item.part, "depth").unwrap_or(NOMINAL);
-            let part_frame = PartFrame {
-                origin: at([item.at[0] - w / 2.0, item.at[1] + h / 2.0], RAIL_DEPTH),
-                right: frame.right,
-                up,
-                out: frame.out,
-            };
-            if boxes.hardware(
-                models,
-                Some(&item.part),
-                None,
-                &part_frame,
-                &item.id,
-                &mut unread,
-            ) {
-                continue;
-            }
-            boxes.put(
-                at([item.at[0] - w / 2.0, item.at[1] - h / 2.0], RAIL_DEPTH),
-                at([item.at[0] + w / 2.0, item.at[1] + h / 2.0], RAIL_DEPTH + d),
-                tint(Some(&item.part)),
-                ItemKind::Body,
-                None,
-            );
-        }
-        for (path, placed) in arranged.placed.iter().filter(|(_, p)| p.on.is_empty()) {
-            let (w, h) = (
-                placed.width.unwrap_or(NOMINAL),
-                placed.height.unwrap_or(NOMINAL),
-            );
-            let base = if placed.rail.is_some() {
-                RAIL_DEPTH
-            } else {
-                0.0
-            };
-            let frame = PartFrame {
-                origin: at([placed.at[0] - w / 2.0, placed.at[1] + h / 2.0], base),
-                right: frame.right,
-                up: frame.down.map(|v| -v),
-                out: frame.out,
-            };
-            boxes.fitted(design, models, path, &frame, &mut unread);
-            if placed.width.is_some()
-                && placed.height.is_some()
-                && boxes.solid(design, models, path, &frame, &mut unread)
-            {
-                continue;
-            }
-            let d = part_depth(path, &mut shallow);
-            let part = index.instance(path).and_then(part_of);
-            boxes.put(
-                at([placed.at[0] - w / 2.0, placed.at[1] - h / 2.0], base),
-                at([placed.at[0] + w / 2.0, placed.at[1] + h / 2.0], base + d),
-                tint(part.as_ref()),
-                ItemKind::Part,
-                Some(path),
-            );
-        }
+        boxes.plate(
+            design,
+            models,
+            &plate.frame,
+            &plate.arrangement,
+            &mut unread,
+            &mut shallow,
+        );
     }
 
     // What stands on each shelf, about its centre; a model's frame has its
@@ -2077,29 +1629,5 @@ pub fn scene(
             Some(&part.path),
         );
     }
-    let local = |p: &str| {
-        p.strip_prefix(&format!("{}/", rack.assembly))
-            .unwrap_or(p)
-            .to_owned()
-    };
-    if !unread.is_empty() {
-        let names: Vec<String> = unread.iter().map(|p| local(p)).collect();
-        boxes.builder.note(format!(
-            "{} state{} a solid this build did not read, and {} drawn as {}",
-            names.join(", "),
-            if names.len() == 1 { "s" } else { "" },
-            if names.len() == 1 { "is" } else { "are" },
-            if names.len() == 1 { "a box" } else { "boxes" }
-        ));
-    }
-    if !shallow.is_empty() {
-        let names: Vec<String> = shallow.iter().map(|p| local(p)).collect();
-        boxes.builder.note(format!(
-            "{} state{} no depth, and {} drawn {NOMINAL} mm deep",
-            names.join(", "),
-            if names.len() == 1 { "s" } else { "" },
-            if names.len() == 1 { "is" } else { "are" }
-        ));
-    }
-    boxes.builder.finish()
+    boxes.finish(&rack.assembly, &unread, &shallow)
 }
