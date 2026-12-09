@@ -286,3 +286,60 @@ fn what_a_mechanical_part_states_wrongly_says_so() {
         assert!(error.contains(said), "{error}");
     }
 }
+
+/// Scopes in printed trays, stacked on a shelf with a lid on top: the rig's
+/// PicoScopes, each 92 wide, 18.8 tall and 142 deep, sitting 2.4 mm above
+/// the floor of a tray 119 wide, 23.7 tall and 185.6 deep.
+#[test]
+fn a_part_stacks_with_what_is_fitted_to_it() {
+    let root = project();
+    std::fs::write(
+        root.join("rack.star"),
+        r#"
+load("@pf/components.star", "ComponentType", "Fitted", "Mechanical", "Pin")
+TRAY = Part(kind = "printed-tray", width = mm(119), height = mm(23.7), depth = mm(185.6))
+LID = Part(kind = "printed-lid", width = mm(119), height = mm(3), depth = mm(185.6))
+Scope = ComponentType("t.Pico", pins = {"a": Pin("A", optional = True)},
+    part = Part(kind = "pc-oscilloscope", width = mm(92), height = mm(18.8), depth = mm(142)),
+    fitted = [Fitted(TRAY, role = "printed tray", offset = (mm(-13.5), mm(-2.4), mm(-52.3)))])
+m1 = Scope("M1")
+m2 = Scope("M2")
+m3 = Scope("M3")
+lid = Mechanical("H2", part = LID)
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("rack.layout.star"),
+        r#"
+load("@pf/rack.star", "Elevation", "Stack", "U", "Unit")
+Elevation(Part(kind = "rack", units = 12, depth = mm(500)),
+    front = [Unit(U(3), Part(kind = "rack-shelf", units = 1, depth = mm(350)), Stack(m1, m2, m3, lid))])
+Rack(name = "R")
+"#,
+    )
+    .unwrap();
+    let built = load(&root);
+    let stack = &built.derived.racks[0].shelves["front-U3"].stacks[0];
+    // Each tray stands on the one below, the lowest on the shelf, and its
+    // scope 2.4 mm above its floor; the lid on the top tray.
+    let bottoms: Vec<f64> = stack.parts.iter().map(|p| p.bottom).collect();
+    for (bottom, expected) in bottoms.iter().zip([2.4, 26.1, 49.8, 71.1]) {
+        assert!((bottom - expected).abs() < 1e-9, "{bottoms:?}");
+    }
+    // A scope is 13.5 mm in from its tray's left, which is the stack's, and
+    // the trays' 185.6 mm with the scope's front 8.7 mm past its tray's
+    // stand on the shelf from its front.
+    let (m1, lid) = (&stack.parts[0], &stack.parts[3]);
+    assert!((m1.at[0] - 46.0 - (lid.at[0] - 59.5) - 13.5).abs() < 1e-9);
+    assert!((m1.at[2] - 71.0 - (lid.at[2] - 92.8)).abs() < 1e-9);
+    let fit = (built.derived.findings.iter())
+        .find(|f| f.check == "shelf-fit")
+        .unwrap();
+    assert_eq!(fit.outcome, Outcome::Pass, "{}", fit.message);
+    assert!(
+        fit.message.contains("the tallest 74.1 mm"),
+        "{}",
+        fit.message
+    );
+}

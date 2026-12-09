@@ -1411,7 +1411,8 @@ round?: boolean, };
  */
 export type OnShelf = { path: string, 
 /**
- * How high its underside is above the shelf, in mm.
+ * How high its own underside is above the shelf, in mm: above what is
+ * fitted to it and stands lower, a tray it sits in.
  */
 bottom: number, 
 /**

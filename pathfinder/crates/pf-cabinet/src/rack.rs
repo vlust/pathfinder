@@ -24,7 +24,8 @@
 //!   out, checked and measured as a cabinet's plate is ([`crate::plate`]), so
 //!   a rail in a rack is a cabinet's rail.
 //! - A shelf's or a drawer's stacks: parts standing on one another, the
-//!   stacks side by side from the left.
+//!   stacks side by side from the left. A part stands with the parts fitted
+//!   to it, a tray it sits in: the lowest of them on what is below it.
 //!
 //! A rack's sides and its door are plates too, the size its part states.
 //!
@@ -189,7 +190,8 @@ pub struct PlateUse {
 #[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct OnShelf {
     pub path: String,
-    /// How high its underside is above the shelf, in mm.
+    /// How high its own underside is above the shelf, in mm: above what is
+    /// fitted to it and stands lower, a tray it sits in.
     pub bottom: f64,
     /// Its size as its part states it: across, up, back.
     pub size: [Option<f64>; 3],
@@ -286,6 +288,84 @@ fn owner<'a>(index: &Index<'a>, path: &str) -> Option<&'a str> {
 fn part_of(instance: &Instance) -> Option<Value> {
     let part = aspect::<Part>(instance, "part").ok().flatten()?;
     Some(Value::Object(part.0.into_iter().collect()))
+}
+
+/// A part fitted to a component, as its host places it: what it is to its
+/// host, its part, and its placing in the host's frame, its origin and the
+/// host's directions that are its right, its up and its out.
+struct FittedPart<'a> {
+    role: &'a str,
+    part: &'a Value,
+    origin: [f64; 3],
+    right: [f64; 3],
+    up: [f64; 3],
+    out: [f64; 3],
+}
+
+/// The parts fitted to `instance` that state where they are placed.
+fn fitted_parts(instance: &Instance) -> Vec<FittedPart<'_>> {
+    let Some(Value::Array(fitted)) = instance.aspects.get("pf.parts") else {
+        return vec![];
+    };
+    fn read(one: &Value) -> Option<FittedPart<'_>> {
+        let place = one.get("place")?;
+        let triple = |key: &str, read: &dyn Fn(&Value) -> Option<f64>| -> Option<[f64; 3]> {
+            let items = place.get(key)?.as_array()?;
+            let v: Vec<f64> = items.iter().filter_map(read).collect();
+            (v.len() == 3).then(|| [v[0], v[1], v[2]])
+        };
+        let length = |v: &Value| millimetres(Some(v)).or_else(|| v.as_f64());
+        let (right, up) = (
+            triple("right", &Value::as_f64)?,
+            triple("up", &Value::as_f64)?,
+        );
+        Some(FittedPart {
+            role: one.get("role").and_then(Value::as_str).unwrap_or("part"),
+            part: one.get("part")?,
+            origin: triple("offset", &length)?,
+            right,
+            up,
+            out: [
+                right[1] * up[2] - right[2] * up[1],
+                right[2] * up[0] - right[0] * up[2],
+                right[0] * up[1] - right[1] * up[0],
+            ],
+        })
+    }
+    fitted.iter().filter_map(read).collect()
+}
+
+/// What a part takes with the parts fitted to it, in its own frame: the
+/// lowest and the highest point on each of its axes. Its own box is from
+/// its origin to its size; a fitted part's is its width, height and depth
+/// along its right, up and out where its placing puts them. A fitted part
+/// that states no size, a contact or a cap, is taken to be within its host.
+fn with_fitted(instance: Option<&Instance>, size: [f64; 3]) -> [[f64; 3]; 2] {
+    let mut extent = [[0.0; 3], size];
+    for fitted in instance.map(fitted_parts).unwrap_or_default() {
+        let [Some(w), Some(h), Some(d)] =
+            ["width", "height", "depth"].map(|name| dimension(fitted.part, name))
+        else {
+            continue;
+        };
+        for corner in 0..8 {
+            let pick = |bit: usize, length: f64| if corner >> bit & 1 == 1 { length } else { 0.0 };
+            let point = add(
+                add(
+                    add(fitted.origin, fitted.right, pick(0, w)),
+                    fitted.up,
+                    pick(1, h),
+                ),
+                fitted.out,
+                pick(2, d),
+            );
+            for k in 0..3 {
+                extent[0][k] = extent[0][k].min(point[k]);
+                extent[1][k] = extent[1][k].max(point[k]);
+            }
+        }
+    }
+    extent
 }
 
 fn whole_number(value: Option<&Value>) -> Option<u32> {
@@ -839,32 +919,39 @@ fn shelf(
                 }
             }
             let [w, h, d] = size.map(|v| v.unwrap_or(0.0));
-            if let Some(limit) = depth.filter(|limit| d > limit + EPSILON) {
+            // It stands with what is fitted to it, a tray it sits in: the
+            // lowest of the two on what is below, its left at the stack's,
+            // its front at the shelf's. In its frame z is out of its front,
+            // from its back.
+            let [low, high] = with_fitted(instance, [w, h, d]);
+            let taken = [high[0] - low[0], high[1] - low[1], high[2] - low[2]];
+            if let Some(limit) = depth.filter(|limit| taken[2] > limit + EPSILON) {
                 problems.push(format!(
                     "{} is {} deep, and {id} is {} deep",
                     local(at),
-                    mm(d),
+                    mm(taken[2]),
                     mm(limit)
                 ));
             }
+            let own = bottom - low[1];
             let centre = add(
                 add(
-                    add(corner, across, x + w / 2.0),
+                    add(corner, across, x - low[0] + w / 2.0),
                     [0.0, 1.0, 0.0],
-                    bottom + h / 2.0,
+                    own + h / 2.0,
                 ),
                 back,
-                d / 2.0,
+                high[2] - d / 2.0,
             );
             on.push(OnShelf {
                 path: at.to_owned(),
-                bottom,
+                bottom: own,
                 size,
                 at: centre,
             });
             subjects.push(at.to_owned());
-            bottom += h;
-            stack_width = stack_width.max(w);
+            bottom += taken[1];
+            stack_width = stack_width.max(taken[0]);
         }
         if bottom > clear + EPSILON {
             let names: Vec<String> = on.iter().map(|p| local(&p.path)).collect();
@@ -1540,44 +1627,19 @@ impl Boxes {
         unread: &mut BTreeSet<String>,
     ) {
         let index = design.index();
-        let Some(Value::Array(fitted)) =
-            index.instance(path).and_then(|i| i.aspects.get("pf.parts"))
-        else {
+        let Some(instance) = index.instance(path) else {
             return;
         };
-        for one in fitted {
-            let Some(place) = one.get("place") else {
-                continue;
-            };
-            let Some(solid) = (one.get("part"))
-                .and_then(|p| p.get("solid"))
-                .and_then(|s| pf_aspects::Solid::try_from(s).ok())
+        for fitted in fitted_parts(instance) {
+            let Some(solid) =
+                (fitted.part.get("solid")).and_then(|s| pf_aspects::Solid::try_from(s).ok())
             else {
                 continue;
             };
-            let role = one.get("role").and_then(Value::as_str).unwrap_or("part");
             let Some(model) = models.get(&solid.key()) else {
-                unread.insert(format!("{path}'s {role}"));
+                unread.insert(format!("{path}'s {}", fitted.role));
                 continue;
             };
-            let triple = |key: &str, read: &dyn Fn(&Value) -> Option<f64>| -> Option<[f64; 3]> {
-                let items = place.get(key)?.as_array()?;
-                let v: Vec<f64> = items.iter().filter_map(read).collect();
-                (v.len() == 3).then(|| [v[0], v[1], v[2]])
-            };
-            let length = |v: &Value| millimetres(Some(v)).or_else(|| v.as_f64());
-            let (Some(offset), Some(right), Some(up)) = (
-                triple("offset", &length),
-                triple("right", &Value::as_f64),
-                triple("up", &Value::as_f64),
-            ) else {
-                continue;
-            };
-            let out = [
-                right[1] * up[2] - right[2] * up[1],
-                right[2] * up[0] - right[0] * up[2],
-                right[0] * up[1] - right[1] * up[0],
-            ];
             // A direction of the host's frame, in the rack.
             let host = |d: [f64; 3]| {
                 add(
@@ -1587,10 +1649,10 @@ impl Boxes {
                 )
             };
             let placed = PartFrame {
-                origin: add(frame.origin, host(offset), 1.0),
-                right: host(right),
-                up: host(up),
-                out: host(out),
+                origin: add(frame.origin, host(fitted.origin), 1.0),
+                right: host(fitted.right),
+                up: host(fitted.up),
+                out: host(fitted.out),
             };
             self.model(&solid.key(), model, &solid.placing(), &placed, Some(path));
         }
