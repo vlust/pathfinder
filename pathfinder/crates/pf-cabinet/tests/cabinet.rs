@@ -1085,3 +1085,56 @@ fn a_part_screwed_to_the_plate_takes_its_place_in_the_panels_order() {
         "K2 is on the plate, and it snaps onto a rail; put it in a Rail(...)"
     );
 }
+
+#[test]
+fn a_panel_that_states_its_ducts_has_them_there_and_the_policy_lays_none() {
+    let mm = |v: f64| json!({"value": v, "unit": "mm"});
+    let wide = json!({"kind": "wiring-duct", "mpn": "D60", "width": mm(60.0)});
+    // One duct, between the two rails: none above the first or below the
+    // last, and with one duct across, none down the sides, so a rail runs
+    // from the margin.
+    let rails = json!([
+        {"rail": [{"row": ["plant/CAB/K1", "plant/CAB/K2"], "ends": "none"}]},
+        {"duct": wide},
+        {"rail": [{"row": ["plant/CAB/X1.1", "plant/CAB/X1.2", "plant/CAB/X1.3"], "ends": "none"}]}]);
+    let (cab, findings, _) = solved(&with_panel(rails, None));
+    assert_eq!(cab.ducts.len(), 1);
+    let d1 = &cab.ducts["D1"];
+    assert_eq!(
+        (d1.part.as_ref().unwrap()["mpn"].clone(), d1.from[1]),
+        (json!("D60"), 110.0)
+    );
+    assert_eq!(cab.rails["R1"].at, [30.0, 40.0]);
+    assert_eq!(cab.rails["R2"].at[1], 180.0);
+    assert_eq!(cab.panel.as_ref().unwrap().height, 220.0);
+    assert_eq!(said(&findings, "panel-fit:plant/CAB").0, Outcome::Pass);
+    let bill = mounted(&cab);
+    assert!(bill.iter().any(|l| l.part["mpn"] == "D60"));
+    assert!(!bill.iter().any(|l| l.part["mpn"] == "D40"));
+
+    // Two stated ducts: the policy's duct runs down each side between them.
+    let rails = json!([
+        {"duct": wide},
+        {"rail": [{"row": ["plant/CAB/K1", "plant/CAB/K2"], "ends": "none"}]},
+        {"rail": [{"row": ["plant/CAB/X1.1"], "ends": "none"}]},
+        {"duct": wide}]);
+    let (cab, _, _) = solved(&with_panel(rails, None));
+    let sides: Vec<_> = (cab.ducts.values())
+        .filter(|d| d.from[0] == d.to[0])
+        .map(|d| d.part.as_ref().unwrap()["mpn"].clone())
+        .collect();
+    assert_eq!(sides, [json!("D40"), json!("D40")]);
+    assert_eq!(cab.rails["R1"].at[0], 40.0 + 10.0);
+
+    // A duct whose part states no width takes no place on the plate.
+    let rails = json!([{"duct": {"kind": "wiring-duct"}},
+                       {"rail": [{"row": ["plant/CAB/K1"], "ends": "none"}]}]);
+    let error = pf_cabinet::solve::solve(&with_panel(rails, None), CAB)
+        .unwrap()
+        .unwrap_err()
+        .0;
+    assert_eq!(
+        error,
+        "a Duct's part states no width, so how much plate it takes is not known"
+    );
+}

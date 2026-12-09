@@ -46,8 +46,8 @@ Dc = net(Net, netclass = "dc24v")
 /// duct, and a wiring policy that derives every wire.
 const LAYOUT: &str = r#"
 load("@pf/colours.star", "RD")
-load("@pf/layout.star", "Gap", "LayoutPolicy", "OnPlate", "Rail", "Row")
-load("@pf/rack.star", "Duct", "Elevation", "Plate", "Stack", "U", "Unit")
+load("@pf/layout.star", "Duct", "Gap", "LayoutPolicy", "OnPlate", "Rail", "Row")
+load("@pf/rack.star", "Elevation", "Plate", "Stack", "U", "Unit")
 load("@pf/wiring.star", "Star", "TERMINAL_BLOCKS", "WiringPolicy")
 load("@hardware/cables.star", "HookupWire")
 load("parts.star", "DUCT", "END", "PANEL", "PLAIN", "RACK", "SHELF")
@@ -488,6 +488,19 @@ Rack(name = "R1", wiring = Wiring, layout = LayoutPolicy(end = END, margin = mm(
     )
     .unwrap();
     let screwed = &built.derived.racks[0];
+    // A plain panel's ducts are where its sheet states them, as a
+    // cabinet's: one duct above the rail, and none from the policy.
+    let plain = build(
+        SCHEMATIC,
+        r#"
+Elevation(RACK, front = [Unit(U(5), PLAIN, Duct(DUCT), Rail(Row(x1, x2, g1, x3)))], rear = [Unit(U(1), q1)])
+Rack(name = "R1", wiring = Wiring, layout = LayoutPolicy(end = END, margin = mm(25)))
+"#,
+    )
+    .unwrap();
+    let plate = &plain.derived.racks[0].plates["front-U5"].arrangement;
+    assert_eq!(plate.ducts.keys().collect::<Vec<_>>(), ["front-U5/D1"]);
+    assert_eq!(plate.ducts["front-U5/D1"].from[1], 12.5);
     let g1 = &screwed.plates["left"].arrangement.placed["rack/G1"];
     assert_eq!((g1.rail.as_ref(), g1.width), (None, Some(40.0)));
     assert!(screwed.unplaced.is_empty(), "{:?}", screwed.unplaced);
@@ -575,10 +588,6 @@ fn what_an_elevation_cannot_build_says_why() {
             "Elevation(RACK, front = [Unit(U(5), PANEL, Rail(Row(x1)), Rail(Row(x2)), Rail(Row(x3)))])\n{rack}"
         ),
         "front-U5: 3 rails and ducts are stated, and rack-din-panel has 2 rail mounts",
-    );
-    fails(
-        &format!("Elevation(RACK, front = [Unit(U(5), PLAIN, Duct(DUCT), Rail(Row(x1)))])\n{rack}"),
-        "front-U5: a Duct fills a rail mount of a panel whose part states its rails",
     );
     fails(
         &format!("Elevation(RACK, front = [Unit(U(5), PANEL, Rail(Row(x1)), Gap(mm(5)))])\n{rack}"),

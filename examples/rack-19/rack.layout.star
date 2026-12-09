@@ -12,8 +12,8 @@ stacks, and `pf-cabinet` derives every millimetre.
     rear  U22      Q0, the mains inlet
 """
 load("@pf/colours.star", "BK", "BU", "GNYE", "RD", "WH")
-load("@pf/layout.star", "Gap", "LayoutPolicy", "Rail", "Row")
-load("@pf/rack.star", "Duct", "Elevation", "Stack", "U", "Unit")
+load("@pf/layout.star", "Duct", "Gap", "LayoutPolicy", "Rail", "Row")
+load("@pf/rack.star", "Elevation", "Stack", "U", "Unit")
 load("@pf/wiring.star", "Star", "TERMINAL_BLOCKS", "WiringPolicy")
 load("@hardware/cables.star", "HookupWire")
 load("@hardware/phoenix.star", "CD_40X60_CUS", "CLIPFIX_35")

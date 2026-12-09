@@ -6,8 +6,8 @@ from U1 at the bottom, three holes in each, the holes 465.1 mm apart across
 an opening of 450 mm. A sheet says which unit each thing takes from, never
 a millimetre, and `pf-cabinet` derives the rest.
 
-    load("@pf/layout.star", "Gap", "Rail", "Row")
-    load("@pf/rack.star", "Duct", "Elevation", "Plate", "Stack", "U", "Unit")
+    load("@pf/layout.star", "Duct", "Gap", "Rail", "Row")
+    load("@pf/rack.star", "Elevation", "Plate", "Stack", "U", "Unit")
 
     Elevation(RACK_24U_600,
         front = [
@@ -28,8 +28,9 @@ supply. What it carries is a rack's equivalent of a cabinet's plate:
   `rails`, their centre lines from its top, has its rails where its maker
   put them: the sheet's rails and ducts fill them in order, a duct on its
   own rail mount. A panel that states none is a plate of its height and
-  the opening's width, laid out as a cabinet's is, with the layout
-  policy's ducts, and may hold parts screwed to it, `OnPlate(...)`.
+  the opening's width, laid out as a cabinet's is: its ducts where it
+  states them, else the layout policy's, and parts screwed to it,
+  `OnPlate(...)`.
 - `Stack(...)`s, side by side from the left, on a shelf or in a drawer:
   parts standing on one another.
 
@@ -68,24 +69,6 @@ def U(number):
     if type(number) != "int" or number < 1:
         fail("U takes a unit of the rack, counted from U1 at the bottom; got %r" % (number,))
     return {"pf": "rack-u", "u": number}
-
-def Duct(part):
-    """A wiring duct on a rail mount of a rack's panel, the whole rail's
-    length: one of the rails the panel's part states carries a duct
-    instead of parts.
-
-    Args:
-      part: the duct, a library's part such as CD_40X60_CUS.
-
-    Examples:
-
-    ```python
-    Unit(U(20), DIN_PANEL_3U, Duct(CD_25X40), Rail(Row(x1, x2)))
-    ```
-    """
-    if not _hardware(part):
-        fail("Duct takes a wiring duct's part from a library, such as CD_40X60_CUS")
-    return {"pf": "rack-duct", "duct": part}
 
 def Stack(*parts):
     """Parts standing on one another on a shelf or in a drawer, from the
@@ -128,7 +111,7 @@ def _plate(items, what):
             entries.append(_rail(item))
         elif type(item) == "dict" and item.get("pf") == "on-plate":
             entries.append({"plate": _along(item["plate"])})
-        elif type(item) == "dict" and item.get("pf") == "rack-duct":
+        elif type(item) == "dict" and item.get("pf") == "duct":
             entries.append({"duct": item["duct"]})
         elif type(item) == "dict" and item.get("pf") == "gap":
             entries.append({"gap": item["gap"]})

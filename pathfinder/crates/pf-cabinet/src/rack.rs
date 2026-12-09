@@ -20,7 +20,8 @@
 //!   filled as a cabinet's rail is, with the policy's end
 //!   brackets and each family's end cover. A panel that states none is a
 //!   plate of its height and the opening's width, solved by the cabinet's
-//!   panel solver with the policy's ducts. Either way the plate is then laid
+//!   panel solver: its ducts where the sheet states them, else the
+//!   policy's, and parts screwed to it. Either way the plate is then laid
 //!   out, checked and measured as a cabinet's plate is ([`crate::plate`]), so
 //!   a rail in a rack is a cabinet's rail.
 //! - A shelf's or a drawer's stacks: parts standing on one another, the
@@ -604,12 +605,6 @@ fn unit_plate(
         .ok_or_else(|| LayoutError(format!("{id}: its part's rails are lengths in mm")))?;
     let named = |e: LayoutError| LayoutError(format!("{id}: {}", e.0));
     let (mut rails, mut ducts, parts) = if mounts.is_empty() {
-        if entries.iter().any(|e| e.get("duct").is_some()) {
-            return refuse(format!(
-                "{id}: a Duct fills a rail mount of a panel whose part states its rails, and {}'s states none; on a plain plate the layout policy's duct runs above every rail",
-                designation(part)
-            ));
-        }
         let params = json!({"rails": entries, "plate": {
             "width": {"value": width, "unit": "mm"}, "height": {"value": height, "unit": "mm"}}});
         let (layout, parts) = crate::solve::solve_plate(design, path, &params).map_err(named)?;
@@ -743,11 +738,6 @@ fn side_plate(
         })
     };
     let (width, height) = (size(across)?, size("height")?);
-    if entries.iter().any(|e| e.get("duct").is_some()) {
-        return refuse(format!(
-            "{name}: a Duct fills a rail mount of a rack's panel; on a plate the layout policy's duct runs above every rail"
-        ));
-    }
     let params = json!({"rails": entries, "plate": {
         "width": {"value": width, "unit": "mm"}, "height": {"value": height, "unit": "mm"}}});
     let named = |e: LayoutError| LayoutError(format!("{name}: {}", e.0));

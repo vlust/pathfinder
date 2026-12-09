@@ -8,13 +8,15 @@ plate from the tallest part on each rail or row, the ducts between them,
 the end brackets and covers, and the plate size where none is stated. A
 part the description leaves out is reported, and is not placed anywhere.
 
-    load("@pf/layout.star", "Gap", "LayoutPolicy", "OnPlate", "Panel", "Rail", "Row")
+    load("@pf/layout.star", "Duct", "Gap", "LayoutPolicy", "OnPlate", "Panel", "Rail", "Row")
 
     Panel(
         Rail(Row(x0), Gap(mm(10)), Row(supply, ends = None), Row(coupler, inputs, outputs, endcap)),
         Rail(Row(relays), Gap(mm(15)), Row(strip)),
         OnPlate(Row(t1), Gap(mm(20)), Row(u1, u2)),
         plate = (mm(400), mm(520)))
+
+    Panel(Rail(Row(x1)), Duct(CD_40X60_CUS), Rail(Row(x2)))
 
     Cabinet(name = "CAB-RL", layout = ControlLayout)
 
@@ -25,8 +27,11 @@ together; on a rail it is closed by the policy's end brackets at the ends
 `ends` names (`BOTH`, `LEFT`, `RIGHT` or None) and by its family's end
 cover where the library names one. A `Gap` inside a `Rail` or an `OnPlate`
 is space along it; a `Gap` in the `Panel` is space between what is above
-and what is below. A layout file beside the sheet still wins: it is what
-someone pinned, and the build checks it against the `Panel`.
+and what is below. The policy runs a duct above every rail and band and
+below the last; a `Panel` that states a `Duct` has its ducts across the
+plate where it states them instead. A layout file beside the sheet still
+wins: it is what someone pinned, and the build checks it against the
+`Panel`.
 """
 
 def _mm(value, label):
@@ -50,7 +55,10 @@ def LayoutPolicy(rail = None, duct = None, end = None, gap = mm(10), clearance =
 
     Args:
       rail: the part every rail is cut from.
-      duct: the part that runs above every rail and below the last.
+      duct: the part that runs above every rail and band of the plate and
+        below the last, where a `Panel` states no `Duct` of its own; and
+        down each side, joining the top duct to the bottom one, wherever
+        two or more run across the plate.
       end: the part that closes every row unless the row says otherwise.
       gap: the least space between two rows on one rail.
       clearance: the space between a part and a duct.
@@ -92,6 +100,33 @@ def Gap(length):
     ```
     """
     return {"pf": "gap", "gap": _mm(length, "Gap")}
+
+def Duct(part):
+    """A wiring duct across the plate, in its place in the `Panel`'s order
+    as a rail is. A `Panel` that states one has its ducts where it states
+    them, and the layout policy's are not laid; the policy's duct still runs
+    down each side wherever two or more run across. On a rack's panel with
+    fixed rail mounts, a duct fills one of them, the whole rail's length.
+
+    `pf-cabinet` derives where it runs: the policy's clearance from the
+    parts above and below it, the plate's width across.
+
+    Args:
+      part: the duct, a library's part that states its width, such as
+        CD_40X60_CUS.
+
+    Examples:
+
+    ```python
+    Panel(Rail(Row(x1, x2)), Duct(CD_40X60_CUS), Rail(Row(x3, x4)))
+    Unit(U(20), DIN_PANEL_3U, Duct(CD_25X40), Rail(Row(x1, x2)))
+    ```
+    """
+    if type(part) != "dict" or "kind" not in part or "pf" in part:
+        fail("Duct takes a wiring duct's part from a library, such as CD_40X60_CUS")
+    if "width" not in part:
+        fail("Duct takes a part that states its width; %s states none" % part.get("designation", part["kind"]))
+    return {"pf": "duct", "duct": part}
 
 """A row closed by end brackets at both ends."""
 BOTH = {"pf": "ends", "ends": "both"}
@@ -313,8 +348,9 @@ def Panel(*items, plate = None):
     layout file beside the sheet still wins, and is checked against it.
 
     Args:
-      *items: from the top, `Rail`s, `OnPlate`s, and `Gap`s between them.
-        A part on its own is a band of the plate holding only it.
+      *items: from the top, `Rail`s, `OnPlate`s, `Duct`s, and `Gap`s
+        between them. A part on its own is a band of the plate holding
+        only it.
       plate: the plate's `(width, height)`, when it is fixed.
 
     Examples:
@@ -345,10 +381,12 @@ def Panel(*items, plate = None):
                     subjects.extend(one["row"])
         elif kind == "gap":
             rails.append({"gap": item["gap"]})
+        elif kind == "duct":
+            rails.append({"duct": item["duct"]})
         elif kind == "row":
             fail("a Row in a Panel stands on a Rail(...), or on the plate in an OnPlate(...)")
         else:
-            fail("Panel takes Rail(...), OnPlate(...), parts and Gap(...); got " + type(item))
+            fail("Panel takes Rail(...), OnPlate(...), Duct(...), parts and Gap(...); got " + type(item))
     if not subjects:
         fail("a Panel needs at least one rail or part on the plate")
     params = {"rails": rails}

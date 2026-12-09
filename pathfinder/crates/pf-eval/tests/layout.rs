@@ -105,7 +105,7 @@ fn panel(layout: &str) -> Project {
         (
             "cabinet.layout.star",
             &format!(
-                "load(\"@pf/layout.star\", \"Gap\", \"OnPlate\", \"Panel\", \"Rail\", \"Row\", \"RIGHT\")\n{layout}\nCabinet(name = \"CAB-1\")\n"
+                "load(\"@pf/layout.star\", \"Duct\", \"Gap\", \"OnPlate\", \"Panel\", \"Rail\", \"Row\", \"RIGHT\")\n{layout}\nCabinet(name = \"CAB-1\")\n"
             ),
         ),
     ])
@@ -139,6 +139,27 @@ fn a_part_screwed_to_the_plate_takes_a_place_in_the_panels_order() {
     panel("Panel(\n    Row(x1))").fails(
         "a Row in a Panel stands on a Rail(...), or on the plate in an OnPlate(...)",
         "cabinet.layout.star:2",
+    );
+}
+
+#[test]
+fn a_duct_takes_a_place_in_the_panels_order() {
+    let design = panel(
+        "Panel(Rail(Row(x1)), Duct(Part(kind = \"wiring-duct\", width = mm(40))), Rail(Row(x2)))",
+    )
+    .design();
+    let stated = &design.instance("plant/CAB-1").unwrap().aspects["requirements"][0];
+    assert_eq!(
+        stated["params"]["rails"][1]["duct"]["width"],
+        serde_json::json!({"value": 40, "unit": "mm"})
+    );
+    panel("Panel(Rail(Row(x1)),\n    Duct(x2))").fails(
+        "Duct takes a wiring duct's part from a library",
+        "cabinet.layout.star:3",
+    );
+    panel("Panel(Rail(Row(x1)),\n    Duct(Part(kind = \"wiring-duct\")))").fails(
+        "Duct takes a part that states its width",
+        "cabinet.layout.star:3",
     );
 }
 

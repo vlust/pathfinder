@@ -6,8 +6,10 @@
 //! derives only the millimetres: positions along each rail come from the
 //! parts' widths as `arrange` already packs them, positions across a band
 //! of the plate the same way, the spacing of rails and bands from the
-//! tallest part on each, a duct above every rail and band and below the
-//! last and one down each side joining them, the policy's end brackets and
+//! tallest part on each, the ducts across the plate where the sheet states
+//! `Duct(...)`s or else the policy's above every rail and band and below
+//! the last, the policy's duct down each side joining the top one to the
+//! bottom one, the policy's end brackets and
 //! each family's end cover, and the plate's size: the one the sheet fixes,
 //! else the mounting panel its enclosure states, else what the rails and
 //! bands need. Nothing is chosen. A part the panel leaves out is not placed
@@ -87,6 +89,8 @@ enum Down {
     Rail(Vec<Along>),
     /// A band of the plate: parts screwed to it, from the left.
     Plate(Vec<Along>),
+    /// A duct across the plate, of the part the sheet names.
+    Duct(Value),
     Gap(f64),
 }
 
@@ -181,6 +185,14 @@ fn read(params: &Value) -> Result<Vec<Down>, LayoutError> {
             }
             if entry.get("plate").is_some() {
                 return read_along(entry, "plate").map(Down::Plate);
+            }
+            if let Some(part) = entry.get("duct") {
+                return match dimension(part, "width") {
+                    Some(_) => Ok(Down::Duct(part.clone())),
+                    None => refuse(
+                        "a Duct's part states no width, so how much plate it takes is not known",
+                    ),
+                };
             }
             read_rail(entry).map(Down::Rail)
         })
@@ -476,7 +488,7 @@ pub fn solve_plate(design: &Design, path: &str, params: &Value) -> Result<Solved
                 } = band(design, path, along, gap)?;
                 content.push((Across::Plate(on), length, reach.unwrap_or([0.0; 2])));
             }
-            Down::Gap(_) => {}
+            Down::Duct(_) | Down::Gap(_) => {}
         }
     }
 
@@ -489,7 +501,20 @@ pub fn solve_plate(design: &Design, path: &str, params: &Value) -> Result<Solved
     let fixed = plate
         .and_then(|p| Some((millimetres(p.get("width"))?, millimetres(p.get("height"))?)))
         .or(enclosure_plate);
-    let inset = duct.map_or(margin, |w| w + clearance);
+    // The ducts across the plate are the ones the sheet states, where it
+    // states any, else the policy's above every rail and band and below
+    // the last. Wherever two or more run across it, the policy's duct runs
+    // down each side, joining the top one to the bottom one.
+    let stated = down.iter().filter(|d| matches!(d, Down::Duct(_))).count();
+    let runs = if stated > 0 {
+        stated
+    } else if duct.is_some() {
+        content.len() + 1
+    } else {
+        0
+    };
+    let side = duct.filter(|_| runs >= 2);
+    let inset = side.map_or(margin, |w| w + clearance);
     let longest = content.iter().map(|(_, l, _)| *l).fold(0.0, f64::max);
     let rail_length = match fixed {
         Some((width, _)) => width - 2.0 * inset,
@@ -503,19 +528,23 @@ pub fn solve_plate(design: &Design, path: &str, params: &Value) -> Result<Solved
     // written.
     let mut y = 0.0;
     let mut ducts = BTreeMap::new();
+    let across_at = |y: &mut f64, ducts: &mut BTreeMap<String, Duct>, key: &str, w: f64| {
+        let centre = *y + w / 2.0;
+        ducts.insert(
+            format!("D{}", ducts.len() + 1),
+            Duct {
+                part: Some(key.to_owned()),
+                from: [0.0, centre],
+                to: [width, centre],
+                width: None,
+            },
+        );
+        *y += w;
+    };
+    // The policy's duct, where the sheet states none of its own.
     let duct_at = |y: &mut f64, ducts: &mut BTreeMap<String, Duct>| {
-        if let Some(w) = duct {
-            let centre = *y + w / 2.0;
-            ducts.insert(
-                format!("D{}", ducts.len() + 1),
-                Duct {
-                    part: Some(DUCT.to_owned()),
-                    from: [0.0, centre],
-                    to: [width, centre],
-                    width: None,
-                },
-            );
-            *y += w;
+        if let Some(w) = duct.filter(|_| stated == 0) {
+            across_at(y, ducts, DUCT, w);
         }
     };
     duct_at(&mut y, &mut ducts);
@@ -523,9 +552,19 @@ pub fn solve_plate(design: &Design, path: &str, params: &Value) -> Result<Solved
     let mut placements = BTreeMap::new();
     let mut by_order = content.into_iter();
     for item in &down {
-        if let Down::Gap(gap) = item {
-            y += gap;
-            continue;
+        match item {
+            Down::Gap(gap) => {
+                y += gap;
+                continue;
+            }
+            Down::Duct(part) => {
+                let key = format!("panel:D{}", ducts.len() + 1);
+                let w = dimension(part, "width").expect("a stated duct's width is read");
+                parts.insert(key.clone(), part.clone());
+                across_at(&mut y, &mut ducts, &key, w);
+                continue;
+            }
+            Down::Rail(_) | Down::Plate(_) => {}
         }
         let (across, _, [above, below]) = by_order.next().expect("one entry per rail and band");
         y += clearance + above;
@@ -565,7 +604,7 @@ pub fn solve_plate(design: &Design, path: &str, params: &Value) -> Result<Solved
     let centres: Vec<f64> = ducts.values().map(|d| d.from[1]).collect();
     let top = centres.iter().copied().fold(f64::INFINITY, f64::min);
     let bottom = centres.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    if let Some(w) = duct {
+    if let Some(w) = side {
         if bottom > top {
             for x in [w / 2.0, width - w / 2.0] {
                 ducts.insert(
@@ -635,7 +674,7 @@ pub fn rails_stated(
                     .map(|p| p.strip_prefix(&format!("{path}/")).unwrap_or(&p).to_owned())
                     .collect(),
             ),
-            Down::Plate(_) | Down::Gap(_) => None,
+            Down::Plate(_) | Down::Duct(_) | Down::Gap(_) => None,
         })
         .collect())
 }
