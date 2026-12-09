@@ -89,7 +89,8 @@ fn an_end_passed_nowhere_is_a_finding_unless_it_is_marked_not_connected() {
     assert_eq!(link[0].outcome, pf_aspects::Outcome::Insufficient);
     assert_eq!(
         link[0].message,
-        "W1/S, end b, is free: the sheet passes it nowhere"
+        "W1/S, end b, is free: the sheet passes it nowhere; land it on a port, or say it is free on \
+         purpose in the layout sheet, NotConnected(w.bS), w being the cable"
     );
     // The vehicle harness's W1 screen is cut back at the avionics,
     // NotConnected(w1.bS): free on purpose, and not reported.
@@ -518,4 +519,59 @@ Cabinet(name = "CAB", layout = Layout)
          at 390 mm on a plate 300 mm wide: move a part to another OnPlate or Rail, or a wider plate"
     );
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_core_free_at_one_end_says_the_statement_that_leaves_it_free_and_a_spare_needs_none() {
+    let schematic = r#""""Three cards and a cable between them."""
+load("@pf/components.star", "ComponentType")
+load("@pf/specs.star", "Landing", "UNLIMITED")
+Card = ComponentType("t.Card", pins = ["a"],
+    landing = {"a": Landing(gauge = [(mm2(0.25), mm2(4))], insulation = UNLIMITED)})
+n = Net("n")
+k1 = Card("K1", a = n)
+k2 = Card("K2", a = n)
+k3 = Card("K3")
+"#;
+    let open = |layout: &str| {
+        let root = project(
+            "free-core",
+            &[
+                ("plant.star", schematic),
+                (
+                    "plant.layout.star",
+                    &format!("{layout}Skid(name = 'PLANT')\n"),
+                ),
+                (
+                    "pathfinder.json",
+                    &serde_json::json!({"libraries": {"hardware":
+                        example("../libraries/hardware").canonicalize().unwrap()}})
+                    .to_string(),
+                ),
+            ],
+        );
+        let built = pf_build::load(&root.join("plant.star"), Default::default(), &[]).unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+        (built.derived.findings.into_iter())
+            .filter(|f| f.check == "open")
+            .map(|f| f.message)
+            .collect::<Vec<_>>()
+    };
+    let cable = "load('@hardware/cables.star', 'TwoCore05')\n\
+                 w1 = TwoCore05('W1', length = mm(500), a1 = k1.a, b1 = k2.a, a2 = k3.a)\n";
+    // Core 2 lands at K3 only: its end b is free, and the finding names
+    // the statement that says so on purpose.
+    assert_eq!(
+        open(cable),
+        ["W1/2, end b, is free: the sheet passes it nowhere; land it on a port, or say it is free on \
+          purpose in the layout sheet, NotConnected(w.b2), w being the cable"]
+    );
+    assert!(open(&format!("{cable}NotConnected(w1.b2)\n")).is_empty());
+    // A core the sheet lands nowhere is a spare, which the cable's record
+    // lists: no statement, and no finding.
+    assert!(open(
+        "load('@hardware/cables.star', 'TwoCore05')\n\
+         w1 = TwoCore05('W1', length = mm(500), a1 = k1.a, b1 = k2.a)\n"
+    )
+    .is_empty());
 }

@@ -58,6 +58,35 @@ pub fn mating(design: &Design, mates: &[Mate]) -> Result<Vec<Finding>, AspectErr
             .collect();
         let at: Vec<String> = mate.connectors.clone();
         let id = mate.id.strip_prefix("mate:").unwrap_or(&mate.id);
+        // Why these two are a pair at all: a net on the faces of two
+        // connectors is how a sheet says they plug together, and two
+        // sockets that share a net behind a box are read that way too.
+        let leaf = |path: &str| path.rsplit_once('/').map_or(path, |(_, n)| n).to_owned();
+        let nets: Vec<String> = (mate.nets.iter())
+            .map(|net| {
+                (design.nets.iter())
+                    .find(|n| n.id == *net)
+                    .map_or(leaf(net), |n| n.name.clone())
+            })
+            .collect();
+        let and = |names: &[String]| match names {
+            [one] => one.clone(),
+            [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+            [] => String::new(),
+        };
+        let pair: Vec<String> = mate.connectors.iter().map(|c| leaf(c)).collect();
+        let why = format!(
+            "{} are taken to mate with each other, as their faces share {}: a net on the faces of two \
+             connectors is how a sheet says they plug together. If they do not, put each face on a \
+             net of its own, the one it shares with what plugs into it, and join the two behind it, \
+             on their back ports or through a part",
+            and(&pair),
+            match &nets[..] {
+                [a, b, c, ..] if nets.len() > 3 =>
+                    format!("{a}, {b}, {c} and {} more", nets.len() - 3),
+                _ => and(&nets),
+            },
+        );
         let unstated: Vec<&str> = (sides.iter())
             .filter(|(_, f)| f.is_none())
             .map(|(path, _)| *path)
@@ -70,7 +99,7 @@ pub fn mating(design: &Design, mates: &[Mate]) -> Result<Vec<Finding>, AspectErr
                 Outcome::Insufficient,
                 at,
                 format!(
-                "no mating interface is stated for {}, so whether these housings mate is unknown",
+                "no mating interface is stated for {}, so whether these housings mate is unknown; {why}",
                 unstated.join(" and ")),
             ));
             continue;
@@ -188,7 +217,7 @@ pub fn mating(design: &Design, mates: &[Mate]) -> Result<Vec<Finding>, AspectErr
                 ),
             )
         } else {
-            (Outcome::Fail, problems.join("; "))
+            (Outcome::Fail, format!("{}; {why}", problems.join("; ")))
         };
         findings.push(Finding::new(
             &index,

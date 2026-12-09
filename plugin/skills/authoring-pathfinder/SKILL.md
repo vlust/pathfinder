@@ -186,7 +186,11 @@ Tube("L-001", gn2.port, hv.a, length = mm(1500), pn = bar(250))
 - An end that names no port is free: a lead. `expose(w1)` sends a harness's
   leads out, and the layout sheet above says where each lands,
   `land(harness.w1.b1, jb.x2.t1.a)`. `NotConnected(w1.bS)` says an end is
-  free on purpose, a screen cut back.
+  free on purpose, a screen cut back, where the other end lands. A core
+  that lands at neither end is a spare: leave it out of the cable's call,
+  with no `NotConnected`, and the cable's record lists it. A core landed at
+  one end only is a finding until the layout sheet lands the other or
+  says `NotConnected(w1.b5)` of it.
 - What goes on an end is the business of the port it lands on, and its type
   says which of three kinds it is. With no landing, the port takes a net
   only, as a mating face does, and a conductor named there stops the build.

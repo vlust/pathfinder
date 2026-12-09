@@ -894,13 +894,21 @@ pub fn realize_locked(
             })
             .collect();
         if !short.is_empty() {
+            // Where mounting would join the net but for a point on it, that
+            // is what to change first: once it joins, the points it needs
+            // are others.
+            let said = if cause.is_empty() {
+                short.join("; ")
+            } else {
+                format!("{} is not wired{cause}", net.name)
+            };
             findings.push(Finding::new(
                 &index,
                 "wiring",
                 &net.id,
                 Outcome::Fail,
                 vec![net.id.clone()],
-                format!("{}{cause}", short.join("; ")),
+                said,
             ));
             continue;
         }

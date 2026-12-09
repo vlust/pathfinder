@@ -195,6 +195,24 @@ pub fn groups(design: &Design) -> Result<Vec<Group>, AspectError> {
         .collect())
 }
 
+/// Names in a sentence: `X1`, `X1 and X2`, `X1, X2 and X3`.
+fn and(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// The same, as a choice: `bridge or rail`.
+fn joined_or(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} or {last}", rest.join(", ")),
+    }
+}
+
 /// Why a net that would be joined by mounting is not, in words, or none.
 ///
 /// Mounting joins the ports of a module net only while every port on it is
@@ -250,21 +268,101 @@ pub fn unmounted(design: &Design, net: &str) -> Result<Option<String>, AspectErr
             Some((name(port), name(through)))
         })
         .collect();
-    let mut cause = if let [one] = &loose[..] {
-        format!(
-            "mounting joins the ports on {net_name} ({}) only while every port on it is joined by \
-             mounting, and {} is a point a conductor lands on: put it on another net",
-            listed(&on),
-            name(one)
-        )
-    } else {
-        format!(
-            "mounting joins the ports on {net_name} ({}) only while every port on it is joined by \
-             mounting, and {} are points conductors land on: put them on other nets",
-            listed(&on),
-            listed(&loose)
-        )
+    // What the sheet calls each mounted port: its parameter, else its
+    // marking, on the part's name.
+    let parameter = |port: &pf_ir::Port| -> String {
+        let part = port
+            .instance
+            .rsplit_once('/')
+            .map_or(port.instance.as_str(), |(_, n)| n);
+        let given = (parts.get(port.instance.as_str()).copied().flatten())
+            .and_then(|ty| design.types.get(ty))
+            .and_then(|record| record.get("ports")?.get(&port.name)?.get("parameter"))
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or(port.name.as_str())
+            .to_owned();
+        format!("{part}.{given}")
     };
+    let mut given: Vec<String> = on.iter().map(|p| parameter(p)).collect();
+    given.dedup();
+    let param = given[0].rsplit_once('.').map_or("", |(_, p)| p).to_owned();
+    let lands = if loose.len() == 1 {
+        "a conductor lands on"
+    } else {
+        "conductors land on"
+    };
+    let mut cause = format!(
+        "mounting joins {} by their contacts, side by side, only on a net nothing else is on, and \
+         {net_name} also has {}, which {lands}",
+        listed(&on),
+        listed(&loose),
+    );
+    // A part whose own metal joins a point on this net to ports it mounts
+    // by, a PE block's foot, joins the mounted ports' own net back to this
+    // one. Where the sheet already gave one of those a net, that is the
+    // net to give them.
+    let mut feet: Vec<&pf_ir::Port> = vec![];
+    for port in &loose {
+        let found = (design.nets.iter())
+            .filter(|own| own.owner == port.instance && own.ports.contains(&port.id))
+            .flat_map(|own| own.ports.iter())
+            .filter_map(|id| design.ports.iter().find(|p| p.id == *id))
+            .filter(|p| p.net != net && mounted(p));
+        for foot in found {
+            if !feet.iter().any(|f| f.id == foot.id) {
+                feet.push(foot);
+            }
+        }
+    }
+    let named_net = |foot: &pf_ir::Port| {
+        let part = foot
+            .instance
+            .rsplit_once('/')
+            .map_or(foot.instance.as_str(), |(_, n)| n);
+        (design.nets.iter())
+            .find(|n| n.id == foot.net)
+            .filter(|n| n.name != format!("{part}.{}", foot.name))
+            .map(|n| n.name.clone())
+    };
+    let part_of = |foot: &pf_ir::Port| {
+        let named = parameter(foot);
+        named
+            .rsplit_once('.')
+            .map_or(named.clone(), |(p, _)| p.to_owned())
+    };
+    match feet.iter().find_map(|foot| Some((foot, named_net(foot)?))) {
+        Some((foot, rail)) => {
+            cause += &format!(
+                ": put {} on {rail}, the net {} is on, which {}'s own metal joins to {net_name}",
+                and(&given),
+                parameter(foot),
+                part_of(foot),
+            );
+        }
+        None => {
+            cause += &format!(
+                ": put {} on another net, or give {} a net of their own, `rail = Net()` and \
+                 `{param} = rail`",
+                listed(&loose),
+                and(&given)
+            );
+            if let Some(first) = feet.first() {
+                let ports: Vec<String> = (feet.iter())
+                    .filter(|f| f.instance == first.instance)
+                    .map(|f| {
+                        parameter(f)
+                            .rsplit_once('.')
+                            .map_or(String::new(), |(_, p)| p.to_owned())
+                    })
+                    .collect();
+                cause += &format!(
+                    ", and give it to {}'s {} as well, which its own metal joins to {net_name}",
+                    part_of(first),
+                    joined_or(&ports)
+                );
+            }
+        }
+    }
     match &already[..] {
         [] => {}
         [(port, through)] => {

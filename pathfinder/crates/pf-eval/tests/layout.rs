@@ -615,6 +615,7 @@ supply = Net()
 x1 = Block("X1", p1 = field, p2 = supply)
 x2 = Block("X2", p1 = field)
 x3 = Block("X3", p = supply)
+x4 = Block("X4", p1 = supply)
 "#,
         ),
         (
@@ -649,8 +650,20 @@ fn every_io_net_is_exposed_and_everything_exposed_is_on_an_io_net() {
         "io field reaches X1:1, X2:1 inside plant/CAB-1, and nothing on it is exposed",
         "cabinet.layout.star:1",
     );
-    exposing("\nexpose(x2, x3)\n")
-        .fails("X3 is on no io net of plant/CAB-1", "cabinet.layout.star:4");
+    // Every part exposed on no io net is said at once, at the first's line,
+    // with the nets its ports are on and the io that would reach it.
+    exposing("\nexpose(x2, x3)\n").fails(
+        "X3 (1 on supply, 2 on supply) is on no io net of plant/CAB-1, and the outside reaches a \
+         module only through its io; plant/CAB-1's io are field. Make the net the outside lands on \
+         an io in the schematic, `supply = io(Net)` where it says `supply = Net(...)`, one io for \
+         each connection the outside makes, or leave X3 out of expose(...). A sheet checked on its \
+         own gets a net for each io it declares, as its parent would pass one",
+        "cabinet.layout.star:4",
+    );
+    exposing("\nexpose(x2, x3, x4)\n").fails(
+        "X3 (1 on supply, 2 on supply) and X4 (1 on supply, 2 on X4.2) are on no io net",
+        "cabinet.layout.star:4",
+    );
     exposing("\nexpose(x2, x1.p2)\n").fails(
         "X1:2 is on net supply, which no io of plant/CAB-1 is",
         "cabinet.layout.star:4",

@@ -356,11 +356,12 @@ pub fn open(
     // to be wrong, and it is not known to be meant either.
     for connection in &design.connections {
         let open = connection.aspects.get("pf.not_connected");
+        let meant = |side: &str| {
+            open.and_then(|o| o.as_array())
+                .is_some_and(|o| o.iter().any(|e| e.as_str() == Some(side)))
+        };
         for (end, side) in [(&connection.a, "a"), (&connection.b, "b")] {
-            let meant = open
-                .and_then(|o| o.as_array())
-                .is_some_and(|o| o.iter().any(|e| e.as_str() == Some(side)));
-            if *end != pf_ir::End::Free || meant {
+            if *end != pf_ir::End::Free || meant(side) {
                 continue;
             }
             let shown = (connection.designator.as_deref())
@@ -371,13 +372,26 @@ pub fn open(
                         .map(|(_, name)| name)
                 })
                 .unwrap_or(&connection.id);
+            // A cable's core is named on the sheet by its side and its
+            // number, `w1.b5`; a conductor of its own by its name, whose
+            // next free end NotConnected takes.
+            let statement = match (connection.cable.is_some())
+                .then(|| connection.id.rsplit_once('.'))
+                .flatten()
+            {
+                Some((_, core)) => format!("NotConnected(w.{side}{core}), w being the cable"),
+                None => "NotConnected(w), w being the conductor".to_owned(),
+            };
             findings.push(Finding::new(
                 &index,
                 "open",
                 format_args!("{}#{side}", connection.id),
                 Outcome::Insufficient,
                 vec![connection.id.clone()],
-                format!("{shown}, end {side}, is free: the sheet passes it nowhere"),
+                format!(
+                    "{shown}, end {side}, is free: the sheet passes it nowhere; land it on a port, or say \
+                     it is free on purpose in the layout sheet, {statement}"
+                ),
             ));
         }
     }

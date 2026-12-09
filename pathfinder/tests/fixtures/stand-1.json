@@ -8816,7 +8816,7 @@
           "plant/CAB-1/X10",
           "plant/W-FIELD-1/X1"
         ],
-        "message": "no mating interface is stated for plant/CAB-1/X10 and plant/W-FIELD-1/X1, so whether these housings mate is unknown",
+        "message": "no mating interface is stated for plant/CAB-1/X10 and plant/W-FIELD-1/X1, so whether these housings mate is unknown; X10 and X1 are taken to mate with each other, as their faces share x10.fill_out, x10.fill_ret, x10.loop_n and 5 more: a net on the faces of two connectors is how a sheet says they plug together. If they do not, put each face on a net of its own, the one it shares with what plugs into it, and join the two behind it, on their back ports or through a part",
         "coverage": [
           "plant/CAB-1/X10",
           "plant/W-FIELD-1/X1"
