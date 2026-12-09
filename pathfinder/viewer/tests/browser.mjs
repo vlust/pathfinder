@@ -522,17 +522,20 @@ const BUILDS=[
     const policy='Cabinet(name = "CAB-EX", wiring = Wiring, layout = Layout)';
     const cabinet=readFileSync(join(unwired,'cabinet.layout.star'),'utf8');
     assert(cabinet.includes(policy));
-    writeFileSync(join(unwired,'cabinet.layout.star'),cabinet.replace(policy,'Cabinet(name = "CAB-EX", layout = Layout)'));
+    // `Wired` sizes a net of a wiring policy, so it goes with the policy.
+    const wired='Wired(psu_p, gauge = mm2(1.5))';
+    assert(cabinet.includes(wired));
+    writeFileSync(join(unwired,'cabinet.layout.star'),cabinet.replace(policy,'Cabinet(name = "CAB-EX", layout = Layout)').replace(wired,''));
     make(join(unwired,'plant.star'),'panel-unwired');
   }],
   // The same cabinet on a plate too narrow for its top rail: what the rail
   // holds runs past its end.
   [['panel-overfull'],()=>{
     const overfull=copyOf('explicit-panel','panel-overfull-source');
-    const plate='plate = (mm(400), mm(480))';
+    const plate='plate = (mm(400), mm(600))';
     const cabinet=readFileSync(join(overfull,'cabinet.layout.star'),'utf8');
     assert(cabinet.includes(plate));
-    writeFileSync(join(overfull,'cabinet.layout.star'),cabinet.replace(plate,'plate = (mm(300), mm(480))'));
+    writeFileSync(join(overfull,'cabinet.layout.star'),cabinet.replace(plate,'plate = (mm(300), mm(600))'));
     make(join(overfull,'plant.star'),'panel-overfull');
   }],
   // A 19-inch rack, and the same rack with one scope left off its shelf.
