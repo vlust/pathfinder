@@ -624,3 +624,72 @@ fn a_net_is_built_through_a_harness_inside_the_assembly() {
         open.iter().map(|f| &f.message).collect::<Vec<_>>()
     );
 }
+
+#[test]
+fn a_harness_lead_landed_on_a_block_joins_its_contact_and_the_policy_wires_the_rest() {
+    // A harness in the cabinet: its connector's two contacts on one net
+    // each leave on a lead with an open end, landed on X1 and X2. The
+    // policy joins X1 to X2 and nothing to the connector, and the harness
+    // is not open for being joined only where its leads land.
+    let root = std::env::temp_dir().join(format!("pf-wiring-lead-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let parts = "load('parts.star', 'Block', 'Card', 'Wire', 'Dc24')\n";
+    let files = [
+        ("parts.star", format!("{PARTS}{RAIL}")),
+        (
+            "harness.star",
+            format!("{parts}rail = io(Dc24)\np1 = Card('P1', a = rail, b = rail)\n"),
+        ),
+        (
+            "harness.layout.star",
+            format!(
+                "{parts}load('@pf/colours.star', 'RD')\n\
+                 leads = {{'a': Wire('W1', p1.a, colour = RD, gauge = mm2(0.5)), \
+                 'b': Wire('W2', p1.b, colour = RD, gauge = mm2(0.5))}}\n\
+                 expose(*leads.values())\nHarness(name = 'W-1')\n"
+            ),
+        ),
+        (
+            "plant.star",
+            format!(
+                "{parts}H = Module('harness.star')\nrail = Dc24('rail')\n\
+                 x1 = Block('X1', p1 = rail, p2 = rail)\nx2 = Block('X2', p1 = rail, p2 = rail)\n\
+                 h = H(name = 'W-1', rail = rail)\n"
+            ),
+        ),
+        (
+            "plant.layout.star",
+            "load('parts.star', 'Wire', 'Dc24')\nload('@pf/wiring.star', 'Star', 'WiringPolicy')\n\
+             load('@pf/colours.star', 'RD', 'WH')\n\
+             Policy = WiringPolicy(conductor = Wire, gauge = mm2(0.75), colour = {Dc24: RD}, \
+             default_colour = WH, strategy = Star())\n\
+             land(h.leads['a'], x1.p1)\nland(h.leads['b'], x2.p1)\nCabinet(name = 'CAB', wiring = Policy)\n"
+                .to_owned(),
+        ),
+    ];
+    for (name, body) in files {
+        std::fs::write(root.join(name), body).unwrap();
+    }
+    let design = pf_eval::evaluate(&root.join("plant.star"));
+    std::fs::remove_dir_all(&root).unwrap();
+    let mut design = design.unwrap_or_else(|e| panic!("{e}")).design;
+    let findings = realize(&mut design).unwrap();
+    assert!(findings.is_empty(), "{findings:?}");
+    let derived = Some(Provenance::Derived { tool: TOOL.into() });
+    let joined: Vec<(String, String)> = (design.connections.iter())
+        .filter(|c| c.origin == derived)
+        .map(|c| {
+            (
+                c.a.port().unwrap().to_owned(),
+                c.b.port().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(joined, [("plant/X1:2".into(), "plant/X2:2".into())]);
+    let conductors = pf_aspects::conductors(&design).unwrap();
+    let failed: Vec<_> = (pf_checks::open(&design, &conductors).unwrap().iter())
+        .filter(|f| f.outcome == Outcome::Fail)
+        .map(|f| f.message.clone())
+        .collect();
+    assert!(failed.is_empty(), "{failed:?}");
+}

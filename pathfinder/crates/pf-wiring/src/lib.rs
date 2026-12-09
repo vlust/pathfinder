@@ -523,6 +523,18 @@ pub fn realize_locked(
             ),
         ));
     }
+    // Where each conductor's ends land: a port, or for a flying lead the
+    // point it is landed on.
+    let lands_of: BTreeMap<String, Vec<String>> = pf_aspects::conductors(design)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|c| {
+            let lands = (c.ends().into_iter())
+                .flat_map(|end| end.lands.iter().cloned())
+                .collect();
+            (c.id, lands)
+        })
+        .collect();
     // Planned per net: the conductors, and the port each lands on.
     let mut plans: Vec<Plan> = vec![];
     let mut used: BTreeSet<String> = BTreeSet::new();
@@ -584,14 +596,22 @@ pub fn realize_locked(
         for connection in (stated_on.get(net.id.as_str()).into_iter().flatten())
             .filter(|c| pf_ir::within(&c.owner, &module))
         {
-            let (Some(a), Some(b)) = (
-                connection.a.port().and_then(position),
-                connection.b.port().and_then(position),
-            ) else {
-                continue;
+            // Its ends, or where a flying lead of it is landed: a harness's
+            // open lead joins its connector's contact to the terminal it is
+            // landed on as surely as a wire between two ports does.
+            let ends: Vec<String> = match lands_of.get(&connection.id) {
+                Some(lands) if !lands.is_empty() => lands.clone(),
+                _ => [connection.a.port(), connection.b.port()]
+                    .into_iter()
+                    .flatten()
+                    .map(str::to_owned)
+                    .collect(),
             };
-            let (a, b) = (root(&mut joined, a), root(&mut joined, b));
-            joined[a.max(b)] = a.min(b);
+            let at: Vec<usize> = ends.iter().filter_map(|p| position(p)).collect();
+            for pair in at.windows(2) {
+                let (a, b) = (root(&mut joined, pair[0]), root(&mut joined, pair[1]));
+                joined[a.max(b)] = a.min(b);
+            }
         }
         let mut sets: Vec<Vec<usize>> = vec![];
         let mut set_of: BTreeMap<usize, usize> = BTreeMap::new();

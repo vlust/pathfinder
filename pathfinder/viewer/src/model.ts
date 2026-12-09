@@ -1684,37 +1684,19 @@ function componentLeads(idx: Index, path: string): ComponentLead[] {
     if (!leads.has(key)) leads.set(key, {box: path, name: port.name, field: port.name, net: port.net, ports: []});
     leads.get(key)!.ports.push(port.id);
   }
-  // A through terminal's two clamping points are one node, but its symbol
-  // draws them on opposite sides: the field wire arrives on one, the
-  // cabinet wire leaves on the other. Drawn as one place, the two would meet
-  // in a junction outside the part. So the ports a conductor lands on stay
-  // one place per side the symbol draws them on; a distribution block's
-  // clamps, side by side, stay one. A port nothing lands on goes with the
-  // first.
-  const instance = idx.instances.get(path);
-  const symbol = symbolFor(idx, instance, "electrical");
-  const sideOf = (port: string): Side | null => {
-    const def = symbol?.def,
-      name = idx.ports.get(port)?.name;
-    if (!def || !name) return null;
-    const anchor = Object.keys(def.anchors).find(one => (symbol!.bindings[one] || one) === name);
-    return anchor ? anchorSide(def, ...def.anchors[anchor]) : null;
-  };
+  // A terminal's clamping points are one node, but each wire lands in its
+  // own: the field wire in one, the cabinet wire or the bus on in another.
+  // Drawn as one place, the wires would meet in a junction outside the
+  // block rather than end where they are clamped. So each port a conductor
+  // lands on is a place of its own, named by it. A free clamping point
+  // beside them is not drawn, as an empty jumper slot is not: nothing is
+  // connected there, and the part's table still lists it.
   return [...leads.values()].flatMap(lead => {
     const landed = lead.ports.filter(port => idx.atPort.has(port));
-    const sides = new Map<Side, string[]>();
-    for (const port of landed) {
-      const side = sideOf(port);
-      if (!side) return [lead];
-      if (!sides.has(side)) sides.set(side, []);
-      sides.get(side)!.push(port);
-    }
-    if (sides.size < 2) return [lead];
-    const rest = lead.ports.filter(port => !landed.includes(port));
-    return [...sides.values()].map((ports, i) => {
-      const names = ports.map(port => idx.ports.get(port)!.name);
-      const name = names.length > 1 ? placeName(names) : names[0];
-      return {...lead, name, field: name, ports: i ? ports : [...ports, ...rest]};
+    if (landed.length < 2) return [lead];
+    return landed.map(port => {
+      const name = idx.ports.get(port)!.name;
+      return {...lead, name, field: name, ports: [port]};
     });
   });
 }
