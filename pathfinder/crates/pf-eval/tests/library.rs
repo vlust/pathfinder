@@ -183,8 +183,20 @@ Component("Witness", ports = {{"p": a.p, "n": a.n, "physical": a["2"]}})
 #[test]
 fn parameters_reject_typos_conflicts_missing_connections_and_wrong_domains() {
     for (call, expected) in [
-        ("Device(\"D\", pp = source)", "unknown parameter pp"),
-        ("Device(\"D\")", "missing required pin p (marked 1)"),
+        // What the type takes is in the error, so its names are learnt
+        // there and not from its library's source.
+        (
+            "Device(\"D\", pp = source, nn = source)",
+            "test.Device: unknown parameters pp, nn; it takes pins p (marked 1, required), n (marked \
+             2), spare (marked 3, optional); ports service; attributes rating; and name, tag, purpose \
+             and fitted",
+        ),
+        (
+            "Device(\"D\")",
+            "test.Device: missing required pin p (marked 1); it takes pins p (marked 1, required), n \
+             (marked 2), spare (marked 3, optional); ports service; attributes rating; and name, tag, \
+             purpose and fitted",
+        ),
         (
             "Device(\"D\", pins = {\"1\": None})",
             "missing required pin p",
@@ -498,7 +510,8 @@ fn a_generic_cable_is_a_cable_type_whose_ends_name_the_ports_they_land_on() {
     layout_fails(
         &schematic,
         "load(\"@hardware/cables.star\", \"TwoCore05\")\nTwoCore05(\"W\", length = mm(1), c1 = left[\"1\"])",
-        "unknown parameter c1; expected length, tag, a1, a2, b1, b2",
+        "unknown parameter c1; it takes each conductor's end by side, a1, a2 on side A and b1, b2 on \
+         side B; and length and tag",
     );
 }
 #[test]

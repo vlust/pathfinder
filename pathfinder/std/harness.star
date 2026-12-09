@@ -245,10 +245,12 @@ def CableType(type_name, conductors, pairs = {}, screens = {}, jacket = "", part
             fail(type_name + ": length must be positive mm, or left out for the harness to derive")
         # Each end is given the port it lands on.
         ends = {}
+        unknown = [key for key in given if key[:1] not in ["a", "b"] or key[1:] not in records]
+        if unknown:
+            fail("%s: unknown parameter%s %s; it takes each conductor's end by side, %s on side A and %s on side B; and length and tag" % (
+                type_name, "s" if len(unknown) > 1 else "", ", ".join(unknown),
+                ", ".join(["a" + id for id in records]), ", ".join(["b" + id for id in records])))
         for key, value in given.items():
-            if key[:1] not in ["a", "b"] or key[1:] not in records:
-                fail("%s: unknown parameter %s; expected length, tag, %s" % (type_name, key,
-                    ", ".join(["%s%s" % (side, id) for side in ["a", "b"] for id in records])))
             id = key[1:]
             a, b = ends.get(id, (None, None))
             ends[id] = (value, b) if key[0] == "a" else (a, value)
