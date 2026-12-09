@@ -347,7 +347,8 @@ export interface ComponentLead extends Lead {
 // scale, and its sections with what each carries.
 export interface LoomPoint {
   id: string;
-  kind: "placement" | "branch";
+  // A pigtail is where open leads that leave together end, drawn as one.
+  kind: "placement" | "branch" | "pigtail";
   at: [number, number];
   // Where the node is in mm, once the board is drawn out of scale.
   mm?: [number, number];
@@ -355,6 +356,8 @@ export interface LoomPoint {
   label: string | null;
   instance?: string;
   labels: string[];
+  // A pigtail's leads: the conductors whose open ends it stands for.
+  leads?: string[];
 }
 export interface LoomSection {
   id: string;
@@ -2136,6 +2139,64 @@ function drawnShort(points: Map<string, LoomPoint>, sections: LoomSection[]) {
     point.at = at;
   }
 }
+// Open leads that leave one point together, each as long as the others,
+// are made as one: cut to length, bundled, their far ends left free to land
+// where the sheet above lands them. The board says that once rather than
+// once per end: one run from the point, its length, and a pigtail where the
+// leads end, standing for all of them. The run is named by the sections it
+// stands for, `S1+S2+S3`, and carries what they carry. A lead that ends on
+// a part, or is cut to a length of its own, keeps its own run.
+const PIGTAIL = 3;
+function pigtails(idx: Index, points: Map<string, LoomPoint>, sections: LoomSection[], carried: Map<string, string[]>) {
+  const open = (point: LoomPoint | null) =>
+    !!point && point.kind === "placement" && !!point.instance && idx.connections.has(point.instance);
+  const groups = new Map<string, LoomSection[]>();
+  for (const section of sections) {
+    const [hub, end] = open(section.to) ? [section.from, section.to] : [section.to, section.from];
+    if (!hub || !open(end) || open(hub)) continue;
+    const key = `${hub.id}|${section.length?.value ?? ""}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(section);
+  }
+  for (const group of groups.values()) {
+    if (group.length < PIGTAIL) continue;
+    const first = group[0],
+      hub = open(first.to) ? first.from! : first.to!;
+    const ends = group.map(one => (one.from === hub ? one.to! : one.from!));
+    // Where the leads end: their way from the point, on average, so the
+    // run leaves the way they did.
+    const mean = (axis: 0 | 1) => ends.reduce((sum, one) => sum + one.at[axis], 0) / ends.length;
+    const id = group.map(one => one.id).join("+");
+    const leads = ends.map(one => one.instance!);
+    const pigtail: LoomPoint = {
+      id: `pigtail:${id}`,
+      kind: "pigtail",
+      at: [mean(0), mean(1)],
+      label: `${leads.length} leads · open`,
+      labels: [],
+      leads,
+    };
+    for (const end of ends) points.delete(end.id);
+    points.set(pigtail.id, pigtail);
+    const carries = [...new Set(group.flatMap(one => one.carries))];
+    const merged: LoomSection = {
+      ...first,
+      id,
+      a: hub.id,
+      b: pigtail.id,
+      from: hub,
+      to: pigtail,
+      carries,
+      conductors: group.flatMap(one => one.conductors),
+    };
+    sections.splice(sections.indexOf(first), 1, merged);
+    for (const one of group.slice(1)) sections.splice(sections.indexOf(one), 1);
+    // What each lead or cable was carried in is now the one run.
+    const gone = new Set(group.map(one => one.id));
+    for (const [what, runs] of carried)
+      if (runs.some(run => gone.has(run))) carried.set(what, [...new Set(runs.map(run => (gone.has(run) ? id : run)))]);
+  }
+}
 function loom(idx: Index, scope: string): Loom | null {
   const harness = idx.harnesses.get(scope);
   if (!harness) return null;
@@ -2200,6 +2261,7 @@ function loom(idx: Index, scope: string): Loom | null {
         .filter((one): one is IndexedConductor => !!one),
     };
   });
+  pigtails(idx, points, sections, carried);
   // The conductors inside the assembly, each drawn whole. What no section
   // carries is named rather than left out: a conductor nobody routed is a
   // fact about the design, not an absence in the drawing.

@@ -352,7 +352,8 @@ function selectionKept(one: Selection): boolean {
           ? arranged?.units?.find(unit => unit.id === id)
           : arranged?.items?.find((item: {id: string}) => item.id === id));
   }
-  if (one.kind === "section") return !!merged.harnesses.get(one.scope)?.segments?.[one.id];
+  // A pigtail's run is named by the sections it stands for, `S1+S2`.
+  if (one.kind === "section") return one.id.split("+").every(id => !!merged.harnesses.get(one.scope)?.segments?.[id]);
   // A boundary is never kept: the index has no "boundary" kind to look in.
   return one.kind !== "boundary" && merged[one.kind].has(one.id);
 }

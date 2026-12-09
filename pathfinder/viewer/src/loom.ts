@@ -525,7 +525,12 @@ function render(ctx: Context, ticket: number, capability: Offered<"loom" | "comp
       transform: `rotate(${upright} ${lx} ${ly})`,
     });
     const measure = section.length ? quantity(section.length) : "length not authored";
-    const name = short([section.id, section.label].filter(Boolean).join(" · "), 34);
+    // A pigtail's run is named by the leads it carries, not the sections
+    // it stands for.
+    const pigtail = section.id.includes("+");
+    const name = pigtail
+      ? `${section.carries.length} leads`
+      : short([section.id, section.label].filter(Boolean).join(" · "), 34);
     caption.appendChild(svg("tspan", {class: section.length ? "route-length" : "route-length unset"}, measure));
     // A short run keeps its length and gives up its name, rather than
     // letting the caption reach under the boot or part at either end.
@@ -557,6 +562,62 @@ function render(ctx: Context, ticket: number, capability: Offered<"loom" | "comp
 
   for (const point of loom.points) {
     const [x, y] = at(point);
+    // Where open leads end, as one: the bundle frays into free ends, with
+    // how many and that they are open. Choosing it chooses the run, whose
+    // panel lists every lead.
+    if (point.kind === "pigtail") {
+      const run = loom.sections.find(one => one.to === point || one.from === point);
+      const from = run && (run.from === point ? run.to : run.from);
+      const [fx, fy] = from ? at(from) : [x - 1, y];
+      const length = Math.hypot(x - fx, y - fy) || 1;
+      const dir: Pt = [(x - fx) / length, (y - fy) / length];
+      const angle = (Math.atan2(dir[1], dir[0]) * 180) / Math.PI;
+      const chosen = !!run && ctx.selected.kind === "section" && ctx.selected.id === run.id;
+      const group = svg("g", {"data-pigtail": point.id, class: `loom-pigtail ${chosen ? "selected" : ""}`});
+      const fray = svg("g", {transform: `translate(${x},${y}) rotate(${angle})`});
+      // Seven free ends spread from the bundle's end, the middle one longest.
+      for (let k = -3; k <= 3; k++) {
+        const spread = (k * 9 * Math.PI) / 180,
+          reach = 30 - Math.abs(k) * 3;
+        fray.appendChild(
+          svg("path", {
+            d: `M 0 ${k * 1.6} L ${reach * Math.cos(spread)} ${k * 1.6 + reach * Math.sin(spread)}`,
+            class: "loom-pigtail-lead",
+          }),
+        );
+      }
+      fray.appendChild(svg("rect", {x: -6, y: -14, width: 44, height: 28, class: "loom-pigtail-hit"}));
+      group.appendChild(fray);
+      // The caption beyond the free ends, along the bundle's way.
+      const [tx, ty] = [x + dir[0] * 44, y + dir[1] * 44];
+      const anchor = dir[0] > 0.3 ? "start" : dir[0] < -0.3 ? "end" : "middle";
+      // What the leads are made of, where they are all one type.
+      const types = new Set((point.leads || []).map(id => merged.connections.get(id)?.type || ""));
+      const [only] = types;
+      const type = types.size === 1 && only ? only.slice(only.lastIndexOf(".") + 1) : "";
+      group.append(
+        svg(
+          "text",
+          {x: tx, y: ty + (dir[1] > 0.3 ? 12 : 0), "text-anchor": anchor, class: "route-point-label"},
+          point.label || "",
+        ),
+        svg(
+          "text",
+          {
+            x: tx,
+            y: ty + (dir[1] > 0.3 ? 26 : 14),
+            "text-anchor": anchor,
+            class: "route-point-label loom-pigtail-detail",
+          },
+          [run?.length ? `${quantity(run.length)} each` : "", type].filter(Boolean).join(" · "),
+        ),
+        svg("title", {}, `${point.label}\n${(point.leads || []).map(id => PF.connectionName(merged, id)).join(", ")}`),
+      );
+      group.setAttribute("aria-label", `Pigtail · ${point.label}`);
+      if (run) activate(group, () => ctx.selectSection(scope, run.id));
+      canvas.appendChild(group);
+      continue;
+    }
     if (!isPlacement(point)) {
       const chosen = false;
       const group = svg("g", {"data-branch": point.id});

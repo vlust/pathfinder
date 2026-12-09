@@ -750,6 +750,12 @@ g[data-section]:hover .route-fill { stroke:var(--loom-shell); }
 .route-conductor-casing { fill:none; stroke:var(--ink); stroke-width:3.4; stroke-linecap:butt; pointer-events:none; }
 .route-conductor { fill:none; stroke-width:2.2; stroke-linecap:butt; pointer-events:none; }
 .route-hit { fill:transparent; stroke:none; cursor:pointer; }
+.loom-pigtail { cursor:pointer; }
+.loom-pigtail-lead { fill:none; stroke:var(--loom-jacket); stroke-width:3; stroke-linecap:round; }
+.loom-pigtail:hover .loom-pigtail-lead { stroke:var(--loom-shell); }
+.loom-pigtail.selected .loom-pigtail-lead { stroke:var(--ink-strong); }
+.loom-pigtail-hit { fill:transparent; stroke:none; }
+.loom-pigtail-detail { font-size:9px; opacity:.8; }
 .route-label { font:10.5px var(--sans); paint-order:stroke; stroke:var(--sheet); stroke-width:4px; stroke-linejoin:round; cursor:pointer; }
 .route-length { fill:var(--ink); font-weight:600; }
 .route-length.unset { fill:var(--muted); font-weight:400; font-style:italic; }
