@@ -326,7 +326,8 @@ test('domains filter ports and connections without changing identity or connecti
 test('each domain is a sheet of its own: its parts, its lines, and nothing written back',()=>{
   const before=PF.stable(design);
   const full=PF.project(idx,'plant');
-  for(const domain of PF.DOMAINS) {
+  // The stand has no network: each domain it has a line in.
+  for(const domain of PF.DOMAINS.filter(domain=>design.nets.some(net=>net.domain===domain))) {
     const one=PF.projectSchematic(idx,'plant',domain);
     assert(one.edges.length && one.edges.every(edge=>edge.domain===domain));
     assert(one.boxes.every(box=>box.sockets.length || PF.instanceDomains(idx,box.instance.path).includes(domain)),
@@ -659,7 +660,7 @@ test('every connected component in the stand is drawn as a schematic symbol',()=
   // way: one component, a signal drawing on the electrical sheet and a
   // process drawing on the P&ID.
   for(const [id,parts] of [['plant/TT-101',['pf.rtd','pf.well']],['plant/PT-101',['pf.loop.2wire','pf.transmitter']]]) {
-    const names=PF.DOMAINS.map(domain=>PF.projectSchematic(idx,'plant',domain).boxes.find(box=>box.id===id));
+    const names=['electrical','fluidic'].map(domain=>PF.projectSchematic(idx,'plant',domain).boxes.find(box=>box.id===id));
     assert(names.every(box=>box.instance.kind==='component'),`${id} is one component, not a wrapper around one`);
     assert.deepEqual(names.map(box=>box.symbol.name),parts);
   }
@@ -691,7 +692,7 @@ test('missing or incomplete symbols retain every port with independent domain fa
   const plain=structuredClone(design);
   for(const type of Object.values(plain.types)) delete type.symbols;
   for(const instance of plain.instances) delete instance.aspects.presentation?.symbol;
-  for(const domain of PF.DOMAINS) {
+  for(const domain of ['electrical','fluidic']) {
     const plainView=PF.projectSchematic(PF.index(plain),'plant',domain);
     assert(plainView.boxes.every(b=>!b.symbol));
     assert.equal(plainView.boxes.find(b=>b.id==='plant/FV-201').sockets.length,2);

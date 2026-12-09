@@ -13,9 +13,9 @@ use serde::Serialize;
 
 use crate::AspectError;
 
-/// What a connection is built by when it is cut and laid: an electrical
-/// conductor or a pipe.
-pub const BUILT: [&str; 2] = ["conductor", "pipe"];
+/// What a connection is built by when it is laid: an electrical conductor
+/// or a pipe, cut to length, or a network cord, bought in one.
+pub const BUILT: [&str; 3] = ["conductor", "pipe", crate::network::CORD];
 
 /// One end of a conductor: where it is, and what it lands on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]

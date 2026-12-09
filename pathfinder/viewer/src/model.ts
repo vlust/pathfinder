@@ -51,8 +51,8 @@ export interface RecordOf {
   nodes: Node;
 }
 export type AnyRecord = RecordOf[Kind];
-// The two connection domains a design can be read in.
-export type Domain = "electrical" | "fluidic";
+// The connection domains a design can be read in.
+export type Domain = "electrical" | "fluidic" | "network";
 // What an instance's aspects mean to the viewer. The kernel keeps them as
 // JSON under a name; `aspects` reads them as these.
 export interface Aspects {
@@ -403,16 +403,17 @@ const key = (kind: Kind, record: AnyRecord): string =>
 const records = <K extends Kind>(design: Built | null | undefined, kind: K): RecordOf[K][] =>
   ((kind === "nodes" ? design?.derived?.nodes : design?.[kind as Exclude<Kind, "nodes">]) || []) as RecordOf[K][];
 const within = (path: string, parent: string | null | undefined) => path === parent || path.startsWith(`${parent}/`);
-// The two connection domains a design can be read in. They are independent:
-// a drawing shows both, one, or neither, and neither is a mode the other
-// falls back to.
-const DOMAINS = ["electrical", "fluidic"] as const satisfies readonly Domain[];
+// The connection domains a design can be read in. They are independent: a
+// drawing shows any of them, or none, and none is a mode another falls
+// back to.
+const DOMAINS = ["electrical", "fluidic", "network"] as const satisfies readonly Domain[];
 // Authored graphs still carry a lens, which was one choice where there are
 // now two toggles. It is read as a domain set and never written back.
 const lenses: Record<string, {label: string; domain: Domain | null}> = {
   overview: {label: "System overview", domain: null},
   electrical: {label: "Electrical", domain: "electrical"},
   fluidic: {label: "Fluidic system", domain: "fluidic"},
+  network: {label: "Network", domain: "network"},
 };
 const domainSet = (value: unknown): Set<Domain> => {
   const active: ReadonlySet<unknown> = value instanceof Set ? value : new Set(Array.isArray(value) ? value : []);
@@ -639,7 +640,7 @@ function instanceDomains(idx: Index, path: string): Domain[] {
     ...idx.design.ports.filter(p => within(p.instance, path)).map(p => p.domain),
     ...nets.map(n => idx.nets.get(n)?.domain),
   ]);
-  return (["electrical", "fluidic"] as const).filter(domain => domains.has(domain));
+  return DOMAINS.filter(domain => domains.has(domain));
 }
 const stable = (value: unknown): string =>
   JSON.stringify(value, (_, item: unknown) =>
@@ -720,14 +721,22 @@ const connectionName = (idx: Index, id: string): string =>
   String(id).slice(String(id).lastIndexOf("connection:") + "connection:".length);
 // What is built by a connection, in the words its line and its row use: a
 // conductor by its designator and colour, a pipe by its designator and
-// size, and two ports that touch as mated.
+// size, a cord by its designator and length, and two ports that touch as
+// mated.
 function connectionLabel(idx: Index, id: string): string {
   const one = idx.conductors.get(id) || idx.connections.get(id);
   if (!one) return String(id);
   if (one.by === "mate") return "mated";
   const attributes = one.attributes || {};
   const colour = wireColour(attributes.colour);
-  const size = one.by === "pipe" ? sizeOf(attributes) : colour.colours.length ? colour.label : "";
+  const size =
+    one.by === "pipe"
+      ? sizeOf(attributes)
+      : one.by === "cord"
+        ? lengthText(attributes.length)
+        : colour.colours.length
+          ? colour.label
+          : "";
   return [connectionName(idx, id), size].filter(Boolean).join(" · ");
 }
 // What a line on a drawing says: the connection's designator, since the
@@ -737,6 +746,11 @@ function lineLabel(idx: Index, id: string): string {
   const one = idx.conductors.get(id) || idx.connections.get(id);
   if (one?.by !== "conductor") return connectionLabel(idx, id);
   return connectionName(idx, id);
+}
+// A cord's length, in metres from one metre up, as it is sold.
+function lengthText(value: JsonValue | undefined): string {
+  if (!quantityLike(value) || value.unit !== "mm" || typeof value.value !== "number") return "";
+  return value.value >= 1000 ? `${value.value / 1000} m` : `${value.value} mm`;
 }
 // A pipe's size as its sheet states it: a nominal diameter, else an
 // outside diameter.
@@ -759,7 +773,7 @@ function connectionKind(
   return word.charAt(0).toUpperCase() + word.slice(1);
 }
 // Where a build says nothing else, what builds a connection says its domain.
-const DOMAIN_OF: Record<string, Domain> = {conductor: "electrical", pipe: "fluidic"};
+const DOMAIN_OF: Record<string, Domain> = {conductor: "electrical", pipe: "fluidic", cord: "network"};
 // Where a module's io is reached, as the drawings read it: one access per
 // io, with a port per field. The kernel derives the ports on each side
 // of a boundary; what kind of place that is follows from what the ports

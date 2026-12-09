@@ -134,7 +134,7 @@ test('the schematic shows one domain, each arranged on its own, and switching ke
   const parts=()=>page.locator('#canvas g[data-instance]').evaluateAll(groups=>groups.map(one=>one.dataset.instance));
   const switcher=page.locator('#domain-choices');
   assert.equal(await switcher.isVisible(),true);
-  assert.deepEqual(await switcher.locator('button').allTextContents(),['Electrical','Fluidic']);
+  assert.deepEqual(await switcher.locator('button').allTextContents(),['Electrical','Fluidic','Network']);
   assert.equal(await page.locator('#canvas').getAttribute('data-domains'),'electrical');
   const electrical=await parts();
   // Only electrical connections are drawn.
@@ -154,7 +154,8 @@ test('the schematic shows one domain, each arranged on its own, and switching ke
     await view(page,name);
     assert.equal(await switcher.isVisible(),false,`no domain switch in ${name}`);
   }
-  // A scope with one domain still says which it is; the other cannot be chosen.
+  // A scope without the domain chosen shows the first it has, and says so;
+  // one it has nothing of cannot be chosen.
   await view(page,'schematic');await enter(page,'plant/STATION/CAB-1');
   assert.equal(await switcher.isVisible(),true);
   assert.equal(await switcher.locator('[data-domain-choice="electrical"]').getAttribute('aria-pressed'),'true');

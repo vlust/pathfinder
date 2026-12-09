@@ -98,8 +98,8 @@ pub fn connections(design: &Design, conductors: &[Conductor], harnesses: &[Harne
 /// its conductors, which repeat its length, are not rows of their own.
 /// Beside each cut is the run its harness's formboard gives it, where there
 /// is one; no allowance is inferred from either. A cordset is bought made at
-/// its length, its part `moulded`: nobody cuts it, so it is on the bill and
-/// never here.
+/// its length, its part `moulded`, and so is a network cord: nobody cuts
+/// either, so each is on the bill and never here.
 pub fn cutlist(design: &Design, harnesses: &[Harness]) -> Value {
     let routes = routes(harnesses);
     let route = |row: &mut Value, id: &str| {
@@ -121,7 +121,7 @@ pub fn cutlist(design: &Design, harnesses: &[Harness]) -> Value {
             Some(row)
         })
         .collect();
-    for connection in design.connections.iter().filter(|c| c.cable.is_none()) {
+    for connection in (design.connections.iter()).filter(|c| c.cable.is_none() && c.by != pf_aspects::CORD) {
         let (Some(length), Some(part)) = (
             connection.attributes.get("length"),
             connection.aspects.get("part"),

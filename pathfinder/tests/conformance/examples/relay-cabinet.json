@@ -465,6 +465,12 @@
       "plant/MAINS:PE"
     ],
     [
+      "plant/CAB-RL/K1:X1"
+    ],
+    [
+      "plant/CAB-RL/K1:X2"
+    ],
+    [
       "plant/CAB-RL/K2:1",
       "plant/CAB-RL/X2.2:1",
       "plant/CAB-RL/X2.2:2",

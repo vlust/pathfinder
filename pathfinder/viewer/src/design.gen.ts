@@ -1834,7 +1834,7 @@ legs: Array<Leg>, };
 /**
  * What a run is: what is bought and laid as one piece.
  */
-export type RunKind = "harness" | "cable" | "conductor" | "pipe";
+export type RunKind = "harness" | "cable" | "conductor" | "pipe" | "cord";
 
 /**
  * One place a run lands: a connector of a body or part, or one of its

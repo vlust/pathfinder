@@ -303,6 +303,21 @@ correlate."
 owner's direction; the layout of modules, 7 Dec 2026, issue 61; the feeder
 as a plain module, 8 Dec 2026, issue 64.
 
+### 9. An Ethernet connection is a link and one cord
+
+A part's Ethernet ports are jacks its type states, `Jack("X1", face =
+RJ45)`. The schematic puts two of them on a link, `bus = Link("BUS")`; the
+layout sheet plugs a cord type from a library into both, `ZK1090_9191("WE1",
+k1.x2, x12.inside)`, and leaves its length to the cabinet, which buys the
+shortest length that covers the run. Outside a cabinet, state the length.
+Never declare the eight conductors of an RJ45, and never wire one.
+
+**Why:** an Ethernet link is a plugged cable between two RJ45 or M12 faces,
+not eight wires; the build checks the faces mate, a jack takes one cord and
+a link joins two jacks.
+**From:** the owner's Ethernet task, 9 Dec 2026; `examples/methalox/station`
+states both kinds of cord.
+
 ## The shape of the two sheets
 
 As in the reference, top to bottom. The schematic, `<sheet>.star`:
@@ -319,7 +334,7 @@ The layout sheet, `<sheet>.layout.star`, with none for a plain module:
 1. A docstring that says how the sheet is built. The viewer shows it.
 2. The loads.
 3. The policies (layout, wiring).
-4. The conductors, cables and tubes it states, each between the ports it
+4. The conductors, cables, tubes and cords it states, each between the ports it
    joins, with their terminations; then the terminations stated on a port
    alone.
 5. What the outside reaches, `expose(...)`, and where the leads of a

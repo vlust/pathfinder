@@ -381,11 +381,12 @@ function GridRow({row, columns, grouped}: {row: Row; columns: readonly Column[];
 // --- Marks ---------------------------------------------------------------------
 // What is at a pin, drawn: a line in the wire's colours with its
 // designator and colour code; two short bars face to face, a mate; a
-// thick line in the fluidic colour, a pipe; a dashed line in the warning
+// thick line in the fluidic colour, a pipe, or in the network's, a cord;
+// a dashed line in the warning
 // colour, a net that says the pin goes somewhere where nothing is built;
 // a cross, NotConnected(). Where nothing was stated nothing is drawn.
 interface Via {
-  kind: "wire" | "pipe" | "mate" | "open" | "nc";
+  kind: "wire" | "pipe" | "cord" | "mate" | "open" | "nc";
   connection?: string;
   inks?: string[];
   code?: string;
@@ -393,6 +394,7 @@ interface Via {
 const VIA_SAYS: Record<Via["kind"], string> = {
   wire: "conductor",
   pipe: "pipe",
+  cord: "cord",
   mate: "mate",
   open: "net, nothing built",
   nc: "NotConnected()",
@@ -407,6 +409,8 @@ function viaMark(via: Via): Piece {
       [line(inks[0]), inks[1] ? line(inks[1], "4 4") : null]
     ) : via.kind === "pipe" ? (
       <path d="M1 6 H27" stroke="var(--fluidic)" stroke-width={4} fill="none" />
+    ) : via.kind === "cord" ? (
+      <path d="M1 6 H27" stroke="var(--network)" stroke-width={3} fill="none" />
     ) : via.kind === "open" ? (
       line("var(--warn)", "3 3")
     ) : via.kind === "mate" ? (
@@ -423,11 +427,12 @@ function viaMark(via: Via): Piece {
   );
 }
 // What builds a connection, as a mark: a conductor in its colours, a
-// pipe, or a mate.
+// pipe, a cord, or a mate.
 function viaOf(idx: PF.Index, id: string): Via {
   const one = idx.conductors.get(id) || idx.connections.get(id);
   if (one?.by === "mate") return {kind: "mate", connection: id};
   if (one?.by === "pipe") return {kind: "pipe", connection: id};
+  if (one?.by === "cord") return {kind: "cord", connection: id};
   const colour = PF.wireColour(one?.attributes?.colour);
   return {
     kind: "wire",

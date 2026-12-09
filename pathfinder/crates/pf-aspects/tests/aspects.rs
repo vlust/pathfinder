@@ -58,6 +58,7 @@ fn the_kernels_words_are_typed_one_layer_above_it() {
         AssemblyKind::Cabinet
     );
     assert_eq!(Domain::try_from("fluidic").unwrap(), Domain::Fluidic);
+    assert_eq!(Domain::try_from("network").unwrap(), Domain::Network);
     assert_eq!(
         serde_json::to_value(AssemblyKind::Skid).unwrap(),
         json!("skid")
@@ -69,7 +70,7 @@ fn the_kernels_words_are_typed_one_layer_above_it() {
         "{error}"
     );
     assert!(Domain::try_from("software").is_err());
-    assert_eq!(Domain::ALL.len(), 2);
+    assert_eq!(Domain::ALL.len(), 3);
 }
 
 #[test]

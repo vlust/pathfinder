@@ -148,7 +148,10 @@ pub fn terminate_locked(
     let mut covered: BTreeSet<String> = (terminations(design, conductors)?.into_iter())
         .flat_map(|t| t.ends)
         .collect();
+    // A cord's ends are its plugs, made on it when it is bought: nothing
+    // here finishes them.
     let by_end: BTreeMap<String, (&Conductor, &pf_aspects::End)> = (conductors.iter())
+        .filter(|c| c.by != pf_aspects::CORD)
         .flat_map(|c| c.ends().map(|end| (end.key(&c.id), (c, end))))
         .collect();
     // The ends landing on each port.

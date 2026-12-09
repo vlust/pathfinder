@@ -28,6 +28,7 @@ mod joining;
 mod landing;
 mod mating;
 mod mounting;
+mod network;
 mod signals;
 mod terminations;
 mod wired;
@@ -48,6 +49,7 @@ pub use mating::{
     mate_connections, mates, Face, Gender, HousingRole, Mate, Mating, Quantity, MATING,
 };
 pub use mounting::{Mount, Solid};
+pub use network::{billed, jack, Category, Cord, Jack, NetworkFace, Sold, Speed, CORD};
 pub use signals::{
     circuits, module_channels, signals, Carried, Channel, Circuit, Device, Field, Role, Signal,
     Signals, StatedChannel,
@@ -137,12 +139,12 @@ words! {
 words! {
     /// What a port carries. The kernel only ever compares these for equality.
     Domain, "domain" {
-        Electrical => "electrical", Fluidic => "fluidic",
+        Electrical => "electrical", Fluidic => "fluidic", Network => "network",
     }
 }
 
 /// The drawing lenses a presentation may open on or attach a symbol to.
-pub const LENSES: [&str; 3] = ["overview", "electrical", "fluidic"];
+pub const LENSES: [&str; 4] = ["overview", "electrical", "fluidic", "network"];
 
 fn parse<T: serde::de::DeserializeOwned>(aspect: &str, value: &Value) -> Result<T, AspectError> {
     T::deserialize(value).map_err(|error| AspectError::new(aspect, error))

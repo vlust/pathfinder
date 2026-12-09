@@ -96,6 +96,8 @@ pub enum RunKind {
     Conductor,
     /// A pipe.
     Pipe,
+    /// A network cord: bought made, plugged into a jack at each end.
+    Cord,
 }
 
 /// One run between bodies and parts.
@@ -519,6 +521,7 @@ pub fn derive(
                     .to_owned(),
             ),
             None if first.by == "pipe" => (RunKind::Pipe, first.designator.clone()),
+            None if first.by == pf_aspects::CORD => (RunKind::Cord, first.designator.clone()),
             None => (RunKind::Conductor, first.designator.clone()),
         };
         runs.push(made(
@@ -704,10 +707,25 @@ fn place_json(on: &str, lands: &[&Landing]) -> Value {
 
 /// What a run is, in a cable list's words: the product where its part names
 /// one, else what its sheet or its part calls it.
-fn type_of(index: &Index<'_>, run: &Run) -> String {
+fn type_of(design: &Design, index: &Index<'_>, run: &Run) -> String {
+    // A cord is the length its maker sells it in, or its family until a
+    // length is known.
+    let cord = (run.kind == RunKind::Cord)
+        .then(|| design.connections.iter().find(|c| c.id == run.id))
+        .flatten();
+    if let Some(part) = cord.and_then(|c| pf_aspects::billed(design, c)) {
+        let said = |key: &str| part.get(key)?.as_str().map(str::to_owned);
+        let named = said("mpn").or_else(|| said("designation")).or_else(|| said("kind"));
+        return [said("manufacturer"), named]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" ");
+    }
     let Some(instance) = index.instance(&run.id) else {
         return match run.kind {
             RunKind::Pipe => "pipe".into(),
+            RunKind::Cord => "cord".into(),
             _ => "conductor".into(),
         };
     };
@@ -754,8 +772,8 @@ fn type_of(index: &Index<'_>, run: &Run) -> String {
         .unwrap_or_else(|| format!("{:?}", run.kind).to_lowercase())
 }
 
-/// The cable list of a system: one row per harness and per cable at its top
-/// level, with its designator, its type, where it runs from and to, how many
+/// The cable list of a system: one row per harness, per cable and per
+/// network cord at its top level, with its designator, its type, where it runs from and to, how many
 /// conductors it has, and its length where its sheet states one or a tool
 /// derived one.
 ///
@@ -764,7 +782,7 @@ fn type_of(index: &Index<'_>, run: &Run) -> String {
 pub fn cable_list(design: &Design, system: &System) -> Value {
     let index = design.index();
     let rows = (system.runs.iter())
-        .filter(|run| matches!(run.kind, RunKind::Harness | RunKind::Cable))
+        .filter(|run| matches!(run.kind, RunKind::Harness | RunKind::Cable | RunKind::Cord))
         .map(|run| {
             let from = run.from.clone();
             let mut by: BTreeMap<&str, Vec<&Landing>> = BTreeMap::new();
@@ -775,15 +793,18 @@ pub fn cable_list(design: &Design, system: &System) -> Value {
                 "designator": run.designator,
                 "run": run.id,
                 "kind": run.kind,
-                "type": type_of(&index, run),
+                "type": type_of(design, &index, run),
                 "from": from.as_deref().map(|on| place_json(on, &by[on])),
                 "to": by.iter().filter(|(on, _)| Some(**on) != from.as_deref())
                     .map(|(on, lands)| place_json(on, lands)).collect::<Vec<_>>(),
                 "conductors": run.connections.len(),
             });
-            let length = index
-                .instance(&run.id)
-                .and_then(|i| i.attributes.get("length"));
+            let length = match index.instance(&run.id) {
+                Some(instance) => instance.attributes.get("length"),
+                None => (design.connections.iter())
+                    .find(|c| c.id == run.id)
+                    .and_then(|c| c.attributes.get("length")),
+            };
             if let Some(length) = length {
                 row["length"] = length.clone();
             }

@@ -218,6 +218,7 @@ impl TypeSpec {
             Self::Net(domain, _) => match domain.as_str() {
                 "electrical" => "Net".into(),
                 "fluidic" => "Line".into(),
+                "network" => "Link".into(),
                 other => format!("net({other:?})"),
             },
             // A unit stands for its kind: `voltage`, or `mm` alone.

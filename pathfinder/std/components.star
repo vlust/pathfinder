@@ -9,10 +9,11 @@ load("@pf/text.star", "clean")
 load("@pf/domains.star", "GROUPS", "words")
 load("@pf/colours.star", _colour = "colour")
 
-# The two domains as net types, as the prelude has them: the prelude loads
+# The domains as net types, as the prelude has them: the prelude loads
 # this file for `Channel`, so it does not read the prelude's names.
 _NET = net("electrical")
 _LINE = net("fluidic")
+_LINK = net("network")
 
 def _type_name(ty):
     """What a type is called in a type's record and in an error: a unit by
@@ -121,7 +122,7 @@ def Attribute(ty, default = None, required = False, allowed = None, doc = ""):
     return {"type": ty, "default": default, "required": required, "allowed": allowed, "doc": doc}
 
 # Python/Starlark keywords and constructor metadata cannot be port parameters.
-_RESERVED = ["name", "pins", "ports", "nets", "tag", "purpose", "datasheet", "part", "attributes",
+_RESERVED = ["name", "pins", "ports", "jacks", "nets", "tag", "purpose", "datasheet", "part", "attributes",
     "aspects", "symbol", "representations", "mating", "model", "solid",
     "parameters", "type", "accessories", "fitted"]
 _KEYWORDS = ["and", "as", "assert", "async", "await", "break", "class", "continue",
@@ -212,6 +213,53 @@ def Port(physical, required = False, optional = False, doc = ""):
     ```
     """
     return _place("fluidic", physical, required, optional, doc)
+
+def Jack(physical, face, speed = None, shielded = None, required = False, optional = False, doc = ""):
+    """A network port of a type, in its `jacks` group: a socket a cord's
+    plug goes into, such as an RJ45 or an M12 D-coded one.
+
+    A jack is one place, not the eight contacts behind it: what a sheet
+    connects to it is a link, `Link()`, and what builds the link is a cord
+    stated in the layout sheet, whose plug has to mate the jack's face.
+    Two jacks on one part are two links, even where the part switches
+    between them; a part whose jacks are joined straight through, a
+    feedthrough, says so with one of its own nets over them.
+
+    Args:
+      physical: the marking on the part, `X001`, `P1`.
+      face: the socket's face, a value of `@pf/network.star`: `RJ45`,
+        `M12_D`, `M12_X`, `M8_D`, `M8_A`.
+      speed: the fastest Ethernet it runs, a value of `@pf/network.star`:
+        `FAST_ETHERNET` for 10/100 Mbit/s, `GIGABIT` for 10/100/1000,
+        `TWO_AND_A_HALF_GIGABIT`, `TEN_GIGABIT`;
+        left out where the source does not state it.
+      shielded: its shell carries a cable's screen to the part, `True`, or
+        it has none, `False`; left out where the source does not say.
+      required: an instance has to give it a link when it is made: a
+        coupler's EtherCAT in, without which it does nothing.
+      optional: it may be left open without anyone having forgotten it.
+      doc: what the jack is for.
+
+    Examples:
+
+    ```python
+    jacks = {"x001": Jack("X001", face = RJ45, speed = GIGABIT, shielded = True, doc = "Ethernet")}
+    ```
+    """
+    if type(face) != "dict" or face.get("pf") != "network-face":
+        fail("a jack's face is a network face, such as RJ45 or M12_D from @pf/network.star; got %s" % type(face))
+    if speed != None and (type(speed) != "dict" or speed.get("pf") != "ethernet"):
+        fail("a jack's speed is an Ethernet, such as FAST_ETHERNET or GIGABIT from @pf/network.star; got %s" % type(speed))
+    if shielded != None and type(shielded) != "bool":
+        fail("a jack is shielded or not, True or False, or left out where its source does not say")
+    if type(physical) != "string":
+        fail("a jack is one socket, with one marking; got %r" % (physical,))
+    jack = {"face": {k: v for k, v in face.items() if k != "pf" and v != None}}
+    if shielded != None:
+        jack["shielded"] = shielded
+    if speed != None:
+        jack["speed"] = {k: v for k, v in speed.items() if k != "pf"}
+    return _place("network", physical, required, optional, doc) | {"jack": jack}
 
 def _circuit(domain, interface, fields, doc, role = None):
     """A parameter that takes one instance of `interface`, each field landing
@@ -842,7 +890,7 @@ def datasheet_fields(type_name, datasheet):
         sourced["unread"] = datasheet["unread"]
     return {"datasheet": datasheet["url"]} | ({"sourced": sourced} if sourced else {})
 
-def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None, datasheet = None,
+def ComponentType(type_name, pins = {}, ports = {}, jacks = {}, attributes = {}, part = None, datasheet = None,
                   symbol = None, doc = None, nets = [], purpose = None, part_attributes = {},
                   representations = [], mating = None, model = None, draw = None,
                   aspects = {}, construction = [],
@@ -853,8 +901,8 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
 
     A type states its ports in one group per domain, each named by the
     domain's word for a port (`@pf/domains.star`): `pins` holds the
-    electrical ones and `ports` the fluidic ones, and a part in both domains
-    has both. A group is a list of markings, each its own parameter, or a
+    electrical ones, `ports` the fluidic ones and `jacks` the network ones,
+    and a part in several domains has each. A group is a list of markings, each its own parameter, or a
     dictionary from a parameter to a marking, to a list of markings (one
     parameter that puts one net on all of them), or to `Pin(...)` or
     `Port(...)` where the place must or may be left open or has a doc.
@@ -872,6 +920,7 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
         marking, a list of markings, or `Pin(...)`; and the circuits over
         them, `Signal(...)`, `Channel(...)` or `Pins(...)`.
       ports: the fluidic ports, the same way, with `Port(...)`.
+      jacks: the network ports, each a `Jack(...)`, which says its face.
       attributes: name to `Attribute(...)`.
       part: the `part` aspect every instance carries, as `Part(...)`.
       datasheet: an http(s) link to the manufacturer's page, or
@@ -946,8 +995,11 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
     # landing on a pin the type declares on its own.
     circuits = {}
     places = []
-    for keyword, group in [("pins", pins), ("ports", ports)]:
+    for keyword, group in [("pins", pins), ("ports", ports), ("jacks", jacks)]:
         places += _group(type_name, keyword, group, GROUPS[keyword])
+    for parameter, field in places:
+        if field["domain"] == "network" and "jack" not in field:
+            fail("%s: jack %s says what socket it is: Jack(%r, face = RJ45)" % (type_name, parameter, field["physical"]))
     for parameter, field in places:
         if "circuit" in field:
             if not _identifier(parameter) or parameter in _RESERVED or parameter in attributes:
@@ -1051,7 +1103,8 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
                      ({"parameter": named[physical]} if named.get(physical, physical) != physical else {}) |
                      ({"required": True} if field["required"] else {}) |
                      ({"optional": True} if field["optional"] else {}) |
-                     ({"doc": field["doc"]} if field["doc"] else {})
+                     ({"doc": field["doc"]} if field["doc"] else {}) |
+                     ({"jack": field["jack"]} if "jack" in field else {})
                  for physical, field in declared.items()},
         # The ports in the order the type declares them, which the map above,
         # keyed by name, does not keep.
@@ -1130,7 +1183,7 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
         fail(type_name + ": fitted is a list of Fitted(...)")
     fitted_to_every = list(fitted)
 
-    def instantiate(name, pins = {}, ports = {}, tag = None, purpose = purpose, describe = False, fitted = [], **values):
+    def instantiate(name, pins = {}, ports = {}, jacks = {}, tag = None, purpose = purpose, describe = False, fitted = [], **values):
         # A type can be described without being instantiated: the library
         # listing reads what it makes.
         if describe:
@@ -1140,7 +1193,7 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
         # A place no parameter reaches is given by its marking, in its
         # domain's group: `pins = {"Up +24 V": supply}`.
         by_marking = {}
-        for keyword, given in [("pins", pins), ("ports", ports)]:
+        for keyword, given in [("pins", pins), ("ports", ports), ("jacks", jacks)]:
             if type(given) != "dict":
                 fail(type_name + ": " + keyword + " must be a dictionary of markings")
             for marking, value in given.items():
@@ -1159,7 +1212,8 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
             fail(type_name + ": unknown parameter " + unknown[0] + "; expected " +
                 ", ".join(sorted(list(parameters) + list(several) + list(circuits) + list(attributes))))
         supplied = dict(by_marking)
-        given_by = {marking: "pins" if marking in pins else "ports" for marking in by_marking}
+        given_by = {marking: "pins" if marking in pins else ("ports" if marking in ports else "jacks")
+                    for marking in by_marking}
         for parameter, field in list(parameters.items()) + list(several.items()):
             if parameter not in values:
                 continue

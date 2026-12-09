@@ -197,13 +197,16 @@ def System(**attrs):
     layout_only("System(...) says how the module is built")
     _assembly("system", attrs)
 
-"""The drawing a module opens on: its overview, its electrical schematic
-or its fluidic one. `Presentation(lens = ELECTRICAL)`."""
+"""The drawing a module opens on: its overview, its electrical schematic,
+its fluidic one or its network. `Presentation(lens = ELECTRICAL)`."""
 OVERVIEW = {"pf": "lens", "lens": "overview"}
 """The electrical schematic, as a lens; see `OVERVIEW`."""
 ELECTRICAL = {"pf": "lens", "lens": "electrical"}
 """The fluidic schematic, as a lens; see `OVERVIEW`."""
 FLUIDIC = {"pf": "lens", "lens": "fluidic"}
+"""The network, its jacks and the links between them, as a lens; see
+`OVERVIEW`."""
+NETWORK = {"pf": "lens", "lens": "network"}
 
 """How a parent draws a module: closed, as a box, which is what a module is
 unless it says otherwise. `Presentation(draw = BOX)`."""
@@ -221,7 +224,8 @@ def Presentation(kind = None, purpose = None, lens = None, draw = None, symbol =
     Args:
       kind: what the module is called, as a reader would name it.
       purpose: what this one is for; it may be computed from config.
-      lens: the drawing it opens on: `OVERVIEW`, `ELECTRICAL` or `FLUIDIC`.
+      lens: the drawing it opens on: `OVERVIEW`, `ELECTRICAL`, `FLUIDIC` or
+        `NETWORK`.
       draw: how a parent draws it: `BOX`, closed, which is what a module is
         unless it says otherwise; `FRAME`, open, its children standing on the
         parent's sheet inside a frame, for a module that is not an assembly;
@@ -243,7 +247,7 @@ def Presentation(kind = None, purpose = None, lens = None, draw = None, symbol =
             stated[key] = value.strip()
     if lens != None:
         if type(lens) != "dict" or lens.get("pf") != "lens":
-            fail("Presentation lens is OVERVIEW, ELECTRICAL or FLUIDIC; got " + type(lens))
+            fail("Presentation lens is OVERVIEW, ELECTRICAL, FLUIDIC or NETWORK; got " + type(lens))
         stated["lens"] = lens["lens"]
     if draw != None:
         if type(draw) != "dict" or draw.get("pf") != "draw":
