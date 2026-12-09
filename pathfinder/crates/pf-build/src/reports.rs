@@ -517,7 +517,8 @@ pub fn library(project: &std::path::Path) -> Result<String, pf_eval::EvalError> 
             };
             text += &format!("{branch}{}\n", file.path);
             if let Some(error) = &file.error {
-                text += &format!("{stem}    cannot be read: {error}\n");
+                let line = file.line.map(|n| format!("line {n}: ")).unwrap_or_default();
+                text += &format!("{stem}    cannot be read: {line}{error}\n");
             }
             let width = (file.defines.iter())
                 .map(|d| d.name.len())
@@ -620,7 +621,11 @@ pub fn check_library(root: &std::path::Path) -> Result<(String, bool), pf_eval::
     for file in &library.files {
         if let Some(error) = &file.error {
             failed += 1;
-            text += &format!("{}/{}: cannot be read: {error}\n", library.name, file.path);
+            let line = file.line.map(|n| format!(":{n}")).unwrap_or_default();
+            text += &format!(
+                "{}/{}{line}: cannot be read: {error}\n",
+                library.name, file.path
+            );
             continue;
         }
         for defined in &file.defines {

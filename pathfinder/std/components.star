@@ -135,6 +135,13 @@ def _identifier(name):
         all([name[i] in letters + "0123456789" for i in range(1, len(name))]) and
         name not in _KEYWORDS)
 
+def _unreserved(marking):
+    """A marking with what a port's name keeps for its path written as a
+    hyphen: `T1/U` as `T1-U`."""
+    for c in ["/", ":", "#"]:
+        marking = marking.replace(c, "-")
+    return marking
+
 def _place(domain, physical, required, optional, doc):
     """One place a type declares in a domain: a marking on the part, or
     several, with what an instance owes it."""
@@ -142,9 +149,17 @@ def _place(domain, physical, required, optional, doc):
     port = words(domain)["port"]
     if type(physical) == "list" and (len(physical) < 2 or len(physical) != len({m: True for m in physical})):
         fail("a parameter over several %ss names two or more different markings" % port)
-    if not all([type(m) == "string" and m.strip() and m == m.strip() and not any([
-        c in m for c in ["/", ":", "#", "\n", "\r", "\t"]]) for m in markings]):
-        fail("a %s needs a nonempty marking without /, :, #, or control characters" % port)
+    for m in markings:
+        if type(m) != "string" or not m.strip() or m != m.strip():
+            fail("a %s needs a marking, the text on the part, with nothing around it; got %r" % (port, m))
+        reserved = [c for c in ["/", ":", "#"] if c in m]
+        if reserved:
+            fail(("a %s's marking cannot hold %s, which a port's name keeps for its path: " +
+                  "write %r as %r, and keep the printed text in its doc, %s(%r, doc = %r)") % (
+                port, " or ".join(reserved), m, _unreserved(m), port[:1].upper() + port[1:],
+                _unreserved(m), "marked " + m))
+        if any([c in m for c in ["\n", "\r", "\t"]]):
+            fail("a %s's marking %r holds a control character" % (port, m))
     if type(required) != "bool" or type(optional) != "bool" or type(doc) != "string":
         fail("%s required and optional must be bool and doc must be string" % port)
     if required and optional:
@@ -920,6 +935,8 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
         fail("component type needs a name")
     sources = datasheet_fields(type_name, datasheet)
     declared_ports = {}
+    # The parameter that first named each marking.
+    marked = {}
     declared = {}
     parameters = {}
     # A parameter over several ports declares each of them, as a parameter
@@ -948,8 +965,14 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
             several[parameter] = field
             continue
         if physical in declared_ports:
-            fail(type_name + ": duplicate " + port + " " + physical)
+            fail(("%s: %ss %s and %s are both marked %r, and a marking names one %s. Where the part " +
+                  "prints it twice, mark them apart, %r and %r, and say which is which in each doc; " +
+                  "where they are one node, give them one parameter over both, %r: [%r, %r], " +
+                  "and one of the type's nets") % (
+                type_name, port, marked[physical], parameter, physical, port,
+                physical + ".1", physical + ".2", marked[physical], physical + ".1", physical + ".2"))
         declared_ports[physical] = field["domain"]
+        marked[physical] = parameter
         declared[physical] = field
         if named or (_identifier(parameter) and parameter not in _RESERVED and parameter not in attributes):
             parameters[parameter] = field

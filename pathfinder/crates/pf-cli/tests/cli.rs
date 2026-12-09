@@ -1798,6 +1798,61 @@ Fuse = ComponentType("acme.Fuse", pins = ["1", "2"],
         json!({"read": "2026-11-14", "unread": {"height": "the page gives none"}})
     );
 
+    // A file that does not load says the line of it that stopped it, even
+    // where what refused it is the standard library or a helper of the file.
+    fs::write(
+        library.0.join("bad.star"),
+        r#"load("@pf/components.star", "ComponentType")
+def _make(mpn, doc):
+    return ComponentType("acme." + mpn, pins = {"u": "T1/U"}, doc = doc)
+U = _make("U", "a")
+"#,
+    )
+    .unwrap();
+    fs::write(
+        library.0.join("twice.star"),
+        r#"load("@pf/components.star", "ComponentType")
+def _make(mpn, doc):
+    return ComponentType("acme." + mpn, pins = {"p": "1"}, doc = doc)
+
+D = _make("D", "x", doc = "y")
+"#,
+    )
+    .unwrap();
+    fs::write(
+        library.0.join("earth.star"),
+        r#"load("@pf/components.star", "ComponentType")
+Drive = ComponentType("acme.Drive",
+    pins = {"pe": "PE", "motor_pe": "PE"}, doc = "A drive.")
+"#,
+    )
+    .unwrap();
+    let out = pf(&["library", "check"]);
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(!out.status.success(), "{text}");
+    assert!(
+        text.contains(
+            "@parts/bad.star:3: cannot be read: fail: a pin's marking cannot hold /, which a port's name \
+             keeps for its path: write \"T1/U\" as \"T1-U\", and keep the printed text in its doc, \
+             Pin(\"T1-U\", doc = \"marked T1/U\")\n"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains("@parts/twice.star:5: cannot be read: Argument `doc` occurs more than once"),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "@parts/earth.star:2: cannot be read: fail: acme.Drive: pins pe and motor_pe are both marked \"PE\""
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("std/components.star"), "{text}");
+    for file in ["bad.star", "twice.star", "earth.star"] {
+        fs::remove_file(library.0.join(file)).unwrap();
+    }
+
     // A day that is no day is refused where it is written, and the file fails the check.
     let source = fs::read_to_string(library.0.join("relays.star")).unwrap();
     fs::write(

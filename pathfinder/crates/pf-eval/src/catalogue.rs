@@ -95,6 +95,12 @@ pub struct File {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub error: Option<String>,
+    /// The line of this file the error is at, counted from 1, when it is
+    /// at one: the call that wrote what was refused, not a line of the
+    /// library it called.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub line: Option<u32>,
 }
 
 /// One library: `@pf`, a named one from `pathfinder.json`, or the
@@ -234,14 +240,35 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
         path: relative.clone(),
         defines: vec![],
         error: Some(error),
+        line: None,
+    };
+    // Where an evaluation stopped, named as the project names files: a
+    // line of this file, or else the place, said in the message.
+    let stopped = |error: EvalError| {
+        let mut diagnostic = error.diagnostic;
+        diagnostic.name_files(&store.roots);
+        let label = store.roots.label(path);
+        let line = (diagnostic.at.strip_prefix(&label))
+            .and_then(|rest| rest.strip_prefix(':'))
+            .and_then(|rest| rest.split(':').next())
+            .and_then(|line| line.parse().ok());
+        let message = match line {
+            Some(_) => diagnostic.message,
+            None if diagnostic.at == label || diagnostic.at.is_empty() => diagnostic.message,
+            None => format!("{} (at {})", diagnostic.message, diagnostic.at),
+        };
+        File {
+            line,
+            ..failed(message)
+        }
     };
     let source = match std::fs::read_to_string(path) {
         Ok(source) => source,
         Err(error) => return failed(error.to_string()),
     };
-    let ast = match AstModule::parse(&relative, source, &Dialect::Standard) {
+    let ast = match AstModule::parse(&path.to_string_lossy(), source, &Dialect::Standard) {
         Ok(ast) => ast,
-        Err(error) => return failed(error.to_string()),
+        Err(error) => return stopped(EvalError::starlark(error, &path.to_string_lossy())),
     };
     // A sheet is a module type of its own, used as Module("@lib/sheet.star").
     if declares(&ast) {
@@ -257,12 +284,13 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
                 record: None,
             }],
             error: None,
+            line: None,
         };
     }
     let above = docs::assigned(&ast);
     let module = match store.load_library(path, &relative) {
         Ok(module) => module,
-        Err(error) => return failed(error.diagnostic.message),
+        Err(error) => return stopped(error),
     };
     let mut defines = vec![];
     let mut names: Vec<String> = module
@@ -330,6 +358,7 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
         path: relative,
         defines,
         error: None,
+        line: None,
     }
 }
 
