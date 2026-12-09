@@ -1005,10 +1005,17 @@ impl Store {
         let result = (|| {
             // A module instance's type is the file it was made from, and the
             // record of that type is what the file says about itself.
-            let record = match module_docstring(&ast) {
+            let mut record = match module_docstring(&ast) {
                 Some(doc) => serde_json::json!({ "doc": doc }),
                 None => serde_json::json!({}),
             };
+            // A sheet with a layout sheet beside it names it: what nothing
+            // builds in a module is said by whether it has one.
+            if layout::layout_sheet_of(path).is_some_and(|p| p.is_file()) {
+                if let Some(stem) = label.strip_suffix(".star") {
+                    record["layout"] = format!("{stem}{}", layout::SUFFIX).into();
+                }
+            }
             {
                 let mut state = self.state.borrow_mut();
                 state.build.current_mut().ty = Some(label.clone());

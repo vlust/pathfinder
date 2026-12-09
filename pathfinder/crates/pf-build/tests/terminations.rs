@@ -691,6 +691,49 @@ fn a_port_that_takes_a_conductor_and_that_no_conductor_reaches_is_a_finding() {
 }
 
 #[test]
+fn a_module_with_no_layout_sheet_says_so_once_and_what_that_sheet_states() {
+    let unbuilt = |design: &mut Design| -> Vec<String> {
+        let (_, findings) = finish(design);
+        (findings.iter())
+            .filter(|f| f.id.ends_with("#unbuilt"))
+            .map(|f| f.message.clone())
+            .collect()
+    };
+    // A schematic checked before its layout sheet is written.
+    let body =
+        "a = Net(\"a\")\nb = Net(\"b\")\nCard(\"K1\", a = a, b = b)\nCard(\"K2\", a = a, b = b)\n";
+    let mut design = evaluate(&project(PARTS, &[("plant.star", body)]));
+    assert_eq!(
+        unbuilt(&mut design),
+        [
+            "nothing builds nets a and b of plant: 4 ports take a conductor there, and none lands; plant \
+             has no layout sheet: plant.layout.star beside plant.star states the conductors that build \
+             them, the Panel that places its parts and the kind call, Cabinet(...), whose wiring policy \
+             derives the rest"
+        ]
+    );
+    // A cabinet in a system, before its own layout sheet: the cabinet's
+    // nets are its own sheet's to build, not the system's.
+    let mut design = evaluate(&project(
+        PARTS,
+        &[
+            ("cabinet.star", body),
+            ("plant.star", "Module('cabinet.star')(name = 'CAB')\n"),
+            ("plant.layout.star", "System(name = 'PLANT')\n"),
+        ],
+    ));
+    assert_eq!(
+        unbuilt(&mut design),
+        [
+            "nothing builds nets a and b of CAB: 4 ports take a conductor there, and none lands; CAB has \
+             no layout sheet: cabinet.layout.star beside cabinet.star states the conductors that build \
+             them, the Panel that places its parts and the kind call, Cabinet(...), whose wiring policy \
+             derives the rest"
+        ]
+    );
+}
+
+#[test]
 fn a_net_the_cabinets_io_names_is_wired_inside_it_from_where_the_field_enters() {
     // The cabinet's schematic puts its io on a block first and a card
     // second: the policy joins the two with one conductor, owned by the
