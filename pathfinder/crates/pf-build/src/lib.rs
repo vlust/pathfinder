@@ -16,6 +16,7 @@
 //! ([`Derived::boards`]), and shown in 3D ([`Derived::scenes`]).
 mod compare;
 mod files;
+pub mod finding;
 pub mod flow;
 mod html;
 mod reports;
@@ -72,8 +73,8 @@ pub fn part_scene(name: &str, aspects: &Value, step: &[u8]) -> Result<pf_scene::
     )
 }
 pub use reports::{
-    bench, bom, cables, check_library, connections, cutlist, find, label_lists, library, netlist,
-    summary, termination_tables, verdict,
+    bench, bom, cables, check_library, connections, cutlist, label_lists, netlist, summary,
+    termination_tables, verdict,
 };
 
 // What a reader of a build names: its records, its words and its findings,

@@ -78,7 +78,8 @@ pub struct Defined {
     #[ts(optional)]
     pub id: Option<String>,
     /// What a constructor says it makes: its type record and the aspects
-    /// each part it makes carries, as `describe = True` returns them.
+    /// each part it makes carries, as `describe = True` returns them. A
+    /// part, `Part(...)`, is its own `part` aspect, with no type record.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub record: Option<serde_json::Value>,
@@ -379,7 +380,12 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
                 doc: doc.or(written),
                 line: Some(line),
                 id: None,
-                record: None,
+                // A part is its own record: what each one is, as the bill
+                // carries it.
+                record: (kind == Kind::Part)
+                    .then(|| value.value().to_json_value().ok())
+                    .flatten()
+                    .map(|part| serde_json::json!({"aspects": {"part": part}})),
                 family: vec![],
             });
         }

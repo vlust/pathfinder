@@ -1166,7 +1166,8 @@ line?: number,
 id?: string, 
 /**
  * What a constructor says it makes: its type record and the aspects
- * each part it makes carries, as `describe = True` returns them.
+ * each part it makes carries, as `describe = True` returns them. A
+ * part, `Part(...)`, is its own `part` aspect, with no type record.
  */
 record?: JsonValue, 
 /**
