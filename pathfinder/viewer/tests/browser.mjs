@@ -354,8 +354,8 @@ export const centres=(page,selector,key)=>page.locator(selector).evaluateAll((gr
 })),key);
 export const near=(a,b,tolerance=1)=>Math.hypot(a[0]-b[0],a[1]-b[1])<=tolerance;
 
-// Every leg of a bundle, and where its line ends: a line runs from a leg to
-// the point the bundle splits at, or from there to a leg.
+// Every leg of a bundle, and where its line ends: each line runs from the
+// leg the bundle starts at to one other leg.
 export const legsOf=(page,run)=>page.locator(`#canvas g[data-run="${run}"] path.carrier-casing`).evaluateAll(paths=>
   paths.flatMap(p=>[[p.dataset.leg,p.dataset.from],[p.dataset.legTo,p.dataset.to]]).filter(([leg])=>leg));
 
