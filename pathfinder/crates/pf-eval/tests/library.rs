@@ -502,6 +502,37 @@ fn a_generic_cable_is_a_cable_type_whose_ends_name_the_ports_they_land_on() {
     );
 }
 #[test]
+fn a_part_and_a_conductor_of_one_sheet_are_named_apart() {
+    let schematic = format!(
+        "{FIELD}\nleft = Open(\"B1\", ports = {{\"1\": back.loop_p, \"2\": back.loop_n}})\n\
+         right = Open(\"F1\", ports = {{\"1\": back.loop_p, \"2\": back.loop_n}})\n"
+    );
+    let cable = "TwoCore05(\"W1\", length = mm(1), a1 = left[\"1\"], b1 = right[\"1\"])";
+    let wire = "HookupWire(\"W1\", left[\"2\"], right[\"2\"], gauge = mm2(0.5), colour = \"BK\")";
+    let loads = "load(\"@hardware/cables.star\", \"HookupWire\", \"TwoCore05\")\n";
+    // Whichever the sheet states second stops at its line.
+    let at = layout_fails(
+        &schematic,
+        &format!("{loads}{cable}\n{wire}\n"),
+        "plant already has a part named W1; a conductor and a part of one sheet are named apart",
+    );
+    assert!(at.contains("plant.layout.star:3:"), "{at}");
+    let at = layout_fails(
+        &schematic,
+        &format!("{loads}{wire}\n{cable}\n"),
+        "plant already has a conductor named W1; a part and a conductor of one sheet are named apart",
+    );
+    assert!(at.contains("plant.layout.star:3:"), "{at}");
+    // A part of the schematic too.
+    let at = layout_fails(
+        &schematic,
+        &format!("{loads}HookupWire(\"B1\", left[\"2\"], right[\"2\"], gauge = mm2(0.5), colour = \"BK\")\n"),
+        "plant already has a part named B1",
+    );
+    assert!(at.contains("plant.layout.star:2:"), "{at}");
+}
+
+#[test]
 fn a_cables_side_gives_a_conductors_end_by_the_name_its_cable_type_states() {
     // A sheet that has a conductor's name from its configuration takes the
     // end from the side, `w1.b[number]`; one that knows it writes `w1.b1`.

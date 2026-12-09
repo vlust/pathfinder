@@ -11,9 +11,10 @@
 //! and the net stays exactly as the sheet stated it.
 //!
 //! A derived conductor is named by the policy's designators, skipping every
-//! name already taken in its assembly: a module inside an assembly that is
-//! no assembly of its own numbers its wires with the assembly's, so a
-//! designator names one wire of the unit as built.
+//! name already taken in its assembly, a part's or a cable's as well as a
+//! conductor's: a module inside an assembly that is no assembly of its own
+//! numbers its wires with the assembly's, so a designator names one wire of
+//! the unit as built.
 //!
 //! A net that crosses an assembly's edge, one its `io` names, is wired as
 //! any other inside it: its ports inside the assembly are joined by derived
@@ -765,7 +766,20 @@ pub fn realize_locked(
             .cloned()
             .unwrap_or_else(|| module.to_owned())
     };
+    // Every name taken in an assembly: its conductors' and its parts', a
+    // cable's among them, each by its path below the assembly.
     let mut names: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for instance in &design.instances {
+        let Some(parent) = instance.parent.as_deref() else {
+            continue;
+        };
+        let unit = unit(parent);
+        let name = (instance.path.strip_prefix(&unit))
+            .and_then(|rest| rest.strip_prefix('/'))
+            .unwrap_or(&instance.path)
+            .to_owned();
+        names.entry(unit).or_default().insert(name);
+    }
     for connection in &design.connections {
         let shown = (connection.designator.clone()).unwrap_or_else(|| connection.name().to_owned());
         names

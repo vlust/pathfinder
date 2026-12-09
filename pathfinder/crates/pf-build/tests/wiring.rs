@@ -528,6 +528,28 @@ fn wire_designators_are_unique_per_assembly() {
 }
 
 #[test]
+fn a_derived_conductor_skips_every_name_its_assembly_has_taken() {
+    // W1 is a part of the cabinet and W2 a conductor its sheet states: the
+    // policy's wires are W3 and on, whatever kind of thing took a name.
+    let mut design = sheet(
+        r#"
+rail = Dc24("rail")
+x1 = Block("X1", p1 = rail, p2 = rail)
+w1 = Card("W1", a = rail)
+x2 = Block("X2", p1 = rail, p2 = rail)
+x3 = Block("X3", p1 = rail, p2 = rail)
+"#,
+        &format!("Wire(\"W2\", x1.p1, w1.a, colour = \"RD\", gauge = mm2(0.75))\n{CABINET}"),
+        "Chain()",
+    );
+    let findings = realize(&mut design).unwrap();
+    assert!(findings.is_empty(), "{findings:?}");
+    let mut named: Vec<&str> = design.connections.iter().map(|c| c.name()).collect();
+    named.sort();
+    assert_eq!(named, ["W2", "W3", "W4"]);
+}
+
+#[test]
 fn a_board_inside_a_cabinet_is_joined_by_its_copper_not_by_the_policy() {
     let root = std::env::temp_dir().join(format!(
         "pf-wiring-board-{}-{}",
