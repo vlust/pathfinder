@@ -207,7 +207,7 @@ fn a_panels_rails_are_at_its_makers_mounts_and_filled_as_a_cabinets() {
         said(&built, "panel-fit", "#front-U5"),
         (
             Outcome::Pass,
-            "6 parts, 1 rail and 1 duct fit the 450 × 132.6 mm panel without overlapping".into()
+            "6 parts, 1 rail and 1 duct fit the 450 × 132.6 mm panel and the rack above and below it without overlapping".into()
         )
     );
     // The plate's top left corner is at the top of U7, less half of what
@@ -591,4 +591,63 @@ fn a_rack_bills_its_hardware_and_tables_its_wires_and_strips() {
     assert!(!entry["wires"].as_array().unwrap().is_empty());
     assert!(entry["strips"].as_array().is_some_and(|s| !s.is_empty()));
     let _: &Value = &entry["bill"];
+}
+
+/// Two supplies 90 mm tall and a block on 1 U rail units: a unit with one
+/// rail at its middle, and a blank.
+const TALL: &str = r#"
+load("parts.star", "Block", "Dc", "Supply")
+feed = Dc("FEED")
+out = Dc("OUT")
+g1 = Supply("G1", a = feed, b = out)
+g2 = Supply("G2", a = feed, b = out)
+x1 = Block("X1", p = feed)
+"#;
+
+fn rail_units(units: &str) -> Built {
+    let layout = format!(
+        "RAIL_1U = Part(kind = \"rack-din-rail\", units = 1, rails = [mm(21.83)])\n\
+         BLANK = Part(kind = \"rack-blank\", units = 1)\n\
+         Elevation(RACK, front = [{units}])\n\
+         Rack(name = \"R1\", layout = LayoutPolicy(margin = mm(25)))\n"
+    );
+    build(TALL, &layout).unwrap_or_else(|e| panic!("{e}"))
+}
+
+#[test]
+fn parts_taller_than_their_rail_unit_stand_into_free_units_and_not_into_taken_ones() {
+    // Free above and below: the supply stands 23 mm into U4 and U6.
+    let built = rail_units("Unit(U(5), RAIL_1U, Rail(Row(g1, g2, x1, ends = None)))");
+    assert_eq!(said(&built, "panel-fit", "#front-U5").0, Outcome::Pass);
+    assert_eq!(said(&built, "rack-units", "#units").0, Outcome::Pass);
+    // A blank in the unit above is in their way: the supplies' and the
+    // block's, 50 mm tall, which stands 2.8 mm past its unit too.
+    let built =
+        rail_units("Unit(U(5), RAIL_1U, Rail(Row(g1, g2, x1, ends = None))), Unit(U(6), BLANK)");
+    assert_eq!(said(&built, "panel-fit", "#front-U5").0, Outcome::Pass);
+    let (outcome, message) = said(&built, "rack-units", "#units");
+    assert_eq!(outcome, Outcome::Fail);
+    assert_eq!(
+        message,
+        "front-U5's G1 reaches into front-U6; front-U5's G2 reaches into front-U6; front-U5's X1 reaches into front-U6"
+    );
+    // Two rail units one free unit apart: their supplies meet in it.
+    let built = rail_units(
+        "Unit(U(5), RAIL_1U, Rail(Row(g1, ends = None))), Unit(U(7), RAIL_1U, Rail(Row(g2, ends = None)))",
+    );
+    assert_eq!(
+        said(&built, "rack-units", "#units"),
+        (
+            Outcome::Fail,
+            "front-U5's G1 and front-U7's G2 meet at U6".into()
+        )
+    );
+    // At the top of the rack, it stands past it.
+    let built = rail_units("Unit(U(12), RAIL_1U, Rail(Row(g1, g2, x1, ends = None)))");
+    let (outcome, message) = said(&built, "rack-units", "#units");
+    assert_eq!(outcome, Outcome::Fail);
+    assert!(
+        message.starts_with("front-U12's G1 reaches past the top of the rack"),
+        "{message}"
+    );
 }

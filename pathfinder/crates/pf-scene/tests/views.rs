@@ -24,7 +24,7 @@ fn an_ap242_model_reads_and_is_seen_from_the_front_at_its_size() {
     let model = tessellate(WAGO).unwrap();
     assert!(model.problems.is_empty(), "{:?}", model.problems);
     assert!(model.triangles() > 4000);
-    let seen = front(&model, &wago_placing()).unwrap();
+    let seen = front(&model, &wago_placing(), &pf_scene::Detail::FINE).unwrap();
     if let Ok(out) = std::env::var("PF_VIEW_SVG") {
         let [l, b, r, t] = seen.bounds;
         std::fs::write(out, format!(

@@ -561,7 +561,8 @@ const PF = (() => {
     const same = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === 3 && b.length === 3 &&
       a.every((v, k) => Math.abs(mm(v) - mm(b[k])) < 1e-9);
     return (design.layouts?.views?.[solid.file] || [])
-      .find(one => same(one.right, solid.right) && same(one.up, solid.up) && same(one.origin, solid.origin))?.view || null;
+      .find(one => same(one.right, solid.right) && same(one.up, solid.up) && same(one.origin, solid.origin) &&
+        (one.detail || "calm") === (solid.detail || "calm"))?.view || null;
   }
 
   // Whether an assembly has a formboard or an arrangement to draw.

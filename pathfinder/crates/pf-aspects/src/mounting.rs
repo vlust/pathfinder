@@ -24,6 +24,9 @@ pub struct Solid {
     pub up: [f64; 3],
     /// The model point at the part's origin, in the model's axes, in mm.
     pub origin: [f64; 3],
+    /// How much of the model a drawing of the part from the front draws:
+    /// `fine`, `calm` (the default) or `coarse`.
+    pub detail: String,
 }
 
 impl Solid {
@@ -41,8 +44,8 @@ impl Solid {
     /// file stated in two frames is two solids.
     pub fn key(&self) -> String {
         format!(
-            "{} {:?} {:?} {:?}",
-            self.file, self.right, self.up, self.origin
+            "{} {:?} {:?} {:?} {}",
+            self.file, self.right, self.up, self.origin, self.detail
         )
     }
 
@@ -94,11 +97,23 @@ impl TryFrom<&Value> for Solid {
         if across.abs() > 1e-6 {
             return Err(wrong("its right and up are not at right angles"));
         }
+        let detail = match value.get("detail") {
+            None | Some(Value::Null) => "calm".to_owned(),
+            Some(Value::String(level)) if ["fine", "calm", "coarse"].contains(&level.as_str()) => {
+                level.clone()
+            }
+            Some(other) => {
+                return Err(wrong(&format!(
+                    "its detail is fine, calm or coarse; got {other}"
+                )))
+            }
+        };
         Ok(Solid {
             file,
             right,
             up,
             origin,
+            detail,
         })
     }
 }

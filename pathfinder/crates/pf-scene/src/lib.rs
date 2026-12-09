@@ -35,7 +35,7 @@ use base64::Engine;
 use serde::Serialize;
 
 pub mod view;
-pub use view::{along, front, FrontView};
+pub use view::{along, front, Detail, FrontView};
 
 /// One assembly's scene.
 #[derive(Debug, Clone, PartialEq, Serialize)]

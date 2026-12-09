@@ -531,7 +531,14 @@ def _length(value, what):
         fail("%s is a length, mm(36.2); got %r" % (what, value))
     return value
 
-def Solid(file, right = (1, 0, 0), up = (0, 1, 0), origin = (mm(0), mm(0), mm(0))):
+"""Every crease the maker modelled, in a drawing of a part from its solid; see `Solid`."""
+FINE = {"pf": "detail", "detail": "fine"}
+"""What a reader recognises a part by, without the modelling's small change: the default; see `Solid`."""
+CALM = {"pf": "detail", "detail": "calm"}
+"""A part's main shapes only; see `Solid`."""
+COARSE = {"pf": "detail", "detail": "coarse"}
+
+def Solid(file, right = (1, 0, 0), up = (0, 1, 0), origin = (mm(0), mm(0), mm(0)), detail = None):
     """The maker's 3D model of a part, a STEP file, for a part no footprint
     carries one for: a cabinet's or a harness's, and how it lies.
 
@@ -573,6 +580,9 @@ def Solid(file, right = (1, 0, 0), up = (0, 1, 0), origin = (mm(0), mm(0), mm(0)
         at right angles to `right`. Out of the wall is right × up.
       origin: the model point at the part's origin, in the model's axes:
         three lengths.
+      detail: how much of the model a drawing of the part from the front
+        draws: `CALM`, the default, what a reader recognises the part by;
+        `FINE`, every crease the maker modelled; `COARSE`, its main shapes.
 
     Examples:
 
@@ -595,7 +605,12 @@ def Solid(file, right = (1, 0, 0), up = (0, 1, 0), origin = (mm(0), mm(0), mm(0)
     if type(origin) not in ["tuple", "list"] or len(origin) != 3:
         fail("a solid's origin is a point of its model, three lengths; got %r" % (origin,))
     origin = [_length(c, "each coordinate of a solid's origin") for c in origin]
-    return {"pf": "solid", "file": File(file), "right": right, "up": up, "origin": origin}
+    solid = {"pf": "solid", "file": File(file), "right": right, "up": up, "origin": origin}
+    if detail != None:
+        if type(detail) != "dict" or detail.get("pf") != "detail":
+            fail("a solid's detail is FINE, CALM or COARSE; got %r" % (detail,))
+        solid["detail"] = detail["detail"]
+    return solid
 
 def OnRail(line):
     """A part that snaps onto a mounting rail, a DIN rail, and where the
