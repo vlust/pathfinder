@@ -603,6 +603,22 @@ test('a cabinet terminal names the conductor the wiring policy derived on it, an
   assert.deepEqual(errors,[]);await page.close();
 });
 
+test('a rail that holds more than its length is marked, and so is what runs past its end',async()=>{
+  const {page,errors}=await open('panel-overfull');
+  await enter(page,'plant/CAB-EX');await view(page,'layout');
+  const rail=id=>page.locator(`#canvas g[data-rail="${id}"]`);
+  assert.equal(await rail('R1').getAttribute('data-outcome'),'fail');
+  assert.equal(await rail('R2').getAttribute('data-outcome'),null,'a rail that fits is not marked');
+  // The overrun is drawn from the rail's end to where what it holds ends:
+  // the finding says 215.5 mm on a 200 mm rail.
+  const [overrun,length]=await rail('R1').evaluate(group=>[
+    group.querySelector('.panel-rail-overflow').getBBox().width,group.querySelector('rect.panel-rail').getBBox().width]);
+  assert(Math.abs(overrun/length-15.5/200)<0.001,`${overrun} of ${length}`);
+  assert.match(await rail('R1').locator('title').textContent(),/holds 15\.5 mm more than its length/);
+  assert.equal(await rail('R2').locator('.panel-rail-overflow').count(),0);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
 test('a port whose net is not built shows the net by name, and its To is the net\'s other ports',async()=>{
   const {page,errors}=await open('panel-unwired');
   // With no wiring policy the mains strip is not wired in the cabinet: the

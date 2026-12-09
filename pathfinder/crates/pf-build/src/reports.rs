@@ -8,8 +8,12 @@ use pf_ir::Node;
 
 use crate::Built;
 
-/// What a build made, in words: its counts, and against a previous build
-/// what was added, removed and changed.
+/// What a build made, in words: its counts, what its checks concluded and
+/// every finding that failed, and against a previous build what was added,
+/// removed and changed. A failed finding is the design's, not the build's:
+/// the build still writes what it made, so the viewer shows where the
+/// design fails, and says so here, so "0 errors" is never read as a design
+/// that passes. What could not conclude is counted; `pf check` lists it.
 pub fn summary(built: &Built, previous: Option<&Built>) -> String {
     let design = &built.design;
     let mut text = format!(
@@ -20,6 +24,13 @@ pub fn summary(built: &Built, previous: Option<&Built>) -> String {
         design.connections.len(),
         built.derived.nodes.len()
     );
+    text += &checks(built, &[Outcome::Fail]);
+    let unresolved = (built.derived.findings.iter())
+        .filter(|f| f.outcome == Outcome::Insufficient)
+        .count();
+    if unresolved > 0 {
+        text += &format!("  pf check lists the {unresolved} that could not conclude\n");
+    }
     if let Some(previous) = previous {
         let delta = pf_ir::diff(&previous.design, design);
         let counts = |changes: &pf_ir::Changes| {
@@ -45,6 +56,17 @@ pub fn summary(built: &Built, previous: Option<&Built>) -> String {
 /// conclude. A rule that could not be applied has not been passed, so a
 /// design with open questions is never reported as a validated one.
 pub fn verdict(built: &Built) -> String {
+    format!(
+        "checked {}: {} instances, 0 errors\n{}",
+        built.design.root,
+        built.design.instances.len(),
+        checks(built, &[Outcome::Fail, Outcome::Insufficient])
+    )
+}
+
+/// The verdict and its counts on one line, then a line for every finding
+/// whose outcome is one of `listed`.
+fn checks(built: &Built, listed: &[Outcome]) -> String {
     let findings = &built.derived.findings;
     let count = |outcome| findings.iter().filter(|f| f.outcome == outcome).count();
     let (failed, unresolved) = (count(Outcome::Fail), count(Outcome::Insufficient));
@@ -58,17 +80,12 @@ pub fn verdict(built: &Built) -> String {
         "all applicable checks passed"
     };
     let mut text = format!(
-        "checked {}: {} instances, 0 errors\n{}: {} passed, {failed} failed, {unresolved} insufficient, {} not applicable\n",
-        built.design.root,
-        built.design.instances.len(),
+        "{}: {} passed, {failed} failed, {unresolved} insufficient, {} not applicable\n",
         verdict,
         count(Outcome::Pass),
         count(Outcome::NotApplicable),
     );
-    for finding in findings
-        .iter()
-        .filter(|f| matches!(f.outcome, Outcome::Fail | Outcome::Insufficient))
-    {
+    for finding in findings.iter().filter(|f| listed.contains(&f.outcome)) {
         text += &format!(
             "  {:?} {} — {}\n",
             finding.outcome,

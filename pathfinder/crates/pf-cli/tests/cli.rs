@@ -110,6 +110,61 @@ fn connected(built: &Built, a: &str, b: &str) -> bool {
         .any(|n| n.ports.iter().any(|p| p == a) && n.ports.iter().any(|p| p == b))
 }
 
+/// A copy of an example in `dir`, which reads the project's libraries from
+/// where they are.
+fn copy_of(example_name: &str, dir: &Path) -> PathBuf {
+    fn copy(from: &Path, to: &Path) {
+        fs::create_dir_all(to).unwrap();
+        for entry in fs::read_dir(from).unwrap() {
+            let path = entry.unwrap().path();
+            let target = to.join(path.file_name().unwrap());
+            if path.is_dir() {
+                copy(&path, &target);
+            } else {
+                fs::copy(&path, &target).unwrap();
+            }
+        }
+    }
+    let copy_dir = dir.join(example_name);
+    copy(&example(example_name), &copy_dir);
+    let root = example("..").canonicalize().unwrap();
+    let mut manifest: Value =
+        serde_json::from_str(&fs::read_to_string(root.join("pathfinder.json")).unwrap()).unwrap();
+    for (_, library) in manifest["libraries"].as_object_mut().unwrap() {
+        *library = json!(root.join(library.as_str().unwrap()));
+    }
+    fs::write(copy_dir.join("pathfinder.json"), manifest.to_string()).unwrap();
+    copy_dir
+}
+
+#[test]
+fn a_build_says_which_checks_failed_so_0_errors_is_never_read_as_a_pass() {
+    // The reference cabinet on a plate too narrow for its top rail.
+    let out = Output::new();
+    let project = copy_of("explicit-panel", &out.0);
+    let layout = project.join("cabinet.layout.star");
+    let sheet = fs::read_to_string(&layout).unwrap();
+    let plate = "plate = (mm(400), mm(480))";
+    assert!(sheet.contains(plate));
+    fs::write(&layout, sheet.replace(plate, "plate = (mm(300), mm(480))")).unwrap();
+    let result = build(&project.join("plant.star"), &out.0.join("out"), &[]);
+    assert!(
+        result.status.success(),
+        "a design whose checks fail still builds"
+    );
+    let text = String::from_utf8(result.stdout).unwrap();
+    assert!(text.contains("0 errors\nchecks failed: "), "{text}");
+    assert!(
+        text.contains(
+            "what rail R1 holds ends 215.5 mm along it, with R1.6, and the rail is 200 mm long"
+        ),
+        "{text}"
+    );
+    // What could not conclude is counted, and `pf check` lists it.
+    assert!(!text.contains("Insufficient"), "{text}");
+    assert!(text.contains("pf check lists the "), "{text}");
+}
+
 #[test]
 fn stand_build_writes_matching_json_and_self_contained_html() {
     let out = Output::new();

@@ -795,6 +795,8 @@ g[data-section]:hover .route-fill { stroke:var(--loom-shell); }
 .panel-duct { fill:var(--surface); stroke:var(--frame); stroke-width:max(1px,var(--hairline)); cursor:pointer; }
 .panel-duct-slot { fill:none; stroke:var(--control-line); stroke-width:max(1px,var(--hairline)); pointer-events:none; }
 .panel-rail { fill:var(--sheet); stroke:var(--frame); stroke-width:max(1px,var(--hairline)); cursor:pointer; }
+.panel-rail-group[data-outcome=fail] .panel-rail { stroke:var(--fault-fill); stroke-width:2.4; }
+.panel-rail-overflow { fill:var(--fault-bg); stroke:var(--fault-fill); stroke-width:2.4; stroke-dasharray:6 4; pointer-events:none; }
 .panel-rail-slot { fill:none; stroke:var(--control-line); stroke-width:9; stroke-linecap:round; pointer-events:none; }
 .panel-duct-group.selected .panel-duct,.panel-rail-group.selected .panel-rail,.panel-item-group.selected .panel-item { stroke:var(--ink-strong); stroke-width:2.4; fill:var(--selection); }
 .panel-item { fill:var(--surface); stroke:var(--frame); stroke-width:max(1px,var(--hairline)); cursor:pointer; }
