@@ -50,7 +50,7 @@ load("@pf/components.star", "ComponentType", "Fitted", "Made", "Pin", "Solid")
 STAND = Part(kind = "printed-stand", width = mm(150), height = mm(10), depth = mm(100),
     solid = Solid("stand.stl", right = (1, 0, 0), up = (0, 0, 1), origin = (mm(0), mm(100), mm(0))),
     made = Made("stand.scad", process = "3D print, PETG"))
-GUARD = Part(kind = "printed-guard", width = mm(142), height = mm(12), depth = mm(15),
+GUARD = Part(kind = "printed-guard", width = mm(142), height = mm(12), depth = mm(15), colour = "orange",
     solid = Solid("guard.stl", right = (1, 0, 0), up = (0, 0, 1), origin = (mm(0), mm(15), mm(0))),
     made = Made("guard.scad", process = "3D print, PETG"))
 # A bought cap every scope has, on its first port.
@@ -205,6 +205,22 @@ fn a_standalone_part_stands_in_its_stack_and_a_fitted_one_with_its_host() {
     for k in 0..3 {
         assert!((placed[k] - front[k]).abs() < 1e-6, "{placed:?} {front:?}");
     }
+    // The guard says it is fitted, and in what role, so a view of M1 alone
+    // can show it apart; the stand is its own instance.
+    assert_eq!(guard.fitted.as_deref(), Some("guard"));
+    assert_eq!(stand.fitted, None);
+    // Alone, M1 stands as in the rack, its up the scene's z, and the guard
+    // where it is fitted: the same point, at M1's left and its bottom, is
+    // 15 mm in front of M1's front, 92 mm from its back.
+    let own = pf_scene::transform::apply(&guard.own.unwrap(), [0.0, 0.0, 0.0]);
+    for (k, want) in [0.0, 107.0, 0.0].into_iter().enumerate() {
+        assert!((own[k] - want).abs() < 1e-6, "{own:?}");
+    }
+    // An STL states no colour: the guard is drawn in its part's, the stand,
+    // which states none, in the grey of a model with none.
+    let colour = |item: &pf_scene::Item| scene.meshes[item.meshes[0]].color;
+    assert_eq!(colour(guard), [0.9, 0.48, 0.13, 1.0]);
+    assert_ne!(colour(stand), colour(guard));
     // Both models are read for the Layout too, as the front views of their
     // files.
     let files: Vec<&str> = (built.layouts.views.keys())

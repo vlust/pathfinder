@@ -260,8 +260,18 @@ pub fn tint(part: Option<&Value>) -> [f32; 4] {
         Some("black") => [0.16, 0.16, 0.17, 1.0],
         Some("red") => [0.75, 0.2, 0.2, 1.0],
         Some("green") => [0.2, 0.6, 0.3, 1.0],
+        Some("orange") => [0.9, 0.48, 0.13, 1.0],
+        Some("yellow") => [0.9, 0.78, 0.2, 1.0],
+        Some("white") => [0.9, 0.9, 0.88, 1.0],
         _ => PART,
     }
+}
+
+/// The colour a model that states none is drawn in: its part's, where the
+/// part states one. A model that states its own keeps them.
+fn paint(model: &pf_scene::Model, part: Option<&Value>) -> Option<[f32; 4]> {
+    let stated = part.and_then(|p| p.get("colour")).is_some();
+    (!model.coloured && stated).then(|| tint(part))
 }
 
 /// How deep a part with no stated depth is drawn, and how wide and tall
@@ -274,6 +284,17 @@ pub struct Boxes {
     builder: pf_scene::Builder,
     meshes: BTreeMap<String, usize>,
     models: BTreeMap<String, Vec<usize>>,
+}
+
+/// Where a model stands: its part's frame in the rack, the instance it is
+/// or is fitted to, and the role it is fitted in.
+struct Placed<'a> {
+    frame: &'a PartFrame,
+    instance: Option<&'a str>,
+    fitted: Option<&'a str>,
+    /// Where it stands in its instance's own frame: the identity for the
+    /// instance's own model, its fitting for a part fitted to it.
+    host: pf_scene::transform::Matrix,
 }
 
 /// A part's own frame in the rack or the cabinet: where its origin is, and the rack
@@ -316,7 +337,15 @@ impl Boxes {
             unread.insert(path.to_owned());
             return false;
         };
-        self.model(&solid.key(), model, &solid.placing(), frame, Some(path));
+        let part = part_of(instance);
+        let placing = solid.placing();
+        let at = Placed {
+            frame,
+            instance: Some(path),
+            fitted: None,
+            host: pf_scene::transform::IDENTITY,
+        };
+        self.model(&solid.key(), model, part.as_ref(), &placing, at);
         true
     }
 
@@ -349,9 +378,23 @@ impl Boxes {
                 let cut = (!self.models.contains_key(&key))
                     .then(|| pf_scene::along(model, &solid.placing(), length));
                 let model = cut.as_ref().unwrap_or(model);
-                self.model(&key, model, &pf_scene::transform::IDENTITY, frame, None);
+                let at = Placed {
+                    frame,
+                    instance: None,
+                    fitted: None,
+                    host: pf_scene::transform::IDENTITY,
+                };
+                self.model(&key, model, part, &pf_scene::transform::IDENTITY, at);
             }
-            None => self.model(&solid.key(), model, &solid.placing(), frame, None),
+            None => {
+                let at = Placed {
+                    frame,
+                    instance: None,
+                    fitted: None,
+                    host: pf_scene::transform::IDENTITY,
+                };
+                self.model(&solid.key(), model, part, &solid.placing(), at)
+            }
         }
         true
     }
@@ -396,27 +439,57 @@ impl Boxes {
                 up: host(fitted.up),
                 out: host(fitted.out),
             };
-            self.model(&solid.key(), model, &solid.placing(), &placed, Some(path));
+            let (o, r, u, f) = (fitted.origin, fitted.right, fitted.up, fitted.out);
+            let at = Placed {
+                frame: &placed,
+                instance: Some(path),
+                fitted: Some(fitted.role),
+                host: [
+                    r[0], r[1], r[2], 0.0, //
+                    u[0], u[1], u[2], 0.0, //
+                    f[0], f[1], f[2], 0.0, //
+                    o[0], o[1], o[2], 1.0,
+                ],
+            };
+            self.model(&solid.key(), model, Some(fitted.part), &solid.placing(), at);
         }
     }
 
-    /// A model stored once by `key`, placed by `placing` in its part's frame
-    /// and by `frame` in the rack.
+    /// A model stored once by `key` and the colour it is painted in, placed
+    /// by `placing` in its part's frame and by `at` in the rack. `part` is
+    /// the record it is the model of, whose colour paints a model that
+    /// states none.
     fn model(
         &mut self,
         key: &str,
         model: &pf_scene::Model,
+        part: Option<&Value>,
         placing: &pf_scene::transform::Matrix,
-        frame: &PartFrame,
-        instance: Option<&str>,
+        at: Placed,
     ) {
         use pf_scene::{transform, Item, ItemKind};
+        let Placed {
+            frame,
+            instance,
+            fitted,
+            host,
+        } = at;
+        let paint = paint(model, part);
+        let key = match paint {
+            Some(colour) => format!("{key} in {colour:?}"),
+            None => key.to_owned(),
+        };
         let meshes = self
             .models
-            .entry(key.to_owned())
+            .entry(key)
             .or_insert_with(|| {
                 (model.meshes.iter())
-                    .filter_map(|m| self.builder.mesh(m))
+                    .filter_map(|m| match paint {
+                        Some(color) => self
+                            .builder
+                            .mesh(&pf_scene::Triangles { color, ..m.clone() }),
+                        None => self.builder.mesh(m),
+                    })
                     .collect()
             })
             .clone();
@@ -437,8 +510,18 @@ impl Boxes {
         };
         let mut item = Item::new(kind, meshes);
         item.transform = transform::multiply(&placed, placing);
-        item.own = Some(*placing);
+        // Alone, the part stands as it does in the rack, unturned: its up
+        // is the scene's, and a fitted part sits where it is fitted.
+        const STANDING: transform::Matrix = [
+            1.0, 0.0, 0.0, 0.0, //
+            0.0, 0.0, 1.0, 0.0, //
+            0.0, 1.0, 0.0, 0.0, //
+            0.0, 0.0, 0.0, 1.0,
+        ];
+        let own = transform::multiply(&transform::multiply(&STANDING, &host), placing);
+        item.own = Some(own);
         item.instance = instance.map(str::to_owned);
+        item.fitted = fitted.map(str::to_owned);
         self.builder.item(item);
     }
 
