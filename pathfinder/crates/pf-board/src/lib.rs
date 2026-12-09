@@ -47,26 +47,30 @@ use pf_ir::{Design, Instance};
 use serde::{Deserialize, Serialize};
 
 /// The `footprint` aspect of a component: how it is realised on a board.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
 pub struct Footprint {
     /// The `.kicad_mod` file, as `load()` names a file: `@hardware/footprints/SOIC-8.kicad_mod`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub file: Option<String>,
     /// The Zener module that makes this part, where one does: a generic of
     /// Diode's standard library, which then chooses the footprint.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub generic: Option<Generic>,
 }
 
 /// A part made by a Zener module instead of a bare `Component`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
 pub struct Generic {
     /// The module, as Zener loads it: `@stdlib/generics/Resistor.zen`.
     pub module: String,
     /// Its arguments other than `name` and its pins, as Zener takes them.
     #[serde(default)]
+    // An aspect is read as it was written, and it may leave this out.
+    #[ts(optional, as = "Option<_>")]
     pub args: std::collections::BTreeMap<String, serde_json::Value>,
     /// Its io for each port marking: `{"1": "P1", "2": "P2"}`.
     pub pins: std::collections::BTreeMap<String, String>,

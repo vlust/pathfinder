@@ -11,14 +11,14 @@ use serde_json::Value;
 
 use crate::{aspect, AspectError};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "lowercase")]
 pub enum Gender {
     Male,
     Female,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "lowercase")]
 pub enum HousingRole {
     Plug,
@@ -28,7 +28,7 @@ pub enum HousingRole {
 /// A measured value in the unit it was supplied in. Units are never converted:
 /// numerical equivalence between two units does not prove that a commercial
 /// wire size is approved for a crimp contact specified in the other.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
 pub struct Quantity {
     pub value: f64,
@@ -38,28 +38,35 @@ pub struct Quantity {
 /// One mating face of a component: the ports that meet another connector,
 /// and what the product states about itself. Absence means unstated, never
 /// "mates with anything".
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "MatingFace")]
 #[serde(deny_unknown_fields)]
 pub struct Face {
     /// The component's own ports on this face, by name.
     pub ports: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub gender: Option<Gender>,
     /// Circuit field to port designation, as allocated.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub allocation: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub family: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub role: Option<HousingRole>,
     /// Polarisation variant. Two housings of one family in different keys do
     /// not mate, so this is part of the identity rather than a note.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub key: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub shell: Option<String>,
     /// The cavity layout two faces must share to mate, `11-35`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub arrangement: Option<String>,
     /// The housing's cavities, one per face port and in the same order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -71,6 +78,7 @@ pub struct Face {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub correspondence: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub source: Option<String>,
 }
 
@@ -123,7 +131,11 @@ impl Face {
 /// The `mating` aspect. Written with one face as `{"face": [ports], ...}` and
 /// with several, a bulkhead connector's two sides, as `{"faces": [{"ports":
 /// [ports], ...}, ...]}`.
-#[derive(Debug, Clone, Default, PartialEq)]
+// It is read by hand, not by serde, so its two written forms are stated here.
+#[derive(Debug, Clone, Default, PartialEq, ts_rs::TS)]
+#[ts(
+    type = "{ faces: Array<MatingFace> } | (Omit<MatingFace, \"ports\"> & { face: Array<string> })"
+)]
 pub struct Mating {
     pub faces: Vec<Face>,
 }
@@ -159,7 +171,7 @@ impl TryFrom<&Value> for Mating {
 
 /// Two components with a mating face each on the same nets: derived from the
 /// design, never authored. `connectors` are the component paths, sorted.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 pub struct Mate {
     pub id: String,
     pub connectors: Vec<String>,

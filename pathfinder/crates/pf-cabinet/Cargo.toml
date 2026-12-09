@@ -9,3 +9,4 @@ pf-aspects.workspace = true
 pf-scene.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+ts-rs.workspace = true

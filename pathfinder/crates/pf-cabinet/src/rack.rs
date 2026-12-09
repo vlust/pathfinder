@@ -127,7 +127,8 @@ fn add(a: [f64; 3], b: [f64; 3], k: f64) -> [f64; 3] {
 /// Where a plate is in the rack: the rack point of its top left corner as
 /// it is seen, the rack directions its x and y run in, and the one its
 /// parts stand out towards, the side it is seen from.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "PlateFrame")]
 pub struct Frame {
     pub origin: [f64; 3],
     pub right: [f64; 3],
@@ -143,7 +144,8 @@ impl Frame {
 }
 
 /// One thing on the posts.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "RackUnit")]
 pub struct UnitUse {
     /// Its side and lowest unit, `front-U20`: what its plate or shelf, its
     /// findings and its bill line are called.
@@ -154,10 +156,12 @@ pub struct UnitUse {
     pub units: u32,
     /// The rack's component it is, where it is one.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub instance: Option<String>,
     pub part: Value,
     /// How far it reaches back from its posts, where its part says.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub depth: Option<f64>,
     /// The post holes it covers, on its side's posts, from the bottom and
     /// the left post first as its side is seen: across the opening's frame
@@ -174,14 +178,15 @@ impl UnitUse {
 
 /// A plate in the rack, a unit's panel or a side or the door, laid out as
 /// a cabinet's plate is.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "RackPlate")]
 pub struct PlateUse {
     pub frame: Frame,
     pub arrangement: Arrangement,
 }
 
 /// One part standing in a stack.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct OnShelf {
     pub path: String,
     /// How high its underside is above the shelf, in mm.
@@ -193,7 +198,8 @@ pub struct OnShelf {
 }
 
 /// Parts standing on one another, from the bottom.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "RackStack")]
 pub struct StackUse {
     /// How far its left edge is from the shelf's, in mm.
     pub left: f64,
@@ -201,11 +207,13 @@ pub struct StackUse {
 }
 
 /// A shelf or a drawer and what stands on it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "RackShelf")]
 pub struct ShelfUse {
     /// How wide and deep it is to stand on, in mm.
     pub width: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub depth: Option<f64>,
     /// How much height its stacks have: a drawer's own, else up to the
     /// next unit above it or the top of the rack.
@@ -215,7 +223,7 @@ pub struct ShelfUse {
 
 /// A rack with its elevation read against the design: what its build
 /// drawing, its bill and its wire lengths are made from.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct Rack {
     pub assembly: String,
     pub part: Value,
@@ -223,24 +231,30 @@ pub struct Rack {
     pub units: u32,
     /// How far apart its front and rear posts are, where its part says.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub depth: Option<f64>,
     /// What is on its posts, front and rear, each from the bottom.
     pub elevation: Vec<UnitUse>,
     /// Every plate, by the unit that is it or by `left`, `right`, `door`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub plates: BTreeMap<String, PlateUse>,
     /// Every shelf and drawer, by its unit.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub shelves: BTreeMap<String, ShelfUse>,
     /// What the rack is built from and its elevation does not place.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub unplaced: Vec<String>,
     /// What a plate places that this build does not contain.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub absent: Vec<String>,
     /// The wires from one surface to another. A wire on one plate is that
     /// plate's, routed through its ducts.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub estimates: Vec<Estimate>,
 }
 

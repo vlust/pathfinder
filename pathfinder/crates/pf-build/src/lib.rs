@@ -40,7 +40,9 @@ pub use files::{
     formboard_name, layout_name, layouts, lock_name, taken, AssemblyCrate, Input, Layouts,
     SolidView, READS,
 };
-pub use html::{render_explorer, render_html, render_html_against};
+pub use html::{
+    render_explorer, render_html, render_html_against, viewer_files, viewer_revision, VIEWER_DIR,
+};
 
 /// The scene of one part a type describes, as the library explorer shows
 /// it: the maker's model its `solid` names, `step`, placed in the part's
@@ -82,11 +84,40 @@ pub use pf_wiring::Lock;
 
 use files::{absent, apply_inputs, kind_of};
 
+/// Every type the reader of a build names, for the viewer's TypeScript
+/// types (`pf-cli`'s `types` test): the build, the sheets and the commit
+/// written beside it, and what the build holds as JSON, each by its key:
+/// the aspects an instance or a connection states and the keys of a type
+/// record. Each type it uses is visited with it.
+pub fn visit_types(visitor: &mut impl ts_rs::TypeVisitor) {
+    visitor.visit::<Built>();
+    visitor.visit::<Sheet>();
+    visitor.visit::<Commit>();
+    // An instance's `aspects`.
+    visitor.visit::<pf_aspects::Part>();
+    visitor.visit::<pf_aspects::Assembly>();
+    visitor.visit::<pf_aspects::AssemblyKind>();
+    visitor.visit::<pf_aspects::Presentation>();
+    visitor.visit::<pf_aspects::Functions>();
+    visitor.visit::<pf_aspects::Requirements>();
+    visitor.visit::<pf_aspects::Device>();
+    visitor.visit::<pf_aspects::Terminations>();
+    visitor.visit::<pf_aspects::Mating>();
+    visitor.visit::<pf_aspects::Face>();
+    visitor.visit::<pf_board::Footprint>();
+    // A connection's `terminations`: how each of its ends is finished, by
+    // the end's name.
+    visitor.visit::<pf_aspects::OnEnd>();
+    // A type record's `landing`, by port, and its `circuits`, by parameter.
+    visitor.visit::<pf_aspects::Landing>();
+    visitor.visit::<pf_aspects::Circuit>();
+}
+
 /// What every consumer derives from a design, written beside the records so
 /// that a viewer which cannot run a derivation still has its answer. It is
 /// recomputed on every build and ignored when a saved design is loaded, so it
 /// can never become input that contradicts the records it came from.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct Derived {
     /// Ports joined transitively through nets.
     pub nodes: Vec<Node>,
@@ -100,22 +131,27 @@ pub struct Derived {
     /// Every signal a part states, with its pins, their nodes and the
     /// channel that shows it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub signals: Vec<pf_aspects::Signal>,
     /// Every channel a device or a module states, with its pins or nets,
     /// their nodes and the signal it shows.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub channels: Vec<pf_aspects::Channel>,
     /// What each port and connection carries, by its id: one field of one
     /// signal. What carries nothing is not listed.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub carried: BTreeMap<String, pf_aspects::Carried>,
     /// How every conductor end is finished, stated or derived, with its ends
     /// resolved and the assembly that builds it, whose bill its parts are on.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub terminations: Vec<Termination>,
     /// Each cabinet that has a layout, with its positions
     /// resolved and the lengths its wires have to cover.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub arrangements: Vec<Arrangement>,
     /// Each rack whose sheet states its elevation: its units, each plate
     /// laid out as a cabinet's, its shelves, and its wires' lengths.
@@ -123,37 +159,43 @@ pub struct Derived {
     pub racks: Vec<pf_cabinet::rack::Rack>,
     /// Each harness that has a formboard, with the route of everything in it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub harnesses: Vec<Harness>,
     /// Each system: the bodies and parts of its top level and where every
     /// run between them lands.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub systems: Vec<pf_system::System>,
     /// Each board that has a layout: its copper, footprints and outline in
     /// board coordinates, every pad with the port and node it is, and the
     /// connections its copper does not make yet.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub boards: Vec<pf_board::layout::BoardLayout>,
     /// Each assembly that can be shown in 3D: a board, its body, copper and
     /// parts as triangles, every solid with the instance or node it is; a
     /// rack, its posts, units, plates and parts as boxes.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub scenes: Vec<pf_scene::Scene>,
     /// What every check engine present concluded. With none present, that is
     /// each stated requirement, reported as not verified.
     pub findings: Vec<Finding>,
     /// What the sheets warned about while they evaluated.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub diagnostics: Vec<Diagnostic>,
 }
 
 /// A build's one output: the design and what was derived from it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct Built {
     #[serde(flatten)]
     pub design: Design,
     /// The layout files read beside the sheets, as authored. They are input
     /// like the records are, so a saved build derives the same answers.
     #[serde(skip_serializing_if = "Layouts::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub layouts: Layouts,
     pub derived: Derived,
     /// Every file the page's Source view can show, by its label, the name
@@ -174,17 +216,19 @@ pub struct Built {
 /// One sheet as it was read: its file, from the project's folder, its
 /// text, and the instances it writes. A schematic and its layout sheet are
 /// each one, the schematic naming the other.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct Sheet {
     pub file: String,
     pub text: String,
     /// The schematic's layout sheet, by the label it is kept under here.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub layout: Option<String>,
     /// Each instance a statement of this sheet makes, by its name in the
     /// module the sheet defines, in the order of its lines. A module of this
     /// type, wherever it is used, holds an instance of each name.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub writes: Vec<Writes>,
     /// Each name in the file that leads somewhere, as
     /// `[line, from, to, file, line, column]`: the line it is on and the
@@ -192,12 +236,17 @@ pub struct Sheet {
     /// place there. Lines count from 1, columns from 0 in characters. There
     /// are many, so each is a row rather than a record.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub names: Vec<(u32, u32, u32, String, u32, u32)>,
+    #[ts(optional, as = "Option<_>")]
+    pub names: Vec<Leads>,
 }
+
+/// A name of a sheet that leads somewhere, as [`Sheet::names`] lists it:
+/// `[line, from, to, file, line, column]`.
+pub type Leads = (u32, u32, u32, String, u32, u32);
 
 /// An instance a sheet writes: its name in the module, and the first and
 /// last line of the statement that makes it, counted from 1.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, ts_rs::TS)]
 pub struct Writes {
     pub from: u32,
     pub to: u32,
@@ -206,7 +255,7 @@ pub struct Writes {
 
 /// The commit of the repository a project's sheets are in, and whether
 /// they differ from it.
-#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct Commit {
     pub id: String,
     /// The project's files differ from the commit: the build is of

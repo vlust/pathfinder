@@ -1,0 +1,366 @@
+/* What the reader (or an agent) can do, each as the state it sets.
+ *
+ * An action changes signals in state.ts and nothing else: it never draws,
+ * never touches the page. Whatever reads the signals it sets redraws on
+ * its own. Several signals set together are set in one batch, so nothing
+ * draws a state halfway between two.
+ */
+import {batch} from "@preact/signals";
+import * as PF from "./model.ts";
+import {
+  build,
+  domain,
+  expanded,
+  followed,
+  freshReport,
+  freshness,
+  indexes,
+  isView,
+  lastDrawing,
+  marked,
+  NOTHING,
+  opened,
+  REPORTS,
+  type ReportState,
+  reportKey,
+  reports,
+  reportsChanged,
+  type Selection,
+  type SelectionKind,
+  type Sources,
+  theme,
+  scope,
+  selected,
+  type Trace,
+  traceOpen,
+  traceShows,
+  type View,
+  view,
+  type Freshness,
+  type Domain,
+} from "./state.ts";
+import type {Built} from "./design.gen.ts";
+import {offered} from "./context.ts";
+
+type Index = ReturnType<typeof PF.index>;
+
+// --- What a pick follows ----------------------------------------------------
+const snapshotOf = (idx: Index): Trace["snapshot"] => (idx === indexes.value.old ? "previous" : "current");
+function reachUp(idx: Index, paths: Iterable<string | null | undefined>) {
+  const reached = new Set<string>();
+  for (let path of paths)
+    while (path) {
+      reached.add(path);
+      path = idx.instances.get(path)?.parent;
+    }
+  return reached;
+}
+/** The build a thing is read from: the one before where it was removed. */
+export function snapshotFor(kind: string, id: string): Index {
+  const {current, old, changes} = indexes.value;
+  return changes[kind as PF.Kind]?.get(id) === "removed" && old ? old : current;
+}
+/** Following a node: everything it reaches, wherever it goes, and every
+ * connection that builds one of its nets. */
+export function nodeTrace(idx: Index, nets: string[]): Trace | null {
+  const lit = new Set<string>(),
+    ports = new Set<string>(),
+    connections = new Set<string>();
+  for (const net of nets) {
+    const node = idx.netNode.get(net);
+    for (const n of node?.nets || [net]) lit.add(n);
+    for (const p of node?.ports || []) ports.add(p);
+  }
+  for (const net of lit) for (const id of idx.netConnections.get(net) || []) connections.add(id);
+  if (!lit.size || !nets[0]) return null;
+  const instances = reachUp(idx, [
+    ...[...ports].map(id => idx.ports.get(id)?.instance),
+    ...[...connections].map(id => idx.conductors.get(id)?.cable),
+  ]);
+  return {kind: "nets", id: nets[0], snapshot: snapshotOf(idx), nets: lit, ports, connections, instances};
+}
+/** Following one conductor: the wire alone, the ports it lands on and the
+ * hardware they are on. */
+export function conductorTrace(idx: Index, id: string): Trace {
+  const one = idx.conductors.get(id);
+  const ports = new Set<string>([one?.a, one?.b].flatMap(end => end?.lands || []));
+  const instances = reachUp(idx, [...[...ports].map(port => idx.ports.get(port)?.instance), one?.cable]);
+  return {
+    kind: "connections",
+    id,
+    snapshot: snapshotOf(idx),
+    nets: new Set(),
+    ports,
+    connections: new Set([id]),
+    instances,
+  };
+}
+/** Following a signal: every pin and connection that carries any field of
+ * it, and the nets wholly on it. */
+export function signalTrace(idx: Index, id: string): Trace {
+  const members = PF.signalMembers(idx, id);
+  const instances = reachUp(idx, [
+    ...[...members.ports].map((port: string) => idx.ports.get(port)?.instance),
+    ...[...members.connections].map((one: string) => idx.conductors.get(one)?.cable),
+  ]);
+  return {kind: "signals", id, snapshot: snapshotOf(idx), ...members, instances};
+}
+const isWire = (idx: Index, id: string) => idx.conductors.get(id)?.by === "conductor";
+/** The one node a thing is on, as the nets to follow: a net's, a
+ * connection's, or a component's whose every port is on one. */
+function nodeOf(idx: Index, kind: string, path: string): string[] | null {
+  if (kind === "nets") return idx.nets.has(path) ? [path] : null;
+  if (kind === "connections") {
+    const net = idx.connections.get(path)?.net;
+    return net ? [net] : null;
+  }
+  if (kind !== "instances" || idx.instances.get(path)?.kind !== "component") return null;
+  const ports = idx.instancePorts.get(path) || [];
+  const nodes = new Set(
+    ports.map((port: {net?: string; id: string}) =>
+      port.net ? (idx.netNode.get(port.net)?.id ?? port.net) : `unconnected:${port.id}`,
+    ),
+  );
+  return ports.length && nodes.size === 1 && ports[0].net ? [ports[0].net] : null;
+}
+/** What a pick follows: the wire picked, else the one node the thing is
+ * on. Nothing for a thing on several nodes, or on none. */
+function traceOfPick(kind: string, id: string): Trace | null | undefined {
+  const idx = snapshotFor(kind, id);
+  if (kind === "connections" && isWire(idx, id)) return conductorTrace(idx, id);
+  const nets = nodeOf(idx, kind, id);
+  return nets ? nodeTrace(idx, nets) : undefined;
+}
+
+// --- Selecting ---------------------------------------------------------------
+/** A selection names one thing; it never moves the drawing. A link in a
+ * table row carries the row's node, which is followed. */
+export function select(kind: SelectionKind, id: string, net: string | null = null) {
+  batch(() => {
+    if (kind === "connections" && isWire(snapshotFor(kind, id), id))
+      followed.value = conductorTrace(snapshotFor(kind, id), id);
+    else if (net) followed.value = nodeTrace(snapshotFor("nets", net), [net]);
+    selected.value = {kind, id} as Selection;
+  });
+}
+/** A click on a thing in a drawing or the tree: selects it, and follows
+ * its node where it is on exactly one. */
+export function pick(kind: SelectionKind, id: string) {
+  batch(() => {
+    const trace = traceOfPick(kind, id);
+    if (trace !== undefined) followed.value = trace;
+    selected.value = {kind, id} as Selection;
+  });
+}
+/** Mounting hardware: part of a layout with no instance of its own. */
+export function selectAspect(selection: Selection) {
+  selected.value = selection;
+}
+/** A section of a harness's formboard. */
+export function selectSection(harness: string, id: string, net: string | null = null) {
+  batch(() => {
+    if (net) followed.value = nodeTrace(snapshotFor("nets", net), [net]);
+    selected.value = {kind: "section", id, scope: harness};
+  });
+}
+/** A place a module is reached from outside: the one part that provides
+ * it, or else the module whose boundary it is. */
+export function selectAccess(id: string) {
+  const {merged} = indexes.value;
+  const access = merged.boundaries.get(id);
+  if (!access) return;
+  pick(
+    "instances",
+    access.owners.length === 1 && merged.instances.has(access.owners[0]) ? access.owners[0] : access.scope,
+  );
+}
+export function clearSelection() {
+  if (selected.value.kind !== "none") selected.value = NOTHING;
+}
+
+// --- Following ----------------------------------------------------------------
+export function followNet(id: string) {
+  followed.value = nodeTrace(snapshotFor("nets", id), [id]);
+}
+/** Following a connection: a wire alone, else the node it is on. */
+export function followConnection(id: string) {
+  const idx = snapshotFor("connections", id);
+  if (isWire(idx, id)) followed.value = conductorTrace(idx, id);
+  else {
+    const net = idx.connections.get(id)?.net;
+    if (net) followNet(net);
+  }
+}
+/** A signal pressed: followed, its part selected and its trace opened. */
+export function followSignal(id: string) {
+  const {current, old} = indexes.value;
+  const idx = current.signals.has(id) ? current : old?.signals.has(id) ? old : null;
+  if (!idx) return;
+  batch(() => {
+    followed.value = signalTrace(idx, id);
+    selected.value = {kind: "instances", id: idx.signals.get(id)!.instance};
+    traceOpen.value = true;
+  });
+}
+/** Stopping following changes nothing else. */
+export function stopFollowing() {
+  batch(() => {
+    followed.value = null;
+    traceOpen.value = false;
+  });
+}
+export const openTrace = () => {
+  if (followed.value) traceOpen.value = true;
+};
+export const closeTrace = () => {
+  traceOpen.value = false;
+};
+export function showTraceAs(shows: "drawing" | "table") {
+  traceShows.value = shows;
+}
+
+// --- Where the reader is ---------------------------------------------------
+/** Open a module's sheet. A module from a library is a leaf, with none. */
+export function enter(path: string) {
+  const instance = indexes.value.merged.instances.get(path);
+  if (!instance || PF.fromLibrary(instance)) return;
+  batch(() => {
+    scope.value = path;
+    selected.value = NOTHING;
+    if (!offered(view.value, path)) view.value = lastDrawing.value = "schematic";
+  });
+}
+/** Change the question, never the answer found: the selection and the
+ * followed node stay. */
+export function setView(name: View) {
+  if (!isView(name) || !offered(name) || name === view.value) return;
+  batch(() => {
+    view.value = name;
+    if (!REPORTS.has(name)) lastDrawing.value = name;
+  });
+}
+export function setDomain(next: Domain) {
+  if ((PF.DOMAINS as readonly string[]).includes(next)) domain.value = next;
+}
+export function toggleExpanded(path: string, open = !expanded.value.has(path)) {
+  const next = new Set(expanded.value);
+  if (open) next.add(path);
+  else next.delete(path);
+  expanded.value = next;
+}
+/** Expand every branch above a path, so its row shows. */
+export function expandTo(path: string) {
+  const {merged} = indexes.value;
+  const next = new Set(expanded.value);
+  for (let at = merged.instances.get(path)?.parent; at; at = merged.instances.get(at)?.parent) next.add(at);
+  expanded.value = next;
+}
+/** Draw a module open or closed in place. */
+export function toggleFrame(path: string) {
+  opened.value = new Map(opened.value).set(path, !PF.drawnOpen(indexes.value.merged, path, opened.value));
+}
+/** The modules standing on this sheet that can be drawn open in place. */
+export const sheetModules = () =>
+  indexes.value.merged.design.instances.filter(
+    one => one.parent === scope.value && one.kind === "module" && !PF.fromLibrary(one),
+  );
+/** The modules drawn closed on this sheet, by how deep they stand. */
+export function closedLevels() {
+  const {merged} = indexes.value;
+  const children = new Map<string | null, {path: string; parent: string | null}[]>();
+  for (const one of merged.design.instances)
+    if (one.kind === "module" && !PF.fromLibrary(one))
+      children.set(one.parent, [...(children.get(one.parent) || []), one]);
+  const levels: {path: string}[][] = [];
+  const walk = (parent: string, depth: number) => {
+    for (const one of children.get(parent) || []) {
+      if (PF.drawnOpen(merged, one.path, opened.value)) walk(one.path, depth + 1);
+      else (levels[depth] ||= []).push(one);
+    }
+  };
+  walk(scope.value, 0);
+  return levels.filter(Boolean);
+}
+/** Collapse all closes every module on the sheet; Expand opens the
+ * shallowest still closed, one level per press. */
+export function drawAll(open: boolean) {
+  const modules = open ? closedLevels()[0] || [] : sheetModules();
+  const next = new Map(opened.value);
+  for (const one of modules)
+    if (PF.drawnOpen(indexes.value.merged, one.path, opened.value) !== open) next.set(one.path, open);
+  opened.value = next;
+}
+
+// --- Reports -------------------------------------------------------------------
+export function reportState<T extends ReportState = ReportState>(path = scope.value, name = view.value): T {
+  const key = reportKey(path, name);
+  if (!reports.has(key)) reports.set(key, freshReport(name));
+  return reports.get(key) as T;
+}
+/** Change a report's own state, its sort or its filter, and draw it again. */
+export function updateReport(next: Partial<ReportState>, path = scope.value, name = view.value) {
+  Object.assign(reportState(path, name), next);
+  reportsChanged.value++;
+}
+export function selectFinding(row: {id: string; current?: unknown; previous?: unknown}) {
+  const {current, old} = indexes.value;
+  const state = reportState(scope.value, "validation") as {expanded: string | null};
+  updateReport(
+    state.expanded === row.id
+      ? {expanded: null, retained: null}
+      : {expanded: row.id, retained: {finding: row.current || row.previous, index: row.current ? current : old}},
+    scope.value,
+    "validation",
+  );
+}
+
+// --- Marks -------------------------------------------------------------------------
+/** Mark a set of items, by build id, to be seen together. */
+export function markItems(ids: Iterable<string>) {
+  marked.value = new Set(ids);
+}
+export function clearMarks() {
+  if (marked.value.size) marked.value = new Set();
+}
+
+// --- The build -------------------------------------------------------------------
+/** A build read: the one shown, the one before it, and their sheets. What
+ * the reader had open stays open where the new build still has it. */
+export function loadBuild(design: Built, sources: Sources | null, previous: Built | null = build.value.previous) {
+  batch(() => {
+    build.value = {design, previous, sources: sources ?? build.value.sources};
+    const {merged} = indexes.value;
+    if (!merged.instances.has(scope.value)) scope.value = design.root;
+    const kept = selectionKept(selected.value);
+    if (!kept) selected.value = NOTHING;
+    followed.value = null;
+    expanded.value = new Set([...expanded.value].filter(path => merged.instances.has(path)));
+  });
+}
+function selectionKept(one: Selection): boolean {
+  const {merged} = indexes.value;
+  if (one.kind === "none") return true;
+  if (one.kind === "mounting") {
+    // A rail, a duct or a bracket survives when the layout still has it.
+    const arranged = merged.arrangements.get(one.scope);
+    const [what, id] = one.id.split(/:(.*)/s);
+    return !!(what === "rail"
+      ? arranged?.rails?.[id]
+      : what === "duct"
+        ? arranged?.ducts?.[id]
+        : what === "unit"
+          ? arranged?.units?.find(unit => unit.id === id)
+          : arranged?.items?.find((item: {id: string}) => item.id === id));
+  }
+  if (one.kind === "section") return !!merged.harnesses.get(one.scope)?.segments?.[one.id];
+  // A boundary is never kept: the index has no "boundary" kind to look in.
+  return one.kind !== "boundary" && merged[one.kind].has(one.id);
+}
+export function setFreshness(next: Freshness) {
+  if (PF.stable(next) !== PF.stable(freshness.value)) freshness.value = next;
+}
+
+/** The other theme. */
+export function switchTheme() {
+  theme.value = theme.value === "light" ? "dark" : "light";
+}

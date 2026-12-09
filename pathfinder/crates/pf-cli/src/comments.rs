@@ -29,7 +29,8 @@ use crate::sessions::{self, Session, Sessions, Via};
 use serde::{Deserialize, Serialize};
 
 /// What a comment is about, by what it names.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "CommentTarget")]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
 pub enum On {
     /// A part, a module or a cable, by its path. A module is also what a
@@ -38,6 +39,7 @@ pub enum On {
         path: String,
         /// The sheet the instance is written in, where the build kept it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
         sheet: Option<String>,
     },
     /// A net, by its id, and the name the viewer gives it.
@@ -127,7 +129,8 @@ impl On {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "CommentState")]
 #[serde(rename_all = "lowercase")]
 pub enum State {
     /// Written, and not yet given to a session.
@@ -139,7 +142,7 @@ pub enum State {
     Resolved,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
 pub struct Comment {
     pub id: u32,
@@ -148,11 +151,14 @@ pub struct Comment {
     #[serde(default)]
     pub state: State,
     /// When it was written, in seconds since the Unix epoch.
+    #[ts(type = "number")]
     pub created: u64,
     /// The commit the sheets were at when it was written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub commit: Option<Commit>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub session: Option<Session>,
 }
 
@@ -164,7 +170,8 @@ struct File {
 }
 
 /// A new comment, as the viewer sends it.
-#[derive(Deserialize)]
+#[derive(Deserialize, ts_rs::TS)]
+#[ts(rename = "NewComment")]
 #[serde(deny_unknown_fields)]
 pub struct New {
     pub text: String,
@@ -172,17 +179,21 @@ pub struct New {
 }
 
 /// A change to a comment: its text, or its state.
-#[derive(Deserialize)]
+#[derive(Deserialize, ts_rs::TS)]
+#[ts(rename = "CommentChange")]
 #[serde(deny_unknown_fields)]
 pub struct Change {
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub text: Option<String>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub state: Option<State>,
 }
 
 /// Comments given to a session, and how it is started.
-#[derive(Deserialize)]
+#[derive(Deserialize, ts_rs::TS)]
+#[ts(rename = "SessionStart")]
 #[serde(deny_unknown_fields)]
 pub struct Start {
     pub comments: Vec<u32>,

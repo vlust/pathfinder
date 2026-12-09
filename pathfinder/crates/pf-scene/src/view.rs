@@ -107,7 +107,7 @@ impl Default for Detail {
 const FLICKER: f64 = 6.0;
 
 /// A part seen from the front, in mm in its own frame, y up.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct FrontView {
     /// The box its drawn edges span: left, bottom, right, top.
     pub bounds: [f64; 4],

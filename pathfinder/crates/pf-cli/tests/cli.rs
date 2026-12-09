@@ -1841,7 +1841,9 @@ fn the_library_explorer_serves_one_library_and_follows_its_changes() {
 
     let (head, page) = request(&address, "/");
     assert!(head.starts_with("HTTP/1.1 200"), "{head}");
-    assert!(String::from_utf8(page).unwrap().contains("PFExplorer"));
+    assert!(String::from_utf8(page)
+        .unwrap()
+        .contains(r#"<nav class="catalogue" aria-label="Types">"#));
     let (_, status) = get("/library-status.json");
     assert_eq!(status["state"], "ready");
     assert_eq!(

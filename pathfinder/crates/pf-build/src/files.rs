@@ -17,35 +17,42 @@ use crate::BuildError;
 /// What a build read that is not in the design, by the module type each
 /// file lies beside: a harness sheet's formboard, and the layout of any
 /// other assembly's sheet.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, serde::Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
 pub struct Layouts {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub formboards: BTreeMap<String, Formboard>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub placements: BTreeMap<String, Layout>,
     /// The library parts the layouts name, as their libraries defined them
     /// when the build read them: a rail, a duct, an end bracket. Kept with
     /// the build, so a saved one bills and draws the same parts.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub parts: BTreeMap<String, Value>,
     /// The wiring each sheet's assemblies were built with, as `pf lock`
     /// wrote it: input, like a layout, so a saved build is held to it too.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub locks: BTreeMap<String, pf_wiring::Lock>,
     /// Attribute values from outside the source, by the file they came from:
     /// a measured length, a parameter database. Kept with the build.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub inputs: BTreeMap<String, Input>,
     /// The placement hints beside each sheet that has them: the flow its
     /// Schematic is arranged in ([`crate::flow`]). Input, like a layout.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub flows: BTreeMap<String, crate::flow::Flow>,
     /// The text of the KiCad board each board sheet has
     /// ([`pf_board::layout_file`]), as `pcb layout` and whoever placed and
     /// routed it left it. Input, like a layout: a saved build reads the same
     /// copper and the same embedded models again.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub boards: BTreeMap<String, String>,
     /// Each solid's front view, by its file, each with the frame it was
     /// seen in: a part type's, or a library part's that is mounting
@@ -54,18 +61,20 @@ pub struct Layouts {
     /// carrier ([`pf_scene::front`]). Input, like a layout: what the model
     /// was when the build read it, so a saved build draws the same outline.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub views: BTreeMap<String, Vec<SolidView>>,
     /// The same solids' models as triangles, by [`pf_aspects::Solid::key`],
     /// which a rack's scene stands them in. Read with the build and not
     /// kept with it: a saved build draws them as boxes, and its scene says
     /// so.
     #[serde(skip)]
+    #[ts(skip)]
     pub models: BTreeMap<String, pf_scene::Model>,
 }
 
 /// One file of attribute values from outside the source: what supplied them,
 /// and the values, by instance path and attribute name.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
 pub struct Input {
     pub source: String,
@@ -373,7 +382,7 @@ pub(crate) fn absent(diagnostics: &mut Vec<Diagnostic>, file: String, messages: 
 /// A model's front view, and the frame it was seen in: a solid's file is
 /// stated with one frame in one place and another elsewhere, and each is
 /// its own view.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct SolidView {
     pub right: [f64; 3],
     pub up: [f64; 3],

@@ -63,14 +63,20 @@ workspace: `pf check`, `pf watch --serve`, `pf bom`, `pf cutlist`,
 ## Test
 
 ```sh
+npm ci --ignore-scripts --prefix pathfinder/viewer
 cargo test --locked --manifest-path pathfinder/Cargo.toml --workspace -j 2
 cargo clippy --locked --manifest-path pathfinder/Cargo.toml --workspace --all-targets -- -D warnings
-npm ci --prefix pathfinder/viewer
-PF_BROWSER=$(which google-chrome) node --test pathfinder/viewer/model.test.mjs pathfinder/viewer/app.test.mjs
+npm run --prefix pathfinder/viewer check
+npm test --prefix pathfinder/viewer
 ```
 
-The viewer is compiled into `pf`, so rebuild it after editing anything under
-`pathfinder/viewer/`. `PF_UPDATE_GOLDEN=1` regenerates the conformance
+The viewer is TypeScript under `pathfinder/viewer/src/`, bundled by
+`pathfinder/viewer/build.mjs` when cargo builds `pf-build`; its packages are
+installed first. While working on it, `npm run dev` in `pathfinder/viewer`
+rebundles it into `dist/` on every save, and with `PF_VIEWER` set to that
+directory `pf build` and `pf watch` assemble pages from `dist/` instead of
+the viewer built into `pf`: a page `pf watch` serves reloads itself, and no
+cargo build is needed. `PF_UPDATE_GOLDEN=1` regenerates the conformance
 goldens under `pathfinder/tests/conformance/` after an intended change.
 
 ## Layout
@@ -98,8 +104,8 @@ Pathfinder runs neither `pcb` nor KiCad: the two tools meet in files.
 
 ## Licence
 
-MIT, see `LICENSE`: do whatever you want with it. The viewer bundles ELK
-(`pathfinder/viewer/THIRD_PARTY.md`) and two typefaces
+MIT, see `LICENSE`: do whatever you want with it. The viewer bundles Preact
+and UI SDK (`pathfinder/viewer/THIRD_PARTY.md`) and two typefaces
 (`pathfinder/viewer/fonts/`) under their own licences. Most symbols and
 footprints under `pathfinder/std/symbols/`, `libraries/hardware/symbols/` and
 `libraries/hardware/footprints/` come from KiCad's libraries, under the KiCad
