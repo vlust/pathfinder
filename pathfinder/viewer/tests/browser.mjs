@@ -525,6 +525,16 @@ const BUILDS=[
     writeFileSync(join(unwired,'cabinet.layout.star'),cabinet.replace(policy,'Cabinet(name = "CAB-EX", layout = Layout)'));
     make(join(unwired,'plant.star'),'panel-unwired');
   }],
+  // The same cabinet on a plate too narrow for its top rail: what the rail
+  // holds runs past its end.
+  [['panel-overfull'],()=>{
+    const overfull=copyOf('explicit-panel','panel-overfull-source');
+    const plate='plate = (mm(400), mm(480))';
+    const cabinet=readFileSync(join(overfull,'cabinet.layout.star'),'utf8');
+    assert(cabinet.includes(plate));
+    writeFileSync(join(overfull,'cabinet.layout.star'),cabinet.replace(plate,'plate = (mm(300), mm(480))'));
+    make(join(overfull,'plant.star'),'panel-overfull');
+  }],
   // A 19-inch rack, and the same rack with one scope left off its shelf.
   [['rack'],()=>make(ex('rack-19'),'rack')],
   [['rack-off-shelf'],()=>{

@@ -122,10 +122,10 @@ struct Library {
 #[derive(Subcommand)]
 enum LibraryCommand {
     /// Print each type of every library the project can load whose names,
-    /// doc, maker, part number, kind or datasheet hold every word
+    /// doc, maker, part number, kind or datasheet hold every word; when none
+    /// does, those that hold most of them, with the words each lacks
     Find {
-        /// Words to search for, all of which must match: an MPN, a maker,
-        /// a kind such as terminal
+        /// Words to search for: an MPN, a maker, a kind such as terminal
         #[arg(required = true)]
         words: Vec<String>,
         /// The project's directory; the current one by default
@@ -164,9 +164,14 @@ enum LibraryCommand {
     /// datasheet and each value its source does not state. Fails when a
     /// file cannot be read
     Check {
-        /// The library's directory, which its own pathfinder.json names
+        /// The library: its name as the project loads it (`parts`, `@parts`,
+        /// `@pf`, `//lib`), or its directory, which its own pathfinder.json
+        /// names
         #[arg(default_value = ".")]
-        library: PathBuf,
+        library: String,
+        /// The project's directory; the current one by default
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
     },
     /// Pin a git library of the nearest pathfinder.json to a commit, and
     /// fetch it: the remote's HEAD, or what --rev names
@@ -604,10 +609,10 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             sessions::Sessions { t3, agent },
         )?,
         Command::Library(Library {
-            command: Some(LibraryCommand::Check { library }),
+            command: Some(LibraryCommand::Check { library, project }),
             ..
         }) => {
-            let (report, read) = pf_build::check_library(&library)?;
+            let (report, read) = pf_build::check_library(&project, &library)?;
             print!("{report}");
             if !read {
                 return Ok(ExitCode::FAILURE);

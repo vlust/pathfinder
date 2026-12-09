@@ -1124,7 +1124,13 @@ path: string, defines: Array<LibraryType>,
 /**
  * Why it could not be read, when it could not.
  */
-error?: string, };
+error?: string, 
+/**
+ * The line of this file the error is at, counted from 1, when it is
+ * at one: the call that wrote what was refused, not a line of the
+ * library it called.
+ */
+line?: number, };
 
 /**
  * One type a file defines.

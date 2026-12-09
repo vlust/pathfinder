@@ -95,6 +95,12 @@ pub struct File {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub error: Option<String>,
+    /// The line of this file the error is at, counted from 1, when it is
+    /// at one: the call that wrote what was refused, not a line of the
+    /// library it called.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub line: Option<u32>,
 }
 
 /// One library: `@pf`, a named one from `pathfinder.json`, or the
@@ -148,6 +154,43 @@ pub fn library(root: &Path) -> Result<Library, EvalError> {
             )
         })?;
     Ok(library_at(&store, name, root))
+}
+
+/// The library `which` names, as a project in `project` loads it: by its
+/// name, `parts` or `@parts`, `@pf`, or `//lib`, the project's own; or,
+/// where the project loads none by that name, the library whose directory
+/// `which` is, by the name its own `pathfinder.json` gives it. Where it is
+/// neither, the error lists what the project loads.
+pub fn named(project: &Path, which: &str) -> Result<Library, EvalError> {
+    let loaded = libraries(project)?;
+    let key = which.trim_end_matches('/');
+    let wanted = |name: &str| name == key || name.strip_prefix('@') == Some(key);
+    if let Some(library) = loaded.iter().position(|l| wanted(&l.name)) {
+        return Ok(loaded.into_iter().nth(library).expect("found above"));
+    }
+    let dir = Path::new(which);
+    let names: Vec<&str> = loaded.iter().map(|l| l.name.as_str()).collect();
+    if !dir.is_dir() {
+        return Err(EvalError::new(
+            which,
+            format!(
+                "the project in {} loads no library by that name, and it is no directory: it loads {}",
+                absolute(project).display(),
+                names.join(", ")
+            ),
+        ));
+    }
+    library(dir).map_err(|e| {
+        let example = (names.iter()).find(|n| **n != "@pf").unwrap_or(&"@pf");
+        EvalError::new(
+            e.diagnostic.at.clone(),
+            format!(
+                "{}; the project here loads {}: name one, as `pf library check {example}`",
+                e.diagnostic.message,
+                names.join(", "),
+            ),
+        )
+    })
 }
 
 /// A store that loads files as a project in `project` would, and the
@@ -234,14 +277,36 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
         path: relative.clone(),
         defines: vec![],
         error: Some(error),
+        line: None,
+    };
+    // Where an evaluation stopped, named as the project names files: a
+    // line of this file, or else the place, said in the message.
+    let stopped = |error: EvalError| {
+        let mut diagnostic = error.diagnostic;
+        diagnostic.name_files(&store.roots);
+        diagnostic.name_loads(&store.roots);
+        let label = store.roots.label(path);
+        let line = (diagnostic.at.strip_prefix(&label))
+            .and_then(|rest| rest.strip_prefix(':'))
+            .and_then(|rest| rest.split(':').next())
+            .and_then(|line| line.parse().ok());
+        let message = match line {
+            Some(_) => diagnostic.message,
+            None if diagnostic.at == label || diagnostic.at.is_empty() => diagnostic.message,
+            None => format!("{} (at {})", diagnostic.message, diagnostic.at),
+        };
+        File {
+            line,
+            ..failed(message)
+        }
     };
     let source = match std::fs::read_to_string(path) {
         Ok(source) => source,
         Err(error) => return failed(error.to_string()),
     };
-    let ast = match AstModule::parse(&relative, source, &Dialect::Standard) {
+    let ast = match AstModule::parse(&path.to_string_lossy(), source, &Dialect::Standard) {
         Ok(ast) => ast,
-        Err(error) => return failed(error.to_string()),
+        Err(error) => return stopped(EvalError::starlark(error, &path.to_string_lossy())),
     };
     // A sheet is a module type of its own, used as Module("@lib/sheet.star").
     if declares(&ast) {
@@ -257,12 +322,13 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
                 record: None,
             }],
             error: None,
+            line: None,
         };
     }
     let above = docs::assigned(&ast);
     let module = match store.load_library(path, &relative) {
         Ok(module) => module,
-        Err(error) => return failed(error.diagnostic.message),
+        Err(error) => return stopped(error),
     };
     let mut defines = vec![];
     let mut names: Vec<String> = module
@@ -330,6 +396,7 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
         path: relative,
         defines,
         error: None,
+        line: None,
     }
 }
 

@@ -8,8 +8,12 @@ use pf_ir::Node;
 
 use crate::Built;
 
-/// What a build made, in words: its counts, and against a previous build
-/// what was added, removed and changed.
+/// What a build made, in words: its counts, what its checks concluded and
+/// every finding that failed, and against a previous build what was added,
+/// removed and changed. A failed finding is the design's, not the build's:
+/// the build still writes what it made, so the viewer shows where the
+/// design fails, and says so here, so "0 errors" is never read as a design
+/// that passes. What could not conclude is counted; `pf check` lists it.
 pub fn summary(built: &Built, previous: Option<&Built>) -> String {
     let design = &built.design;
     let mut text = format!(
@@ -20,6 +24,13 @@ pub fn summary(built: &Built, previous: Option<&Built>) -> String {
         design.connections.len(),
         built.derived.nodes.len()
     );
+    text += &checks(built, &[Outcome::Fail]);
+    let unresolved = (built.derived.findings.iter())
+        .filter(|f| f.outcome == Outcome::Insufficient)
+        .count();
+    if unresolved > 0 {
+        text += &format!("  pf check lists the {unresolved} that could not conclude\n");
+    }
     if let Some(previous) = previous {
         let delta = pf_ir::diff(&previous.design, design);
         let counts = |changes: &pf_ir::Changes| {
@@ -45,6 +56,18 @@ pub fn summary(built: &Built, previous: Option<&Built>) -> String {
 /// conclude. A rule that could not be applied has not been passed, so a
 /// design with open questions is never reported as a validated one.
 pub fn verdict(built: &Built) -> String {
+    format!(
+        "checked {}: {} instances, 0 errors\n{}",
+        built.design.root,
+        built.design.instances.len(),
+        checks(built, &[Outcome::Fail, Outcome::Insufficient])
+    )
+}
+
+/// The verdict and its counts on one line, then a line for every finding
+/// whose outcome is one of `listed`. A finding about many ports names the
+/// first two and counts the rest; its message says what they share.
+fn checks(built: &Built, listed: &[Outcome]) -> String {
     let findings = &built.derived.findings;
     let count = |outcome| findings.iter().filter(|f| f.outcome == outcome).count();
     let (failed, unresolved) = (count(Outcome::Fail), count(Outcome::Insufficient));
@@ -58,23 +81,19 @@ pub fn verdict(built: &Built) -> String {
         "all applicable checks passed"
     };
     let mut text = format!(
-        "checked {}: {} instances, 0 errors\n{}: {} passed, {failed} failed, {unresolved} insufficient, {} not applicable\n",
-        built.design.root,
-        built.design.instances.len(),
+        "{}: {} passed, {failed} failed, {unresolved} insufficient, {} not applicable\n",
         verdict,
         count(Outcome::Pass),
         count(Outcome::NotApplicable),
     );
-    for finding in findings
-        .iter()
-        .filter(|f| matches!(f.outcome, Outcome::Fail | Outcome::Insufficient))
-    {
-        text += &format!(
-            "  {:?} {} — {}\n",
-            finding.outcome,
-            finding.subjects.join(" "),
-            finding.message
-        );
+    for finding in findings.iter().filter(|f| listed.contains(&f.outcome)) {
+        let subjects = match &finding.subjects[..] {
+            many @ [_, _, _, _, ..] => {
+                format!("{} and {} more", many[..2].join(" "), many.len() - 2)
+            }
+            few => few.join(" "),
+        };
+        text += &format!("  {:?} {subjects} — {}\n", finding.outcome, finding.message);
     }
     text
 }
@@ -500,7 +519,8 @@ pub fn library(project: &std::path::Path) -> Result<String, pf_eval::EvalError> 
             };
             text += &format!("{branch}{}\n", file.path);
             if let Some(error) = &file.error {
-                text += &format!("{stem}    cannot be read: {error}\n");
+                let line = file.line.map(|n| format!("line {n}: ")).unwrap_or_default();
+                text += &format!("{stem}    cannot be read: {line}{error}\n");
             }
             let width = (file.defines.iter())
                 .map(|d| d.name.len())
@@ -546,47 +566,99 @@ fn searched(library: &str, file: &str, defined: &pf_eval::catalogue::Defined) ->
     .to_lowercase()
 }
 
+/// A type as `find` lists it, one line: where it is defined, its name,
+/// kind, maker and part number, and its doc.
+fn found(library: &str, file: &str, defined: &pf_eval::catalogue::Defined) -> String {
+    let part = |key: &str| {
+        (defined.record.as_ref())
+            .and_then(|r| r["aspects"]["part"][key].as_str())
+            .unwrap_or("")
+            .to_owned()
+    };
+    let made = [part("manufacturer"), part("mpn")]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let at = match defined.line {
+        Some(line) => format!("{library}/{file}:{line}"),
+        None => format!("{library}/{file}"),
+    };
+    format!(
+        "{at}  {}  {}{}  {}",
+        defined.name,
+        defined.kind.as_str(),
+        if made.is_empty() {
+            String::new()
+        } else {
+            format!("  {made}")
+        },
+        defined.doc.as_deref().unwrap_or("(no doc)")
+    )
+}
+
+/// How many partial matches `find` lists when no type holds every word.
+const PARTIAL: usize = 20;
+
 /// The types of every library a project can load whose names, doc, maker,
-/// part number, kind or datasheet hold every one of `words`, one a line:
-/// where it is defined, its name, kind, maker and part number, and its doc.
+/// part number, kind or datasheet hold every one of `words`, one a line as
+/// [`found`] writes it. When none holds every word, the types that hold
+/// the most of them, best first, each with the words it lacks, so a search
+/// worded otherwise than the library still finds what is there; when none
+/// holds any, a line that says so.
 pub fn find(project: &std::path::Path, words: &[String]) -> Result<String, pf_eval::EvalError> {
     let words: Vec<String> = words.iter().map(|w| w.to_lowercase()).collect();
-    let mut text = String::new();
+    let mut every = String::new();
+    let mut partial: Vec<(usize, String)> = vec![];
     for library in crate::catalogue(project)? {
         for file in &library.files {
             for defined in &file.defines {
                 let haystack = searched(&library.name, &file.path, defined);
-                if !words.iter().all(|word| haystack.contains(word.as_str())) {
-                    continue;
+                let lacks: Vec<&str> = (words.iter())
+                    .filter(|word| !haystack.contains(word.as_str()))
+                    .map(String::as_str)
+                    .collect();
+                let line = found(&library.name, &file.path, defined);
+                if lacks.is_empty() {
+                    every += &format!("{line}\n");
+                } else if lacks.len() < words.len() {
+                    partial.push((
+                        lacks.len(),
+                        format!("{line}  (lacks {})\n", lacks.join(", ")),
+                    ));
                 }
-                let part = |key: &str| {
-                    (defined.record.as_ref())
-                        .and_then(|r| r["aspects"]["part"][key].as_str())
-                        .unwrap_or("")
-                        .to_owned()
-                };
-                let made = [part("manufacturer"), part("mpn")]
-                    .into_iter()
-                    .filter(|s| !s.is_empty())
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                let at = match defined.line {
-                    Some(line) => format!("{}/{}:{line}", library.name, file.path),
-                    None => format!("{}/{}", library.name, file.path),
-                };
-                text += &format!(
-                    "{at}  {}  {}{}  {}\n",
-                    defined.name,
-                    defined.kind.as_str(),
-                    if made.is_empty() {
-                        String::new()
-                    } else {
-                        format!("  {made}")
-                    },
-                    defined.doc.as_deref().unwrap_or("(no doc)")
-                );
             }
         }
+    }
+    if !every.is_empty() {
+        return Ok(every);
+    }
+    if partial.is_empty() {
+        return Ok(format!(
+            "no type of the libraries this project loads holds {}\n",
+            match &words[..] {
+                [one] => format!("\"{one}\""),
+                _ => format!("any of \"{}\"", words.join("\", \"")),
+            }
+        ));
+    }
+    // Fewest words lacking first; among those, in library order.
+    partial.sort_by_key(|(lacks, _)| *lacks);
+    let shown = partial.len().min(PARTIAL);
+    let mut text = format!(
+        "no type holds every word; {} of them{}:\n",
+        match partial.len() {
+            1 => "1 holds some".to_owned(),
+            n => format!("{n} hold some"),
+        },
+        if partial.len() > shown {
+            format!(", the {shown} that hold most")
+        } else {
+            String::new()
+        }
+    );
+    for (_, line) in partial.into_iter().take(shown) {
+        text += &line;
     }
     Ok(text)
 }
@@ -595,15 +667,24 @@ pub fn find(project: &std::path::Path, words: &[String]) -> Result<String, pf_ev
 /// type what it was read from. A file that cannot be read fails the check;
 /// a bought part with no datasheet and a value its source does not state
 /// are listed, since each is a fact about the part to settle, not an error.
-/// Returns the report and whether every file read.
-pub fn check_library(root: &std::path::Path) -> Result<(String, bool), pf_eval::EvalError> {
-    let library = pf_eval::catalogue::library(root)?;
+/// `which` is a library's name as the project in `project` loads it, or
+/// a library's directory (see [`pf_eval::catalogue::named`]). Returns the
+/// report and whether every file read.
+pub fn check_library(
+    project: &std::path::Path,
+    which: &str,
+) -> Result<(String, bool), pf_eval::EvalError> {
+    let library = pf_eval::catalogue::named(project, which)?;
     let mut text = String::new();
     let (mut types, mut sheets, mut dated, mut unread, mut failed) = (0, 0, 0, 0, 0);
     for file in &library.files {
         if let Some(error) = &file.error {
             failed += 1;
-            text += &format!("{}/{}: cannot be read: {error}\n", library.name, file.path);
+            let line = file.line.map(|n| format!(":{n}")).unwrap_or_default();
+            text += &format!(
+                "{}/{}{line}: cannot be read: {error}\n",
+                library.name, file.path
+            );
             continue;
         }
         for defined in &file.defines {

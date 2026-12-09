@@ -13,8 +13,8 @@ sheet depends on it. When no library has it, `adding-parts` adds it.
 ## The loop
 
 ```sh
-pf library find <words>          # every library the project loads; every word must match
-pf library check <library>       # what that library leaves unread, per type
+pf library find <words>          # every library the project loads; every word, else the closest with what they lack
+pf library check <@name>         # what that library leaves unread, per type; a name the project loads, or a directory
 pf library --json | python3 -c 'import json, sys; [print(json.dumps(t, indent=1)) for l in json.load(sys.stdin) for f in l["files"] for t in f["defines"] if t["name"] == sys.argv[1]]' <TYPE>
 ```
 

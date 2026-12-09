@@ -110,6 +110,61 @@ fn connected(built: &Built, a: &str, b: &str) -> bool {
         .any(|n| n.ports.iter().any(|p| p == a) && n.ports.iter().any(|p| p == b))
 }
 
+/// A copy of an example in `dir`, which reads the project's libraries from
+/// where they are.
+fn copy_of(example_name: &str, dir: &Path) -> PathBuf {
+    fn copy(from: &Path, to: &Path) {
+        fs::create_dir_all(to).unwrap();
+        for entry in fs::read_dir(from).unwrap() {
+            let path = entry.unwrap().path();
+            let target = to.join(path.file_name().unwrap());
+            if path.is_dir() {
+                copy(&path, &target);
+            } else {
+                fs::copy(&path, &target).unwrap();
+            }
+        }
+    }
+    let copy_dir = dir.join(example_name);
+    copy(&example(example_name), &copy_dir);
+    let root = example("..").canonicalize().unwrap();
+    let mut manifest: Value =
+        serde_json::from_str(&fs::read_to_string(root.join("pathfinder.json")).unwrap()).unwrap();
+    for (_, library) in manifest["libraries"].as_object_mut().unwrap() {
+        *library = json!(root.join(library.as_str().unwrap()));
+    }
+    fs::write(copy_dir.join("pathfinder.json"), manifest.to_string()).unwrap();
+    copy_dir
+}
+
+#[test]
+fn a_build_says_which_checks_failed_so_0_errors_is_never_read_as_a_pass() {
+    // The reference cabinet on a plate too narrow for its top rail.
+    let out = Output::new();
+    let project = copy_of("explicit-panel", &out.0);
+    let layout = project.join("cabinet.layout.star");
+    let sheet = fs::read_to_string(&layout).unwrap();
+    let plate = "plate = (mm(400), mm(600))";
+    assert!(sheet.contains(plate));
+    fs::write(&layout, sheet.replace(plate, "plate = (mm(300), mm(600))")).unwrap();
+    let result = build(&project.join("plant.star"), &out.0.join("out"), &[]);
+    assert!(
+        result.status.success(),
+        "a design whose checks fail still builds"
+    );
+    let text = String::from_utf8(result.stdout).unwrap();
+    assert!(text.contains("0 errors\nchecks failed: "), "{text}");
+    assert!(
+        text.contains(
+            "what rail R1 holds ends 215.5 mm along it, with R1.6, and the rail is 200 mm long"
+        ),
+        "{text}"
+    );
+    // What could not conclude is counted, and `pf check` lists it.
+    assert!(!text.contains("Insufficient"), "{text}");
+    assert!(text.contains("pf check lists the "), "{text}");
+}
+
 #[test]
 fn stand_build_writes_matching_json_and_self_contained_html() {
     let out = Output::new();
@@ -358,6 +413,19 @@ fn stand_probe_count_expands_hardware_and_preserves_existing_connections() {
     assert!(connected(&before, "plant/PT-101:process", "plant/FV-201:b"));
     assert!(!connected(&before, "plant/TT-101:well", "plant/FV-201:b"));
     assert_eq!(after, built(&stand(), &[("n_probes", json!(2))]));
+}
+
+#[test]
+fn a_finding_about_many_ports_names_two_and_counts_the_rest() {
+    let result = cli(&["check"], &stand());
+    let text = String::from_utf8(result.stdout).unwrap();
+    let line = (text.lines())
+        .find(|l| l.contains("nothing builds 8 nets"))
+        .unwrap_or_else(|| panic!("{text}"));
+    assert!(
+        line.starts_with("  Insufficient plant/CAB-1/X1/3:a plant/CAB-1/X10:back.3 and 14 more — "),
+        "{line}"
+    );
 }
 
 #[test]
@@ -1665,6 +1733,76 @@ fn a_library_from_another_repository_is_pinned_to_a_commit() {
 }
 
 #[test]
+fn a_project_checks_a_library_it_loads_by_its_name() {
+    let out = Output::new();
+    let (project, library) = (out.0.join("project"), out.0.join("parts"));
+    fs::create_dir_all(&project).unwrap();
+    fs::create_dir_all(&library).unwrap();
+    fs::write(
+        library.join("pathfinder.json"),
+        r#"{"libraries": {"parts": "."}}"#,
+    )
+    .unwrap();
+    fs::write(
+        library.join("fuses.star"),
+        "load(\"@pf/components.star\", \"ComponentType\")\n\
+         Fuse = ComponentType(\"acme.Fuse\", pins = [\"1\", \"2\"], doc = \"A fuse.\")\n",
+    )
+    .unwrap();
+    fs::write(
+        project.join("pathfinder.json"),
+        r#"{"libraries": {"parts": "../parts"}}"#,
+    )
+    .unwrap();
+    let pf = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_pf"))
+            .args(args)
+            .current_dir(&project)
+            .output()
+            .unwrap()
+    };
+    for name in ["parts", "@parts"] {
+        let result = pf(&["library", "check", name]);
+        let text = String::from_utf8(result.stdout).unwrap();
+        assert!(result.status.success(), "{text}");
+        assert!(text.contains("1 types"), "{text}");
+    }
+    // The project's own directory is no library; what it loads is listed.
+    let result = pf(&["library", "check"]);
+    assert!(!result.status.success());
+    let said = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        said.contains(
+            "no pathfinder.json names this directory as a library: a library names itself \
+             in its own, {\"libraries\": {\"<name>\": \".\"}}; the project here loads @pf, \
+             @parts: name one, as `pf library check @parts`"
+        ),
+        "{said}"
+    );
+    let result = pf(&["library", "check", "valves"]);
+    assert!(!result.status.success());
+    let said = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        said.contains(
+            "loads no library by that name, and it is no directory: it loads @pf, @parts"
+        ),
+        "{said}"
+    );
+    // From elsewhere, --project says whose libraries.
+    let result = Command::new(env!("CARGO_BIN_EXE_pf"))
+        .args(["library", "check", "parts", "--project"])
+        .arg(&project)
+        .current_dir(&out.0)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[test]
 fn a_library_says_what_each_part_was_read_from_and_what_it_does_not_state() {
     let library = Output::new();
     fs::create_dir_all(&library.0).unwrap();
@@ -1718,6 +1856,29 @@ Fuse = ComponentType("acme.Fuse", pins = ["1", "2"],
         "{text}"
     );
     assert!(!text.contains("Fuse"), "{text}");
+    // Where no type holds every word, those that hold most of them are
+    // listed, each with the words it lacks.
+    let text = String::from_utf8(pf(&["library", "find", "r-24", "24vdc"]).stdout).unwrap();
+    assert_eq!(
+        text,
+        "no type holds every word; 1 holds some of them:\n\
+         @parts/relays.star:2  Relay  component  Acme R-24  A relay.  (lacks 24vdc)\n"
+    );
+    // Those that lack fewest come first.
+    let text =
+        String::from_utf8(pf(&["library", "find", "acme", "relay", "24vdc"]).stdout).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(
+        lines[0], "no type holds every word; 3 hold some of them:",
+        "{text}"
+    );
+    assert!(lines[1].ends_with("(lacks 24vdc)"), "{text}");
+    assert!(lines[3].ends_with(", 24vdc)"), "{text}");
+    let text = String::from_utf8(pf(&["library", "find", "xyzzy"]).stdout).unwrap();
+    assert_eq!(
+        text,
+        "no type of the libraries this project loads holds \"xyzzy\"\n"
+    );
 
     // The catalogue carries the record: link, day, and what was not read.
     let json: Value = serde_json::from_slice(&pf(&["library", "--json"]).stdout).unwrap();
@@ -1742,6 +1903,61 @@ Fuse = ComponentType("acme.Fuse", pins = ["1", "2"],
         relay["record"]["type"]["sourced"],
         json!({"read": "2026-11-14", "unread": {"height": "the page gives none"}})
     );
+
+    // A file that does not load says the line of it that stopped it, even
+    // where what refused it is the standard library or a helper of the file.
+    fs::write(
+        library.0.join("bad.star"),
+        r#"load("@pf/components.star", "ComponentType")
+def _make(mpn, doc):
+    return ComponentType("acme." + mpn, pins = {"u": "T1/U"}, doc = doc)
+U = _make("U", "a")
+"#,
+    )
+    .unwrap();
+    fs::write(
+        library.0.join("twice.star"),
+        r#"load("@pf/components.star", "ComponentType")
+def _make(mpn, doc):
+    return ComponentType("acme." + mpn, pins = {"p": "1"}, doc = doc)
+
+D = _make("D", "x", doc = "y")
+"#,
+    )
+    .unwrap();
+    fs::write(
+        library.0.join("earth.star"),
+        r#"load("@pf/components.star", "ComponentType")
+Drive = ComponentType("acme.Drive",
+    pins = {"pe": "PE", "motor_pe": "PE"}, doc = "A drive.")
+"#,
+    )
+    .unwrap();
+    let out = pf(&["library", "check"]);
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(!out.status.success(), "{text}");
+    assert!(
+        text.contains(
+            "@parts/bad.star:3: cannot be read: fail: a pin's marking cannot hold /, which a port's name \
+             keeps for its path: write \"T1/U\" as \"T1-U\", and keep the printed text in its doc, \
+             Pin(\"T1-U\", doc = \"marked T1/U\")\n"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains("@parts/twice.star:5: cannot be read: Argument `doc` occurs more than once"),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "@parts/earth.star:2: cannot be read: fail: acme.Drive: pins pe and motor_pe are both marked \"PE\""
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("std/components.star"), "{text}");
+    for file in ["bad.star", "twice.star", "earth.star"] {
+        fs::remove_file(library.0.join(file)).unwrap();
+    }
 
     // A day that is no day is refused where it is written, and the file fails the check.
     let source = fs::read_to_string(library.0.join("relays.star")).unwrap();

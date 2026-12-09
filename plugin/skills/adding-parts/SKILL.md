@@ -23,7 +23,7 @@ python3 -I ${CLAUDE_SKILL_DIR}/datasheet.py <url-or-file> \
     --into <library> --mpn <mpn> [--pages 3,7]    # 3. keep it, converted
 #                                                   4. read every value, citing its page
 #                                                   5. write the type
-pf library check <library>                        # 6. every file reads; what is unread
+pf library check <library>                        # 6. every file reads; what is unread (its directory, or its @name from a project)
 pf library serve <library>                        # 7. show the reader the part
 ```
 
@@ -43,7 +43,9 @@ Each rule has its reason and where it came from.
 ### 1. Search before you add
 
 `pf library find` searches every library the project loads, by name, maker,
-part number, kind, doc and datasheet; every word must match. Search by the
+part number, kind, doc and datasheet, for types that hold every word; when
+none does, it lists those that hold most of them, each with the words it
+lacks, which is where a part named otherwise turns up. Search by the
 mpn, then by the maker's designation, then by kind and rating. A part that
 is there under another name is repaired, not added again.
 

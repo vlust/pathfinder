@@ -11,9 +11,10 @@
 //! and the net stays exactly as the sheet stated it.
 //!
 //! A derived conductor is named by the policy's designators, skipping every
-//! name already taken in its assembly: a module inside an assembly that is
-//! no assembly of its own numbers its wires with the assembly's, so a
-//! designator names one wire of the unit as built.
+//! name already taken in its assembly, a part's or a cable's as well as a
+//! conductor's: a module inside an assembly that is no assembly of its own
+//! numbers its wires with the assembly's, so a designator names one wire of
+//! the unit as built.
 //!
 //! A net that crosses an assembly's edge, one its `io` names, is wired as
 //! any other inside it: its ports inside the assembly are joined by derived
@@ -479,9 +480,11 @@ pub fn realize_locked(
                 .map(move |port| format!("{}:{port}", i.path))
         })
         .collect();
-    // A port is on a net when another port is on it, or when a conductor
-    // already lands on it: a drain landed straight on its earth block is the
-    // only port of its net in the cabinet, and nothing was left off.
+    // A port is on a net when another port is on it, when a conductor
+    // already lands on it, or when its net goes on outside through a
+    // module's io: a drain landed straight on its earth block is the only
+    // port of its net in the cabinet, and so is a field's PE given to the
+    // one clamp its cable lands on, and nothing was left off.
     let landed: BTreeSet<String> = pf_aspects::conductors(design)
         .map(|conductors| {
             (conductors.iter())
@@ -493,8 +496,14 @@ pub fn realize_locked(
                 .collect()
         })
         .unwrap_or_default();
+    let outside: BTreeSet<&str> = (design.instances.iter())
+        .flat_map(|i| i.io.values())
+        .map(String::as_str)
+        .collect();
     let on_a_net = |port: &Port| {
-        landed.contains(&port.id) || on.get(port.net.as_str()).is_some_and(|here| here.len() > 1)
+        landed.contains(&port.id)
+            || outside.contains(port.net.as_str())
+            || on.get(port.net.as_str()).is_some_and(|here| here.len() > 1)
     };
     // The conductors that land on each port, by the module that owns each:
     // a lead from outside an assembly takes the point it lands on.
@@ -651,6 +660,10 @@ pub fn realize_locked(
         let points: Vec<Vec<String>> = (sets.iter())
             .map(|set| set.iter().flat_map(|&g| free(g)).collect())
             .collect();
+        // A net mounting would join but for a port on it says so.
+        let cause = pf_aspects::unmounted(design, &net.id)?
+            .map(|cause| format!("; {cause}"))
+            .unwrap_or_default();
         if let Some(k) = points.iter().position(Vec::is_empty) {
             findings.push(Finding::new(
                 &index,
@@ -659,7 +672,7 @@ pub fn realize_locked(
                 Outcome::Fail,
                 vec![net.id.clone()],
                 format!(
-                    "{} needs a {} to the points of {}, and none of them is free to take one",
+                    "{} needs a {} to the points of {}, and none of them is free to take one{cause}",
                     net.name,
                     pf_aspects::words(&net.domain).built(),
                     groups[order[k]].ports[0]
@@ -694,6 +707,29 @@ pub fn realize_locked(
             needs[*b] += 1;
         }
         if let Some(k) = (0..order.len()).find(|&k| points[k].len() < needs[k]) {
+            // What would take the rest: a free point whose landing takes
+            // several ends in one termination, stated there, or more points.
+            let several = (points[k].iter())
+                .filter(|id| stated.get(*id).is_none_or(|n| *n < 2))
+                .find_map(|id| {
+                    let port = design.ports.iter().find(|p| p.id == *id)?;
+                    let ty = index.instance(&port.instance)?.ty.as_deref()?;
+                    let form = (tables.get(ty)?.get(&port.name)?.forms.iter())
+                        .find(|f| f.conductors.unwrap_or(1) > 1)?;
+                    Some((id.clone(), form.termination.clone(), form.conductors?))
+                });
+            let words = pf_aspects::words(&net.domain);
+            let built = words.built();
+            let remedy = match several {
+                Some((port, form, n)) => format!(
+                    "{port} takes {n} in one {form}: state one there in the layout sheet, and it takes {n} of them"
+                ),
+                None => format!(
+                    "none of its points takes two {built}s in one termination, so a part with more points on \
+                     {} takes the rest: a block with more clamps, or one joined to it by a jumper and put on the net",
+                    net.name
+                ),
+            };
             findings.push(Finding::new(
                 &index,
                 "wiring",
@@ -701,10 +737,9 @@ pub fn realize_locked(
                 Outcome::Fail,
                 vec![net.id.clone()],
                 format!(
-                    "{} needs {} {}s at the group of {}, which has {} free points",
+                    "{} needs {} {built}s at the group of {}, which has {} free points: {remedy}{cause}",
                     net.name,
                     needs[k],
-                    pf_aspects::words(&net.domain).built(),
                     groups[order[k]].ports[0],
                     points[k].len()
                 ),
@@ -786,7 +821,20 @@ pub fn realize_locked(
             .cloned()
             .unwrap_or_else(|| module.to_owned())
     };
+    // Every name taken in an assembly: its conductors' and its parts', a
+    // cable's among them, each by its path below the assembly.
     let mut names: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for instance in &design.instances {
+        let Some(parent) = instance.parent.as_deref() else {
+            continue;
+        };
+        let unit = unit(parent);
+        let name = (instance.path.strip_prefix(&unit))
+            .and_then(|rest| rest.strip_prefix('/'))
+            .unwrap_or(&instance.path)
+            .to_owned();
+        names.entry(unit).or_default().insert(name);
+    }
     for connection in &design.connections {
         let shown = (connection.designator.clone()).unwrap_or_else(|| connection.name().to_owned());
         names

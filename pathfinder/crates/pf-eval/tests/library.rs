@@ -230,7 +230,7 @@ fn parameters_reject_typos_conflicts_missing_connections_and_wrong_domains() {
     let load =
         "load(\"@pf/components.star\", \"ComponentType\", \"Pin\", \"Port\", \"Attribute\")\n";
     for (definition, expected) in [
-        ("ComponentType(\"D\", pins = {\"p\": \"1\", \"1\": \"1\"})", "duplicate pin 1"),
+        ("ComponentType(\"D\", pins = {\"p\": \"1\", \"1\": \"1\"})", "D: pins p and 1 are both marked \"1\", and a marking names one pin"),
         ("ComponentType(\"D\", pins = {\"p\": \"1\", \"physical_p\": \"p\"})", "parameter p shadows the pin p"),
         ("ComponentType(\"D\", pins = {\"name\": \"1\"})", "conflicting parameter name"),
         ("ComponentType(\"D\", pins = {\"a.b\": \"1\"})", "conflicting parameter a.b"),
@@ -239,8 +239,8 @@ fn parameters_reject_typos_conflicts_missing_connections_and_wrong_domains() {
         ("ComponentType(\"D\", pins = {\"a\": Port(\"1\")})", "pins holds electrical places; \"a\" is declared for another domain"),
         ("ComponentType(\"D\", pins = {\"a\": 1})", "pin \"a\" is a marking, a list of markings, Pin(...) or a circuit"),
         ("ComponentType(\"D\", pins = \"1\")", "pins is a list of markings or a dictionary of parameters"),
-        ("Pin(\"\")", "a pin needs a nonempty marking"),
-        ("Port(\"\")", "a port needs a nonempty marking"),
+        ("Pin(\"\")", "a pin needs a marking, the text on the part"),
+        ("Port(\"\")", "a port needs a marking, the text on the part"),
         ("Pin(\"1\", required = 1)", "must be bool"),
         ("Pin(\"1\", required = True, optional = True)", "both required and optional"),
         ("ComponentType(\"D\", pins = [\"a\"], ports = [\"b\"], nets = [[\"a\", \"b\"]])", "a net cannot cross domains"),
@@ -501,6 +501,37 @@ fn a_generic_cable_is_a_cable_type_whose_ends_name_the_ports_they_land_on() {
         "unknown parameter c1; expected length, tag, a1, a2, b1, b2",
     );
 }
+#[test]
+fn a_part_and_a_conductor_of_one_sheet_are_named_apart() {
+    let schematic = format!(
+        "{FIELD}\nleft = Open(\"B1\", ports = {{\"1\": back.loop_p, \"2\": back.loop_n}})\n\
+         right = Open(\"F1\", ports = {{\"1\": back.loop_p, \"2\": back.loop_n}})\n"
+    );
+    let cable = "TwoCore05(\"W1\", length = mm(1), a1 = left[\"1\"], b1 = right[\"1\"])";
+    let wire = "HookupWire(\"W1\", left[\"2\"], right[\"2\"], gauge = mm2(0.5), colour = \"BK\")";
+    let loads = "load(\"@hardware/cables.star\", \"HookupWire\", \"TwoCore05\")\n";
+    // Whichever the sheet states second stops at its line.
+    let at = layout_fails(
+        &schematic,
+        &format!("{loads}{cable}\n{wire}\n"),
+        "plant already has a part named W1; a conductor and a part of one sheet are named apart",
+    );
+    assert!(at.contains("plant.layout.star:3:"), "{at}");
+    let at = layout_fails(
+        &schematic,
+        &format!("{loads}{wire}\n{cable}\n"),
+        "plant already has a conductor named W1; a part and a conductor of one sheet are named apart",
+    );
+    assert!(at.contains("plant.layout.star:3:"), "{at}");
+    // A part of the schematic too.
+    let at = layout_fails(
+        &schematic,
+        &format!("{loads}HookupWire(\"B1\", left[\"2\"], right[\"2\"], gauge = mm2(0.5), colour = \"BK\")\n"),
+        "plant already has a part named B1",
+    );
+    assert!(at.contains("plant.layout.star:2:"), "{at}");
+}
+
 #[test]
 fn a_cables_side_gives_a_conductors_end_by_the_name_its_cable_type_states() {
     // A sheet that has a conductor's name from its configuration takes the
@@ -863,6 +894,20 @@ housing("receptacle", "A")("X4", face1 = m)
         (
             "face_id(\"demo\", \"socket\")",
             "housing role must be one of",
+        ),
+        (
+            "ComponentType(\"t\", pins = {\"r\": \"R+/UDC+\"})",
+            "a pin's marking cannot hold /, which a port's name keeps for its path: write \"R+/UDC+\" as \"R+-UDC+\"",
+        ),
+        (
+            "ComponentType(\"t\", pins = {\"r\": \"1:2\"})",
+            "a pin's marking cannot hold :",
+        ),
+        (
+            "ComponentType(\"t.Drive\", pins = {\"pe\": \"PE\", \"motor_pe\": \"PE\"})",
+            "t.Drive: pins pe and motor_pe are both marked \"PE\", and a marking names one pin. Where the part \
+             prints it twice, mark them apart, \"PE.1\" and \"PE.2\", and say which is which in each doc; where \
+             they are one node, give them one parameter over both, \"pe\": [\"PE.1\", \"PE.2\"], and one of the type's nets",
         ),
     ] {
         fails(&format!("{load}{source}"), expected);

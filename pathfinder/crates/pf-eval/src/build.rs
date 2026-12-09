@@ -262,6 +262,10 @@ impl Build {
         let parent = self.current().path.clone();
         let path = format!("{parent}/{name}");
         ensure!(
+            !(self.stated.iter()).any(|s| s.by == parent && s.name == name),
+            "{parent} already has a conductor named {name}; a part and a conductor of one sheet are named apart"
+        );
+        ensure!(
             self.paths.insert(path.clone()),
             "{parent} already has an instance named {name}"
         );
@@ -898,6 +902,10 @@ impl Build {
             .filter(|owner| *owner != here && pf_ir::within(owner, &here))
             .unwrap_or_else(|| here.clone());
         let id = format!("{owner}/connection:{name}");
+        ensure!(
+            !self.paths.contains(&format!("{here}/{name}")),
+            "{here} already has a part named {name}; a conductor and a part of one sheet are named apart"
+        );
         ensure!(
             self.connection_ids.insert(id.clone())
                 && !(self.stated.iter()).any(|s| s.by == here && s.name == name),

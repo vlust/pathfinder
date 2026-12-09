@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use pf_aspects::{conductors, resolve, terminations, Outcome};
+use pf_aspects::{conductors, resolve, terminations, Finding, Outcome};
 use pf_ir::Design;
 use pf_wiring::{realize, terminate};
 
@@ -298,6 +298,57 @@ fn a_twin_ferrule_at_a_port_takes_the_two_conductors_derived_there_and_counts_ot
 }
 
 #[test]
+fn a_point_short_of_conductors_says_what_would_take_them() {
+    // K2 sits between K1 and K3 on a chain and has one point on the net:
+    // its point takes two in a twin ferrule, so the finding says to state
+    // one there.
+    let chain = "s = Net(\"s\")\nk1 = Card(\"K1\", a = s)\nk2 = Card(\"K2\", a = s)\nk3 = Card(\"K3\", a = s)\n";
+    let mut design = sheets(chain, "Cabinet(name = \"CAB\", wiring = Policy)\n");
+    let (_, findings) = finish(&mut design);
+    assert!(
+        findings.iter().any(|f| f.message.ends_with(
+            "which has 1 free points: plant/K2:a takes 2 in one twin-ferrule: \
+             state one there in the layout sheet, and it takes 2 of them"
+        )),
+        "{findings:?}"
+    );
+    // Stated, it does.
+    let mut design = sheets(
+        chain,
+        "TWIN(k2.a)\nCabinet(name = \"CAB\", wiring = Policy)\n",
+    );
+    let (_, findings) = finish(&mut design);
+    assert!(findings.is_empty(), "{findings:?}");
+
+    // A point that takes one ferrule refuses a twin, and says what it takes
+    // and what would take the two.
+    let one = "One = ComponentType(\"t.One\", pins = [\"a\"], landing = {\"a\": Landing(forms = [Form(SINGLE)])})\n\
+               s = Net(\"s\")\nk1 = One(\"K1\", a = s)\nk2 = One(\"K2\", a = s)\nk3 = One(\"K3\", a = s)\n";
+    let mut design = sheets(
+        one,
+        "TWIN(k2.a)\nCabinet(name = \"CAB\", wiring = Policy)\n",
+    );
+    let (_, findings) = finish(&mut design);
+    assert!(
+        findings.iter().any(|f| f.message
+            == "plant/K2:a takes no twin-ferrule of 2 ends: it takes ferrule. 2 conductors there need 2 \
+                points: a block with more clamps on its net, or one joined to it by a jumper"),
+        "{findings:?}"
+    );
+    // And unstated, the chain is short a point, and nothing there takes two.
+    let mut design = sheets(one, "Cabinet(name = \"CAB\", wiring = Policy)\n");
+    let (_, findings) = finish(&mut design);
+    assert!(
+        findings.iter().any(|f| f.message.ends_with(
+            "which has 1 free points: none of its points takes two conductors in one termination, \
+             so a part with more points on s takes the rest: a block with more clamps, or one joined \
+             to it by a jumper and put on the net"
+        )),
+        "{findings:?}"
+    );
+}
+
+#[test]
 fn an_end_nothing_finishes_is_reported_and_a_missing_part_says_which() {
     // The port's ferrule form names no ferrule for 1.5 mm2: the end is
     // left, with the reason.
@@ -541,9 +592,40 @@ fn a_port_that_takes_a_conductor_and_that_no_conductor_reaches_is_a_finding() {
     assert_eq!(
         unbuilt,
         [
-            "plant/K1:a takes a conductor and is on plant/net:n, and no conductor lands on that net: nothing builds it",
-            "plant/K2:a takes a conductor and is on plant/net:n, and no conductor lands on that net: nothing builds it",
+            "nothing builds net n of plant: 2 ports take a conductor there, and none lands; plant is in \
+             no assembly: a layout sheet beside its sheet states the conductors that build them, or \
+             makes it one, Cabinet(...), whose wiring policy derives them",
         ]
+    );
+    // Many nets are one finding, which names a few and counts the rest, and
+    // its subjects are every port that waits.
+    let many: String = (1..=6)
+        .map(|i| {
+            format!("n{i} = Net(\"n{i}\")\nCard(\"A{i}\", a = n{i})\nCard(\"B{i}\", a = n{i})\n")
+        })
+        .collect();
+    let mut design = sheets(&many, "");
+    let (_, findings) = finish(&mut design);
+    let unbuilt: Vec<&Finding> = (findings.iter())
+        .filter(|f| f.id.ends_with("#unbuilt"))
+        .collect();
+    assert_eq!(unbuilt.len(), 1, "{unbuilt:?}");
+    assert!(
+        unbuilt[0]
+            .message
+            .starts_with("nothing builds 6 nets, n1, n2, n3 and 3 more, of plant: 12 ports take"),
+        "{}",
+        unbuilt[0].message
+    );
+    assert_eq!(unbuilt[0].subjects.len(), 12);
+    // An assembly with no policy says its layout sheet states none.
+    let mut design = sheets(body, "Cabinet(name = \"CAB\")\n");
+    let (_, findings) = finish(&mut design);
+    assert!(
+        findings.iter().any(|f| f.message.ends_with(
+            "plant's layout sheet states no conductor on them, and has no wiring policy to derive one"
+        )),
+        "{findings:?}"
     );
     // In a cabinet the wiring policy derives the conductor first.
     let mut design = sheets(body, "Cabinet(name = \"CAB\", wiring = Policy)\n");

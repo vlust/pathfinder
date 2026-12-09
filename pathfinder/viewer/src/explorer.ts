@@ -258,7 +258,7 @@ function list() {
     total += file.defines.length;
     if (!types.length && !(file.error && !words.length && (!only || only === "failed"))) continue;
     const head = el("div", undefined, "file");
-    head.append(el("span", file.path));
+    head.append(el("span", file.line ? `${file.path}:${file.line}` : file.path));
     if (file.error) head.append(el("span", file.error, "error"));
     nav.append(head);
     for (const type of types) {
