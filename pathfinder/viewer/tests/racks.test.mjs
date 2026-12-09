@@ -1,7 +1,7 @@
 // Racks and solids on the Layout and in 3D: a rack's elevations to scale, what its elevation leaves out, a rack in space, and a part drawn as its maker's model.
 import test, {before, after} from 'node:test';
 import assert from 'node:assert/strict';
-import {setUp, tearDown, ready, open, enter, view, bom, bomRows} from './browser.mjs';
+import {setUp, tearDown, ready, open, enter, view, bom, bomRows, pick} from './browser.mjs';
 
 before(setUp);
 after(tearDown);
@@ -177,5 +177,26 @@ test('printed parts are made, not bought, and fitted and standalone ones stand w
   const [box,fitted]=[...at.m1].sort((a,b)=>b[1]-a[1]);
   assert.ok(fitted[1]<box[1],'the guard is in front of M1');
   assert.ok(at.h1[0][2]<box[2],'the stand is under M1');
+  // The sidebar's 3D shows M1 with its guard, or either alone, by chips,
+  // each with its size over it.
+  await pick(page,`${RACK}/M1`);
+  await page.locator('#picture-tabs [data-view="3d"]').click();
+  const chips=()=>page.locator('#picture-solids [data-solid]').evaluateAll(all=>all.map(one=>
+    [one.dataset.solid,one.textContent,one.closest('[aria-selected]')?.getAttribute('aria-selected')??one.getAttribute('aria-selected')]));
+  const sizes=()=>page.locator('#picture-dimensions text').allTextContents();
+  assert.deepEqual((await chips()).map(([id,label])=>[id,label]),[['all','all'],['own','M1'],['fitted:BNC guard','BNC guard']]);
+  // All of it: M1, 142 wide, 92 deep and the guard's 15 in front, 18.8 tall.
+  assert.deepEqual(await sizes(),['142 mm','107 mm','18.8 mm']);
+  await page.locator('#picture-solids [data-solid="fitted:BNC guard"]').click();
+  assert.deepEqual(await sizes(),['142 mm','15 mm','12 mm']);
+  const seen=path=>page.evaluate(path=>document.getElementById('picture-solid')?.locate({instance:path})??null,path);
+  assert.ok(await seen(`${RACK}/M1`),'the guard is drawn');
+  await page.locator('#picture-solids [data-solid="own"]').click();
+  assert.deepEqual(await sizes(),['142 mm','92 mm','18.8 mm']);
+  // The choice is kept for M1, and another part has no chips.
+  await pick(page,`${RACK}/M2`);
+  assert.deepEqual(await chips(),[]);
+  await pick(page,`${RACK}/M1`);
+  assert.deepEqual(await sizes(),['142 mm','92 mm','18.8 mm']);
   assert.deepEqual(errors,[]);await page.close();
 });

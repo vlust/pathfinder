@@ -152,8 +152,9 @@ export const sidebar=page=>page.evaluate(()=>({
   selection:document.getElementById('inspector').dataset.selection,
 }));
 
-// Every selection has the same three zones, always drawn: identity, tabs and
-// the view. A part and a module have the same four tabs in the same order;
+// Every selection has identity and tabs, and all but a module the view
+// under them: a module's view is the main one. A board keeps it, its
+// layout's pads being pins to follow. A part and a module have the same four tabs in the same order;
 // anything else has the table of what it is made of, About and Findings. A
 // tab with nothing in it is dimmed in its place.
 export const PART_TABS=['Pinout','Channels','About','Findings'];

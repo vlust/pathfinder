@@ -79,6 +79,8 @@ test('a narrow page stacks the sidebar under the drawing, every zone whole',asyn
   const page=await browser.newPage({viewport:{width:780,height:1000}});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(pathToFileURL(artifact('methalox','index.html')).href);await ready(page);
+  // A part, so the view is one of the zones.
+  await pick(page,'plant/STATION/CAB-1/K2');
   const zones=await page.evaluate(()=>{
     const box=id=>{const r=document.getElementById(id).getBoundingClientRect();return {top:r.top,bottom:r.bottom,height:r.height};};
     const pane=document.getElementById('sidebar-pane');
@@ -95,14 +97,14 @@ test('a narrow page stacks the sidebar under the drawing, every zone whole',asyn
   assert.deepEqual(errors,[]);
   await page.close();
 });
-test('every selection shows the same three zones, and its tabs always in their order',async()=>{
+test('every selection shows its zones, a module no view, and its tabs always in their order',async()=>{
   const {page,errors}=await open('methalox');
-  const ZONES=['identity','tabs','picture'];
+  const ZONES=['identity','tabs','picture'], MODULE=['identity','tabs'];
   // Opening a sheet selects nothing: the sidebar is the opened module, its
   // ports its io, so its first tab says IO.
   let shown=await sidebar(page);
   assert.equal(shown.selection,'none');
-  assert.deepEqual(shown.zones,ZONES);
+  assert.deepEqual(shown.zones,MODULE);
   assert.equal(shown.name,'plant');
   assert.deepEqual(shown.tabs,PART_TABS);
   assert.deepEqual(shown.labels,['IO','Channels','About','Findings']);
@@ -115,7 +117,7 @@ test('every selection shows the same three zones, and its tabs always in their o
     await pick(page,path);
     shown=await sidebar(page);
     assert.equal(shown.selection,kind,path);
-    assert.deepEqual(shown.zones,ZONES,path);
+    assert.deepEqual(shown.zones,kind==='module'?MODULE:ZONES,path);
     assert.deepEqual(shown.tabs,PART_TABS,path);
     assert.equal(shown.labels[0],label,path);
     // Channels is dimmed, in its place, where there are none.
@@ -599,6 +601,8 @@ test('selecting one thing after another never moves the tabs, nor the view or it
     const box=document.getElementById(id).getBoundingClientRect();
     return [id,[Math.round(box.top),Math.round(box.height)]];
   })));
+  const viewless=()=>page.evaluate(()=>document.getElementById('picture').hidden);
+  await pick(page,'plant/STATION/CAB-1/K1');
   const first=await zones();
   const things=[['plant/STATION/CAB-1/K1'],['plant/STATION/CAB-1/K2'],['plant/STATION/CAB-1/X1.1'],['plant/STATION/CAB-1/F1'],
     ['plant/STATION/CAB-1/X10'],['plant/MAINS'],['plant/VEHICLE/FV-201'],['plant/VEHICLE/TT-101'],['plant/VEHICLE/W-VEH-1/P1'],
@@ -607,6 +611,14 @@ test('selecting one thing after another never moves the tabs, nor the view or it
   const drawn=new Set();
   for (const [path,kind,id] of things) {
     if (kind) await searchFor(page,path,kind,id); else await pick(page,path);
+    // A module has no view: its tabs reach the foot, from where they stand.
+    if (await viewless()) {
+      const now=await zones();
+      assert.deepEqual([now.identity,now['tab-bar'],now['tab-panel'][0]],[first.identity,first['tab-bar'],first['tab-panel'][0]],path);
+      assert.equal(await page.evaluate(()=>Math.round(document.getElementById('inspector').getBoundingClientRect().bottom-
+        document.getElementById('tabs').getBoundingClientRect().bottom)),0,path);
+      continue;
+    }
     assert.deepEqual(await zones(),first,path);
     // The view stands at the foot of the sidebar.
     assert.equal(await page.evaluate(()=>Math.round(document.getElementById('inspector').getBoundingClientRect().bottom-
@@ -628,13 +640,16 @@ test('a view with nothing to show is an empty frame, and its tab is dimmed',asyn
   const frame=()=>page.locator('#picture-frame').evaluate(node=>({svg:node.querySelectorAll('svg').length,text:node.innerText.trim()}));
   await pick(page,'plant/STATION/CAB-1/K2');
   assert.deepEqual(await viewTabs(),[['layout','Layout',false,'true'],['3d','3D',false,'false']]);
-  await pick(page,'plant/STATION/CAB-1');
-  assert.deepEqual(await viewTabs(),[['layout','Layout',true,'true'],['3d','3D',false,'false']]);
+  // A module is the main view's to draw, a cabinet or a harness.
+  for (const path of ['plant/STATION/CAB-1','plant/VEHICLE/W-VEH-1']) {
+    await pick(page,path);
+    assert.equal(await page.locator('#picture').isHidden(),true,path);
+  }
   await pick(page,'plant/STATION/SKID-1/A1');
   assert.deepEqual(await viewTabs(),[['layout','Layout',false,'true'],['3d','3D',true,'false']]);
   assert.equal((await frame()).svg,1);
   assert.equal(await page.locator('#picture-fit').isDisabled(),false);
-  for (const [path,kind,id] of [['plant/VEHICLE/TK-101'],['plant/VEHICLE/W-VEH-1'],
+  for (const [path,kind,id] of [['plant/VEHICLE/TK-101'],
     ['W1/1','connections','plant/VEHICLE/W-VEH-1/connection:W1.1']]) {
     if (kind) await searchFor(page,path,kind,id); else await pick(page,path);
     assert.deepEqual(await viewTabs(),[['layout','Layout',true,'true'],['3d','3D',true,'false']],path);

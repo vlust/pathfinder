@@ -1909,6 +1909,12 @@ own?: [number, number, number, number, number, number, number, number, number, n
  */
 instance?: string, 
 /**
+ * For a part fitted to that instance, a printed tray or a housing,
+ * the role it is fitted in: a view of the instance alone can show it
+ * apart from its host.
+ */
+fitted?: string, 
+/**
  * The node it is part of, by id: following it follows that node.
  */
 node?: string, 

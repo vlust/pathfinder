@@ -1583,6 +1583,32 @@ test('the 3D camera fits the scene, looks down from the top and turns the board 
   assert.equal(PFScene.orbit(top,0,1000).pitch,Math.PI/2);
 });
 
+test('a model is dimensioned along each direction it is seen across, off its outline, in mm',()=>{
+  const PFScene=PFSceneModule;
+  // A scope, 92 wide, 142 deep and 18.8 tall, seen from the front, above
+  // and to the side, as the view first stands.
+  const bounds=[[0,0,0],[92,142,18.8]], width=360, height=300;
+  const view=PFScene.fitCamera(bounds,width/height);
+  const matrix=PFScene.viewProjection(view,width/height,Math.hypot(92,142,18.8)/2);
+  const dims=PFScene.measure({bounds,matrix,width,height});
+  assert.deepEqual(dims.map(one=>[one.axis,one.text]),[[0,'92 mm'],[1,'142 mm'],[2,'18.8 mm']]);
+  for (const one of dims) {
+    // Text reads from the left or from below, never upside down.
+    assert(one.angle>-90&&one.angle<=90,`${one.text} at ${one.angle}`);
+    // Each line stands off the box, its witness lines reaching it.
+    assert.equal(one.witness.length,2);
+    assert(Math.hypot(one.to[0]-one.from[0],one.to[1]-one.from[1])>=12);
+  }
+  // Seen end on, from straight above, the height has no length to read.
+  const top=PFScene.fitCamera(bounds,width/height,PFScene.PRESETS.top);
+  const above=PFScene.measure({bounds,matrix:PFScene.viewProjection(top,width/height,90),width,height});
+  assert.deepEqual(above.map(one=>one.text),['92 mm','142 mm']);
+  // A short length keeps two decimals.
+  const small=[[0,0,0],[9,9,1.55]];
+  const close=PFScene.viewProjection(PFScene.fitCamera(small,width/height),width/height,6.5);
+  assert.equal(PFScene.measure({bounds:small,matrix:close,width,height}).at(-1)?.text,'1.55 mm');
+});
+
 test('the 3D scene decodes what the build writes, picks by colour, and lights the trace',()=>{
   const PFScene=PFSceneModule;
   const floats=Buffer.from(new Float32Array([1.5,-2,3]).buffer).toString('base64');

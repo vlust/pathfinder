@@ -924,6 +924,13 @@ g[data-section]:hover .route-fill { stroke:var(--loom-shell); }
 .pad-number { fill:var(--paper); font-family:var(--mono); font-weight:600; text-anchor:middle; dominant-baseline:central; pointer-events:none; }
 .pad-number.in-hole { fill:var(--ink); }
 .pad-number.unread { display:none; }
+#picture[hidden],#picture-edge[hidden] { display:none !important; }
+/* A model's size, dimensioned over its 3D: hairlines, and each length on
+   its line, kept clear of the model by a halo of the ground. */
+#picture-frame #picture-dimensions { left:0; top:0; width:100%; height:100%; pointer-events:none; z-index:0; }
+#picture-dimensions line { stroke:var(--muted); stroke-width:1; }
+#picture-dimensions text { fill:var(--ink); font-size:10px; text-anchor:middle; dominant-baseline:central;
+  paint-order:stroke; stroke:var(--paper); stroke-width:4px; stroke-linejoin:round; }
 #picture-solid { position:absolute; inset:0; width:100%; height:100%; display:block; background:var(--paper); outline:none; touch-action:none; cursor:grab; }
 #picture-solid:active { cursor:grabbing; }
 #picture-solid:focus-visible { box-shadow:inset 0 0 0 2px var(--run); }

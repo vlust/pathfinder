@@ -44,6 +44,7 @@ import type {
   JsonValue,
   Port,
   Route,
+  SceneItem,
   Signal,
 } from "./design.gen.ts";
 import {drawPhysical} from "./inspector.ts";
@@ -73,6 +74,9 @@ function toggle(state: State<ReadonlySet<string>>, key: string) {
 }
 function chooseFace(path: string, face: string) {
   S.faceChosen.value = new Map(S.faceChosen.value).set(path, face);
+}
+function chooseSolid(path: string, solid: string) {
+  S.solidChosen.value = new Map(S.solidChosen.value).set(path, solid);
 }
 
 // --- What the selection is --------------------------------------------------
@@ -695,7 +699,11 @@ const attributeRows = (record: {attributes?: JsonObject} | undefined): Fact[] =>
 // with nothing to draw is an empty frame, and its tab is dimmed. The
 // reader frames the drawing: the wheel zooms about the pointer, a drag
 // pans (turns, in 3D), and Fit shows the whole of it again. A different
-// face opens whole; the same face redrawn keeps its framing.
+// face opens whole; the same face redrawn keeps its framing. A part with
+// parts fitted to it, a scope in its printed tray, is drawn in 3D whole,
+// or by chips in the corner its own model alone or each fitted part
+// alone, each with its size dimensioned over it. A module other than a
+// board has no view here: the main view draws it, whole.
 const VIEWS = [
   ["layout", "Layout"],
   ["3d", "3D"],
@@ -709,6 +717,24 @@ interface Laid {
 // untyped: a pad hook is told each pad drawn, and a drawing answers the
 // box it fills.
 type PadHook = (element: SVGElement, one: {pad: {port?: string}}) => void;
+// What a part's 3D can show: all of it, its own model, or a part fitted
+// to it, each by the items that are it.
+interface Solid {
+  id: string;
+  label: string;
+  items: SceneItem[];
+}
+function solidsOf(record: Instance, items: SceneItem[]): Solid[] {
+  const roles = [...new Set(items.map(item => item.fitted).filter((role): role is string => !!role))];
+  if (!roles.length) return [];
+  const part = (record.aspects?.part || {}) as Record<string, unknown>;
+  const own = typeof part.mpn === "string" ? part.mpn : localName(record.path);
+  return [
+    {id: "all", label: "all", items},
+    {id: "own", label: own, items: items.filter(item => !item.fitted)},
+    ...roles.map(role => ({id: `fitted:${role}`, label: role, items: items.filter(item => item.fitted === role)})),
+  ];
+}
 const Board = PFBoard as unknown as {
   placed(idx: PF.Index, path: string): Laid | null;
   drawPart(root: SVGSVGElement, board: BoardLayout, footprint: unknown, options: {pad: PadHook}): ViewBox;
@@ -727,34 +753,66 @@ const picture = computed(() => {
   const face = faces && record ? faces.find(one => one.id === S.faceChosen.value.get(record.path)) || faces[0] : null;
   const available = path && views ? PF.views(idx, path).filter((view): view is PF.ViewDef => !view.missing) : [];
   const chosen = face ? face.view : available[0] || null;
-  const solid = path ? PFScene.ownScene(idx, path) : null;
-  const has = {layout: !!laid || available.length > 0, "3d": !!solid};
+  const own = path ? PFScene.ownScene(idx, path) : null;
+  const solids = own && record ? solidsOf(record, own.items) : [];
+  const solid = solids.find(one => one.id === S.solidChosen.value.get(path ?? "")) || solids[0] || null;
+  const has = {layout: !!laid || available.length > 0, "3d": !!own};
   const shows = S.pictureShows.value;
   return {
     path,
     idx,
     faces,
     face,
+    solids,
+    solid,
     has,
     shows,
+    hidden: !!record && !views && !board,
     laid: shows === "layout" ? laid : null,
     view: shows === "layout" && !laid ? chosen : null,
-    model: shows === "3d" ? solid : null,
+    model:
+      shows === "3d" && own
+        ? {scene: own.scene, items: solid ? solid.items : own.items, key: `${path}|${solid?.id ?? ""}`}
+        : null,
   };
 });
 type Picture = typeof picture.value;
 // The zone's 3D view: one, kept from one selection to the next, made the
 // first time a model is shown.
 let solidView: ReturnType<typeof PFScene.viewport> | null = null;
+// The dimensions over it, drawn again with every frame.
+let dimensions: SVGSVGElement | null = null;
 function solidZone() {
   if (!solidView) {
     const canvas = document.createElement("canvas");
     canvas.className = "picture-solid";
     canvas.id = "picture-solid";
     canvas.tabIndex = 0;
-    solidView = PFScene.viewport(canvas);
+    dimensions = svg("svg", {id: "picture-dimensions", "aria-hidden": "true"}) as SVGSVGElement;
+    solidView = PFScene.viewport(canvas, {drawn: frame => dimension(dimensions!, frame), room: 1.35});
   }
   return solidView!;
+}
+// A model's size over it: each dimension's line, its witness lines and its
+// length, as the 3D view measures them.
+function dimension(over: SVGSVGElement, frame: PFScene.Drawn) {
+  over.replaceChildren();
+  over.setAttribute("viewBox", `0 0 ${frame.width} ${frame.height}`);
+  for (const one of PFScene.measure(frame)) {
+    const group = svg("g", {class: "dimension", "data-axis": String(one.axis), "data-length": one.length.toFixed(2)});
+    const line = ([a, b]: [number, number][]) =>
+      group.appendChild(svg("line", {x1: a[0], y1: a[1], x2: b[0], y2: b[1]}));
+    line([one.from, one.to]);
+    for (const witness of one.witness) line(witness);
+    const label = svg("text", {
+      x: one.at[0],
+      y: one.at[1],
+      transform: `rotate(${one.angle.toFixed(1)} ${one.at[0]} ${one.at[1]})`,
+    });
+    label.textContent = one.text;
+    group.appendChild(label);
+    over.appendChild(group);
+  }
 }
 let framing: Framing;
 // A pad's number is drawn only where it can be read at the framing shown,
@@ -814,7 +872,26 @@ function PictureBar() {
 function PictureFrame() {
   const shown = picture.value;
   useLayoutEffect(() => drawPicture(shown));
-  const {faces, face, path} = shown;
+  const {faces, face, path, solids, solid} = shown;
+  if (shown.shows === "3d" && path && solids.length)
+    return (
+      <pf-tabs
+        id="picture-solid-tabs"
+        orientation="vertical"
+        value={solid?.id}
+        onvaluechange={event => chooseSolid(path, event.detail.value)}
+      >
+        <pf-tab-list id="picture-solids" class="picture-faces">
+          {solids.map(one => (
+            <pf-tab key={one.id} value={one.id}>
+              <button class="picture-face" type="button" data-solid={one.id}>
+                {one.label}
+              </button>
+            </pf-tab>
+          ))}
+        </pf-tab-list>
+      </pf-tabs>
+    );
   if (shown.shows !== "layout" || !faces || !path) return null;
   return (
     <pf-tabs
@@ -837,10 +914,14 @@ function PictureFrame() {
 }
 // The drawing in the frame now: a picture, or the 3D view's canvas.
 let drawing: Element | null = null;
-function drawPicture({path, idx, face, laid, view, model}: Picture) {
+function drawPicture({path, idx, face, laid, view, model, hidden}: Picture) {
   const frame = $("picture-frame");
   drawing?.remove();
   drawing = null;
+  dimensions?.remove();
+  // A module is the main view's to draw: the zone and its edge go.
+  $("picture").hidden = hidden;
+  $("picture-edge").hidden = hidden;
   $("picture").classList.toggle("empty", !laid && !view && !model);
   ($("picture-fit") as HTMLButtonElement).disabled = !laid && !view && !model;
   if (!model) solidView?.hide();
@@ -849,10 +930,14 @@ function drawPicture({path, idx, face, laid, view, model}: Picture) {
     const solids = solidZone();
     solids.canvas.setAttribute("aria-label", `3D of ${path}`);
     frame.appendChild(solids.canvas);
-    if (solids.show(model.scene, {items: model.items, key: path ?? undefined})) {
+    frame.appendChild(dimensions!);
+    if (solids.show(model.scene, {items: model.items, key: model.key})) {
       solids.draw();
       drawing = solids.canvas;
-    } else solids.canvas.remove();
+    } else {
+      solids.canvas.remove();
+      dimensions!.remove();
+    }
     return;
   }
   if (!path || (!laid && !view)) {

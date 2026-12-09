@@ -260,7 +260,8 @@ test('the view draws a part\'s own model in 3D, turned and zoomed as the 3D view
   assert.deepEqual(await zoneTabs(page),[['layout',false,'false'],['3d',false,'true']]);
   // Its canvas fills the frame, and nothing else is in it.
   const frame=await zoneDrawing(page);
-  assert.deepEqual([frame.solid,frame.svg,frame.pads.length,frame.text],[1,null,0,[]]);
+  // Over it, its size: width, depth and height.
+  assert.deepEqual([frame.solid,frame.svg,frame.pads.length,frame.text],[1,null,0,['9 mm','9 mm','1.5 mm']]);
   assert.deepEqual(await page.locator('#picture-solid').boundingBox(),await page.locator('#picture-frame').boundingBox());
   assert(await drawn()>0,'a frame is drawn');
   assert.equal(await page.locator('#picture').evaluate(zone=>zone.classList.contains('empty')),false);

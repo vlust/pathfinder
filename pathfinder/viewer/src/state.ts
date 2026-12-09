@@ -251,6 +251,9 @@ export const sidebarTab = signal<{tab: string; on: string | null}>({tab: FIRST_T
 export const pictureShows = signal<"layout" | "3d">("layout");
 /** The face of a part the reader chose, by part. */
 export const faceChosen = signal<ReadonlyMap<string, string>>(new Map());
+/** Which of a part's models its 3D shows, by part: the part with what is
+ * fitted to it, the part alone, or one fitted part alone. */
+export const solidChosen = signal<ReadonlyMap<string, string>>(new Map());
 /** The rows whose node's other signals are listed under them, by row. */
 export const signalsListed = signal<ReadonlySet<string>>(new Set());
 /** The groups of a table the reader closed, by part and group. */
