@@ -12,7 +12,7 @@
  * real positions; no distance there is a length.
  */
 import type {Context} from "./context.ts";
-import type {Attached, BoardLayout, Body, Instance, Leg, Run, System} from "./design.gen.ts";
+import type {Attached, BoardLayout, Body, Instance, Joint, Leg, Run, System} from "./design.gen.ts";
 import * as PF from "./model.ts";
 import * as PFUI from "./ui.ts";
 import * as PFSchematic from "./schematic.ts";
@@ -99,6 +99,7 @@ type Unit = {id: string; ports: Place[]; width?: number; height?: number} & (
   | {kind: "card"}
   | {kind: "open"; leg: Leg; run: Run}
   | {kind: "split"; run: Run; near: string}
+  | {kind: "joint"; joint: Joint}
 );
 // Where a leg of a run ends: the place, its leg, and the unit it is on.
 interface Landing {
@@ -429,6 +430,15 @@ function planOf(idx: PF.Index, system: System): Plan {
       });
   for (const path of system.parts.filter(path => !memberOf.has(path) && idx.instances.has(path)))
     units.set(path, {id: path, kind: "card", ports: []});
+  // Where two harnesses plug into each other: a place of its own, both
+  // housings at it, each taking the other harness's leg.
+  for (const joint of system.joints || [])
+    units.set(joint.id, {
+      id: joint.id,
+      kind: "joint",
+      joint,
+      ports: joint.housings.map(housing => ({id: `conn:${housing}`, connector: housing, legs: []})),
+    });
   const unitOf = (path: string) => units.get(memberOf.has(path) ? root(path) : path);
 
   // One line per run of two legs, a bundle for more; an end on every leg,
@@ -623,6 +633,29 @@ async function interconnections(ctx: Context, ticket: number, chosen: Offered<"i
           }
           unit.height = Math.max(74, HEADER + Math.max(rows.WEST, rows.EAST) * ROW);
           return {width, height: unit.height, pins, margin: {left: out.WEST, right: out.EAST}};
+        },
+      });
+    } else if (unit.kind === "joint") {
+      // Two plugs pushed into each other, one each side, a line to the
+      // back of each.
+      const width = 2 * JOINT_HALF;
+      unit.width = width;
+      unit.height = 22;
+      boxes.push({
+        id: unit.id,
+        pins: unit.ports.map(port => ({id: port.id})),
+        clearance: 8,
+        shape: sides => {
+          // The first plug on the side the arranger gives it, the other
+          // opposite it.
+          const first: Arrange.Side = sides.get(unit.ports[0]?.id) === "EAST" ? "EAST" : "WEST";
+          const pins = new Map(
+            unit.ports.map((port, n) => [
+              port.id,
+              {side: (n === 0 ? first : first === "EAST" ? "WEST" : "EAST") as Arrange.Side, at: 11, depth: 0},
+            ]),
+          );
+          return {width, height: 22, pins, margin: {top: 18, bottom: 4}};
         },
       });
     } else if (unit.kind === "split") {
@@ -930,6 +963,7 @@ function draw(ctx: Context, plan: Plan, laid: Laid, _system: System) {
     if (!node) continue;
     if (unit.kind === "symbol") drawSymbols(ctx, unit, node, canvas);
     else if (unit.kind === "body" || unit.kind === "card") drawCard(ctx, unit, node, portAt, ends, canvas);
+    else if (unit.kind === "joint") drawJoint(ctx, unit, node, portAt, canvas);
     // Where a bundle splits is drawn by its lines alone; the point says
     // where it is for whoever reads the drawing as data.
     else if (unit.kind === "split") {
@@ -1037,6 +1071,39 @@ function plugAt(ctx: Context, leg: Leg, run: Run, [x, y]: Pt, dir: Pt = [1, 0]) 
   );
   activate(group, () => ctx.pick("instances", leg.plug!));
   return group;
+}
+
+// Half a joint's width: room for one plug's side view.
+const JOINT_HALF = 30;
+// Where two harnesses plug into each other: each harness's plug, at the end
+// of its line, pushed into the other's in the middle, each named and each
+// its own place to click.
+function drawJoint(
+  ctx: Context,
+  unit: Extract<Unit, {kind: "joint"}>,
+  node: Rect,
+  portAt: ReadonlyMap<string, Pt>,
+  canvas: Element,
+) {
+  const middle: Pt = [node.x + node.width / 2, node.y + node.height / 2];
+  const group = svg("g", {"data-joint": unit.id, class: "joint"});
+  for (const port of unit.ports) {
+    const at = portAt.get(port.id);
+    for (const {leg, run} of port.legs || []) {
+      // The plug lies from its line's end to the middle, its mating end
+      // there.
+      const east = !!at && at[0] > middle[0];
+      group.appendChild(plugAt(ctx, leg, run, middle, [east ? -1 : 1, 0]));
+    }
+  }
+  group.appendChild(
+    svg(
+      "title",
+      {},
+      `${unit.joint.housings.map(localName).join(" mated to ")} · ${unit.joint.runs.map(localName).join(" to ")}`,
+    ),
+  );
+  canvas.appendChild(group);
 }
 
 // A symbol unit: each member painted as the Schematic paints its symbol,
