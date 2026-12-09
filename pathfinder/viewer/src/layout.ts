@@ -91,14 +91,13 @@ interface Place {
   run?: Run;
 }
 // What the interconnect drawing stands: a symbol with what is attached to
-// it, a body, a card, a leg that lands on nothing, or the point a bundle
-// splits at.
+// it, a body, a card, a leg that lands on nothing, or two harnesses
+// plugged into each other.
 type Unit = {id: string; ports: Place[]; width?: number; height?: number} & (
   | {kind: "symbol"; members: Member[]}
   | {kind: "body"; body: Body}
   | {kind: "card"}
   | {kind: "open"; leg: Leg; run: Run}
-  | {kind: "split"; run: Run; near: string}
   | {kind: "joint"; joint: Joint}
 );
 // Where a leg of a run ends: the place, its leg, and the unit it is on.
@@ -109,12 +108,10 @@ interface Landing {
   member?: string;
   anchor?: Pt;
 }
-// An end of one line of a run: a leg's landing, or the point it splits at.
-type End = Landing | {id: string; unit: string; leg?: undefined};
 interface Line {
   run: Run;
   ends: Landing[];
-  pairs: [End, End][];
+  pairs: [Landing, Landing][];
 }
 /** The interconnect drawing before it is laid out. */
 export interface Plan {
@@ -318,8 +315,8 @@ function cablePoint(def: Pick<Cabled, "cables" | "width">): {at: Pt; stated: boo
 // Each part with a symbol is drawn with it: its P&ID symbol, else its
 // electrical one. A part attached to another is drawn with it as one unit,
 // turned so its port's anchor meets the other's. Bodies, and parts with no
-// symbol, are cards. Each run is one line, or one bundle that splits, with
-// an end on every leg pf-system folded.
+// symbol, are cards. Each run is one line, or one bundle from one of its
+// connectors to every other leg, with an end on every leg pf-system folded.
 function planOf(idx: PF.Index, system: System): Plan {
   const symbols = new Map<string, Shape>();
   for (const domain of PF.DOMAINS) {
@@ -480,25 +477,17 @@ function planOf(idx: PF.Index, system: System): Plan {
         return {id, leg, unit: unit.id};
       })
       .filter((end): end is Landing => !!end);
-    // A run of two legs is one line between them. A bundle of more leaves
-    // from where pf-system says it does: its legs there meet at a point
-    // beside that body, and from there it runs on to every other leg, so
-    // it reads as the bundle it is, one trunk that splits. The point is
-    // laid out and not drawn.
+    // A run of two legs is one line between them. A bundle of more starts
+    // at one of its own ends, never at a point of its own: where pf-system
+    // says it leaves from, else its first connector, else its first leg.
+    // From there one line runs to every other leg, all on one net, so the
+    // router lays them along one trunk that parts where they go apart.
     if (ends.length < 3) return {run, ends, pairs: ends.length === 2 ? [[ends[0], ends[1]]] : []};
-    const from = ends.filter(end => end.leg.on && end.leg.on === run.from);
-    const sources = from.length ? from : ends.slice(0, 1);
-    const split: Unit = {id: `split:${run.id}`, kind: "split", run, near: sources[0].unit, ports: []};
-    units.set(split.id, split);
-    const point = (name: string): End => {
-      const port = {id: `${split.id}@${name}`};
-      split.ports.push(port);
-      return {id: port.id, unit: split.id};
-    };
-    const pairs: [End, End][] = [
-      ...sources.map((source): [End, End] => [source, point("in")]),
-      ...ends.filter(end => !sources.includes(end)).map((target): [End, End] => [point("out"), target]),
-    ];
+    const source =
+      ends.find(end => end.leg.on && end.leg.on === run.from) ||
+      ends.find(end => end.leg.connector || end.leg.plug) ||
+      ends[0];
+    const pairs = ends.filter(end => end !== source).map((end): [Landing, Landing] => [source, end]);
     return {run, ends, pairs};
   });
   return {units, lines, memberOf};
@@ -532,8 +521,7 @@ async function interconnections(ctx: Context, ticket: number, chosen: Offered<"i
   // Everything else stands below them, under what it is joined to.
   const neighbours = new Map<string, string[]>();
   for (const line of plan.lines) {
-    // A run's legs are neighbours; the point a bundle splits at is seated
-    // from the body it leaves, below.
+    // A run's legs are neighbours.
     const ids = [...new Set(line.ends.map(end => end.unit))];
     for (const id of ids) neighbours.set(id, [...(neighbours.get(id) || []), ...ids.filter(other => other !== id)]);
   }
@@ -549,13 +537,6 @@ async function interconnections(ctx: Context, ticket: number, chosen: Offered<"i
   for (let pass = 0; pass < 4; pass++)
     for (const unit of plan.units.values()) {
       if (seat.has(unit.id)) continue;
-      // A bundle splits between the body it leaves and where it goes.
-      if (unit.kind === "split") {
-        const near = seat.get(unit.near),
-          far = (neighbours.get(unit.near) || []).map(id => seat.get(id)).filter((at): at is Pt => !!at);
-        if (near && far.length) seat.set(unit.id, [(near[0] + Math.min(...far.map(at => at[0]))) / 2, near[1]]);
-        continue;
-      }
       const known = (neighbours.get(unit.id) || []).map(id => seat.get(id)).filter((at): at is Pt => !!at);
       if (!known.length) continue;
       const ahead = (leaves.get(unit.id) || []).map(id => seat.get(id)).filter((at): at is Pt => !!at);
@@ -658,21 +639,6 @@ async function interconnections(ctx: Context, ticket: number, chosen: Offered<"i
           return {width, height: 22, pins, margin: {top: 18, bottom: 4}};
         },
       });
-    } else if (unit.kind === "split") {
-      // One pin in and one out: the router joins every line at each.
-      unit.width = unit.height = 4;
-      const pins = new Map(
-        [...new Set(unit.ports.map(port => port.id))].map(id => [
-          id,
-          {side: (id.endsWith("@in") ? "WEST" : "EAST") as Arrange.Side, at: 2},
-        ]),
-      );
-      boxes.push({
-        id: unit.id,
-        pins: [...pins].map(([id, pin]) => ({id, side: pin.side})),
-        clearance: 8,
-        shape: () => ({width: 4, height: 4, pins}),
-      });
     } else {
       // A leg that lands on nothing: its mark, and what it goes to below it.
       unit.width = unit.height = 14;
@@ -693,11 +659,15 @@ async function interconnections(ctx: Context, ticket: number, chosen: Offered<"i
   const named = new Map<string, string>();
   for (const line of plan.lines) {
     const text = lineLabel(idx, line.run);
-    // A line's name rides on it; a bundle's is written where it splits,
-    // and its legs from there share one trunk.
+    // A line's name rides on it; a bundle's rides on its line to the leg
+    // that takes the most, the way its trunk goes.
+    const most = line.pairs.reduce(
+      (best, [, to], n) => ((to.leg.ends?.length || 0) > (line.pairs[best][1].leg.ends?.length || 0) ? n : best),
+      0,
+    );
     line.pairs.forEach(([a, b], n) => {
       const id = `line:${line.run.id}#${n}`;
-      const label = n === 0 && line.pairs.length === 1;
+      const label = n === most;
       if (label) named.set(id, text);
       wires.push({
         id,
@@ -866,10 +836,14 @@ function draw(ctx: Context, plan: Plan, laid: Laid, _system: System) {
         };
         // What is followed along this stretch: a conductor runs along the
         // legs its ends are in, so a harness that splits shows the way it
-        // takes and no other.
+        // takes and no other. A bundle's lines all start at its source, so
+        // one between two other legs takes both their lines, which share
+        // the trunk to where it parts.
         // A stretch the trace does not take stands back with everything else.
-        const along = traced.filter(id =>
-          [from.leg, to.leg].filter((leg): leg is Leg => !!leg).every(leg => onLeg(leg, id)),
+        const along = traced.filter(
+          id =>
+            onLeg(to.leg, id) &&
+            (onLeg(from.leg, id) || run.legs.some(leg => leg !== from.leg && leg !== to.leg && onLeg(leg, id))),
         );
         const off = followed && !along.length ? "off-trace" : "";
         if (run.kind === "harness")
@@ -951,11 +925,15 @@ function draw(ctx: Context, plan: Plan, laid: Laid, _system: System) {
   }
   // A run plugged into a part drawn as its symbol has its plug where the
   // line meets the part, named, as a card has it in its wall.
-  const plugs = [];
+  // A bundle's source is an end of each of its lines: its plug is drawn once.
+  const plugs = [],
+    plugged = new Set<string>();
   for (const line of plan.lines)
     for (const pair of line.pairs)
       for (const end of pair) {
         if (!end.leg?.plug || plan.units.get(end.unit)?.kind !== "symbol" || !portAt.has(end.id)) continue;
+        if (plugged.has(end.id)) continue;
+        plugged.add(end.id);
         plugs.push(plugAt(ctx, end.leg, line.run, ends.get(end.id) || portAt.get(end.id)!, dirs.get(end.id)));
       }
   for (const unit of plan.units.values()) {
@@ -964,17 +942,7 @@ function draw(ctx: Context, plan: Plan, laid: Laid, _system: System) {
     if (unit.kind === "symbol") drawSymbols(ctx, unit, node, canvas);
     else if (unit.kind === "body" || unit.kind === "card") drawCard(ctx, unit, node, portAt, ends, canvas);
     else if (unit.kind === "joint") drawJoint(ctx, unit, node, portAt, canvas);
-    // Where a bundle splits is drawn by its lines alone; the point says
-    // where it is for whoever reads the drawing as data.
-    else if (unit.kind === "split") {
-      const x = node.x + node.width / 2,
-        y = node.y + node.height / 2;
-      const name = svg("text", {x: x + 10, y: y - 12, class: "carrier-label harness-name"}, unit.run.designator);
-      name.addEventListener("click", () => pickRun(ctx, unit.run));
-      const group = svg("g", {"data-split": unit.run.id, "data-at": `${x},${y}`, class: "carrier harness"});
-      group.appendChild(name);
-      canvas.appendChild(group);
-    } else if (unit.kind === "open" && unit.leg.plug) {
+    else if (unit.kind === "open" && unit.leg.plug) {
       // A harness that leaves the system through its own housing ends in
       // that housing, named, where it plugs into what is outside.
       const x = node.x + node.width / 2,

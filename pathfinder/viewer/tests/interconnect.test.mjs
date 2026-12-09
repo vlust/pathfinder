@@ -134,7 +134,7 @@ test('the overview draws one line per connection, named by its designator on hov
   assert.deepEqual(errors,[]);await page.close();
 });
 
-test('the two clamps of a distribution block on one net are one place in the Schematic, and two rows in its table',async()=>{
+test('the two clamps of a through block, a wire on each, are a place each side in the Schematic, and two rows in its table',async()=>{
   const check=async name=>{
     const {page,errors}=await open(name);
     await enter(page,'plant/CAB-EX');
@@ -143,21 +143,25 @@ test('the two clamps of a distribution block on one net are one place in the Sch
     const rows=await tableRows(page);
     assert.deepEqual(rows.map(row=>[row.port,row.cells[2]]),[
       ['plant/CAB-EX/X1.P3:1','W3 RD'],['plant/CAB-EX/X1.P3:2','W4 RD'],['plant/CAB-EX/X1.P3:bridge','']]);
-    // The drawing: the two clamps are one place for +24V-F, and both lines
-    // end on it.
+    // The drawing: the block's symbol draws its clamps on opposite sides,
+    // and a wire lands on each, so each is its own place with its own line:
+    // not one place the two lines meet in a junction outside the block.
     const drawn=await page.evaluate(()=>{
       const sockets=[...document.querySelectorAll('#canvas rect.socket[data-port-id^="plant/CAB-EX/X1.P3:"]')];
       return {sockets:sockets.map(one=>[one.dataset.portId,one.querySelector('title')?.textContent.split('\n')[0]]),
         edges:[...document.querySelectorAll('#canvas g[data-edge-id]')].map(one=>one.dataset.edgeId).sort()};
     });
-    assert.deepEqual(drawn.sockets,[['plant/CAB-EX/X1.P3:1','1–2'],['plant/CAB-EX/X1.P3:bridge','bridge']]);
+    assert.deepEqual(drawn.sockets,[['plant/CAB-EX/X1.P3:1','1'],['plant/CAB-EX/X1.P3:2','2'],['plant/CAB-EX/X1.P3:bridge','bridge']]);
     const projected=await designOf(page).then(design=>{
       const idx=PF.index(design);
       const view=PF.project(idx,'plant/CAB-EX');
-      const place=view.sockets.get('socket:plant/CAB-EX/X1.P3:1');
-      return view.edges.filter(edge=>edge.a===place.id||edge.b===place.id).map(edge=>edge.label).sort();
+      return ['1','2'].map(clamp=>{
+        const place=view.sockets.get(`socket:plant/CAB-EX/X1.P3:${clamp}`);
+        return view.edges.filter(edge=>edge.a===place.id||edge.b===place.id).map(edge=>edge.label);
+      });
     });
-    assert.deepEqual(projected,['W3','W4']);
+    assert.deepEqual(projected.map(one=>one.length),[1,1]);
+    assert.deepEqual(projected.flat().sort(),['W3','W4']);
     assert.deepEqual(errors,[]);await page.close();
     return drawn;
   };
@@ -207,9 +211,10 @@ test('a card draws each place once, joins straight across one grid of rows, and 
   const sockets=card=>page.locator(`#canvas g[data-instance="${card}"] rect.socket`).evaluateAll(rows=>rows.map(row=>({
     port:row.dataset.portId,y:Math.round(row.y.baseVal.value+row.height.baseVal.value/2),
     name:row.querySelector('title')?.textContent.split('\n')[0]})));
-  // The two clamps of X0.L on one net are one place, named once.
+  // X0.L's two clamps are one node, the mains cable landed on one and the
+  // cabinet's wire on the other: a place each, on the symbol's two sides.
   const block=await sockets('plant/STATION/CAB-1/X0.L');
-  assert.deepEqual(block.map(one=>one.name),['1–2']);
+  assert.deepEqual(block.map(one=>one.name).sort(),['1','2']);
   // A bridge slot no bridge is in exists only for mounting, and is not drawn;
   // a block whose slot holds a bridge draws it, and the sidebar lists both.
   assert(!block.some(one=>one.port.endsWith(':bridge')),'an empty bridge slot is not drawn');
@@ -474,15 +479,16 @@ test('the boxes are bodies, and the vehicle harness is one bundle ending on each
   const H='plant/VEHICLE/W-VEH-1';
   const legs=await legsOf(page,H);
   // It leaves the vehicle at its umbilical io, open on this sheet.
-  assert.deepEqual(legs.map(([leg])=>leg).sort(),['AV-1/J1','AV-1/J2','AV-1/J3','BAT-1/J1','FV-101','FV-201','GND-1',
+  assert.deepEqual([...new Set(legs.map(([leg])=>leg))].sort(),['AV-1/J1','AV-1/J2','AV-1/J3','BAT-1/J1','FV-101','FV-201','GND-1',
     'PT-101','PT-201','TT-101','TT-201','VV-102','VV-202'].map(one=>`plant/VEHICLE/${one}`).concat(['open:umbilical']).sort());
-  // No point is drawn where it splits: its lines meet there, and its name is written there.
-  assert.equal(await page.locator(`#canvas [data-split="${H}"] circle`).count(),0);
-  assert.equal(await page.locator(`#canvas [data-split="${H}"] text`).textContent(),'W-VEH-1');
-  const split=(await page.locator(`#canvas [data-split="${H}"]`).getAttribute('data-at')).split(',').map(Number);
-  const meeting=await page.locator(`#canvas g[data-run="${H}"] path.carrier-casing`).evaluateAll(paths=>
-    paths.map(p=>[p.dataset.from,p.dataset.to].map(one=>one.split(',').map(Number))));
-  assert(meeting.every(ends=>ends.some(end=>Math.hypot(end[0]-split[0],end[1]-split[1])<=4)),'every line of it meets at the split');
+  // It has no point of its own it starts from: every line of it starts at
+  // one of its ends, the same one, and its name is written on it once.
+  assert.equal(await page.locator('#canvas [data-split]').count(),0);
+  const starts=await page.locator(`#canvas g[data-run="${H}"] path.carrier-casing`).evaluateAll(paths=>
+    paths.map(p=>[p.dataset.leg,p.dataset.from]));
+  assert.equal(new Set(starts.map(([leg])=>leg)).size,1,'every line starts at one leg');
+  assert.equal(new Set(starts.map(([,at])=>at)).size,1,'and at one point');
+  assert.deepEqual(await page.locator(`#canvas g[data-run="${H}"] .carrier-label`).allTextContents(),['W-VEH-1']);
   // Each leg to a box ends where its connector is marked on the box.
   for (const [leg,at] of legs.filter(([leg])=>/\/J\d$/.test(leg))) {
     const mark=(await page.locator(`#canvas [data-place="${leg}"]`).filter({has:page.locator('*')}).first().getAttribute('data-at')).split(',').map(Number);
@@ -567,8 +573,11 @@ test('one click on a line selects the cable, the pipe or the harness, as anywher
 test('a branched harness is one bundle with a leg per branch, one of them open',async()=>{
   const {page,errors,system}=await layoutOf('branched');
   const legs=(await legsOf(page,'plant/W-TRUNK-1')).map(([leg])=>leg);
-  assert.deepEqual(legs.sort(),['open:spare','plant/CTRL-1/X1','plant/NODE-A/X1','plant/NODE-B/X1']);
-  assert.equal(await page.locator('#canvas [data-split="plant/W-TRUNK-1"]').count(),1,'one bundle, splitting once');
+  assert.deepEqual([...new Set(legs)].sort(),['open:spare','plant/CTRL-1/X1','plant/NODE-A/X1','plant/NODE-B/X1']);
+  // One bundle, from one of its connectors to each other leg.
+  const from=await page.locator('#canvas g[data-run="plant/W-TRUNK-1"] path.carrier-casing').evaluateAll(paths=>paths.map(p=>p.dataset.leg));
+  assert.equal(from.length,3);
+  assert.equal(new Set(from).size,1);
   assert.equal(system.runs.length,1);
   assert.equal(await page.locator('#canvas [data-open-end]').count(),1);
   await page.locator('#fit').click();
