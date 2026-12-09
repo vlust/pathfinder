@@ -65,7 +65,8 @@ pub fn verdict(built: &Built) -> String {
 }
 
 /// The verdict and its counts on one line, then a line for every finding
-/// whose outcome is one of `listed`.
+/// whose outcome is one of `listed`. A finding about many ports names the
+/// first two and counts the rest; its message says what they share.
 fn checks(built: &Built, listed: &[Outcome]) -> String {
     let findings = &built.derived.findings;
     let count = |outcome| findings.iter().filter(|f| f.outcome == outcome).count();
@@ -86,12 +87,13 @@ fn checks(built: &Built, listed: &[Outcome]) -> String {
         count(Outcome::NotApplicable),
     );
     for finding in findings.iter().filter(|f| listed.contains(&f.outcome)) {
-        text += &format!(
-            "  {:?} {} — {}\n",
-            finding.outcome,
-            finding.subjects.join(" "),
-            finding.message
-        );
+        let subjects = match &finding.subjects[..] {
+            many @ [_, _, _, _, ..] => {
+                format!("{} and {} more", many[..2].join(" "), many.len() - 2)
+            }
+            few => few.join(" "),
+        };
+        text += &format!("  {:?} {subjects} — {}\n", finding.outcome, finding.message);
     }
     text
 }

@@ -416,6 +416,19 @@ fn stand_probe_count_expands_hardware_and_preserves_existing_connections() {
 }
 
 #[test]
+fn a_finding_about_many_ports_names_two_and_counts_the_rest() {
+    let result = cli(&["check"], &stand());
+    let text = String::from_utf8(result.stdout).unwrap();
+    let line = (text.lines())
+        .find(|l| l.contains("nothing builds 8 nets"))
+        .unwrap_or_else(|| panic!("{text}"));
+    assert!(
+        line.starts_with("  Insufficient plant/CAB-1/X1/3:a plant/CAB-1/X10:back.3 and 14 more — "),
+        "{line}"
+    );
+}
+
+#[test]
 fn check_and_exports_share_validation_and_config() {
     let ok = cli(&["check", "--config", "n_probes=2"], &stand());
     assert!(

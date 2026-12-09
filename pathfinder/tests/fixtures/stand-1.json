@@ -8766,239 +8766,37 @@
         "message": "plant/connection:W104.2#b lands on plant/JB-1/X2/6:b and nothing says how it is finished"
       },
       {
-        "id": "termination:plant/CAB-1/X1/1:a#unbuilt",
+        "id": "termination:plant/CAB-1#unbuilt",
         "check": "termination",
         "outcome": "insufficient",
         "subjects": [
-          "plant/CAB-1/X1/1:a"
-        ],
-        "message": "plant/CAB-1/X1/1:a takes a conductor and is on plant/CAB-1/net:back.loop_p, and no conductor lands on that net: nothing builds it",
-        "coverage": [
-          "plant/CAB-1/X1/1"
-        ],
-        "domains": [
-          "electrical"
-        ]
-      },
-      {
-        "id": "termination:plant/CAB-1/X1/2:a#unbuilt",
-        "check": "termination",
-        "outcome": "insufficient",
-        "subjects": [
-          "plant/CAB-1/X1/2:a"
-        ],
-        "message": "plant/CAB-1/X1/2:a takes a conductor and is on plant/CAB-1/net:back.loop_n, and no conductor lands on that net: nothing builds it",
-        "coverage": [
-          "plant/CAB-1/X1/2"
-        ],
-        "domains": [
-          "electrical"
-        ]
-      },
-      {
-        "id": "termination:plant/CAB-1/X1/3:a#unbuilt",
-        "check": "termination",
-        "outcome": "insufficient",
-        "subjects": [
-          "plant/CAB-1/X1/3:a"
-        ],
-        "message": "plant/CAB-1/X1/3:a takes a conductor and is on plant/CAB-1/net:back.fill_out, and no conductor lands on that net: nothing builds it",
-        "coverage": [
-          "plant/CAB-1/X1/3"
-        ],
-        "domains": [
-          "electrical"
-        ]
-      },
-      {
-        "id": "termination:plant/CAB-1/X1/4:a#unbuilt",
-        "check": "termination",
-        "outcome": "insufficient",
-        "subjects": [
-          "plant/CAB-1/X1/4:a"
-        ],
-        "message": "plant/CAB-1/X1/4:a takes a conductor and is on plant/CAB-1/net:back.fill_ret, and no conductor lands on that net: nothing builds it",
-        "coverage": [
-          "plant/CAB-1/X1/4"
-        ],
-        "domains": [
-          "electrical"
-        ]
-      },
-      {
-        "id": "termination:plant/CAB-1/X1/5:a#unbuilt",
-        "check": "termination",
-        "outcome": "insufficient",
-        "subjects": [
-          "plant/CAB-1/X1/5:a"
-        ],
-        "message": "plant/CAB-1/X1/5:a takes a conductor and is on plant/CAB-1/net:back.vent_out, and no conductor lands on that net: nothing builds it",
-        "coverage": [
-          "plant/CAB-1/X1/5"
-        ],
-        "domains": [
-          "electrical"
-        ]
-      },
-      {
-        "id": "termination:plant/CAB-1/X1/6:a#unbuilt",
-        "check": "termination",
-        "outcome": "insufficient",
-        "subjects": [
-          "plant/CAB-1/X1/6:a"
-        ],
-        "message": "plant/CAB-1/X1/6:a takes a conductor and is on plant/CAB-1/net:back.vent_ret, and no conductor lands on that net: nothing builds it",
-        "coverage": [
-          "plant/CAB-1/X1/6"
-        ],
-        "domains": [
-          "electrical"
-        ]
-      },
-      {
-        "id": "termination:plant/CAB-1/X1/7:a#unbuilt",
-        "check": "termination",
-        "outcome": "insufficient",
-        "subjects": [
-          "plant/CAB-1/X1/7:a"
-        ],
-        "message": "plant/CAB-1/X1/7:a takes a conductor and is on plant/CAB-1/net:back.rtd1_p, and no conductor lands on that net: nothing builds it",
-        "coverage": [
-          "plant/CAB-1/X1/7"
-        ],
-        "domains": [
-          "electrical"
-        ]
-      },
-      {
-        "id": "termination:plant/CAB-1/X1/8:a#unbuilt",
-        "check": "termination",
-        "outcome": "insufficient",
-        "subjects": [
-          "plant/CAB-1/X1/8:a"
-        ],
-        "message": "plant/CAB-1/X1/8:a takes a conductor and is on plant/CAB-1/net:back.rtd1_n, and no conductor lands on that net: nothing builds it",
-        "coverage": [
-          "plant/CAB-1/X1/8"
-        ],
-        "domains": [
-          "electrical"
-        ]
-      },
-      {
-        "id": "termination:plant/CAB-1/X10:back.1#unbuilt",
-        "check": "termination",
-        "outcome": "insufficient",
-        "subjects": [
-          "plant/CAB-1/X10:back.1"
-        ],
-        "message": "plant/CAB-1/X10:back.1 takes a conductor and is on plant/CAB-1/net:back.loop_p, and no conductor lands on that net: nothing builds it",
-        "coverage": [
-          "plant/CAB-1/X10"
-        ],
-        "domains": [
-          "electrical"
-        ]
-      },
-      {
-        "id": "termination:plant/CAB-1/X10:back.2#unbuilt",
-        "check": "termination",
-        "outcome": "insufficient",
-        "subjects": [
-          "plant/CAB-1/X10:back.2"
-        ],
-        "message": "plant/CAB-1/X10:back.2 takes a conductor and is on plant/CAB-1/net:back.loop_n, and no conductor lands on that net: nothing builds it",
-        "coverage": [
-          "plant/CAB-1/X10"
-        ],
-        "domains": [
-          "electrical"
-        ]
-      },
-      {
-        "id": "termination:plant/CAB-1/X10:back.3#unbuilt",
-        "check": "termination",
-        "outcome": "insufficient",
-        "subjects": [
-          "plant/CAB-1/X10:back.3"
-        ],
-        "message": "plant/CAB-1/X10:back.3 takes a conductor and is on plant/CAB-1/net:back.fill_out, and no conductor lands on that net: nothing builds it",
-        "coverage": [
-          "plant/CAB-1/X10"
-        ],
-        "domains": [
-          "electrical"
-        ]
-      },
-      {
-        "id": "termination:plant/CAB-1/X10:back.4#unbuilt",
-        "check": "termination",
-        "outcome": "insufficient",
-        "subjects": [
-          "plant/CAB-1/X10:back.4"
-        ],
-        "message": "plant/CAB-1/X10:back.4 takes a conductor and is on plant/CAB-1/net:back.fill_ret, and no conductor lands on that net: nothing builds it",
-        "coverage": [
-          "plant/CAB-1/X10"
-        ],
-        "domains": [
-          "electrical"
-        ]
-      },
-      {
-        "id": "termination:plant/CAB-1/X10:back.5#unbuilt",
-        "check": "termination",
-        "outcome": "insufficient",
-        "subjects": [
-          "plant/CAB-1/X10:back.5"
-        ],
-        "message": "plant/CAB-1/X10:back.5 takes a conductor and is on plant/CAB-1/net:back.vent_out, and no conductor lands on that net: nothing builds it",
-        "coverage": [
-          "plant/CAB-1/X10"
-        ],
-        "domains": [
-          "electrical"
-        ]
-      },
-      {
-        "id": "termination:plant/CAB-1/X10:back.6#unbuilt",
-        "check": "termination",
-        "outcome": "insufficient",
-        "subjects": [
+          "plant/CAB-1/X1/3:a",
+          "plant/CAB-1/X10:back.3",
+          "plant/CAB-1/X1/4:a",
+          "plant/CAB-1/X10:back.4",
+          "plant/CAB-1/X1/2:a",
+          "plant/CAB-1/X10:back.2",
+          "plant/CAB-1/X1/1:a",
+          "plant/CAB-1/X10:back.1",
+          "plant/CAB-1/X1/8:a",
+          "plant/CAB-1/X10:back.8",
+          "plant/CAB-1/X1/7:a",
+          "plant/CAB-1/X10:back.7",
+          "plant/CAB-1/X1/5:a",
+          "plant/CAB-1/X10:back.5",
+          "plant/CAB-1/X1/6:a",
           "plant/CAB-1/X10:back.6"
         ],
-        "message": "plant/CAB-1/X10:back.6 takes a conductor and is on plant/CAB-1/net:back.vent_ret, and no conductor lands on that net: nothing builds it",
+        "message": "nothing builds 8 nets, back.fill_out, back.fill_ret, back.loop_n and 5 more, of CAB-1: 16 ports take a conductor there, and none lands; CAB-1's layout sheet states no conductor on them, and has no wiring policy to derive one",
         "coverage": [
-          "plant/CAB-1/X10"
-        ],
-        "domains": [
-          "electrical"
-        ]
-      },
-      {
-        "id": "termination:plant/CAB-1/X10:back.7#unbuilt",
-        "check": "termination",
-        "outcome": "insufficient",
-        "subjects": [
-          "plant/CAB-1/X10:back.7"
-        ],
-        "message": "plant/CAB-1/X10:back.7 takes a conductor and is on plant/CAB-1/net:back.rtd1_p, and no conductor lands on that net: nothing builds it",
-        "coverage": [
-          "plant/CAB-1/X10"
-        ],
-        "domains": [
-          "electrical"
-        ]
-      },
-      {
-        "id": "termination:plant/CAB-1/X10:back.8#unbuilt",
-        "check": "termination",
-        "outcome": "insufficient",
-        "subjects": [
-          "plant/CAB-1/X10:back.8"
-        ],
-        "message": "plant/CAB-1/X10:back.8 takes a conductor and is on plant/CAB-1/net:back.rtd1_n, and no conductor lands on that net: nothing builds it",
-        "coverage": [
+          "plant/CAB-1/X1/1",
+          "plant/CAB-1/X1/2",
+          "plant/CAB-1/X1/3",
+          "plant/CAB-1/X1/4",
+          "plant/CAB-1/X1/5",
+          "plant/CAB-1/X1/6",
+          "plant/CAB-1/X1/7",
+          "plant/CAB-1/X1/8",
           "plant/CAB-1/X10"
         ],
         "domains": [
