@@ -20,7 +20,7 @@ pub mod flow;
 mod html;
 mod reports;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use pf_aspects::{
@@ -524,6 +524,7 @@ pub fn build(
     ) = pf_aspects::signals(&design, &nodes, &conductors).map_err(BuildError::Aspect)?;
     checked.extend(read);
 
+    said_once(&design, &mut checked);
     let derived = Derived {
         nodes,
         boundaries,
@@ -549,6 +550,32 @@ pub fn build(
         sources: BTreeMap::new(),
         commit: None,
     })
+}
+
+/// One problem, one finding: a net the wiring policy could not wire, for
+/// want of points, is said there with what would take its conductors, and
+/// not again as a net that is not built or that nothing builds.
+fn said_once(design: &Design, findings: &mut Vec<Finding>) {
+    let short: BTreeSet<String> = (findings.iter())
+        .filter(|f| f.check == "wiring" && f.outcome == Outcome::Fail)
+        .flat_map(|f| f.subjects.iter().cloned())
+        .collect();
+    if short.is_empty() {
+        return;
+    }
+    let net_of: BTreeMap<&str, &str> = (design.ports.iter())
+        .map(|p| (p.id.as_str(), p.net.as_str()))
+        .collect();
+    findings.retain(|f| {
+        let nets: Vec<&str> = match f.check.as_str() {
+            "open" => f.subjects.iter().map(String::as_str).collect(),
+            "termination" if f.id.ends_with("#unbuilt") => (f.subjects.iter())
+                .filter_map(|port| net_of.get(port.as_str()).copied())
+                .collect(),
+            _ => return true,
+        };
+        nets.is_empty() || !nets.iter().all(|net| short.contains(*net))
+    });
 }
 
 /// The lock each module of a sheet with one is held to.

@@ -9,7 +9,7 @@
 //! built ([`open`]). It is optional: without it every requirement is reported as not
 //! verified, and a design builds all the same.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 mod mating;
 pub use mating::{fit, mating, pinout};
@@ -266,15 +266,26 @@ pub fn open(
                 join(&mut sets, a, b);
             }
         }
+        // A part by its path in the assembly; by its port where the part
+        // is in more than one piece, two pins of one card.
+        let in_assembly = |id: &str| {
+            (id.strip_prefix(assembly.as_str()))
+                .and_then(|rest| rest.strip_prefix('/'))
+                .unwrap_or(id)
+                .to_owned()
+        };
+        let mut roots: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
+        for (i, port) in own.iter().enumerate() {
+            let root = find(&mut sets, i);
+            roots.entry(part(port)).or_default().insert(root);
+        }
         let mut apart: BTreeMap<usize, Vec<String>> = BTreeMap::new();
         for (i, port) in own.iter().enumerate() {
             let root = find(&mut sets, i);
-            // A part by its path in the assembly.
-            let name = part(port);
-            let name = (name.strip_prefix(assembly.as_str()))
-                .and_then(|rest| rest.strip_prefix('/'))
-                .unwrap_or(&name)
-                .to_owned();
+            let name = match roots[&part(port)].len() {
+                1 => in_assembly(&part(port)),
+                _ => in_assembly(port),
+            };
             let here = apart.entry(root).or_default();
             if !here.contains(&name) {
                 here.push(name);
@@ -283,7 +294,16 @@ pub fn open(
         if apart.len() < 2 {
             continue;
         }
-        let pieces: Vec<String> = apart.into_values().map(|names| names.join(", ")).collect();
+        let pieces: Vec<String> = (apart.into_values())
+            .map(|names| match &names[..] {
+                [one] => one.clone(),
+                several => format!("({})", several.join(", ")),
+            })
+            .collect();
+        let pieces = match &pieces[..] {
+            [rest @ .., last] => vec![format!("{} and {last}", rest.join(", "))],
+            [] => vec![],
+        };
         let within = assembly
             .rsplit_once('/')
             .map_or(assembly.as_str(), |(_, n)| n);

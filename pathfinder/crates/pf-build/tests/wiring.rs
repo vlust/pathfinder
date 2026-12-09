@@ -185,9 +185,9 @@ Card("K3", a = s)
     assert_eq!(finding.outcome, Outcome::Fail);
     assert_eq!(
         finding.message,
-        "s needs 2 conductors at the group of plant/K2:a, which has 1 free points: none of its points \
-         takes two conductors in one termination, so a part with more points on s takes the rest: a \
-         block with more clamps, or one joined to it by a jumper and put on the net"
+        "s needs 2 conductors at K2, which has 1 free point: 1 short; none of its points takes two \
+         conductors in one termination, so another point on s takes the rest: a block with more \
+         clamps, or another block joined to K2 by a jumper and put on s"
     );
     assert!(wires(&design).is_empty());
 
@@ -421,7 +421,7 @@ Card("K1", a = pe)
     assert!(
         wiring.iter().any(|f| f.id == "wiring:plant/net:RAIL"
             && f.message
-                .ends_with(&format!("none of them is free to take one; {cause}"))),
+                .ends_with(&format!("and none of its ports on RAIL takes one; {cause}"))),
         "{wiring:?}"
     );
     let conductors = pf_aspects::conductors(&design).unwrap();
@@ -560,7 +560,17 @@ Card("K2", a = rail)
     assert_eq!(finding.subjects, ["plant/net:rail"]);
     assert_eq!(
         finding.message,
-        "rail is not built in plant: K1 and K2 and X1 are not joined"
+        "rail is not built in plant: K1, K2 and X1 are not joined"
+    );
+    // A part in two of the pieces is named by its ports.
+    let two = sheet(
+        "rail = Dc24(\"rail\")\nCard(\"K1\", a = rail, b = rail)\nCard(\"K2\", a = rail)\n",
+        CABINET,
+        "Star()",
+    );
+    assert_eq!(
+        open(&two)[0].message,
+        "rail is not built in plant: K1:a, K1:b and K2 are not joined"
     );
     // Fully wired, it reports nothing.
     realize(&mut design).unwrap();
