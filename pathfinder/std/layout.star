@@ -2,27 +2,31 @@
 and in what order, never as a coordinate.
 
 A sheet describes its panel with values. `pf-cabinet` builds exactly what is
-described and derives only the millimetres: every position along a rail
-from the parts' datasheet widths, the rails' spacing from the tallest part
-on each, the ducts between them, the end brackets and covers, and the plate
-size where none is stated. A part the description leaves out is reported,
-and is not placed anywhere.
+described and derives only the millimetres: every position along a rail or
+across the plate from the parts' datasheet widths, the spacing down the
+plate from the tallest part on each rail or row, the ducts between them,
+the end brackets and covers, and the plate size where none is stated. A
+part the description leaves out is reported, and is not placed anywhere.
 
-    load("@pf/layout.star", "Gap", "LayoutPolicy", "Panel", "Rail", "Row")
+    load("@pf/layout.star", "Gap", "LayoutPolicy", "OnPlate", "Panel", "Rail", "Row")
 
     Panel(
         Rail(Row(x0), Gap(mm(10)), Row(supply, ends = None), Row(coupler, inputs, outputs, endcap)),
         Rail(Row(relays), Gap(mm(15)), Row(strip)),
+        OnPlate(Row(t1), Gap(mm(20)), Row(u1, u2)),
         plate = (mm(400), mm(520)))
 
     Cabinet(name = "CAB-RL", layout = ControlLayout)
 
-`Panel` lists rails from the top, `Rail` lists one rail from the left, and a
-`Row` is parts standing together, closed by the policy's end brackets at the
-ends `ends` names (`BOTH`, `LEFT`, `RIGHT` or None) and by its family's end cover where the library names one.
-A `Gap` inside a `Rail` is space along it; a `Gap` between `Rail`s is space
-between them. A layout file beside the sheet still wins: it is what someone
-pinned, and the build checks it against the `Panel`.
+`Panel` lists from the top what runs across the plate: rails, and rows of
+parts screwed to the plate itself. `Rail` lists one rail from the left, and
+`OnPlate` one band of the plate from the left. A `Row` is parts standing
+together; on a rail it is closed by the policy's end brackets at the ends
+`ends` names (`BOTH`, `LEFT`, `RIGHT` or None) and by its family's end
+cover where the library names one. A `Gap` inside a `Rail` or an `OnPlate`
+is space along it; a `Gap` in the `Panel` is space between what is above
+and what is below. A layout file beside the sheet still wins: it is what
+someone pinned, and the build checks it against the `Panel`.
 """
 
 def _mm(value, label):
@@ -91,6 +95,9 @@ def Gap(length):
 
 """A row closed by end brackets at both ends."""
 BOTH = {"pf": "ends", "ends": "both"}
+# A row's ends when its sheet states none: both on a rail, and nothing on
+# the plate, where a row takes no brackets.
+_UNSTATED = {"pf": "ends", "ends": "both", "unstated": True}
 """A row closed by an end bracket at its left end only."""
 LEFT = {"pf": "ends", "ends": "left"}
 """A row closed by an end bracket at its right end only."""
@@ -120,13 +127,15 @@ def _parts(items, into):
             fail("Row takes components, modules, a library's part such as a gland, or lists of them; got " + type(item))
     return into
 
-def Row(*parts, ends = BOTH):
-    """Parts that stand together on one rail, in this order.
+def Row(*parts, ends = _UNSTATED):
+    """Parts that stand together, in this order: on one rail, or side by
+    side on the plate.
 
     Args:
       *parts: components or modules, or lists of them.
-      ends: which ends the policy's end brackets close: `BOTH`, `LEFT`,
-        `RIGHT`, or None.
+      ends: on a rail, which ends the policy's end brackets close: `BOTH`,
+        the default, `LEFT`, `RIGHT`, or None. A row on the plate takes no
+        brackets, and states none.
 
     Examples:
 
@@ -140,7 +149,10 @@ def Row(*parts, ends = BOTH):
     found = _parts(parts, [])
     if not found:
         fail("a Row needs at least one part")
-    return {"pf": "row", "row": found, "ends": ends["ends"] if ends != None else "none"}
+    row = {"pf": "row", "row": found, "ends": ends["ends"] if ends != None else "none"}
+    if ends == _UNSTATED:
+        row["unstated"] = True
+    return row
 
 def Face(*items):
     """One face of an enclosure: rows of parts from its top, each row from
@@ -246,17 +258,63 @@ def Rail(*items):
         fail("a Rail needs at least one row")
     return {"pf": "rail", "rail": contents}
 
-def Panel(*items, plate = None):
-    """This cabinet's mounting plate: its rails from the top, with gaps between
-    them, and its size if it is fixed.
+def OnPlate(*items):
+    """One band across the mounting plate, from the left, of parts screwed to
+    the plate itself rather than snapped onto a rail: a control
+    transformer, a frequency inverter, whatever mounts `OnWall()`. It takes
+    its place in the `Panel`'s order as a rail does.
 
-    It is stated as the cabinet's `panel` requirement, which `pf-cabinet`
-    answers: everything not on a rail is reported as unplaced. Stated in a
-    sheet that is not a cabinet, nothing verifies it. A measured layout file
-    beside the sheet still wins, and is checked against it.
+    `pf-cabinet` derives every millimetre: each part starts where the one
+    before it ends, rows keep the policy's gap between them, and the band
+    stands as far below what is above it as its tallest part needs, every
+    part centred on one line across it. A part that does not fit the plate,
+    or stands where a rail or a duct is, is a `panel-fit` finding.
 
     Args:
-      *items: `Rail`s from the top, and `Gap`s between them.
+      *items: `Row`s and `Gap`s, from the left. A part on its own is a row
+        of one.
+
+    Examples:
+
+    ```python
+    Panel(Rail(Row(q1, k1)), OnPlate(Row(t1), Gap(mm(20)), Row(u1, u2)))
+    ```
+    """
+    contents = []
+    for item in items:
+        _whole(item)
+        if type(item) in ["component", "module_instance", "list", "tuple"]:
+            contents.append(Row(item))
+        elif type(item) == "dict" and item.get("pf") == "row":
+            if not item.get("unstated"):
+                fail("a Row on the plate takes no end brackets, so it states no ends; they close a row on a Rail")
+            contents.append(item)
+        elif type(item) == "dict" and item.get("pf") == "gap":
+            contents.append(item)
+        else:
+            fail("OnPlate takes Row(...), Gap(...) or parts; got " + type(item))
+    if not [one for one in contents if one["pf"] == "row"]:
+        fail("an OnPlate needs at least one row")
+    return {"pf": "on-plate", "plate": contents}
+
+def _along(items):
+    """A rail's or a band's contents as the crate reads them."""
+    return [{"row": one["row"], "ends": one["ends"]} if one["pf"] == "row" else {"gap": one["gap"]}
+            for one in items]
+
+def Panel(*items, plate = None):
+    """This cabinet's mounting plate: what runs across it from the top, rails
+    and bands of parts screwed to the plate, with gaps between them, and its
+    size if it is fixed.
+
+    It is stated as the cabinet's `panel` requirement, which `pf-cabinet`
+    answers: every part the panel leaves out is reported as unplaced.
+    Stated in a sheet that is not a cabinet, nothing verifies it. A measured
+    layout file beside the sheet still wins, and is checked against it.
+
+    Args:
+      *items: from the top, `Rail`s, `OnPlate`s, and `Gap`s between them.
+        A part on its own is a band of the plate holding only it.
       plate: the plate's `(width, height)`, when it is fixed.
 
     Examples:
@@ -265,6 +323,7 @@ def Panel(*items, plate = None):
     Panel(
         Rail(Row(x0), Gap(mm(10)), Row(coupler, inputs, outputs)),
         Rail(Row(relays), Gap(mm(15)), Row(strip)),
+        t1,
         plate = (mm(400), mm(520)))
     ```
     """
@@ -272,20 +331,26 @@ def Panel(*items, plate = None):
     rails = []
     subjects = []
     for item in items:
-        if type(item) == "dict" and item.get("pf") == "rail":
-            rails.append({"rail": [{"row": one["row"], "ends": one["ends"]} if one["pf"] == "row"
-                                   else {"gap": one["gap"]} for one in item["rail"]]})
-            for one in item["rail"]:
+        _whole(item)
+        if type(item) in ["component", "module_instance"]:
+            item = OnPlate(item)
+        kind = item.get("pf") if type(item) == "dict" else None
+        if kind in ["rail", "on-plate"]:
+            along = item["rail"] if kind == "rail" else item["plate"]
+            rails.append({"rail": _along(along)} if kind == "rail" else {"plate": _along(along)})
+            for one in along:
                 if one["pf"] == "row":
                     if [p for p in one["row"] if type(p) == "dict"]:
-                        fail("a Panel's rows hold parts that stand on a rail; a gland goes on an Enclosure's Face")
+                        fail("a Panel's rows hold the cabinet's parts; a gland goes on an Enclosure's Face")
                     subjects.extend(one["row"])
-        elif type(item) == "dict" and item.get("pf") == "gap":
+        elif kind == "gap":
             rails.append({"gap": item["gap"]})
+        elif kind == "row":
+            fail("a Row in a Panel stands on a Rail(...), or on the plate in an OnPlate(...)")
         else:
-            fail("Panel takes Rail(...) and Gap(...)")
+            fail("Panel takes Rail(...), OnPlate(...), parts and Gap(...); got " + type(item))
     if not subjects:
-        fail("a Panel needs at least one rail")
+        fail("a Panel needs at least one rail or part on the plate")
     params = {"rails": rails}
     if plate != None:
         if type(plate) not in ["list", "tuple"] or len(plate) != 2:

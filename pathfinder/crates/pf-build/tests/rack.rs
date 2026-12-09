@@ -46,7 +46,7 @@ Dc = net(Net, netclass = "dc24v")
 /// duct, and a wiring policy that derives every wire.
 const LAYOUT: &str = r#"
 load("@pf/colours.star", "RD")
-load("@pf/layout.star", "Gap", "LayoutPolicy", "Rail", "Row")
+load("@pf/layout.star", "Gap", "LayoutPolicy", "OnPlate", "Rail", "Row")
 load("@pf/rack.star", "Duct", "Elevation", "Plate", "Stack", "U", "Unit")
 load("@pf/wiring.star", "Star", "TERMINAL_BLOCKS", "WiringPolicy")
 load("@hardware/cables.star", "HookupWire")
@@ -473,6 +473,37 @@ Rack(name = "R1", wiring = Wiring, layout = LayoutPolicy(end = END, margin = mm(
     );
     assert_eq!(said(&built, "panel-fit", "#left").0, Outcome::Pass);
     assert_eq!(said(&built, "rack", "#0").0, Outcome::Pass);
+
+    // A part may be screwed to a side between its rails, as to a cabinet's
+    // plate; a panel whose rail mounts are fixed takes none.
+    let built = build(
+        SCHEMATIC,
+        r#"
+Elevation(RACK,
+    front = [Unit(U(9), SHELF, Stack(m1, m2, m3))],
+    rear = [Unit(U(1), q1)],
+    left = Plate(Rail(Row(x1, x2)), OnPlate(g1), Rail(Row(x3))))
+Rack(name = "R1", wiring = Wiring, layout = LayoutPolicy(end = END, margin = mm(25)))
+"#,
+    )
+    .unwrap();
+    let screwed = &built.derived.racks[0];
+    let g1 = &screwed.plates["left"].arrangement.placed["rack/G1"];
+    assert_eq!((g1.rail.as_ref(), g1.width), (None, Some(40.0)));
+    assert!(screwed.unplaced.is_empty(), "{:?}", screwed.unplaced);
+    assert_eq!(said(&built, "panel-fit", "#left").0, Outcome::Pass);
+    let error = build(
+        SCHEMATIC,
+        r#"
+Elevation(RACK, front = [Unit(U(5), PANEL, Rail(Row(x1, x2)), OnPlate(g1))], rear = [Unit(U(1), q1)])
+Rack(name = "R1", wiring = Wiring)
+"#,
+    )
+    .unwrap_err();
+    assert!(
+        error.contains("nothing is screwed to it between them"),
+        "{error}"
+    );
 }
 
 #[test]

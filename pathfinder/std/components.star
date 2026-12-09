@@ -745,8 +745,8 @@ def OnRail(line):
 def OnWall():
     """A part screwed flat to a wall, its back on the wall's face: a
     cabinet's mounting plate, or a wall of the plant. Its `mount`. A
-    cabinet's layout places it where its `placements` say, never on a
-    rail.
+    cabinet's `Panel` places it on the plate, in its order as a rail or in
+    an `OnPlate(...)`, never on a rail.
 
     Examples:
 

@@ -96,6 +96,52 @@ Cabinet(name = "CAB-1")
     );
 }
 
+/// The cabinet with `layout` as its layout sheet, after a load of what a
+/// panel is stated with.
+fn panel(layout: &str) -> Project {
+    Project::new(&[
+        ("plant.star", PLANT),
+        ("cabinet.star", CABINET),
+        (
+            "cabinet.layout.star",
+            &format!(
+                "load(\"@pf/layout.star\", \"Gap\", \"OnPlate\", \"Panel\", \"Rail\", \"Row\", \"RIGHT\")\n{layout}\nCabinet(name = \"CAB-1\")\n"
+            ),
+        ),
+    ])
+}
+
+#[test]
+fn a_part_screwed_to_the_plate_takes_a_place_in_the_panels_order() {
+    // On its own, or in a band of the plate from the left.
+    let design = panel("Panel(Rail(Row(x1)), x2)").design();
+    let stated = &design.instance("plant/CAB-1").unwrap().aspects["requirements"][0];
+    assert_eq!(
+        stated["params"]["rails"][1],
+        serde_json::json!({"plate": [{"row": ["plant/CAB-1/X2"], "ends": "both"}]})
+    );
+    let design = panel("Panel(OnPlate(Row(x1), Gap(mm(20)), x2))").design();
+    let stated = &design.instance("plant/CAB-1").unwrap().aspects["requirements"][0];
+    assert_eq!(
+        stated["params"]["rails"][0]["plate"][1],
+        serde_json::json!({"gap": {"value": 20, "unit": "mm"}})
+    );
+    assert_eq!(
+        stated["at"],
+        serde_json::json!(["plant/CAB-1/X1", "plant/CAB-1/X2"])
+    );
+    // A row on the plate takes no brackets, and a Row in the Panel is on
+    // neither a rail nor the plate.
+    panel("Panel(\n    OnPlate(Row(x1, ends = RIGHT)))").fails(
+        "a Row on the plate takes no end brackets",
+        "cabinet.layout.star:3",
+    );
+    panel("Panel(\n    Row(x1))").fails(
+        "a Row in a Panel stands on a Rail(...), or on the plate in an OnPlate(...)",
+        "cabinet.layout.star:2",
+    );
+}
+
 #[test]
 fn a_layout_sheet_is_evaluated_once_for_each_instance_of_its_schematic() {
     let project = Project::new(&[

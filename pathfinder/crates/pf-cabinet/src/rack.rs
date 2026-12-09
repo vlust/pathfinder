@@ -615,6 +615,12 @@ fn unit_plate(
         let (layout, parts) = crate::solve::solve_plate(design, path, &params).map_err(named)?;
         (layout.rails, layout.ducts, parts)
     } else {
+        if entries.iter().any(|e| e.get("plate").is_some()) {
+            return refuse(format!(
+                "{id}: {}'s rail mounts are where its part states, so nothing is screwed to it between them",
+                designation(part)
+            ));
+        }
         if entries.iter().any(|e| e.get("gap").is_some()) {
             return refuse(format!(
                 "{id}: {}'s rails are where its part states, so no Gap goes between them",

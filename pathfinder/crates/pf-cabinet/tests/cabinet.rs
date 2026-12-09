@@ -1002,6 +1002,86 @@ fn a_part_sits_on_its_rail_at_its_line_and_one_on_a_wall_is_never_on_a_rail() {
     .unwrap_err();
     assert_eq!(
         refused.0,
-        "K1 is on rail R1, and it mounts on a wall; place it off the rail"
+        "K1 is on rail R1, and it mounts on a wall; place it on the plate"
+    );
+}
+
+#[test]
+fn a_part_screwed_to_the_plate_takes_its_place_in_the_panels_order() {
+    // The blocks on a rail, then a band of the plate: K1, 20 mm, K2, both
+    // screwed to it.
+    let rails = json!([
+        {"rail": [{"row": ["plant/CAB/X1.1", "plant/CAB/X1.2", "plant/CAB/X1.3"], "ends": "both"}]},
+        {"plate": [{"row": ["plant/CAB/K1"], "ends": "both"},
+                   {"gap": {"value": 20, "unit": "mm"}},
+                   {"row": ["plant/CAB/K2"], "ends": "both"}]}]);
+    let mut design = with_panel(rails.clone(), None);
+    for part in ["K1", "K2"] {
+        mount(&mut design, part, json!({"on": "wall"}));
+    }
+    let (cab, findings, layout) = solved(&design);
+    // Across: each part where the one before it ends, from the clearance
+    // beside the side duct; the band is 76 mm, the longest, with a fifth
+    // spare. Down: a duct, the rail, a duct, the band centred on its line
+    // as far below the duct as its 60 mm parts need, and a duct below.
+    assert_eq!(layout.placements["K1"].at, [50.0 + 22.0, 200.0]);
+    assert_eq!(
+        layout.placements["K2"].at,
+        [50.0 + 44.0 + 20.0 + 6.0, 200.0]
+    );
+    assert_eq!(cab.rails["R1"].at[1], 80.0);
+    assert_eq!(cab.rails["R1"].length, 95.0);
+    assert_eq!(
+        cab.panel.as_ref().map(|p| (p.width, p.height)),
+        Some((195.0, 280.0))
+    );
+    let k1 = &cab.placed["plant/CAB/K1"];
+    assert_eq!((k1.rail.as_ref(), k1.width), (None, Some(44.0)));
+    assert!(
+        cab.unplaced == ["plant/CAB/ENCLOSURE"],
+        "{:?}",
+        cab.unplaced
+    );
+    assert_eq!(said(&findings, "panel-fit:plant/CAB").0, Outcome::Pass);
+    // A wire to a part on the plate runs in the ducts as any other.
+    let w1 = cab
+        .estimates
+        .iter()
+        .find(|e| e.conductor.ends_with("W1"))
+        .unwrap();
+    assert_eq!(w1.to, "plant/CAB/K1");
+    assert!(!w1.ducts.is_empty());
+
+    // On a plate too narrow for it, K2 stands in the side duct: a finding,
+    // and still placed.
+    let mut narrow = with_panel(
+        rails.clone(),
+        Some(
+            json!({"width": {"value": 150, "unit": "mm"}, "height": {"value": 300, "unit": "mm"}}),
+        ),
+    );
+    for part in ["K1", "K2"] {
+        mount(&mut narrow, part, json!({"on": "wall"}));
+    }
+    let (cab, findings, _) = solved(&narrow);
+    let (outcome, message) = said(&findings, "panel-fit:plant/CAB");
+    assert_eq!(outcome, Outcome::Fail);
+    assert!(message.contains("K2 and duct"), "{message}");
+    assert!(cab.placed.contains_key("plant/CAB/K2"));
+
+    // A part that snaps onto a rail goes on a rail.
+    let mut on_rail = with_panel(rails, None);
+    mount(
+        &mut on_rail,
+        "K2",
+        json!({"on": "rail", "line": {"value": 20, "unit": "mm"}}),
+    );
+    let error = pf_cabinet::solve::solve(&on_rail, CAB)
+        .unwrap()
+        .unwrap_err()
+        .0;
+    assert_eq!(
+        error,
+        "K2 is on the plate, and it snaps onto a rail; put it in a Rail(...)"
     );
 }

@@ -3121,7 +3121,8 @@ fn explicit_panel_is_wired_on_the_nets_its_sheet_states() {
     // The policy finishes its net around it and derives the rest, numbered
     // after it: the three where the mains enters land on the strip block the
     // sheet passes each mains field into first, so the outside conductor
-    // lands there and the policy wires onward to the supply. On a bridged
+    // lands there and the policy wires onward through the filter to the
+    // supply, and earths both from the PE block's two clamps. On a bridged
     // rail each wire takes the nearest free clamp, since the sheet puts
     // every block on its net.
     let mut wires: Vec<(String, String, String, String, f64)> = (graph.design.connections.iter())
@@ -3146,9 +3147,12 @@ fn explicit_panel_is_wired_on_the_nets_its_sheet_states() {
     let expected: Vec<(String, String, String, String, f64)> = [
         ("W10", "X2.2:2", "K2:1", "WH"),
         ("W11", "X2.4:2", "K2:5", "WH"),
-        ("W12", "X0.L:1", "G1:L", "BK"),
-        ("W13", "X0.N:1", "G1:N", "BU"),
-        ("W14", "X0.PE:1", "G1:PE", "GNYE"),
+        ("W12", "G1:L", "Z1:L'", "BK"),
+        ("W13", "G1:N", "Z1:N'", "BU"),
+        ("W14", "X0.L:1", "Z1:L", "BK"),
+        ("W15", "X0.N:1", "Z1:N", "BU"),
+        ("W16", "X0.PE:1", "G1:PE", "GNYE"),
+        ("W17", "X0.PE:2", "Z1:PE", "GNYE"),
         ("W2", "F1:1", "G1:+", "RD"),
         ("W3", "X1.P3:1", "K1:Up +24 V", "RD"),
         ("W4", "X1.P3:2", "K1:Us +24 V", "RD"),

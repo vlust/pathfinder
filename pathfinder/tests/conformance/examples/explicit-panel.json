@@ -43,8 +43,8 @@
     {
       "field": "mains.L",
       "inside": [
-        "plant/CAB-EX/G1:L",
-        "plant/CAB-EX/X0.L:1"
+        "plant/CAB-EX/X0.L:1",
+        "plant/CAB-EX/Z1:L"
       ],
       "module": "plant/CAB-EX",
       "outside": [
@@ -54,8 +54,8 @@
     {
       "field": "mains.N",
       "inside": [
-        "plant/CAB-EX/G1:N",
-        "plant/CAB-EX/X0.N:1"
+        "plant/CAB-EX/X0.N:1",
+        "plant/CAB-EX/Z1:N"
       ],
       "module": "plant/CAB-EX",
       "outside": [
@@ -66,7 +66,9 @@
       "field": "mains.PE",
       "inside": [
         "plant/CAB-EX/G1:PE",
-        "plant/CAB-EX/X0.PE:1"
+        "plant/CAB-EX/X0.PE:1",
+        "plant/CAB-EX/X0.PE:2",
+        "plant/CAB-EX/Z1:PE"
       ],
       "module": "plant/CAB-EX",
       "outside": [
@@ -183,17 +185,11 @@
     ],
     [
       "plant/CAB-EX/G1:L",
-      "plant/CAB-EX/X0.L:1",
-      "plant/CAB-EX/X0.L:2",
-      "plant/CAB-EX/X0.L:bridge",
-      "plant/MAINS:L"
+      "plant/CAB-EX/Z1:L'"
     ],
     [
       "plant/CAB-EX/G1:N",
-      "plant/CAB-EX/X0.N:1",
-      "plant/CAB-EX/X0.N:2",
-      "plant/CAB-EX/X0.N:bridge",
-      "plant/MAINS:N"
+      "plant/CAB-EX/Z1:N'"
     ],
     [
       "plant/CAB-EX/G1:PE",
@@ -204,6 +200,7 @@
       "plant/CAB-EX/X0.PE:2",
       "plant/CAB-EX/X0.PE:bridge",
       "plant/CAB-EX/X0.PE:rail",
+      "plant/CAB-EX/Z1:PE",
       "plant/MAINS:PE"
     ],
     [
@@ -261,6 +258,20 @@
     ],
     [
       "plant/CAB-EX/K3:8"
+    ],
+    [
+      "plant/CAB-EX/X0.L:1",
+      "plant/CAB-EX/X0.L:2",
+      "plant/CAB-EX/X0.L:bridge",
+      "plant/CAB-EX/Z1:L",
+      "plant/MAINS:L"
+    ],
+    [
+      "plant/CAB-EX/X0.N:1",
+      "plant/CAB-EX/X0.N:2",
+      "plant/CAB-EX/X0.N:bridge",
+      "plant/CAB-EX/Z1:N",
+      "plant/MAINS:N"
     ]
   ],
   "signals": [

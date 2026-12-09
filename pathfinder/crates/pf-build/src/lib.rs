@@ -345,8 +345,9 @@ fn layout_of(
 }
 
 /// What the `Panel` an assembly's sheet states says about the layout it
-/// got: every part on a rail when the panel was solved, the same rails in
-/// the same order when a file pinned it.
+/// got: every part on a rail or on the plate when the panel was solved; the
+/// same rails in the same order, and the same parts on the plate, when a
+/// file pinned it.
 fn panel_finding(
     design: &Design,
     assembly: &pf_ir::Instance,
@@ -362,7 +363,7 @@ fn panel_finding(
             (
                 pf_aspects::Outcome::Pass,
                 format!(
-                    "every part of {} is on a rail of the panel its sheet states",
+                    "every part of {} is on the panel its sheet states",
                     assembly.name()
                 ),
             )
@@ -371,7 +372,7 @@ fn panel_finding(
             (
                 pf_aspects::Outcome::Insufficient,
                 format!(
-                    "{} {} on no rail of the panel the sheet states, so {} not placed",
+                    "{} {} nowhere on the panel the sheet states, so {} not placed",
                     left.join(", "),
                     if left.len() == 1 { "is" } else { "are" },
                     if left.len() == 1 { "it is" } else { "they are" }
@@ -381,7 +382,21 @@ fn panel_finding(
     } else {
         let stated = pf_cabinet::solve::rails_stated(path, &requirement).ok()?;
         let pinned = pf_cabinet::solve::rails_of(layout);
+        let on_plate = pf_cabinet::solve::plate_stated(path, &requirement).ok()?;
+        let placements: Vec<String> = layout.placements.keys().cloned().collect();
+        let list = |parts: &[String]| match parts {
+            [] => "nothing".to_owned(),
+            parts => parts.join(", "),
+        };
         match (0..stated.len().max(pinned.len())).find(|n| stated.get(*n) != pinned.get(*n)) {
+            None if on_plate != placements => (
+                pf_aspects::Outcome::Fail,
+                format!(
+                    "the panel the sheet states screws {} to the plate, and the layout file places {} off the rails",
+                    list(&on_plate),
+                    list(&placements)
+                ),
+            ),
             None => (
                 pf_aspects::Outcome::Pass,
                 format!(

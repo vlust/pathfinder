@@ -2,12 +2,15 @@
 
 The parts and their nets are in cabinet.star, and every name it binds is
 in scope here. The `Panel` at the end lists every part: which rail it is
-on, in what order, with which gaps. No coordinate is written anywhere.
-`pf-cabinet` derives every millimetre: each part's position along its rail
-from the datasheet widths of the parts before it, the spacing of the rails
-from the tallest part on each, a duct above every rail and below the last,
-and the end brackets each row asks for.
+on, or that it is screwed to the plate itself, in what order, with which
+gaps. No coordinate is written anywhere. `pf-cabinet` derives every
+millimetre: each part's position along its rail, or across the plate, from
+the datasheet widths of the parts before it, the spacing down the plate
+from the tallest part on each rail and on the plate, a duct above every
+rail and the filter and below the last, and the end brackets each row asks
+for.
 
+    Plate   Z1
     Rail 1  X0.L X0.N X0.PE | G1 | F1 | K1 K2 K3 K4
     Rail 2  X1.P1 X1.P2 X1.P3 | X1.M1 X1.M2 X1.M3
     Rail 3  X2.1 X2.2 X2.3 X2.4
@@ -51,11 +54,14 @@ w1 = HookupWire("W1", f1.p2, x1_p1.p1, gauge = mm2(1.5), colour = RD)
 expose(x0_l, x0_n, x0_pe, x2_1, x2_2, x2_3, x2_4)
 
 # --- Where everything goes -----------------------------------------------------
-# Rails from the top; on each rail, rows from the left. A row is parts that
-# stand together, closed by an end bracket at the ends `ends` names. The
-# supply needs no brackets of its own; the bus block takes one only on its
-# right, because the fuse's bracket already holds its left.
+# From the top: the mains filter, screwed to the plate above the mains
+# strip it is fed from, then the rails; on each rail, rows from the left. A
+# row is parts that stand together, closed by an end bracket at the ends
+# `ends` names. The supply needs no brackets of its own; the bus block
+# takes one only on its right, because the fuse's bracket already holds
+# its left.
 Panel(
+    z1,
     Rail(
         Row(x0_l, x0_n, x0_pe),
         Gap(mm(10)),
@@ -73,6 +79,6 @@ Panel(
     Rail(
         Row(x2_1, x2_2, x2_3, x2_4),
     ),
-    plate = (mm(400), mm(480)))
+    plate = (mm(400), mm(600)))
 
 Cabinet(name = "CAB-EX", wiring = Wiring, layout = Layout)
