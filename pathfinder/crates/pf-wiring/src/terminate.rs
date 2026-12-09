@@ -23,17 +23,14 @@ use serde_json::Value;
 
 use crate::{policies, Lock, WiringError};
 
-/// Stranding as a landing's forms name it: a stranded conductor is finished
-/// as a fine-stranded one is.
+/// Stranding as the conductor states it, `solid`, `stranded` or `fine`, and
+/// as a landing's forms name it: a form for one takes that one only, since a
+/// datasheet gives each its own sizes and its own ferrules.
 fn stranding(conductor: &Conductor) -> Option<&str> {
-    match conductor
+    conductor
         .attributes
         .get("stranding")
-        .and_then(Value::as_str)?
-    {
-        "stranded" => Some("fine"),
-        other => Some(other),
-    }
+        .and_then(Value::as_str)
 }
 
 /// A form in words, as a finding names it: `ferrule, fine, 0.25–2.5 mm2`.

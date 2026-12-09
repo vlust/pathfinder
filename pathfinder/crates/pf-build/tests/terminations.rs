@@ -451,6 +451,46 @@ Thin("W2", x1.b, x2.b)
 }
 
 #[test]
+fn a_stranded_conductor_takes_the_form_for_stranded_and_no_form_for_fine() {
+    // A spring clamp whose datasheet gives solid, stranded and fine-stranded
+    // their own rows: stranded goes in bare, fine in a ferrule.
+    let schematic = r#"
+clamp = Landing(gauge = [(mm2(0.25), mm2(4))], forms = [
+    Form(Bare, stranding = "solid"),
+    Form(Bare, stranding = "stranded"),
+    Form(SINGLE, stranding = "fine"),
+])
+Clamp = ComponentType("t.Clamp", pins = ["a", "b"], landing = {"a": clamp, "b": clamp})
+a = Net("a")
+b = Net("b")
+x1 = Clamp("X1", a = a, b = b)
+k1 = Card("K1", a = a)
+x2 = Clamp("X2", a = b)
+"#;
+    let mut design = sheets(
+        schematic,
+        "Wire(\"W1\", x1.a, k1.a, stranding = \"stranded\")\n\
+         Wire(\"W2\", x1.b, x2.a)\n",
+    );
+    let (all, findings) = finish(&mut design);
+    let on = |port: &str| {
+        let found = at(&all, port);
+        found.first().map(|t| (t.form.as_str(), spec(t)))
+    };
+    assert_eq!(on("plant/X1:a"), Some(("bare", "-")));
+    assert_eq!(on("plant/X1:b"), Some(("ferrule", "0.5 mm2")));
+    // A card's clamp states a ferrule for fine-stranded and nothing for
+    // stranded: the stranded end is not finished as if it were fine.
+    assert_eq!(on("plant/K1:a"), None);
+    let messages: Vec<&str> = findings.iter().map(|f| f.message.as_str()).collect();
+    assert_eq!(
+        messages,
+        ["plant/connection:W1#b lands on plant/K1:a and is not finished: the port takes \
+          bare, solid; ferrule, fine; 2 ends in one twin-ferrule, 0.5–1 mm2, and none of it is for 1 stranded end of 0.5 mm2"]
+    );
+}
+
+#[test]
 fn a_contact_the_connector_brings_goes_on_every_end_and_on_the_connectors_bill() {
     let mut design = sheets(
         r#"
