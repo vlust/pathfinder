@@ -25,7 +25,9 @@
 //!   a rail in a rack is a cabinet's rail.
 //! - A shelf's or a drawer's stacks: parts standing on one another, the
 //!   stacks side by side from the left. A part stands with the parts fitted
-//!   to it, a tray it sits in: the lowest of them on what is below it.
+//!   to it, a tray it sits in: the lowest of them on what is below it. The
+//!   parts of a stack are flush at their backs, and the deepest stands at
+//!   the shelf's front.
 //!
 //! A rack's sides and its door are plates too, the size its part states.
 //!
@@ -902,6 +904,7 @@ fn shelf(
         let mut on = vec![];
         let mut bottom = 0.0;
         let mut stack_width: f64 = 0.0;
+        let mut stack_depth: f64 = 0.0;
         for at in parts {
             let Some(at) = at.as_str() else {
                 return refuse(format!("{id}: a Stack lists parts"));
@@ -921,7 +924,7 @@ fn shelf(
             let [w, h, d] = size.map(|v| v.unwrap_or(0.0));
             // It stands with what is fitted to it, a tray it sits in: the
             // lowest of the two on what is below, its left at the stack's,
-            // its front at the shelf's. In its frame z is out of its front,
+            // its back at the stack's. In its frame z is out of its front,
             // from its back.
             let [low, high] = with_fitted(instance, [w, h, d]);
             let taken = [high[0] - low[0], high[1] - low[1], high[2] - low[2]];
@@ -934,6 +937,8 @@ fn shelf(
                 ));
             }
             let own = bottom - low[1];
+            // How far its back is in front of the stack's back; where the
+            // stack's back is, is known once every part is.
             let centre = add(
                 add(
                     add(corner, across, x - low[0] + w / 2.0),
@@ -941,7 +946,7 @@ fn shelf(
                     own + h / 2.0,
                 ),
                 back,
-                high[2] - d / 2.0,
+                low[2] - d / 2.0,
             );
             on.push(OnShelf {
                 path: at.to_owned(),
@@ -952,6 +957,7 @@ fn shelf(
             subjects.push(at.to_owned());
             bottom += taken[1];
             stack_width = stack_width.max(taken[0]);
+            stack_depth = stack_depth.max(taken[2]);
         }
         if bottom > clear + EPSILON {
             let names: Vec<String> = on.iter().map(|p| local(&p.path)).collect();
@@ -961,6 +967,11 @@ fn shelf(
                 mm(bottom),
                 mm(clear)
             ));
+        }
+        // The parts stand flush at their backs, a lid on the trays below
+        // it, and the deepest of them stands at the shelf's front.
+        for part in &mut on {
+            part.at = add(part.at, back, stack_depth);
         }
         tallest = tallest.max(bottom);
         stacks.push(StackUse { left: x, parts: on });

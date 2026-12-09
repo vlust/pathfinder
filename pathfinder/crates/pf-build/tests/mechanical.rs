@@ -327,12 +327,16 @@ Rack(name = "R")
     for (bottom, expected) in bottoms.iter().zip([2.4, 26.1, 49.8, 71.1]) {
         assert!((bottom - expected).abs() < 1e-9, "{bottoms:?}");
     }
-    // A scope is 13.5 mm in from its tray's left, which is the stack's, and
-    // the trays' 185.6 mm with the scope's front 8.7 mm past its tray's
-    // stand on the shelf from its front.
+    // A scope is 13.5 mm in from its tray's left, which is the stack's.
+    // In depth the trays and the lid are flush at their backs, 194.3 mm
+    // behind the shelf's front: a scope's back 52.3 mm in front of its
+    // tray's, and its front, 8.7 mm past its tray's, at the shelf's front.
+    // The rack's z is back from the front posts, where the shelf's front is.
     let (m1, lid) = (&stack.parts[0], &stack.parts[3]);
     assert!((m1.at[0] - 46.0 - (lid.at[0] - 59.5) - 13.5).abs() < 1e-9);
-    assert!((m1.at[2] - 71.0 - (lid.at[2] - 92.8)).abs() < 1e-9);
+    assert!((m1.at[2] - 71.0).abs() < 1e-9, "{:?}", m1.at);
+    assert!((m1.at[2] + 71.0 + 52.3 - 194.3).abs() < 1e-9);
+    assert!((lid.at[2] + 92.8 - 194.3).abs() < 1e-9, "{:?}", lid.at);
     let fit = (built.derived.findings.iter())
         .find(|f| f.check == "shelf-fit")
         .unwrap();
