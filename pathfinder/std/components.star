@@ -977,6 +977,7 @@ def ComponentType(type_name, pins = {}, ports = {}, jacks = {}, attributes = {},
     x = Terminal("X1", a = supply, rating = 24)
     ```
     """
+    made = made_by()
     attributes = _copy(attributes)
     part = _copy(part)
     part_attributes = _copy(part_attributes)
@@ -1189,7 +1190,8 @@ def ComponentType(type_name, pins = {}, ports = {}, jacks = {}, attributes = {},
         if describe:
             return {"name": type_name, "type": record, "aspects": fixed | ({"part": part} if type(part) == "dict" else {}) |
                     ({"presentation": presentation} if presentation else {}) |
-                    ({"footprint": _footprint_of(footprint, {})} if footprint != None else {})}
+                    ({"footprint": _footprint_of(footprint, {})} if footprint != None else {})} | \
+                   ({"made_by": made} if made else {})
         # A place no parameter reaches is given by its marking, in its
         # domain's group: `pins = {"Up +24 V": supply}`.
         by_marking = {}
@@ -1335,6 +1337,7 @@ def ConductorType(type_name, domain = _NET, attributes = {}, part = None, datash
     w2 = Wire("W2", FERRULE_075(k1.a1), x1.p2)
     ```
     """
+    made = made_by()
     attributes = _copy(attributes)
     part = _copy(part)
     part_attributes = _copy(part_attributes)
@@ -1366,7 +1369,7 @@ def ConductorType(type_name, domain = _NET, attributes = {}, part = None, datash
         # A type can be described without being stated: a wiring policy
         # carries the record and aspects of the conductors it will derive.
         if describe:
-            return {"name": type_name, "type": record, "aspects": aspects}
+            return {"name": type_name, "type": record, "aspects": aspects} | ({"made_by": made} if made else {})
         layout_only("%s is a %s" % (name, by), ", between the ports it joins; a schematic passes the net it carries")
         unknown = [key for key in values if key not in attributes]
         if unknown:

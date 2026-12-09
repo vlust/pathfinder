@@ -13,17 +13,21 @@ sheet depends on it. When no library has it, `adding-parts` adds it.
 ## The loop
 
 ```sh
-pf library find <words>          # every library the project loads; every word, else the closest with what they lack
-pf library check <@name>         # what that library leaves unread, per type; a name the project loads, or a directory
-pf library --json | python3 -c 'import json, sys; [print(json.dumps(t, indent=1)) for l in json.load(sys.stdin) for f in l["files"] for t in f["defines"] if t["name"] == sys.argv[1]]' <TYPE>
+pf library                                  # each library by kind: how many, who makes them
+pf library find <words> [--kind K] [--maker M]   # best first, a line a type, families together
+pf library show <NAME|mpn>                  # one type whole: load line, family, values, unread, pins, landings
+pf library check <@name>                    # what a library leaves unread, per type
 ```
 
-`find` prints each match as `@library/file.star:line  NAME  kind  maker mpn
-doc`. Open the file at that line for the type and its comments; the JSON
-is its record as the build sees it: part, pins, landings, datasheet. A
-library that keeps datasheets has the part's under
-`<library>/datasheets/<mpn>/`; grep its `source.md` and `layout.txt` for a
-value the type does not carry.
+`find` reads names, mpn, kind, maker, series, family, every part value,
+mating face and doc; `24v` finds `24 V`. A type is one line, `file:line
+NAME kind maker mpn doc`. The types one library function made (`_af`,
+`_ms132`) are one family: a line naming it, then a line a type with the
+values that tell them apart; a family too long to list shows its range,
+and `find <function>` lists it. Faint matches are counted at the end;
+`--all` lists them. `show` gives the `load(...)` line to copy. A library
+that keeps datasheets has the part's under `<library>/datasheets/<mpn>/`;
+grep its `source.md` for a value the type does not carry.
 
 ## The rules
 
@@ -31,9 +35,9 @@ Each rule has its reason and where it came from.
 
 ### 1. Search before you choose, by what the part must do
 
-Search by kind and rating (`find contactor 24`, `find terminal pe`), by
-maker, and by mpn when one is in mind. Try the words the maker uses: a
-type's doc and designation are the maker's. Prefer a type that is there:
+Search by kind and rating (`find contactor 24v`, `find --kind supply
+24v`), by maker (`--maker abb`), and by mpn when one is in mind. Try the
+words the maker uses: a type's doc and designation are the maker's. Prefer a type that is there:
 it was read against its datasheet, and other sheets use it.
 
 **Why:** a part already in a library has been read once; choosing another
@@ -43,11 +47,11 @@ means reading again, and two types for one part drift apart.
 
 ### 2. Read the record, not the name
 
-Before a type goes into a sheet, read its doc, its `datasheet` (with the
-day it was read and what is unread), its pins, and its landings: which
-conductor sizes and forms each terminal takes. A value in `unread` may
-still be fine for this use, but know that it is a gap, and say so where the
-sheet relies on it.
+Before a type goes into a sheet, read it with `pf library show`: its
+doc, its `datasheet` (with the day it was read and what is unread), its
+pins, and its landings: which conductor sizes and forms each terminal
+takes. A value in `unread` may still be fine for this use, but know that
+it is a gap, and say so where the sheet relies on it.
 
 **Why:** a name says what a part is called; the record says what it was
 read to do. The motor station's late changes each came from a value no one

@@ -183,7 +183,9 @@ const unread = (type: LibraryType) => Object.entries(sourced(type).unread || {})
 // A type's one mark: what most needs a look, else that it was read.
 function state(type: LibraryType): "unread" | "missing" | "read" | "" {
   if (unread(type).length) return "unread";
-  if (part(type).mpn && !record(type).type?.datasheet) return "missing";
+  // A part, `Part(...)`, has no type record of its own to hold one.
+  const ty = record(type).type;
+  if (part(type).mpn && ty && !ty.datasheet) return "missing";
   if (sourced(type).read) return "read";
   return "";
 }

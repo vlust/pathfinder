@@ -1298,3 +1298,67 @@ fn a_field_device_takes_its_circuit_in_one_argument() {
         "pin A1 is given through both",
     );
 }
+
+#[test]
+fn a_library_type_knows_the_functions_that_made_it() {
+    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
+        "pf-family-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(root.join("parts")).unwrap();
+    std::fs::write(
+        root.join("pathfinder.json"),
+        r#"{"libraries": {"parts": "parts"}}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("parts/relays.star"),
+        r#"load("@pf/components.star", "ComponentType")
+load("@pf/harness.star", "CableType", "Conductor")
+
+def _relay(coil, poles):
+    return ComponentType("acme.R" + coil, pins = ["A1", "A2"],
+        part = Part(kind = "relay", manufacturer = "Acme", coil = coil, poles = poles))
+
+def _dc(volts):
+    return _relay("%d V DC" % volts, 2)
+
+R230 = _relay("230 V AC", 1)
+R24 = _dc(24)
+Single = ComponentType("acme.Single", pins = ["1", "2"], part = Part(kind = "relay"))
+
+def _cable(cores):
+    return CableType("acme.Cable%d" % cores,
+        conductors = {str(n + 1): Conductor("BK", mm2(1)) for n in range(cores)})
+
+ONE = _cable(1)
+TWO = _cable(2)
+"#,
+    )
+    .unwrap();
+    let libraries = pf_eval::catalogue::libraries(&root).unwrap();
+    std::fs::remove_dir_all(&root).unwrap();
+    let parts = libraries.iter().find(|l| l.name == "@parts").unwrap();
+    let family = |name: &str| -> Vec<(String, String, Option<u32>)> {
+        let defined = (parts.files[0].defines.iter())
+            .find(|d| d.name == name)
+            .unwrap_or_else(|| panic!("{name} is listed"));
+        assert!(defined.record.as_ref().unwrap().get("made_by").is_none());
+        (defined.family.iter())
+            .map(|g| (g.name.clone(), g.file.clone(), g.line))
+            .collect()
+    };
+    let generic = |name: &str, line| (name.to_owned(), "@parts/relays.star".to_owned(), Some(line));
+    // Made by a helper: that helper is its family.
+    assert_eq!(family("R230"), [generic("_relay", 4)]);
+    // A helper that calls another makes a family within the other's: the
+    // most general first.
+    assert_eq!(family("R24"), [generic("_relay", 4), generic("_dc", 8)]);
+    // A type stated at the top level is made by no function of the library.
+    assert_eq!(family("Single"), []);
+    // Through the standard library's own helpers, a cable of one conductor
+    // or of two: the standard library is no family.
+    assert_eq!(family("ONE"), [generic("_cable", 15)]);
+    assert_eq!(family("TWO"), [generic("_cable", 15)]);
+}

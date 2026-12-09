@@ -78,10 +78,33 @@ pub struct Defined {
     #[ts(optional)]
     pub id: Option<String>,
     /// What a constructor says it makes: its type record and the aspects
-    /// each part it makes carries, as `describe = True` returns them.
+    /// each part it makes carries, as `describe = True` returns them. A
+    /// part, `Part(...)`, is its own `part` aspect, with no type record.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub record: Option<serde_json::Value>,
+    /// The functions that made it, the most general first: the helper or
+    /// generic its constructor was made by, then a helper that called that
+    /// one. The types one function made are a family; a library writes
+    /// nothing for it (`made_by()`). Empty for a type stated at a file's
+    /// top level.
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    #[ts(optional, as = "Option<_>")]
+    pub family: Vec<Generic>,
+}
+
+/// A function that made library types: a family of them.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, ts_rs::TS)]
+#[ts(rename = "LibraryGeneric")]
+pub struct Generic {
+    pub name: String,
+    /// The file its body is in, as a sheet loads it: `@parts/abb.star`.
+    pub file: String,
+    /// The line of that file that defines it, counted from 1; none for a
+    /// function defined inside another.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub line: Option<u32>,
 }
 
 /// One file of a library.
@@ -320,6 +343,7 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
                 line: None,
                 id: None,
                 record: None,
+                family: vec![],
             }],
             error: None,
             line: None,
@@ -356,7 +380,13 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
                 doc: doc.or(written),
                 line: Some(line),
                 id: None,
-                record: None,
+                // A part is its own record: what each one is, as the bill
+                // carries it.
+                record: (kind == Kind::Part)
+                    .then(|| value.value().to_json_value().ok())
+                    .flatten()
+                    .map(|part| serde_json::json!({"aspects": {"part": part}})),
+                family: vec![],
             });
         }
     }
@@ -366,14 +396,32 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
         .filter(|d| d.kind == Kind::Component)
         .map(|d| d.name.as_str())
         .collect();
-    let said = described(store, path, &constructors);
+    let mut said = described(store, path, &constructors);
+    let mut defs = Defs::default();
     defines.retain_mut(|defined| {
         if defined.kind != Kind::Component {
             return true;
         }
-        let Some(described) = said.get(&defined.name) else {
+        let Some(described) = said.get_mut(&defined.name) else {
             return false;
         };
+        if let Some(made) = described.as_object_mut().and_then(|d| d.remove("made_by")) {
+            let made: Vec<(String, String)> = (made.as_array().into_iter().flatten())
+                .filter_map(|f| {
+                    Some((
+                        f["name"].as_str()?.to_owned(),
+                        f["file"].as_str()?.to_owned(),
+                    ))
+                })
+                .collect();
+            defined.family = (made.into_iter().rev())
+                .map(|(name, file)| Generic {
+                    line: defs.line(store, &file, &name),
+                    name,
+                    file,
+                })
+                .collect();
+        }
         let by = described["type"]["by"].as_str();
         defined.kind = if matches!(by, Some("conductor" | "pipe")) && described["kind"] != "cable" {
             Kind::Conductor
@@ -397,6 +445,31 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
         defines,
         error: None,
         line: None,
+    }
+}
+
+/// The line each function is defined at, by the file its body is in, read
+/// once a file.
+#[derive(Default)]
+struct Defs(BTreeMap<String, Option<AstModule>>);
+
+impl Defs {
+    fn line(&mut self, store: &Store, file: &str, name: &str) -> Option<u32> {
+        let ast = self.0.entry(file.to_owned()).or_insert_with(|| {
+            let roots = &store.roots;
+            let path = if let Some(rest) = file.strip_prefix("@pf/") {
+                roots.std_root.join(rest)
+            } else if let Some((name, rest)) =
+                file.strip_prefix('@').and_then(|f| f.split_once('/'))
+            {
+                roots.libraries.get(name)?.join(rest)
+            } else {
+                roots.project_root.join(file)
+            };
+            let source = std::fs::read_to_string(&path).ok()?;
+            AstModule::parse(file, source, &Dialect::Standard).ok()
+        });
+        assigned_at(ast.as_ref()?, name)
     }
 }
 

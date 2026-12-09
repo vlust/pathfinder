@@ -224,13 +224,39 @@ struct Library {
 
 #[derive(Subcommand)]
 enum LibraryCommand {
-    /// Print each type of every library the project can load whose names,
-    /// doc, maker, part number, kind or datasheet hold every word; when none
-    /// does, those that hold most of them, with the words each lacks
+    /// Print the types of every library the project can load that hold
+    /// every word, best first, one line a type: each family's types
+    /// together under one line, with the values that tell them apart. A
+    /// word is found in a type's names, part number, kind, maker, series,
+    /// family, values, mating face or doc; `24v` finds `24 V`. When none
+    /// holds every word, those that hold most, with the words each lacks
     Find {
-        /// Words to search for: an MPN, a maker, a kind such as terminal
-        #[arg(required = true)]
+        /// Words to search for: an MPN, a maker, a kind, a rating such as 24v
+        #[arg(required_unless_present_any = ["kind", "maker"])]
         words: Vec<String>,
+        /// Only parts of this kind, `contactor`, or with this word in their
+        /// kind, `supply`; or library types of this kind, `cable`. `pf
+        /// library` lists the kinds
+        #[arg(long)]
+        kind: Vec<String>,
+        /// Only parts whose maker's name holds this, `abb`
+        #[arg(long)]
+        maker: Vec<String>,
+        /// Every type that holds the words, however faintly, each family
+        /// with its types
+        #[arg(long)]
+        all: bool,
+        /// The project's directory; the current one by default
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+    },
+    /// Print one type whole: where it is and how a sheet loads it, its
+    /// family, doc, part values, datasheet and what it leaves unread, its
+    /// ports with their parameters, attributes, landings and how it mates
+    Show {
+        /// Its name in its file, its type's name, its part number or its
+        /// designation
+        name: String,
         /// The project's directory; the current one by default
         #[arg(long, default_value = ".")]
         project: PathBuf,
@@ -330,8 +356,9 @@ enum Command {
     Render(Render),
     /// Rebuild on .star changes and serve the viewer live (Ctrl-C to stop)
     Watch(Watch),
-    /// Print what a project can use: each library, its files, and the types
-    /// each file defines with their kind and the first line of their doc
+    /// Print what a project can use: each library, and per kind of part or
+    /// type how many it has and who makes them; `find` searches them and
+    /// `show` reads one
     Library(Library),
     /// Serve the language server on stdio, for editor navigation and hover
     Lsp,
@@ -722,13 +749,41 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
                     serde_json::to_string_pretty(&pf_build::catalogue(&project)?)?
                 );
             } else {
-                print!("{}", pf_build::library(&project)?)
+                print!(
+                    "{}",
+                    pf_build::finding::overview(&pf_build::catalogue(&project)?)
+                )
             }
         }
         Command::Library(Library {
-            command: Some(LibraryCommand::Find { words, project }),
+            command:
+                Some(LibraryCommand::Find {
+                    words,
+                    kind,
+                    maker,
+                    all,
+                    project,
+                }),
             ..
-        }) => print!("{}", pf_build::find(&project, &words)?),
+        }) => print!(
+            "{}",
+            pf_build::finding::find(
+                &pf_build::catalogue(&project)?,
+                &pf_build::finding::Query {
+                    words,
+                    kinds: kind,
+                    makers: maker,
+                    all,
+                }
+            )
+        ),
+        Command::Library(Library {
+            command: Some(LibraryCommand::Show { name, project }),
+            ..
+        }) => print!(
+            "{}",
+            pf_build::finding::show(&pf_build::catalogue(&project)?, &name)
+        ),
         Command::Library(Library {
             command:
                 Some(LibraryCommand::Serve {

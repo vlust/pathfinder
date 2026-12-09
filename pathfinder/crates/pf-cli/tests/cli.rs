@@ -1852,7 +1852,7 @@ Fuse = ComponentType("acme.Fuse", pins = ["1", "2"],
     // Search reads makers and part numbers, every word at once.
     let text = String::from_utf8(pf(&["library", "find", "acme", "r-24"]).stdout).unwrap();
     assert!(
-        text.starts_with("@parts/relays.star:2  Relay  component  Acme R-24  A relay."),
+        text.starts_with("@parts/relays.star:2  Relay  relay  Acme R-24  A relay."),
         "{text}"
     );
     assert!(!text.contains("Fuse"), "{text}");
@@ -1862,7 +1862,7 @@ Fuse = ComponentType("acme.Fuse", pins = ["1", "2"],
     assert_eq!(
         text,
         "no type holds every word; 1 holds some of them:\n\
-         @parts/relays.star:2  Relay  component  Acme R-24  A relay.  (lacks 24vdc)\n"
+         @parts/relays.star:2  Relay  relay  Acme R-24  A relay.  (lacks 24vdc)\n"
     );
     // Those that lack fewest come first.
     let text =
@@ -1973,6 +1973,168 @@ Drive = ComponentType("acme.Drive",
         text.contains("read is the day the values were read, \"YYYY-MM-DD\""),
         "{text}"
     );
+}
+
+#[test]
+fn a_search_ranks_parts_groups_each_family_and_reads_one_type_whole() {
+    let library = Output::new();
+    fs::create_dir_all(&library.0).unwrap();
+    fs::write(
+        library.0.join("pathfinder.json"),
+        r#"{"libraries": {"parts": "."}}"#,
+    )
+    .unwrap();
+    fs::write(
+        library.0.join("contactors.star"),
+        r#"load("@pf/components.star", "ComponentType", "Datasheet")
+load("@pf/specs.star", "Form", "Landing")
+load("@pf/terminations.star", "Bare")
+
+def _k(size, coil, current):
+    code = "K%d-%s" % (size, coil.replace(" ", ""))
+    return ComponentType("acme." + code,
+        pins = {"A1": "A1", "A2": "A2", "l1": "1", "t1": "2"},
+        part = Part(kind = "contactor", manufacturer = "Acme", mpn = code, series = "K",
+            coil = coil, rated_current = current, width = mm(45)),
+        datasheet = Datasheet("https://example.com/k", read = "2026-12-01",
+            unread = {"depth": "the page gives none"}),
+        landing = {"1": Landing(strip = (mm(8), mm(8)),
+            forms = [Form(Bare, stranding = "solid", gauge = [(mm2(1), mm2(4))])])},
+        doc = "Contactor, three poles, %s at AC-3, %s coil." % (current, coil))
+
+K18_230 = _k(18, "230 V AC", "18 A")
+K9_24 = _k(9, "24 V DC", "9 A")
+K18_24 = _k(18, "24 V DC", "18 A")
+K9_230 = _k(9, "230 V AC", "9 A")
+C1 = ComponentType("other.C1", pins = ["1", "2"],
+    part = Part(kind = "contactor", manufacturer = "Other", mpn = "C1"),
+    doc = "A contactor of another maker.")
+PSU = ComponentType("acme.PSU", pins = {"p": "+", "m": "-"},
+    part = Part(kind = "power-supply", manufacturer = "Acme", mpn = "P-24", output = "24 V DC, 5 A"),
+    doc = "Power supply, 24 V DC, 5 A.")
+COVER = Part(kind = "end-cover", manufacturer = "Acme", mpn = "EC-1")
+
+def contactor_symbol():
+    """How a contactor is drawn."""
+    return None
+"#,
+    )
+    .unwrap();
+    let pf = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_pf"))
+            .args(args)
+            .current_dir(&library.0)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let squeezed = |line: &str| line.split_whitespace().collect::<Vec<_>>().join(" ");
+
+    // A family made by one helper is one block: the helper, where it is,
+    // what its types share, and a line a type with the values that tell
+    // them apart, in the order of those values; what the helper's types
+    // do not differ in is no column.
+    let text = pf(&["library", "find", "contactor"]);
+    let lines: Vec<String> = text.lines().map(squeezed).collect();
+    assert_eq!(
+        lines[0], "@parts/contactors.star:5 _k contactor Acme K 4 types Contactor, three poles",
+        "{text}"
+    );
+    assert_eq!(lines[1], "coil rated_current", "{text}");
+    assert_eq!(
+        lines[2..6],
+        [
+            "K9_24 K9-24VDC 24 V DC 9 A",
+            "K18_24 K18-24VDC 24 V DC 18 A",
+            "K9_230 K9-230VAC 230 V AC 9 A",
+            "K18_230 K18-230VAC 230 V AC 18 A",
+        ],
+        "{text}"
+    );
+    // A part of the kind sought before a function named for it.
+    assert!(
+        lines[6].starts_with("@parts/contactors.star:21 C1 contactor Other C1"),
+        "{text}"
+    );
+    assert!(
+        lines[7..]
+            .iter()
+            .any(|l| l.contains("contactor_symbol function")),
+        "{text}"
+    );
+
+    // A number and its unit are one word; a word may be in any value.
+    let text = pf(&["library", "find", "24v"]);
+    assert!(text.contains("PSU  power-supply"), "{text}");
+    assert!(text.contains("2 of 4 types"), "{text}");
+    assert!(!text.contains("K9_230"), "{text}");
+
+    // By kind, a word of one, and by maker, with no words at all.
+    let text = pf(&["library", "find", "--kind", "contactor", "--maker", "other"]);
+    assert_eq!(
+        text,
+        "@parts/contactors.star:21  C1  contactor  Other C1  A contactor of another maker.\n"
+    );
+    let text = pf(&["library", "find", "--kind", "supply"]);
+    assert!(
+        text.starts_with("@parts/contactors.star:24  PSU  power-supply"),
+        "{text}"
+    );
+    assert_eq!(text.lines().count(), 1, "{text}");
+    // A part, `Part(...)`, is found by its kind and maker like a type.
+    let text = pf(&["library", "find", "cover", "acme"]);
+    assert_eq!(
+        text,
+        "@parts/contactors.star:27  COVER  end-cover  Acme EC-1  (no doc)\n"
+    );
+
+    // One type whole: how a sheet loads it, its family, doc, values,
+    // datasheet and what it leaves unread, its pins by parameter, and
+    // what its terminals take.
+    let text = pf(&["library", "show", "K9-24VDC"]);
+    let lines: Vec<String> = text.lines().map(squeezed).collect();
+    assert_eq!(
+        lines[..3],
+        [
+            "K9_24 load(\"@parts/contactors.star\", \"K9_24\")",
+            "@parts/contactors.star:18 acme.K9-24VDC contactor Acme K9-24VDC",
+            "family _k @parts/contactors.star:5 with K18_230, K18_24, K9_230",
+        ],
+        "{text}"
+    );
+    for line in [
+        "Contactor, three poles, 9 A at AC-3, 24 V DC coil.",
+        "coil 24 V DC",
+        "width 45 mm",
+        "datasheet https://example.com/k read 2026-12-01",
+        "depth the page gives none",
+        "pins (4)",
+        "A1 A1",
+        "l1 1",
+        "1 solid bare 1 to 4 mm²; strip 8 mm",
+    ] {
+        assert!(lines.iter().any(|l| l == line), "{line:?} in {text}");
+    }
+    // A name no type has: what a search for it finds.
+    let text = pf(&["library", "show", "K9"]);
+    assert!(
+        text.starts_with("no type is named K9; a search for it finds:\n"),
+        "{text}"
+    );
+    assert!(text.contains("K9_24"), "{text}");
+
+    // A search with no words and no kind or maker is refused.
+    let out = Command::new(env!("CARGO_BIN_EXE_pf"))
+        .args(["library", "find"])
+        .current_dir(&library.0)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
 }
 
 #[test]
@@ -3254,7 +3416,7 @@ fn a_cabinet_with_no_layout_file_is_laid_out_from_the_panel_its_sheet_states() {
 }
 
 #[test]
-fn pf_library_prints_each_library_as_a_tree_and_shows_what_has_no_doc() {
+fn pf_library_says_what_each_library_has_by_kind_and_who_makes_it() {
     let project = example("relay-cabinet");
     let output = Command::new(env!("CARGO_BIN_EXE_pf"))
         .arg("library")
@@ -3267,30 +3429,31 @@ fn pf_library_prints_each_library_as_a_tree_and_shows_what_has_no_doc() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    // @pf, @hardware and the project's own lib/, in that order, as trees.
+    // @pf, @hardware and the project's own lib/, in that order.
     let at = |name: &str| {
         text.find(&format!("{name}  "))
             .unwrap_or_else(|| panic!("{name}"))
     };
     assert!(at("@pf") < at("@hardware") && at("@hardware") < at("//lib"));
-    assert!(text.contains("├── beckhoff.star") && text.contains("└── wago.star"));
-    // Each type with its kind and the first line of its doc.
-    let line = |name: &str| {
-        text.lines()
-            .find(|l| l.split_whitespace().next() == Some(name) || l.contains(&format!(" {name} ")))
-            .unwrap_or_else(|| panic!("{name} is listed"))
-            .to_owned()
+    // Per kind, a line: a part's own kind, else what the type is, with how
+    // many and who makes them.
+    let hardware = &text[at("@hardware")..at("//lib")];
+    let line = |kind: &str| {
+        (hardware.lines())
+            .find(|l| l.split_whitespace().next() == Some(kind))
+            .unwrap_or_else(|| panic!("{kind} is listed in {hardware}"))
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
     };
-    assert!(
-        line("EK1100").contains("component") && line("EK1100").contains("EtherCAT Bus Coupler")
+    assert_eq!(
+        line("ethercat-bus-coupler"),
+        "ethercat-bus-coupler 1 Beckhoff"
     );
-    assert!(line("HookupWire").contains("conductor"));
-    assert!(line("Belden9842").contains("cable"));
-    assert!(line("TerminalStrip").contains("module"));
-    assert!(line("Ac230").contains("interface"));
-    assert!(line("FERRULE_05").contains("termination") && line("FERRULE_05").contains("0.5 mm2"));
-    // A type without a doc line says so.
-    assert!(line("Ac230").ends_with("(no doc)"));
+    assert!(line("interface").starts_with("interface "), "{text}");
+    assert!(line("termination").starts_with("termination "), "{text}");
+    // A line a kind, not a line a type.
+    assert!(!text.contains("EK1100"), "{text}");
 }
 
 #[test]
