@@ -3534,8 +3534,10 @@ fn render_draws_each_view_of_the_scope_and_every_assembly_in_it() {
     let written: Vec<&str> = stdout.lines().filter(|l| l.ends_with(".png")).collect();
     let expected = [
         "plant/schematic-electrical.png",
+        "plant/schematic-network.png",
         "plant/layout.png",
         "plant/CAB-EX/schematic-electrical.png",
+        "plant/CAB-EX/schematic-network.png",
         "plant/CAB-EX/layout.png",
         "plant/CAB-EX/3d-front.png",
         "plant/CAB-EX/3d-iso.png",

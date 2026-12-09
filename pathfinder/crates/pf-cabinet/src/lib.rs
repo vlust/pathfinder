@@ -999,7 +999,9 @@ pub fn arrange(
             at.dedup_by(|x, y| x.0 == y.0);
             at
         };
-        for conductor in (conductors.iter()).filter(|c| c.by == "conductor" || c.by == pf_aspects::CORD) {
+        for conductor in
+            (conductors.iter()).filter(|c| c.by == "conductor" || c.by == pf_aspects::CORD)
+        {
             if conductor.owner != path && owner(&index, &conductor.owner) != Some(path) {
                 continue;
             }

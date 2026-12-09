@@ -715,7 +715,9 @@ fn type_of(design: &Design, index: &Index<'_>, run: &Run) -> String {
         .flatten();
     if let Some(part) = cord.and_then(|c| pf_aspects::billed(design, c)) {
         let said = |key: &str| part.get(key)?.as_str().map(str::to_owned);
-        let named = said("mpn").or_else(|| said("designation")).or_else(|| said("kind"));
+        let named = said("mpn")
+            .or_else(|| said("designation"))
+            .or_else(|| said("kind"));
         return [said("manufacturer"), named]
             .into_iter()
             .flatten()

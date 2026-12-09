@@ -109,7 +109,10 @@ impl Cord {
 
     /// The lengths it is sold in, in millimetres.
     pub fn lengths(&self) -> Vec<f64> {
-        self.sold.iter().filter_map(|s| millimetres(&s.length)).collect()
+        self.sold
+            .iter()
+            .filter_map(|s| millimetres(&s.length))
+            .collect()
     }
 
     /// The shortest length sold that covers `run` millimetres, or none
@@ -148,7 +151,9 @@ impl Cord {
             .filter_map(|jack| jack.speed.as_ref())
             .min_by_key(|speed| speed.mbit);
         match slowest {
-            Some(speed) if jacks.iter().all(|j| j.speed.is_some()) && speed.mbit > self.category.mbit => {
+            Some(speed)
+                if jacks.iter().all(|j| j.speed.is_some()) && speed.mbit > self.category.mbit =>
+            {
                 Err(format!(
                     "its jacks run {}, and a {} cord carries {} Mbit/s at most",
                     speed.name, self.category.name, self.category.mbit

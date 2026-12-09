@@ -121,7 +121,9 @@ pub fn cutlist(design: &Design, harnesses: &[Harness]) -> Value {
             Some(row)
         })
         .collect();
-    for connection in (design.connections.iter()).filter(|c| c.cable.is_none() && c.by != pf_aspects::CORD) {
+    for connection in
+        (design.connections.iter()).filter(|c| c.cable.is_none() && c.by != pf_aspects::CORD)
+    {
         let (Some(length), Some(part)) = (
             connection.attributes.get("length"),
             connection.aspects.get("part"),

@@ -41,15 +41,17 @@ Wire = ConductorType("t.Wire", part = {"kind": "conductor"},
 
 #[test]
 fn a_cord_in_a_cabinet_is_bought_in_the_length_that_covers_its_run() {
-    let root = project("network-cabinet", &[
-        ("types.star", TYPES),
-        (
-            "plant.star",
-            "\"\"\"A plant.\"\"\"\nModule(\"cabinet.star\")(name = \"CAB\")\n",
-        ),
-        (
-            "cabinet.star",
-            r#""""A cabinet."""
+    let root = project(
+        "network-cabinet",
+        &[
+            ("types.star", TYPES),
+            (
+                "plant.star",
+                "\"\"\"A plant.\"\"\"\nModule(\"cabinet.star\")(name = \"CAB\")\n",
+            ),
+            (
+                "cabinet.star",
+                r#""""A cabinet."""
 load("types.star", "Controller", "Coupler")
 lan = Link("LAN")
 bus = Link("BUS")
@@ -57,10 +59,10 @@ a1 = Controller("A1", x1 = lan)
 k1 = Coupler("K1", x1 = lan, x2 = bus)
 k2 = Coupler("K2", x1 = bus)
 "#,
-        ),
-        (
-            "cabinet.layout.star",
-            r#""""How CAB is built."""
+            ),
+            (
+                "cabinet.layout.star",
+                r#""""How CAB is built."""
 load("@pf/layout.star", "Panel", "Rail", "Row")
 load("@pf/colours.star", "WH")
 load("@pf/wiring.star", "WiringPolicy")
@@ -69,8 +71,9 @@ Patch("W1", a1.x1, k1.x1)
 Panel(Rail(Row(a1, k1, k2)))
 Cabinet(name = "CAB", wiring = WiringPolicy(conductor = Wire, default_gauge = mm2(1.5), default_colour = WH))
 "#,
-        ),
-    ]);
+            ),
+        ],
+    );
     let built = pf_build::load(&root.join("plant.star"), Default::default(), &[]).unwrap();
     let w1 = (built.design.connections.iter())
         .find(|c| c.id == "plant/CAB/connection:W1")
@@ -178,8 +181,17 @@ Cabinet(name = "CAB")
     assert_eq!(row["kind"], "cord");
     // The type is the length bought, by its order number.
     assert_eq!(row["type"], "Acme F-100");
-    assert_eq!(row["length"], serde_json::json!({"value": 10000, "unit": "mm"}));
-    assert_eq!(row["from"]["ports"], serde_json::json!(["plant/CAB/X9:M12"]));
-    assert_eq!(row["to"][0]["ports"], serde_json::json!(["plant/SKID/A1:X40"]));
+    assert_eq!(
+        row["length"],
+        serde_json::json!({"value": 10000, "unit": "mm"})
+    );
+    assert_eq!(
+        row["from"]["ports"],
+        serde_json::json!(["plant/CAB/X9:M12"])
+    );
+    assert_eq!(
+        row["to"][0]["ports"],
+        serde_json::json!(["plant/SKID/A1:X40"])
+    );
     std::fs::remove_dir_all(root).unwrap();
 }

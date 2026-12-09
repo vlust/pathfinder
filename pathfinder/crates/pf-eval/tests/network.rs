@@ -117,11 +117,7 @@ fn a_cord_plugs_into_the_two_jacks_of_one_link() {
     let w1 = connection(&design, "W1");
     assert_eq!(
         (w1.a.port(), w1.b.port(), w1.by.as_str()),
-        (
-            Some("plant/CAB-1/A1:X1"),
-            Some("plant/CAB-1/K1:X1"),
-            "cord"
-        )
+        (Some("plant/CAB-1/A1:X1"), Some("plant/CAB-1/K1:X1"), "cord")
     );
     assert_eq!(w1.net, "plant/CAB-1/net:LAN");
     let net = (design.nets.iter()).find(|n| n.id == w1.net).unwrap();
@@ -133,7 +129,10 @@ fn a_cord_plugs_into_the_two_jacks_of_one_link() {
     // A cord with no length stated is the family, until a layout gives one.
     let w2 = connection(&design, "W2");
     assert!(!w2.attributes.contains_key("length"));
-    assert_eq!(pf_aspects::billed(&design, w2).unwrap()["mpn"], serde_json::Value::Null);
+    assert_eq!(
+        pf_aspects::billed(&design, w2).unwrap()["mpn"],
+        serde_json::Value::Null
+    );
     // The jack is a port of its type, with its face.
     let coupler = &design.types["t.Coupler"]["ports"]["X1"];
     assert_eq!(coupler["domain"], "network");
@@ -204,7 +203,8 @@ fn a_jack_takes_a_link_and_nothing_else() {
 
 #[test]
 fn a_cord_whose_category_does_not_carry_its_jacks_stops_the_build() {
-    let schematic = "fast = Link(\"FAST\")\ns1 = Server(\"S1\", x1 = fast)\ns2 = Server(\"S2\", x1 = fast)\n";
+    let schematic =
+        "fast = Link(\"FAST\")\ns1 = Server(\"S1\", x1 = fast)\ns2 = Server(\"S2\", x1 = fast)\n";
     cabinet(schematic, "\nPatch(\"W1\", s1.x1, s2.x1)\n").fails(
         "W1 between S1:X1 and S2:X1: its jacks run 10GBASE-T, and a Cat.5e cord carries 2500 Mbit/s at most",
         "cabinet.layout.star:4",
@@ -213,7 +213,8 @@ fn a_cord_whose_category_does_not_carry_its_jacks_stops_the_build() {
 
 #[test]
 fn a_cord_is_a_statement_of_the_layout_sheet() {
-    let schematic = format!("load(\"types.star\", \"Patch\")\n{LINKED}Patch(\"W1\", a1.x1, k1.x1)\n");
+    let schematic =
+        format!("load(\"types.star\", \"Patch\")\n{LINKED}Patch(\"W1\", a1.x1, k1.x1)\n");
     cabinet(&schematic, "").fails(
         "W1 is a cord: it is stated in the layout sheet, cabinet.layout.star, between the jacks it plugs into",
         "cabinet.star:9",

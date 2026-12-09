@@ -429,7 +429,8 @@ fn corded(lengths: &[f64]) -> Design {
         .unwrap();
     w3.by = "cord".into();
     w3.ty = Some("t.Patch".into());
-    w3.aspects.insert("part".into(), json!({"kind": "patch-cord"}));
+    w3.aspects
+        .insert("part".into(), json!({"kind": "patch-cord"}));
     design
 }
 
@@ -467,7 +468,8 @@ fn a_cord_takes_the_shortest_length_it_is_sold_in_that_covers_its_run() {
         said(&findings, "conductor-length:plant/CAB/connection:W3"),
         (
             Outcome::Fail,
-            "W3 has 137 mm to cover between X1.3 and K2, and the longest it is sold in is 100 mm".into()
+            "W3 has 137 mm to cover between X1.3 and K2, and the longest it is sold in is 100 mm"
+                .into()
         )
     );
     annotate(&mut design, &[cab]);

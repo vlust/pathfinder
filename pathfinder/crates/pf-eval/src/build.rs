@@ -1346,7 +1346,9 @@ impl Build {
             None => None,
         }
         .ok_or_else(|| {
-            anyhow::anyhow!("{shown} is a cord of no cord type: a cord's type says its plugs, CordType(...)")
+            anyhow::anyhow!(
+                "{shown} is a cord of no cord type: a cord's type says its plugs, CordType(...)"
+            )
         })?;
         let mut jacks = vec![];
         for (k, end) in chosen.iter().enumerate() {
@@ -1383,13 +1385,14 @@ impl Build {
                 .map_err(|why| anyhow::anyhow!("{shown} does not plug into {named}: {why}"))?;
             jacks.push(jack);
         }
-        cord.carries(&jacks.iter().collect::<Vec<_>>()).map_err(|why| {
-            anyhow::anyhow!(
-                "{shown} between {} and {}: {why}; take a cord of a category that carries it",
-                self.port_name(&chosen[0].as_ref().expect("both ends checked").0),
-                self.port_name(&chosen[1].as_ref().expect("both ends checked").0)
-            )
-        })
+        cord.carries(&jacks.iter().collect::<Vec<_>>())
+            .map_err(|why| {
+                anyhow::anyhow!(
+                    "{shown} between {} and {}: {why}; take a cord of a category that carries it",
+                    self.port_name(&chosen[0].as_ref().expect("both ends checked").0),
+                    self.port_name(&chosen[1].as_ref().expect("both ends checked").0)
+                )
+            })
     }
 
     /// Keep a termination a layout sheet stated on `ports`: given to a
