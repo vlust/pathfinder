@@ -3532,12 +3532,18 @@ fn render_draws_each_view_of_the_scope_and_every_assembly_in_it() {
     // The build's summary, then each picture's path, a scope's together.
     let stdout = String::from_utf8_lossy(&output.stdout);
     let written: Vec<&str> = stdout.lines().filter(|l| l.ends_with(".png")).collect();
+    // Neither sheet names a function, so each is one block of its own,
+    // drawn whole at the scale that reads beside its overview.
     let expected = [
         "plant/schematic-electrical.png",
+        "plant/schematic-electrical/plant.png",
         "plant/schematic-network.png",
+        "plant/schematic-network/plant.png",
         "plant/layout.png",
         "plant/CAB-EX/schematic-electrical.png",
+        "plant/CAB-EX/schematic-electrical/CAB-EX.png",
         "plant/CAB-EX/schematic-network.png",
+        "plant/CAB-EX/schematic-network/CAB-EX.png",
         "plant/CAB-EX/layout.png",
         "plant/CAB-EX/3d-front.png",
         "plant/CAB-EX/3d-iso.png",
@@ -3552,16 +3558,111 @@ fn render_draws_each_view_of_the_scope_and_every_assembly_in_it() {
     for one in expected {
         let png = fs::read(images.join(one)).unwrap();
         assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n", "{one} is a PNG");
-        let side = |at: usize| u32::from_be_bytes(png[at..at + 4].try_into().unwrap());
-        assert_eq!(
-            (side(16), side(20)),
-            (800, 600),
-            "{one} is as large as asked"
-        );
         // A blank 800 by 600 picture compresses to about 2 kB; each of these
-        // draws something.
-        assert!(png.len() > 6_000, "{one} is {} bytes", png.len());
+        // draws something. A block is as large as it is drawn, the network
+        // sheet's one box smaller than that.
+        let block = one.contains("/schematic-electrical/") || one.contains("/schematic-network/");
+        if !block {
+            assert_eq!(png_size(&png), (800, 600), "{one} is as large as asked");
+        }
+        let least = if block { 3_000 } else { 6_000 };
+        assert!(png.len() > least, "{one} is {} bytes", png.len());
     }
+}
+
+/// A PNG's width and height, from its header.
+fn png_size(png: &[u8]) -> (u32, u32) {
+    let side = |at: usize| u32::from_be_bytes(png[at..at + 4].try_into().unwrap());
+    (side(16), side(20))
+}
+
+#[test]
+fn render_draws_each_block_of_a_schematic_alone_at_one_scale() {
+    let out = Output::new();
+    let images = out.0.join("pictures");
+    let source = example("rack-19/plant.star");
+    let dir = out.0.to_str().unwrap();
+    let pictures = images.to_str().unwrap();
+    let args = [
+        "-o",
+        dir,
+        "--images",
+        pictures,
+        "--view",
+        "schematic",
+        "--size",
+        "800x600",
+    ];
+    let Some(output) = render(&source, &args) else {
+        return;
+    };
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let written: Vec<&str> = stdout.lines().filter(|l| l.ends_with(".png")).collect();
+    // The rack's sheet names three functions: one picture each, called by
+    // the function, beside the sheet's overview.
+    let expected = [
+        "plant/schematic-electrical.png",
+        "plant/schematic-electrical/plant.png",
+        "plant/RACK-19/schematic-electrical.png",
+        "plant/RACK-19/schematic-electrical/Mains_in.png",
+        "plant/RACK-19/schematic-electrical/24_V_supply.png",
+        "plant/RACK-19/schematic-electrical/Scopes.png",
+    ];
+    assert_eq!(
+        written,
+        expected
+            .iter()
+            .map(|one| images.join(one).display().to_string())
+            .collect::<Vec<_>>()
+    );
+    let size = |one: &str| png_size(&fs::read(images.join(one)).unwrap());
+    assert_eq!(size("plant/RACK-19/schematic-electrical.png"), (800, 600));
+    let blocks = &expected[3..];
+    let sizes: Vec<(u32, u32)> = blocks.iter().map(|one| size(one)).collect();
+    // Each block is as large as it is drawn, not fitted into the picture
+    // asked for; the supply's four terminals, its supply and its fuse are
+    // wider than the overview gives the whole rack.
+    assert!(sizes.windows(2).all(|two| two[0] != two[1]), "{sizes:?}");
+    assert!(sizes[1].0 > 800, "{sizes:?}");
+    // One block alone, with another size asked for: the block is drawn at
+    // the same scale, so its picture is the same size, and nothing else
+    // is drawn.
+    let again = out.0.join("again");
+    let args = [
+        "-o",
+        dir,
+        "--images",
+        again.to_str().unwrap(),
+        "--size",
+        "1400x900",
+        "--block",
+        "24 v supply",
+    ];
+    let output = render(&source, &args).unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let written: Vec<&str> = stdout.lines().filter(|l| l.ends_with(".png")).collect();
+    let block = "plant/RACK-19/schematic-electrical/24_V_supply.png";
+    assert_eq!(written, [again.join(block).display().to_string()]);
+    assert_eq!(png_size(&fs::read(again.join(block)).unwrap()), sizes[1]);
+    // A block no sheet has is an error that lists those there are.
+    let args = ["-o", dir, "--scope", "plant/RACK-19", "--block", "Supply"];
+    let output = render(&source, &args).unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("No sheet in plant/RACK-19 has a block called Supply")
+            && stderr.contains(
+                "Mains in (plant/RACK-19), 24 V supply (plant/RACK-19), Scopes (plant/RACK-19)"
+            ),
+        "{stderr}"
+    );
 }
 
 #[test]

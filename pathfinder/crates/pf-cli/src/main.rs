@@ -107,7 +107,13 @@ struct Render {
     /// One asked for that nothing in the scope has is an error
     #[arg(long, value_enum)]
     view: Vec<RenderView>,
-    /// The size of each picture, in pixels
+    /// One block of the schematic to draw, by its name: a function's, or a
+    /// module's whose sheet names none, `--block "24 V supply"`. Every
+    /// block of every sheet in the scope by default. A name no sheet there
+    /// has is an error that lists the blocks there are
+    #[arg(long, value_name = "NAME")]
+    block: Option<String>,
+    /// The size of each picture fitted whole, in pixels
     #[arg(long, value_name = "WIDTHxHEIGHT", default_value = "1600x1000", value_parser = parse_size)]
     size: (u32, u32),
     /// How long the page may take to start, and each picture to draw, in
@@ -122,8 +128,14 @@ struct Render {
 }
 
 const RENDER_HELP: &str = "\
-Views, each fitted whole into its picture, in the light theme, nothing selected:
-  schematic  a module's sheet, once per domain it has: schematic-electrical.png
+Views, in the light theme, nothing selected:
+  schematic  a module's sheet, once per domain it has. The scope's and each
+             assembly's sheet fitted whole, schematic-electrical.png, is an
+             overview. Each block of every sheet is drawn alone at one scale
+             that reads, as large as the block is, in a folder of the
+             domain's: schematic-electrical/24_V_supply.png. A block is a
+             function's frame, or the whole sheet of a module that names
+             no function; a module's own sheet is drawn below its path.
   layout     an assembly as laid out: a cabinet's plate with each face of its
              enclosure beside it, a harness's formboard, a board, a rack
   3d         an assembly's 3D scene, from two fixed cameras:
@@ -133,8 +145,9 @@ Views, each fitted whole into its picture, in the light theme, nothing selected:
                3d-iso.png    isometric, from the front right corner raised
                              35°, so the open door hides none of the plate
 
-Each picture is <IMAGES>/<scope path>/<view>.png, for the scope and for every
-assembly inside it, e.g. out/render/plant/cabinet/layout.png. The paths written
+Each picture but a block is fitted whole into --size. Each is
+<IMAGES>/<scope path>/<view>.png, for the scope and for every assembly and
+module inside it, e.g. out/render/plant/cabinet/layout.png. The paths written
 are printed one per line, after the build's summary.";
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -446,6 +459,7 @@ fn draw(args: Render) -> Result<(), Box<dyn Error>> {
         images: &images,
         scope: args.scope.as_deref(),
         views: &views,
+        block: args.block.as_deref(),
         size: args.size,
         timeout: std::time::Duration::from_secs(args.timeout),
         browser: args.browser.as_deref(),

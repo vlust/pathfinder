@@ -148,14 +148,27 @@ const CAPTION_LINE = 15;
 const remembered = new Map<string, Arrange.Memory>();
 const shiftBy = (p: Arrange.Point, by: number) => ({x: p.x + by, y: p.y + by});
 // How wide a line of text is drawn in a class, so the layouter keeps the
-// room the caption takes and no more. A sheet not on screen measures
-// nothing, and a monospace estimate stands in.
+// room the caption takes and no more. It is measured at actual size on a
+// ruler of its own beside the page, not in the drawing: text measured at
+// the drawing's zoom comes out a little different at each zoom, and a
+// sheet would be arranged by the zoom it happened to be first drawn at.
+// Where nothing can be measured, a monospace estimate stands in.
 const measured = new Map<string, number>();
+let ruler: SVGSVGElement | null = null;
+/** Measure all text again: what was measured before its font loaded was
+ * measured in the font standing in for it. */
+export function forgetMeasures() {
+  measured.clear();
+}
 function textWidth(text: string, cls: string): number {
   const key = `${cls}\n${text}`;
   if (!measured.has(key)) {
-    const node = svg("text", {class: cls, visibility: "hidden"}, text);
-    document.getElementById("canvas")!.appendChild(node);
+    if (!ruler?.isConnected) {
+      ruler = svg("svg", {class: "text-ruler", "aria-hidden": "true"});
+      document.body.appendChild(ruler);
+    }
+    const node = svg("text", {class: cls}, text);
+    ruler.appendChild(node);
     const width = node.getComputedTextLength();
     node.remove();
     if (!width) return String(text).length * 7.8;
@@ -1006,6 +1019,7 @@ async function render(ctx: SheetContext, ticket: number) {
         const group = svg("g", {
           transform: `translate(${frame.x},${frame.y})`,
           "data-function": job.function.name,
+          "data-function-id": job.id,
           class: "function",
         });
         const docLines = job.docLines!;

@@ -6,8 +6,10 @@
 //! JSON messages, each ended by a NUL, Chrome reading fd 3 and writing fd
 //! 4). The page itself says which shots a scope has and draws each one
 //! (`viewer/src/render.ts`); this side sizes the page so the drawing is as
-//! large as asked, waits for each shot with a timeout, and writes the
-//! drawing's region as a PNG.
+//! large as the shot needs, waits for each shot with a timeout, and writes
+//! the drawing's region as a PNG. A view fitted whole is drawn at the size
+//! asked; a block of a schematic is drawn at one scale that reads, as large
+//! as the block is, and the page says how large and where to cut it.
 use std::{
     error::Error,
     fs::{self, File},
@@ -34,7 +36,10 @@ pub struct Request<'a> {
     /// The page's names of the views to draw; every one that applies when
     /// empty.
     pub views: &'a [&'a str],
-    /// The drawing's size in each picture, in pixels.
+    /// The one block of a schematic to draw, by its name; every shot when
+    /// none.
+    pub block: Option<&'a str>,
+    /// The drawing's size in each picture fitted whole, in pixels.
     pub size: (u32, u32),
     /// How long the page may take to start, and each shot to draw.
     pub timeout: Duration,
@@ -75,7 +80,7 @@ pub fn render(request: &Request) -> Result<Vec<PathBuf>, Box<dyn Error>> {
             format!("the viewer would not draw at {width}x{height}; try another --size").into(),
         );
     }
-    let asked = json!({"scope": request.scope, "views": request.views});
+    let asked = json!({"scope": request.scope, "views": request.views, "block": request.block});
     let plan = chrome.evaluate(&format!("pfRender.plan({asked})"), request.timeout)?;
     failed(&plan)?;
     let shots = plan["shots"].as_array().cloned().unwrap_or_default();
@@ -83,17 +88,29 @@ pub fn render(request: &Request) -> Result<Vec<PathBuf>, Box<dyn Error>> {
     for shot in &shots {
         let started = Instant::now();
         // A view can bring bars of its own (a schematic's domains, the 3D
-        // view's notes), so the drawing is measured again for each shot
-        // and the page resized until it is the size asked for.
-        let mut rect;
+        // view's notes), and a block needs a drawing as large as it is, so
+        // the drawing is measured again for each shot and the page resized
+        // until it is the size the shot needs.
+        let mut cut;
         let mut tries = 0;
         loop {
             let drawn = chrome
                 .evaluate(&format!("pfRender.show({shot})"), request.timeout)
                 .map_err(|error| format!("{}: {error}", describe(shot)))?;
             failed(&drawn)?;
-            rect = Rect::of(&drawn)?;
-            let off = (wanted.0 - rect.width, wanted.1 - rect.height);
+            let rect = Rect::of(&drawn)?;
+            let needs = match drawn.get("wanted") {
+                Some(size) => (
+                    size["width"].as_f64().unwrap_or(wanted.0),
+                    size["height"].as_f64().unwrap_or(wanted.1),
+                ),
+                None => wanted,
+            };
+            cut = match drawn.get("clip") {
+                Some(clip) => Rect::of(clip)?,
+                None => rect,
+            };
+            let off = (needs.0 - rect.width, needs.1 - rect.height);
             if (off.0.abs() < 0.5 && off.1.abs() < 0.5) || tries == 3 {
                 break;
             }
@@ -102,7 +119,7 @@ pub fn render(request: &Request) -> Result<Vec<PathBuf>, Box<dyn Error>> {
             chrome.size(page.0.round() as u32, page.1.round() as u32)?;
         }
         let left = request.timeout.saturating_sub(started.elapsed());
-        let png = chrome.screenshot(&rect, left)?;
+        let png = chrome.screenshot(&cut, left)?;
         let file = request.images.join(file_name(shot));
         if let Some(parent) = file.parent() {
             fs::create_dir_all(parent)?;
@@ -126,11 +143,16 @@ fn failed(answer: &Value) -> Result<(), Box<dyn Error>> {
     }
 }
 
-/// A shot in words: its scope, its view, and its domain or camera.
+/// A shot in words: its scope, its view, its domain or camera, and its
+/// block.
 fn describe(shot: &Value) -> String {
     let more = shot["domain"].as_str().or(shot["camera"].as_str());
     format!(
-        "{} of {}{}",
+        "{}{} of {}{}",
+        shot["block"]
+            .as_str()
+            .map(|block| format!("block {block} of the "))
+            .unwrap_or_default(),
         view_name(shot["view"].as_str().unwrap_or_default()),
         shot["scope"].as_str().unwrap_or_default(),
         more.map(|m| format!(" ({m})")).unwrap_or_default()
@@ -147,7 +169,8 @@ fn view_name(view: &str) -> &str {
 
 /// Where a shot's picture goes, below the images folder: one folder per
 /// instance on the scope's path, the view's name, and its domain or camera,
-/// `plant/cabinet/3d-iso.png`.
+/// `plant/cabinet/3d-iso.png`. A block's picture is in a folder of that
+/// name, called by the block, `plant/cabinet/schematic-electrical/24_V_supply.png`.
 fn file_name(shot: &Value) -> PathBuf {
     let mut file = PathBuf::new();
     for part in shot["scope"].as_str().unwrap_or_default().split('/') {
@@ -157,7 +180,13 @@ fn file_name(shot: &Value) -> PathBuf {
     if let Some(more) = shot["domain"].as_str().or(shot["camera"].as_str()) {
         name = format!("{name}-{more}");
     }
-    file.push(format!("{}.png", safe(&name)));
+    match shot["block"].as_str() {
+        Some(block) => {
+            file.push(safe(&name));
+            file.push(format!("{}.png", safe(block)));
+        }
+        None => file.push(format!("{}.png", safe(&name))),
+    }
     file
 }
 
@@ -195,6 +224,7 @@ fn file_url(path: &Path) -> String {
 }
 
 /// A region of the page, in CSS pixels.
+#[derive(Clone, Copy)]
 struct Rect {
     x: f64,
     y: f64,
@@ -606,6 +636,12 @@ mod tests {
         assert_eq!(file_name(&shot), Path::new("plant/schematic-fluidic.png"));
         let shot = json!({"scope": "a b/..", "view": "layout"});
         assert_eq!(file_name(&shot), Path::new("a_b/__/layout.png"));
+        let shot = json!({"scope": "plant/CAB", "view": "schematic", "domain": "electrical",
+            "block": "24 V supply", "frame": "function:plant/CAB#0"});
+        assert_eq!(
+            file_name(&shot),
+            Path::new("plant/CAB/schematic-electrical/24_V_supply.png")
+        );
     }
 
     #[test]

@@ -607,6 +607,7 @@ button.icon.source-add:hover { color:var(--on-fill); background:var(--run-fill);
    lines are floored at one screen pixel (--hairline, set with the zoom) so
    they stay crisp rather than fading to grey. */
 #canvas { display:block; font-family:var(--mono); user-select:none; -webkit-user-select:none; --hairline:1px; }
+.text-ruler { position:absolute; left:0; top:0; width:0; height:0; overflow:hidden; visibility:hidden; pointer-events:none; font-family:var(--mono); }
 .print-drawing { display:block; font-family:var(--mono); --hairline:1px; }
 /* Hardware is a card laid on the sheet: a white face, a crisp frame in a
    neutral grey rather than the ink, and a header band that separates what
