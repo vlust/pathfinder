@@ -517,7 +517,10 @@ fn what_a_layout_does_not_say_is_reported_and_never_guessed() {
         said(&findings, "rail-fill:plant/CAB#R1"),
         (
             Outcome::Fail,
-            "what rail R1 holds ends 56 mm along it, with K2, and the rail is 50 mm long".into()
+            "what rail R1 holds ends 56 mm along it, with K2, and the rail is 50 mm long: 6 mm too \
+             much; its parts take 56 mm: move a part to another rail, or lengthen the rail in the \
+             layout file"
+                .into()
         )
     );
     // A duct where the parts are, and a rail past the edge of the plate.
@@ -534,7 +537,11 @@ fn what_a_layout_does_not_say_is_reported_and_never_guessed() {
         said(&findings, "panel-fit:plant/CAB"),
         (
             Outcome::Fail,
-            "rail R2 reaches past the edge of the 600 × 400 mm panel; K1 and duct D1; K2 and duct D1; rail R1 and duct D1 overlap".into()
+            "rail R2 by 50 mm reaches past the right edge of the 600 × 400 mm panel; rail R2 runs \
+             from 50 mm to 650 mm on a plate 600 mm wide: move them in the layout file, or a wider \
+             plate; K1 overlaps duct D1 by 30 mm; K2 overlaps duct D1 by 12 mm; rail R1 overlaps \
+             duct D1 by 17.5 mm"
+                .into()
         )
     );
     // A wire to a part with no position has no length to cover yet.
@@ -1017,9 +1024,32 @@ fn a_face_its_parts_do_not_fit_is_a_finding_and_they_are_still_drawn() {
     assert_eq!(outcome, Outcome::Fail);
     assert_eq!(
         message,
-        "row 1 of the bottom takes 126 mm with its margins, and the bottom is 100 mm wide: bottom:1.1, bottom:1.2 do not fit"
+        "row 1 of the bottom takes 125.6 mm with its margins, and the bottom is 100 mm wide: 25.6 mm \
+         too much; it holds 30 mm margin, bottom:1.1 27.8 mm, 10 mm, bottom:1.2 27.8 mm, 30 mm margin: \
+         move a part to another row of the Face, or an enclosure with a wider bottom"
     );
     assert_eq!(cab.enclosure.unwrap().faces["bottom"].items.len(), 2);
+
+    // Rows down a face that take more than it has say what adds up.
+    let mut design = with_enclosure(600.0);
+    let gland = json!({"part": {"kind": "cable-gland", "mpn": "G20",
+        "front": [{"value": 27.8, "unit": "mm"}, {"value": 27.8, "unit": "mm"}]}});
+    let cab = design.instances.iter_mut().find(|i| i.path == CAB).unwrap();
+    let requirements = cab.aspects.get_mut("requirements").unwrap();
+    let enclosure = (requirements.as_array_mut().unwrap().iter_mut())
+        .find(|r| r["check"] == "enclosure")
+        .unwrap();
+    enclosure["params"]["faces"]["bottom"] = json!([{"row": [gland]},
+        {"gap": {"value": 100, "unit": "mm"}}, {"row": [gland]}, {"row": [gland]}]);
+    let (_, findings, _) = solved(&design);
+    assert_eq!(
+        said(&findings, "enclosure:plant/CAB#enclosure").1,
+        "the bottom's rows take 263.4 mm with its margins, and it is 210 mm tall: 53.4 mm too much; \
+         from the top, 30 mm margin, row 1 27.8 mm (bottom:1.1 the tallest), 10 mm, Gap 100 mm, row \
+         3 27.8 mm (bottom:3.1 the tallest), 10 mm, row 4 27.8 mm (bottom:4.1 the tallest), 30 mm \
+         margin: move a part into a row with room, take out a Gap, or an enclosure with a taller \
+         bottom"
+    );
 }
 
 /// Give a part of the cabinet a `mount`.
@@ -1133,7 +1163,10 @@ fn a_part_screwed_to_the_plate_takes_its_place_in_the_panels_order() {
     let (cab, findings, _) = solved(&narrow);
     let (outcome, message) = said(&findings, "panel-fit:plant/CAB");
     assert_eq!(outcome, Outcome::Fail);
-    assert!(message.contains("K2 and duct"), "{message}");
+    assert!(
+        message.contains("K2 overlaps duct D5 by 12 mm"),
+        "{message}"
+    );
     assert!(cab.placed.contains_key("plant/CAB/K2"));
 
     // A part that snaps onto a rail goes on a rail.

@@ -460,3 +460,62 @@ Cabinet(name = "CAB")
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn a_panel_past_the_plate_says_by_how_much_what_adds_up_and_what_to_change() {
+    let types = r#"
+load("@pf/components.star", "ComponentType", "OnWall")
+Block = ComponentType("t.Block", pins = {"p": "1"},
+    part = Part(kind = "through-terminal-block", width = mm(5), height = mm(60)))
+Contactor = ComponentType("t.Contactor", pins = {"a": "1"},
+    part = Part(kind = "contactor", width = mm(45), height = mm(80)))
+Transformer = ComponentType("t.Transformer", pins = {"p": "1"},
+    part = Part(kind = "control transformer", width = mm(180), height = mm(90)), mount = OnWall())
+DUCT = Part(kind = "wiring duct", width = mm(60), height = mm(60))
+"#;
+    let cabinet = r#""""A cabinet too tall for its plate."""
+load("types.star", "Block", "Contactor", "Transformer")
+feed = Net()
+x1 = Block("X1", p = feed)
+k1 = Contactor("K1", a = feed)
+t1 = Transformer("T1", p = feed)
+t2 = Transformer("T2", p = feed)
+"#;
+    let layout = r#""""How CAB is built."""
+load("@pf/layout.star", "Duct", "LayoutPolicy", "OnPlate", "Panel", "Rail", "Row")
+load("types.star", "DUCT")
+Layout = LayoutPolicy(clearance = mm(10), margin = mm(30))
+Panel(Rail(Row(x1, ends = None)), Duct(DUCT), Rail(Row(k1, ends = None)), Duct(DUCT),
+    OnPlate(Row(t1, t2)), plate = (mm(300), mm(300)))
+Cabinet(name = "CAB", layout = Layout)
+"#;
+    let root = project(
+        "past-the-plate",
+        &[
+            ("types.star", types),
+            ("cabinet.star", cabinet),
+            ("cabinet.layout.star", layout),
+            (
+                "plant.star",
+                "\"\"\"A plant.\"\"\"\nModule(\"cabinet.star\")(name = \"CAB\")\n",
+            ),
+        ],
+    );
+    let built = pf_build::load(&root.join("plant.star"), Default::default(), &[]).unwrap();
+    let fit = (built.derived.findings.iter())
+        .find(|f| f.check == "panel-fit")
+        .unwrap();
+    assert_eq!(fit.outcome, pf_build::Outcome::Fail);
+    assert_eq!(
+        fit.message,
+        "T1 by 100 mm and T2 by 100 mm reach past the bottom edge of the 300 × 300 mm panel; \
+         T2 by 90 mm reaches past the right edge of the 300 × 300 mm panel; from the top, the \
+         plate holds 10 mm, rail R1 60 mm (X1 the tallest on it), 10 mm, duct D1 60 mm, 10 mm, \
+         rail R2 80 mm (K1 the tallest on it), 10 mm, duct D2 60 mm, 10 mm, T1 and T2 on the \
+         plate 90 mm: 400 mm down a plate 300 mm tall, 100 mm too many: drop one of the 2 Ducts \
+         the Panel states, move a rail's rows onto another rail, or a taller plate, plate = \
+         (mm(300), mm(400)); the row on the plate from 30 mm holds T1 180 mm, T2 180 mm: it ends \
+         at 390 mm on a plate 300 mm wide: move a part to another OnPlate or Rail, or a wider plate"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -97,6 +97,10 @@ impl EnclosureUse {
     }
 }
 
+fn mm(value: f64) -> String {
+    format!("{} mm", (value * 10.0).round() / 10.0)
+}
+
 fn millimetres(value: Option<&Value>) -> Option<f64> {
     let value = value?;
     (value.get("unit")?.as_str()? == "mm").then(|| value.get("value")?.as_f64())?
@@ -158,9 +162,12 @@ pub fn enclosure(
         };
         let mut items = vec![];
         let mut y = margin;
+        // What adds up down the face: each row's height, and the gaps.
+        let mut down = vec![format!("{} margin", mm(margin))];
         for (r, entry) in rows.iter().enumerate() {
             if let Some(g) = millimetres(entry.get("gap")) {
                 y += g;
+                down.push(format!("Gap {}", mm(g)));
                 continue;
             }
             let row = entry
@@ -171,6 +178,7 @@ pub fn enclosure(
             let mut x = margin;
             let mut tallest: f64 = 0.0;
             let mut placed = vec![];
+            let mut along = vec![format!("{} margin", mm(margin))];
             for (n, item) in row.iter().enumerate() {
                 let (id, gland, part) = match item {
                     Value::String(at) => {
@@ -207,7 +215,9 @@ pub fn enclosure(
                 let (w, h) = outline.unwrap_or((NOMINAL, NOMINAL));
                 if n > 0 {
                     x += gap;
+                    along.push(mm(gap));
                 }
+                along.push(format!("{} {}", name(&id), mm(w)));
                 placed.push(OnFace {
                     id,
                     part: gland,
@@ -223,23 +233,45 @@ pub fn enclosure(
             for item in &mut placed {
                 item.at[1] = y + tallest / 2.0;
             }
+            along.push(format!("{} margin", mm(margin)));
             if x + margin > size[0] + 1e-6 {
                 problems.push(format!(
-                    "row {} of the {face} takes {:.0} mm with its margins, and the {face} is {:.0} mm wide: {} do not fit",
+                    "row {} of the {face} takes {} with its margins, and the {face} is {} wide: {} too much; \
+                     it holds {}: move a part to another row of the Face, or an enclosure with a wider {face}",
                     r + 1,
-                    x + margin,
-                    size[0],
-                    placed.iter().map(|p| name(&p.id)).collect::<Vec<_>>().join(", ")
+                    mm(x + margin),
+                    mm(size[0]),
+                    mm(x + margin - size[0]),
+                    along.join(", ")
                 ));
             }
+            let tallest_part = (placed.iter())
+                .max_by(|a, b| a.height.total_cmp(&b.height))
+                .map(|p| name(&p.id))
+                .unwrap_or_default();
+            down.push(format!(
+                "row {} {} ({tallest_part} the tallest)",
+                r + 1,
+                mm(tallest)
+            ));
+            down.push(mm(gap));
             items.extend(placed);
             y += tallest + gap;
         }
         let used = y - gap + margin;
+        // The space after the last row is the margin.
+        if let Some(last) = down.iter().rposition(|d| d.starts_with("row ")) {
+            down.remove(last + 1);
+        }
+        down.push(format!("{} margin", mm(margin)));
         if used > size[1] + 1e-6 {
             problems.push(format!(
-                "the {face}'s rows take {:.0} mm with its margins, and it is {:.0} mm tall",
-                used, size[1]
+                "the {face}'s rows take {} with its margins, and it is {} tall: {} too much; from the top, {}: \
+                 move a part into a row with room, take out a Gap, or an enclosure with a taller {face}",
+                mm(used),
+                mm(size[1]),
+                mm(used - size[1]),
+                down.join(", ")
             ));
         }
         faces.insert(face.to_owned(), FaceUse { size, items });

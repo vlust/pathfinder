@@ -246,7 +246,15 @@ Rack(name = "R1", wiring = Wiring, layout = LayoutPolicy(end = END, duct = DUCT,
     let (outcome, message) = said(&built, "panel-fit", "#front-U5");
     assert_eq!(outcome, Outcome::Fail, "{message}");
     assert!(
-        message.contains("past the edge of the 450 × 132.6 mm panel"),
+        message.starts_with(
+            "rail front-U5/R2 by 59.9 mm, duct front-U5/D3 by 122.4 mm, duct front-U5/D4 by \
+             109.9 mm and duct front-U5/D5 by 109.9 mm reach past the bottom edge of the 450 × \
+             132.6 mm panel and the rack above and below it; from the top, the plate holds duct \
+             front-U5/D1 25 mm, 10 mm, rail front-U5/R1 50 mm (X1 the tallest on it), 10 mm, duct \
+             front-U5/D2 25 mm, 10 mm, rail front-U5/R2 90 mm (G1 the tallest on it), 10 mm, duct \
+             front-U5/D3 25 mm: 255 mm down a plate 132.6 mm tall, 122.4 mm too many: state the \
+             Ducts the Unit needs"
+        ),
         "{message}"
     );
 }
