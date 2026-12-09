@@ -446,6 +446,31 @@ Card("K1", a = pe)
 }
 
 #[test]
+fn a_block_whose_one_port_is_on_a_field_net_is_on_a_net() {
+    // X2 lands the field's PE, the only port of that net in the cabinet,
+    // and its foot earths it on the rail; its other clamp is open on
+    // purpose. It is on a net, so nothing is said about it.
+    let mut design = sheet(
+        r#"
+pe = Net("PE")
+rail = Net("RAIL")
+field = io(Net)
+Ground("X1", p1 = pe, foot = rail)
+x2 = Ground("X2", p1 = field, p2 = NotConnected(), foot = rail)
+Card("K1", a = pe)
+Card("K2", a = pe)
+"#,
+        &format!("expose(x2)\n{CABINET}"),
+        "Star()",
+    );
+    let findings = realize(&mut design).unwrap();
+    assert!(
+        !findings.iter().any(|f| f.id == "wiring:plant/X2#off-net"),
+        "{findings:?}"
+    );
+}
+
+#[test]
 fn a_port_is_given_through_one_parameter_and_a_conductor_lands_on_a_free_one() {
     let error = evaluate_source(
         "plant.star",

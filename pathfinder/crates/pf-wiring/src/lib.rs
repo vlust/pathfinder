@@ -459,9 +459,11 @@ pub fn realize_locked(
                 .map(move |port| format!("{}:{port}", i.path))
         })
         .collect();
-    // A port is on a net when another port is on it, or when a conductor
-    // already lands on it: a drain landed straight on its earth block is the
-    // only port of its net in the cabinet, and nothing was left off.
+    // A port is on a net when another port is on it, when a conductor
+    // already lands on it, or when its net goes on outside through a
+    // module's io: a drain landed straight on its earth block is the only
+    // port of its net in the cabinet, and so is a field's PE given to the
+    // one clamp its cable lands on, and nothing was left off.
     let landed: BTreeSet<String> = pf_aspects::conductors(design)
         .map(|conductors| {
             (conductors.iter())
@@ -473,8 +475,14 @@ pub fn realize_locked(
                 .collect()
         })
         .unwrap_or_default();
+    let outside: BTreeSet<&str> = (design.instances.iter())
+        .flat_map(|i| i.io.values())
+        .map(String::as_str)
+        .collect();
     let on_a_net = |port: &Port| {
-        landed.contains(&port.id) || on.get(port.net.as_str()).is_some_and(|here| here.len() > 1)
+        landed.contains(&port.id)
+            || outside.contains(port.net.as_str())
+            || on.get(port.net.as_str()).is_some_and(|here| here.len() > 1)
     };
     // The conductors that land on each port, by the module that owns each:
     // a lead from outside an assembly takes the point it lands on.
