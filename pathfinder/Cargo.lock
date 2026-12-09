@@ -1470,7 +1470,9 @@ name = "pf-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "clap",
+ "libc",
  "pf-board",
  "pf-build",
  "pf-eval",

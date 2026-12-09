@@ -14,6 +14,7 @@ mod editor;
 mod explore;
 mod mcp;
 mod relay;
+mod render;
 mod requests;
 mod serve;
 mod sessions;
@@ -84,6 +85,94 @@ struct Watch {
     /// Cursor or Sublime Text
     #[arg(long, env = "PF_EDITOR", value_name = "COMMAND")]
     editor: Option<String>,
+}
+
+#[derive(Args)]
+#[command(after_long_help = RENDER_HELP)]
+struct Render {
+    #[command(flatten)]
+    source: Source,
+    /// Output directory of the build
+    #[arg(short, long, default_value = "out")]
+    output: PathBuf,
+    /// Where the PNG files go: <OUTPUT>/render by default
+    #[arg(long, value_name = "DIR")]
+    images: Option<PathBuf>,
+    /// The module or assembly drawn, by instance path, with every assembly
+    /// inside it: `plant/cabinet` for one cabinet of a plant. The design's
+    /// root by default
+    #[arg(long, value_name = "PATH")]
+    scope: Option<String>,
+    /// A view to draw; repeat for more. Every view that applies by default.
+    /// One asked for that nothing in the scope has is an error
+    #[arg(long, value_enum)]
+    view: Vec<RenderView>,
+    /// The size of each picture, in pixels
+    #[arg(long, value_name = "WIDTHxHEIGHT", default_value = "1600x1000", value_parser = parse_size)]
+    size: (u32, u32),
+    /// How long the page may take to start, and each picture to draw, in
+    /// seconds
+    #[arg(long, value_name = "SECONDS", default_value_t = 60)]
+    timeout: u64,
+    /// The Chrome or Chromium to draw with. Without it, one on the PATH
+    /// (chromium, google-chrome), in macOS's Applications, or the newest
+    /// Chromium Playwright installed
+    #[arg(long, env = "PF_BROWSER", value_name = "PATH")]
+    browser: Option<PathBuf>,
+}
+
+const RENDER_HELP: &str = "\
+Views, each fitted whole into its picture, in the light theme, nothing selected:
+  schematic  a module's sheet, once per domain it has: schematic-electrical.png
+  layout     an assembly as laid out: a cabinet's plate with each face of its
+             enclosure beside it, a harness's formboard, a board, a rack
+  3d         an assembly's 3D scene, from two fixed cameras:
+               3d-front.png  square to its front: a cabinet or a rack level
+                             from the door side, its door open to the left and
+                             seen edge-on; a board from straight above
+               3d-iso.png    isometric, from the front right corner raised
+                             35°, so the open door hides none of the plate
+
+Each picture is <IMAGES>/<scope path>/<view>.png, for the scope and for every
+assembly inside it, e.g. out/render/plant/cabinet/layout.png. The paths written
+are printed one per line, after the build's summary.";
+
+#[derive(Clone, Copy, ValueEnum)]
+enum RenderView {
+    Schematic,
+    Layout,
+    #[value(name = "3d")]
+    Scene,
+}
+
+impl RenderView {
+    /// The view as the viewer names it.
+    fn page_name(self) -> &'static str {
+        match self {
+            RenderView::Schematic => "schematic",
+            RenderView::Layout => "layout",
+            RenderView::Scene => "scene",
+        }
+    }
+}
+
+fn parse_size(raw: &str) -> Result<(u32, u32), String> {
+    let (width, height) = raw
+        .split_once(['x', 'X'])
+        .ok_or("expected WIDTHxHEIGHT, e.g. 1600x1000")?;
+    // Narrower than this, the viewer wraps its toolbar or stacks its
+    // sidebar under the drawing.
+    let side = |one: &str, least: u32| -> Result<u32, String> {
+        let value: u32 = one
+            .trim()
+            .parse()
+            .map_err(|_| format!("{one:?} is not a number of pixels"))?;
+        if !(least..=8000).contains(&value) {
+            return Err(format!("{value} px is outside {least} to 8000"));
+        }
+        Ok(value)
+    };
+    Ok((side(width, 600)?, side(height, 300)?))
 }
 
 #[derive(Args)]
@@ -222,6 +311,9 @@ enum Command {
     /// `pcb layout`; with --check, write nothing and fail on any file that
     /// is missing, differs or is left over
     Zen(Zen),
+    /// Build, then write PNG pictures of the design's views: its schematics,
+    /// each assembly's layout and its 3D scene, drawn by a headless Chrome
+    Render(Render),
     /// Rebuild on .star changes and serve the viewer live (Ctrl-C to stop)
     Watch(Watch),
     /// Print what a project can use: each library, its files, and the types
@@ -333,6 +425,34 @@ fn build_against(build: &Build, previous: Option<&Built>) -> Result<Built, Box<d
     print!("{}", pf_build::summary(&built, previous));
     println!("viewer: {}", build.output.join("index.html").display());
     Ok(built)
+}
+
+/// Build, then draw the pictures `args` asks for and print their paths.
+fn draw(args: Render) -> Result<(), Box<dyn Error>> {
+    let images = args
+        .images
+        .clone()
+        .unwrap_or_else(|| args.output.join("render"));
+    let views: Vec<&str> = args.view.iter().map(|one| one.page_name()).collect();
+    let build = Build {
+        source: args.source,
+        output: args.output,
+        against: None,
+    };
+    build_against(&build, None)?;
+    let written = render::render(&render::Request {
+        page: &build.output.join("index.html"),
+        images: &images,
+        scope: args.scope.as_deref(),
+        views: &views,
+        size: args.size,
+        timeout: std::time::Duration::from_secs(args.timeout),
+        browser: args.browser.as_deref(),
+    })?;
+    for file in written {
+        println!("{}", file.display());
+    }
+    Ok(())
 }
 
 /// Published separately from the last good graph so a failed source build can
@@ -573,6 +693,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         ),
         Command::Lock(source) => lock(&source)?,
         Command::Zen(args) => return zen(&args),
+        Command::Render(args) => draw(args)?,
         Command::Watch(args) => watch::watch(&args)?,
         Command::Library(Library {
             command: None,

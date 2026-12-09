@@ -3492,3 +3492,101 @@ fn a_contact_the_housing_brings_is_on_its_bill_once_per_wired_cavity() {
         ]
     );
 }
+
+/// `pf render` with the Chrome `PF_BROWSER` names, or None where it names
+/// none: a picture needs a browser, as the viewer's browser suites do.
+fn render(source: &Path, args: &[&str]) -> Option<std::process::Output> {
+    let Some(browser) = std::env::var_os("PF_BROWSER") else {
+        eprintln!("skipped: set PF_BROWSER to a Chrome to render");
+        return None;
+    };
+    Some(
+        Command::new(env!("CARGO_BIN_EXE_pf"))
+            .arg("render")
+            .arg(source)
+            .args(args)
+            .env("PF_BROWSER", browser)
+            .output()
+            .unwrap(),
+    )
+}
+
+#[test]
+fn render_draws_each_view_of_the_scope_and_every_assembly_in_it() {
+    let out = Output::new();
+    let images = out.0.join("pictures");
+    let source = example("explicit-panel/plant.star");
+    let args = [
+        "-o",
+        out.0.to_str().unwrap(),
+        "--images",
+        images.to_str().unwrap(),
+        "--size",
+        "800x600",
+    ];
+    let Some(output) = render(&source, &args) else {
+        return;
+    };
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    // The build's summary, then each picture's path, a scope's together.
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let written: Vec<&str> = stdout.lines().filter(|l| l.ends_with(".png")).collect();
+    let expected = [
+        "plant/schematic-electrical.png",
+        "plant/layout.png",
+        "plant/CAB-EX/schematic-electrical.png",
+        "plant/CAB-EX/layout.png",
+        "plant/CAB-EX/3d-front.png",
+        "plant/CAB-EX/3d-iso.png",
+    ];
+    assert_eq!(
+        written,
+        expected
+            .iter()
+            .map(|one| images.join(one).display().to_string())
+            .collect::<Vec<_>>()
+    );
+    for one in expected {
+        let png = fs::read(images.join(one)).unwrap();
+        assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n", "{one} is a PNG");
+        let side = |at: usize| u32::from_be_bytes(png[at..at + 4].try_into().unwrap());
+        assert_eq!(
+            (side(16), side(20)),
+            (800, 600),
+            "{one} is as large as asked"
+        );
+        // A blank 800 by 600 picture compresses to about 2 kB; each of these
+        // draws something.
+        assert!(png.len() > 6_000, "{one} is {} bytes", png.len());
+    }
+}
+
+#[test]
+fn render_says_which_scopes_there_are_and_why_a_view_does_not_apply() {
+    let out = Output::new();
+    let source = example("explicit-panel/plant.star");
+    let dir = out.0.to_str().unwrap();
+    let Some(output) = render(&source, &["-o", dir, "--scope", "plant/CAB"]) else {
+        return;
+    };
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("plant/CAB is not an instance of this design")
+            && stderr.contains("plant/CAB-EX"),
+        "{stderr}"
+    );
+    let output = render(
+        &source,
+        &["-o", dir, "--scope", "plant/ZS-1", "--view", "3d"],
+    )
+    .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("3D applies to nothing in plant/ZS-1: The build made no 3D scene of this"),
+        "{stderr}"
+    );
+    assert!(!out.0.join("render").exists(), "nothing is drawn");
+}

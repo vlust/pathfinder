@@ -18,7 +18,7 @@ import type {ValueChangeEvent} from "./elements.ts";
 // --- Toolbar -----------------------------------------------------------------
 // Every view is always there, in the same place: one this scope has
 // nothing for, a part with no layout, is greyed out and says why.
-const WHY: Partial<Record<S.View, string>> = {
+export const WHY: Partial<Record<S.View, string>> = {
   layout: "Nothing here is laid out: no cabinet, harness or board",
   scene: "The build made no 3D scene of this",
   source: "This build kept no source for this sheet",

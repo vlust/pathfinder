@@ -386,6 +386,20 @@ stands in the P&ID's arrangement.
 - `pathfinder/run library` lists the types a project can use. Look there
   before you define a part.
 - `pathfinder/run check <root sheet>` reports errors and findings.
+- `pathfinder/run render <root sheet> -o out/<name>` builds and writes a
+  PNG of every view of the design and of each assembly in it, and prints
+  their paths (`--scope plant/CAB-1` for one cabinet). Open every picture
+  and look before you call a design done; a clean check does not show a
+  drawing. Look for:
+  - **schematic**: labels you cannot read or that overlap, lines crossing a
+    symbol, a part standing alone that should be wired;
+  - **layout**: a part overlapping a duct, another part or the plate's edge,
+    a rail fuller than its length, a part listed as not placed;
+  - **3d-front, 3d-iso** (the door drawn open to the left): a door device
+    reaching further behind the door than the room left in front of the
+    plate's parts, a part standing out of the enclosure, a note that a part
+    has no model or no depth.
+  Fix what you find, render again, and look again.
 - `pathfinder/run build <root sheet> -o out/<name>`, then send
   `out/<name>/index.html` to the owner.
 

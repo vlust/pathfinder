@@ -18,6 +18,7 @@ import type {Built} from "./design.gen.ts";
 import * as Marks from "./marks.tsx";
 import * as PF from "./model.ts";
 import * as PFPrint from "./print.ts";
+import * as Render from "./render.ts";
 import * as Shell from "./shell.ts";
 import * as PFSource from "./source.tsx";
 import * as Sidebar from "./sidebar.tsx";
@@ -86,6 +87,7 @@ Controls.onFit(Canvas.fit);
 Marks.start();
 Agent.bridge();
 Agent.relay();
+Render.start();
 
 // --- Keys ----------------------------------------------------------------------------
 // Esc stops the highlighting, as the bottom bar's Stop does.
