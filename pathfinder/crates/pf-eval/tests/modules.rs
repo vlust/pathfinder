@@ -802,6 +802,42 @@ fn missing_load_symbols_and_paths_are_source_errors() {
 }
 
 #[test]
+fn a_name_a_library_exports_and_the_sheet_never_loaded_says_its_load_line() {
+    let project = Project::new(&[
+        ("plant.star", "x = Fitted"),
+        ("lib/parts.star", "PT_2_5 = 1\n_hidden = 2\n"),
+    ]);
+    let error = project.fails(
+        "Variable `Fitted` not found; load(\"@pf/components.star\", \"Fitted\") brings it in",
+    );
+    assert!(error.diagnostic.at.contains("plant.star:1:"), "{error}");
+    // The project's own library too; a name nothing exports says nothing more.
+    project.write("plant.star", "x = PT_2_5");
+    project
+        .fails("Variable `PT_2_5` not found; load(\"//lib/parts.star\", \"PT_2_5\") brings it in");
+    // A near name starlark would guess is left out where the name is known.
+    project.write("plant.star", "x = Pin");
+    let error = project
+        .fails("Variable `Pin` not found; load(\"@pf/components.star\", \"Pin\") brings it in");
+    assert!(
+        !error.diagnostic.message.contains("did you mean"),
+        "{error}"
+    );
+    project.write("plant.star", "x = _hidden");
+    let error = project.fails("Variable `_hidden` not found");
+    assert!(
+        !error.diagnostic.message.contains("brings it in"),
+        "{error}"
+    );
+    project.write("plant.star", "x = Nowhere");
+    let error = project.fails("Variable `Nowhere` not found");
+    assert!(
+        !error.diagnostic.message.contains("brings it in"),
+        "{error}"
+    );
+}
+
+#[test]
 fn root_config_overrides_are_typed_copied_and_do_not_leak_to_children_or_io() {
     let project = Project::new(&[
         ("plant.star", "n = config(int, default = 1)\nLeaf = Module('leaf.star')\nLeaf('L')\nComponent('C', attributes = {'n': n})"),

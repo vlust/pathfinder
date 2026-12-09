@@ -247,6 +247,7 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
     let stopped = |error: EvalError| {
         let mut diagnostic = error.diagnostic;
         diagnostic.name_files(&store.roots);
+        diagnostic.name_loads(&store.roots);
         let label = store.roots.label(path);
         let line = (diagnostic.at.strip_prefix(&label))
             .and_then(|rest| rest.strip_prefix(':'))

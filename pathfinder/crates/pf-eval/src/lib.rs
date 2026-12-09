@@ -176,6 +176,30 @@ impl Diagnostic {
             }
         }
     }
+
+    /// Where a name the sheet uses and never binds is said to be not found,
+    /// and a library the project loads exports it, say which `load` line
+    /// brings it in: `Fitted` is in `@pf/components.star`, which a sheet
+    /// loads it from like any other file.
+    fn name_loads(&mut self, roots: &ModuleRoots) {
+        let Some(name) = (self.message.strip_prefix("Variable `"))
+            .and_then(|rest| rest.split_once("` not found"))
+            .map(|(name, _)| name.to_owned())
+        else {
+            return;
+        };
+        let lines = exporting(roots, &name)
+            .into_iter()
+            .map(|label| format!("load(\"{label}\", \"{name}\")"))
+            .collect::<Vec<_>>();
+        // A guess at a near name is no help where the name is exported.
+        if !lines.is_empty() {
+            self.message = format!(
+                "Variable `{name}` not found; {} brings it in",
+                lines.join(" or ")
+            );
+        }
+    }
 }
 
 #[derive(Debug, Clone, Error)]
@@ -512,6 +536,7 @@ fn run(filename: &str, source: &str, options: &EvaluateOptions) -> Result<Evalua
         }
         Err(mut error) => {
             error.diagnostic.name_files(&names);
+            error.diagnostic.name_loads(&names);
             Err(error)
         }
     }
@@ -1260,4 +1285,67 @@ impl Store {
             written,
         })
     }
+}
+
+/// The files of the libraries a project loads that bind `name` at their top
+/// level, publicly, each as a `load()` names it: `@pf/...` first, then each
+/// named library, then the project's own `//lib`. A file is parsed, not
+/// evaluated, so a library that does not load still answers.
+fn exporting(roots: &ModuleRoots, name: &str) -> Vec<String> {
+    if name.starts_with('_') {
+        return vec![];
+    }
+    let mut found = vec![];
+    let mut libraries = vec![(roots.std_root.clone(), "@pf".to_owned())];
+    libraries.extend(
+        (roots.libraries.iter()).map(|(library, root)| (root.clone(), format!("@{library}"))),
+    );
+    libraries.push((roots.project_root.join("lib"), "//lib".to_owned()));
+    for (root, label) in libraries {
+        let mut files = vec![];
+        let mut pending = vec![root.clone()];
+        while let Some(dir) = pending.pop() {
+            for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    pending.push(path);
+                } else if path.extension().is_some_and(|e| e == "star") {
+                    files.push(path);
+                }
+            }
+        }
+        files.sort();
+        for file in files {
+            let Ok(source) = fs::read_to_string(&file) else {
+                continue;
+            };
+            let Ok(ast) = AstModule::parse(&file.to_string_lossy(), source, &Dialect::Standard)
+            else {
+                continue;
+            };
+            if binds(&ast, name) {
+                let relative = file.strip_prefix(&root).unwrap_or(&file);
+                found.push(format!("{label}/{}", relative.display()));
+            }
+        }
+    }
+    found
+}
+
+/// Whether a file binds `name` at its top level, by assignment or `def`.
+fn binds(ast: &AstModule, name: &str) -> bool {
+    let Stmt::Statements(stmts) = &ast.statement().node else {
+        return false;
+    };
+    stmts.iter().any(|stmt| match &stmt.node {
+        Stmt::Assign(assign) => {
+            let mut found = false;
+            assign
+                .lhs
+                .visit_lvalue(|ident| found |= ident.ident == name);
+            found
+        }
+        Stmt::Def(def) => def.name.ident == name,
+        _ => false,
+    })
 }
