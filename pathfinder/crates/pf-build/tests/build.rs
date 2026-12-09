@@ -394,3 +394,69 @@ Cabinet(name = "CAB", wiring = WiringPolicy(conductor = Wire, default_gauge = mm
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn a_part_screwed_to_the_plate_is_placed_by_the_panel_and_a_pinned_file_is_held_to_it() {
+    let types = r#"
+load("@pf/components.star", "ComponentType", "OnWall")
+Block = ComponentType("t.Block", pins = {"p": "1"},
+    part = Part(kind = "through-terminal-block", width = mm(5), height = mm(60)))
+Transformer = ComponentType("t.Transformer", pins = {"p": "1"},
+    part = Part(kind = "control transformer", width = mm(80), height = mm(90)), mount = OnWall())
+"#;
+    let cabinet = r#""""A cabinet with a transformer."""
+load("types.star", "Block", "Transformer")
+feed = Net()
+x0 = Block("X0", p = feed)
+t1 = Transformer("T1", p = feed)
+"#;
+    let layout = r#""""How CAB is built."""
+load("@pf/layout.star", "Panel", "Rail", "Row")
+Panel(Rail(Row(x0, ends = None)), t1)
+Cabinet(name = "CAB")
+"#;
+    let root = project(
+        "on-plate",
+        &[
+            ("types.star", types),
+            ("cabinet.star", cabinet),
+            ("cabinet.layout.star", layout),
+            (
+                "plant.star",
+                "\"\"\"A plant.\"\"\"\nModule(\"cabinet.star\")(name = \"CAB\")\n",
+            ),
+        ],
+    );
+    let panel = |built: &pf_build::Built| {
+        (built.derived.findings.iter())
+            .find(|f| f.check == "panel")
+            .map(|f| (f.outcome, f.message.clone()))
+            .unwrap()
+    };
+    let built = pf_build::load(&root.join("plant.star"), Default::default(), &[]).unwrap();
+    let cab = (built.derived.arrangements.iter())
+        .find(|a| a.assembly == "plant/CAB")
+        .unwrap();
+    let t1 = &cab.placed["plant/CAB/T1"];
+    assert_eq!((t1.rail.as_ref(), t1.width), (None, Some(80.0)));
+    assert!(cab.unplaced.is_empty(), "{:?}", cab.unplaced);
+    assert_eq!(panel(&built).0, pf_build::Outcome::Pass);
+
+    // A file that pins the rails and leaves the transformer off the plate
+    // disagrees with the panel the sheet states.
+    std::fs::write(
+        root.join("cabinet.layout.json"),
+        r#"{"units": "mm", "panel": {"width": 300, "height": 300},
+            "rails": {"R1": {"at": [30, 50], "length": 240, "holds": ["X0"]}}}"#,
+    )
+    .unwrap();
+    let built = pf_build::load(&root.join("plant.star"), Default::default(), &[]).unwrap();
+    assert_eq!(
+        panel(&built),
+        (
+            pf_build::Outcome::Fail,
+            "the panel the sheet states screws T1 to the plate, and the layout file places nothing off the rails".into()
+        )
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

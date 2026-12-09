@@ -1216,7 +1216,7 @@ pub fn plate(
                     };
                     if let Ok(Some(Mount::Wall)) = aspect::<Mount>(instance, "mount") {
                         return refuse(format!(
-                            "{relative} is on rail {id}, and it mounts on a wall; place it off the rail"
+                            "{relative} is on rail {id}, and it mounts on a wall; place it on the plate"
                         ));
                     }
                     let (width, height) = size(instance);
