@@ -194,3 +194,93 @@ pub fn groups(design: &Design) -> Result<Vec<Group>, AspectError> {
         })
         .collect())
 }
+
+/// Why a net that would be joined by mounting is not, in words, or none.
+///
+/// Mounting joins the ports of a module net only while every port on it is
+/// one joined by mounting (a rail foot, a power contact), as [`groups`]
+/// says. A port on it that is not, a clamp given the rail's net, keeps the
+/// mounting from joining any of them, and the net then needs conductors
+/// that nothing derives. This names that port, and says where its own part
+/// already joins it to the net through a mounted port. A net with fewer
+/// than two mounted ports, or none that is not, has no such cause.
+pub fn unmounted(design: &Design, net: &str) -> Result<Option<String>, AspectError> {
+    let joining = joining(design)?;
+    let parts = components(design);
+    if parts.contains_key(
+        (design.nets.iter())
+            .find(|n| n.id == net)
+            .map_or("", |n| n.owner.as_str()),
+    ) {
+        return Ok(None);
+    }
+    let mounted = |port: &pf_ir::Port| {
+        (parts.get(port.instance.as_str()).copied().flatten())
+            .and_then(|ty| joining.get(ty))
+            .is_some_and(|j| j.construction.contains(&port.name))
+    };
+    let (on, loose): (Vec<&pf_ir::Port>, Vec<&pf_ir::Port>) = (design.ports.iter())
+        .filter(|p| p.net == net)
+        .partition(|p| mounted(p));
+    if on.len() < 2 || loose.is_empty() {
+        return Ok(None);
+    }
+    let name = |port: &pf_ir::Port| {
+        let part = port
+            .instance
+            .rsplit_once('/')
+            .map_or(port.instance.as_str(), |(_, n)| n);
+        format!("{part}:{}", port.name)
+    };
+    let net_name = (design.nets.iter())
+        .find(|n| n.id == net)
+        .map_or(net, |n| n.name.as_str());
+    let listed = |ports: &[&pf_ir::Port]| match ports {
+        [one] => name(one),
+        [first, rest @ ..] => format!("{} and {} more", name(first), rest.len()),
+        [] => String::new(),
+    };
+    // A loose port its own part joins to a mounted port on this net.
+    let already: Vec<(String, String)> = (loose.iter())
+        .filter_map(|port| {
+            let through = (design.nets.iter())
+                .filter(|own| own.owner == port.instance && own.ports.contains(&port.id))
+                .flat_map(|own| own.ports.iter())
+                .find_map(|id| on.iter().find(|p| p.id == *id))?;
+            Some((name(port), name(through)))
+        })
+        .collect();
+    let mut cause = if let [one] = &loose[..] {
+        format!(
+            "mounting joins the ports on {net_name} ({}) only while every port on it is joined by \
+             mounting, and {} is a point a conductor lands on: put it on another net",
+            listed(&on),
+            name(one)
+        )
+    } else {
+        format!(
+            "mounting joins the ports on {net_name} ({}) only while every port on it is joined by \
+             mounting, and {} are points conductors land on: put them on other nets",
+            listed(&on),
+            listed(&loose)
+        )
+    };
+    match &already[..] {
+        [] => {}
+        [(port, through)] => {
+            cause +=
+                &format!("; its own part joins {port} to {net_name} already, through {through}")
+        }
+        _ => {
+            cause += &format!(
+                "; their own parts join {} to {net_name} already",
+                already
+                    .iter()
+                    .map(|(port, _)| port.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        }
+    }
+    Ok(Some(cause))
+}

@@ -229,6 +229,10 @@ pub fn open(
         .map(|n| (n.id.as_str(), n.name.as_str()))
         .collect();
     let part = |port: &str| port.rsplit_once(':').map_or(port, |(i, _)| i).to_owned();
+    let nets_of: HashMap<&str, &str> = (design.ports.iter())
+        .map(|p| (p.id.as_str(), p.net.as_str()))
+        .collect();
+    let mut unmounted: HashMap<&str, Option<String>> = HashMap::new();
     let mut findings = vec![];
     for ((net, assembly), own) in &on {
         if own.len() < 2 {
@@ -283,6 +287,37 @@ pub fn open(
         let within = assembly
             .rsplit_once('/')
             .map_or(assembly.as_str(), |(_, n)| n);
+        // Where mounting would join the net but for a port on it, say so:
+        // the parts it names are apart because of that one port. Mounting
+        // that joins them through another net, the rail their feet are on,
+        // is said with that net's name.
+        let mut cause = String::new();
+        let mut reached: Vec<&str> = vec![*net];
+        for port in own {
+            for other in &groups[group_of[port]].ports {
+                let Some(on) = nets_of.get(other.as_str()) else {
+                    continue;
+                };
+                if !reached.contains(on) {
+                    reached.push(on);
+                }
+            }
+        }
+        for through in reached {
+            let known = unmounted.contains_key(through);
+            if !known {
+                unmounted.insert(through, pf_aspects::unmounted(design, through)?);
+            }
+            if let Some(why) = &unmounted[through] {
+                cause = if through == *net {
+                    format!("; {why}")
+                } else {
+                    let name = names.get(through).copied().unwrap_or(through);
+                    format!("; {name} would join them by mounting, but {why}")
+                };
+                break;
+            }
+        }
         findings.push(Finding::new(
             &index,
             "open",
@@ -290,7 +325,7 @@ pub fn open(
             Outcome::Fail,
             vec![(*net).to_owned()],
             format!(
-                "{} is not built in {within}: {} are not joined",
+                "{} is not built in {within}: {} are not joined{cause}",
                 names.get(net).copied().unwrap_or(net),
                 pieces.join(" and ")
             ),

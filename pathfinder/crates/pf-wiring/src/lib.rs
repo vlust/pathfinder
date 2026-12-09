@@ -631,6 +631,10 @@ pub fn realize_locked(
         let points: Vec<Vec<String>> = (sets.iter())
             .map(|set| set.iter().flat_map(|&g| free(g)).collect())
             .collect();
+        // A net mounting would join but for a port on it says so.
+        let cause = pf_aspects::unmounted(design, &net.id)?
+            .map(|cause| format!("; {cause}"))
+            .unwrap_or_default();
         if let Some(k) = points.iter().position(Vec::is_empty) {
             findings.push(Finding::new(
                 &index,
@@ -639,7 +643,7 @@ pub fn realize_locked(
                 Outcome::Fail,
                 vec![net.id.clone()],
                 format!(
-                    "{} needs a {} to the points of {}, and none of them is free to take one",
+                    "{} needs a {} to the points of {}, and none of them is free to take one{cause}",
                     net.name,
                     pf_aspects::words(&net.domain).built(),
                     groups[order[k]].ports[0]
@@ -681,7 +685,7 @@ pub fn realize_locked(
                 Outcome::Fail,
                 vec![net.id.clone()],
                 format!(
-                    "{} needs {} {}s at the group of {}, which has {} free points",
+                    "{} needs {} {}s at the group of {}, which has {} free points{cause}",
                     net.name,
                     needs[k],
                     pf_aspects::words(&net.domain).built(),

@@ -36,7 +36,7 @@ fn sheet(schematic: &str, layout: &str, strategy: &str) -> Design {
     ));
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(root.join("parts.star"), format!("{PARTS}{RAIL}")).unwrap();
-    let parts = "load('parts.star', 'Block', 'Card', 'Wire', 'Dc24', 'Bus', 'Bridge')\n";
+    let parts = "load('parts.star', 'Block', 'Card', 'Wire', 'Dc24', 'Bus', 'Bridge', 'Ground')\n";
     std::fs::write(root.join("plant.star"), format!("{parts}{schematic}")).unwrap();
     std::fs::write(
         root.join("plant.layout.star"),
@@ -334,6 +334,9 @@ Bus = ComponentType("t.Bus", pins = {"p1": "1", "p2": "2",
     part = Part(kind = "through-terminal-block"), landing = {"p1": point, "p2": point})
 Bridge = ComponentType("t.Bridge", pins = ["a", "b"], nets = [["a", "b"]],
     construction = ["a", "b"], part = Part(kind = "bridge"))
+Ground = ComponentType("t.Ground", pins = {"p1": "1", "p2": "2",
+    "foot": Pin("foot", optional = True)}, nets = [["1", "2", "foot"]], construction = ["foot"],
+    part = Part(kind = "ground-terminal-block"), landing = {"p1": point, "p2": point})
 "#;
 
 #[test]
@@ -385,6 +388,61 @@ Card("K3", a = rail)
     assert_eq!(wires(&design).len(), 3);
     // Only a sheet changes a net: every one keeps its id and its ports.
     assert_eq!(nets(&design), sheet_nets);
+}
+
+#[test]
+fn a_point_on_the_net_mounting_joins_is_named_as_why_it_is_not_joined() {
+    // Two ground blocks earthed by their feet on one rail. X2's second
+    // clamp is given the rail's net as well, and a net with a clamp on it
+    // is no longer joined by mounting: both nets say why.
+    let mut design = sheet(
+        r#"
+pe = Net("PE")
+rail = Net("RAIL")
+Ground("X1", p1 = pe, foot = rail)
+Ground("X2", p1 = pe, p2 = rail, foot = rail)
+Card("K1", a = pe)
+"#,
+        CABINET,
+        "Star()",
+    );
+    let cause = "mounting joins the ports on RAIL (X1:foot and 1 more) only while every port on it \
+                 is joined by mounting, and X2:2 is a point a conductor lands on: put it on another net; \
+                 its own part joins X2:2 to RAIL already, through X2:foot";
+    let wiring = realize(&mut design).unwrap();
+    assert!(
+        wiring.iter().any(|f| f.id == "wiring:plant/net:RAIL"
+            && f.message
+                .ends_with(&format!("none of them is free to take one; {cause}"))),
+        "{wiring:?}"
+    );
+    let conductors = pf_aspects::conductors(&design).unwrap();
+    let open = pf_checks::open(&design, &conductors).unwrap();
+    let said = |net: &str| {
+        (open.iter())
+            .find(|f| f.subjects == [net])
+            .map(|f| f.message.clone())
+            .unwrap_or_else(|| panic!("{open:?}"))
+    };
+    assert_eq!(
+        said("plant/net:RAIL"),
+        format!("RAIL is not built in plant: X1 and X2 are not joined; {cause}")
+    );
+    // Given only to the feet, the rail joins them, and nothing is open.
+    let mut design = sheet(
+        r#"
+pe = Net("PE")
+rail = Net("RAIL")
+Ground("X1", p1 = pe, foot = rail)
+Ground("X2", p1 = pe, foot = rail)
+Card("K1", a = pe)
+"#,
+        CABINET,
+        "Star()",
+    );
+    assert!(realize(&mut design).unwrap().is_empty());
+    let conductors = pf_aspects::conductors(&design).unwrap();
+    assert!(pf_checks::open(&design, &conductors).unwrap().is_empty());
 }
 
 #[test]
