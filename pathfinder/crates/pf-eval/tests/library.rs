@@ -396,6 +396,62 @@ Insert("X1")
     }
 }
 
+#[test]
+fn a_terminal_face_puts_each_point_where_it_was_measured() {
+    // A block whose two openings were read off its maker's model: each
+    // point's region and its drawn opening stand there, not spread over the
+    // outline, and no release is drawn, its place being unmeasured.
+    let graph = build(
+        r#"
+load("@pf/components.star", "ComponentType")
+load("@pf/representations.star", "terminal_face")
+face = terminal_face("test.block", ["1", "2"], (5.2, 48.6), columns = 1, radius = 2.4,
+    at = {"1": (2.75, 5.7), "2": (2.75, 42.9, 1.5)}, source = "the maker's model")
+Block = ComponentType("test.Block", pins = ["1", "2"], representations = [face])
+Block("X1")
+"#,
+    );
+    let view = &graph.types["test.Block"]["representations"]["test.block.connection"];
+    let regions = view["regions"].as_array().unwrap();
+    let at: Vec<_> = regions
+        .iter()
+        .map(|r| {
+            (
+                r["id"].as_str().unwrap(),
+                r["cx"].as_f64().unwrap(),
+                r["cy"].as_f64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(at, [("1", 2.75, 5.7), ("2", 2.75, 42.9)]);
+    // Each opening its own size where it states one, `radius` where not.
+    let sizes: Vec<_> = regions.iter().map(|r| r["r"].as_f64().unwrap()).collect();
+    assert_eq!(sizes, [2.4, 1.5]);
+    // The outline, and one opening per point.
+    assert_eq!(view["draw"].as_array().unwrap().len(), 3);
+    let load = "load(\"@pf/representations.star\", \"terminal_face\")\n";
+    for (source, expected) in [
+        (
+            "terminal_face(\"t\", [\"1\", \"2\"], (5, 50), at = {\"1\": (2, 5)})",
+            "`at` gives no place for point 2",
+        ),
+        (
+            "terminal_face(\"t\", [\"1\"], (5, 50), at = {\"1\": (2, 5), \"3\": (2, 9)})",
+            "`at` places 3, which is not one of its points",
+        ),
+        (
+            "terminal_face(\"t\", [\"1\"], (5, 50), at = {\"1\": (6, 5)})",
+            "outside its 5 x 50 mm outline",
+        ),
+        (
+            "terminal_face(\"t\", [\"1\"], (5, 50), span = (0.2, 0.9), at = {\"1\": (2, 5)})",
+            "from `at` or spreads them over `span`, not both",
+        ),
+    ] {
+        fails(&format!("{load}{source}"), expected);
+    }
+}
+
 const FIELD: &str = r#"
 load("@pf/generics.star", "Connector")
 Field = interface(loop_p = Net, loop_n = Net, rtd_p = Net)

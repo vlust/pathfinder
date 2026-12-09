@@ -112,12 +112,20 @@ test('a part with a solid is drawn as its model seen from the front, hiding what
     return {r:[r.left,r.top,r.right,r.bottom],p:[p.left,p.top,p.right,p.bottom],scale:r.height/48.45};
   });
   boxes.r.forEach((v,n)=>assert.ok(Math.abs(v-boxes.p[n])<boxes.scale*.1,`${boxes.r} ${boxes.p}`));
-  // Over the model, the face's two terminal points, each a pin region with
-  // its opening and release, and not the face's own outline.
+  // Over the model, the face's two terminal points, each a pin region, and
+  // none of the face's art: the model draws the part.
   const points=page.locator('#canvas [data-placed="cabinet/X1"] svg.panel-points');
   assert.equal(await points.count(),1);
   assert.equal(await points.locator('.pin-region').count(),2);
-  assert.equal(await points.locator('.view-art').count(),4);
+  assert.equal(await points.locator('.view-art').count(),0);
+  // Each where the face measured it, on the model's opening: point 1's
+  // centre 2.6 mm from the block's left and 4.3 mm below its top.
+  const first=await page.locator('#canvas [data-placed="cabinet/X1"]').evaluate(group=>{
+    const r=group.querySelector('rect.box').getBoundingClientRect(),
+      c=group.querySelector('svg.panel-points .pin-region').getBoundingClientRect(), k=r.height/48.45;
+    return [(c.left+c.width/2-r.left)/k,(c.top+c.height/2-r.top)/k];
+  });
+  assert.ok(Math.abs(first[0]-2.6)<.1&&Math.abs(first[1]-4.3)<.1,`${first}`);
   // It is still the part that is picked.
   await page.locator('#canvas [data-placed="cabinet/X1"] rect.box').click();await ready(page);
   assert.equal(await page.locator('#canvas').getAttribute('data-selected'),'cabinet/X1');

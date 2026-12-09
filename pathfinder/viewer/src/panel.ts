@@ -87,40 +87,6 @@ const TINTS: Record<string, string> = {
   green: "green",
 };
 const tint = (part: JsonValue | undefined) => TINTS[text(part && fieldsOf(part).colour).toLowerCase()] || "";
-// The box a stroke of a face's art spans, from its path's points: enough
-// to tell a point's opening from the outline of the whole face.
-function strokeBox(d: string): [number, number, number, number] | null {
-  const tokens = d.match(/[A-Za-z]|-?\d*\.?\d+(?:e-?\d+)?/g) || [];
-  const xs: number[] = [],
-    ys: number[] = [];
-  let command = "",
-    numbers: number[] = [];
-  const flush = () => {
-    if (command === "A" || command === "a") {
-      for (let k = 5; k + 1 < numbers.length; k += 7) {
-        xs.push(numbers[k]);
-        ys.push(numbers[k + 1]);
-      }
-    } else if (command === "H") xs.push(...numbers);
-    else if (command === "V") ys.push(...numbers);
-    else
-      for (let k = 0; k + 1 < numbers.length; k += 2) {
-        xs.push(numbers[k]);
-        ys.push(numbers[k + 1]);
-      }
-    numbers = [];
-  };
-  for (const token of tokens) {
-    if (/[A-Za-z]/.test(token)) {
-      flush();
-      command = token;
-    } else numbers.push(Number(token));
-  }
-  flush();
-  if (!xs.length || !ys.length) return null;
-  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
-}
-
 function render(ctx: Context, ticket: number, capability: Offered<"panel">) {
   const canvas = PFUI.$("canvas"),
     merged = capability.idx,
@@ -644,9 +610,9 @@ function render(ctx: Context, ticket: number, capability: Offered<"panel">) {
     }
     // A face drawn to the same size as the body is the body seen from the
     // front, ports where they are: only then is it drawn in place. Over a
-    // model, only its terminal points: each point's region, and the small
-    // strokes of its art, its opening and its release, not the face's own
-    // outline or what covers most of it.
+    // model, only its terminal points, each point's region: the model
+    // already draws what the face's art would, and where it differs the
+    // model is the part.
     const face = !fitted && PF.views(merged, path).find((view): view is PF.ViewDef => !view.missing);
     const fits = face && one.width && one.height && Math.abs(face.width / face.height - one.width / one.height) < 0.02;
     if (fits) {
@@ -662,15 +628,7 @@ function render(ctx: Context, ticket: number, capability: Offered<"panel">) {
       // The face is the part seen from the front: a click on it selects the
       // part, and a click on one of its ports selects the part with
       // that port's node highlighted, so its row is marked.
-      const view = outline
-        ? {
-            ...face,
-            draw: face.draw.filter(stroke => {
-              const at = strokeBox(stroke.d);
-              return at !== null && (at[2] - at[0]) * (at[3] - at[1]) < 0.2 * face.width * face.height;
-            }),
-          }
-        : face;
+      const view = outline ? {...face, draw: []} : face;
       if (outline) drawn.setAttribute("class", "panel-points");
       drawPhysical(ctx, drawn, view, path, {
         idx: merged,

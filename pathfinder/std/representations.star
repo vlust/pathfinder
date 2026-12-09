@@ -72,16 +72,18 @@ def port_grid(ports, columns, pitch = 4.2, margin = 3.2):
     return (width, height, centres)
 
 def terminal_face(name, ports, size, columns = 2, label = "Connection level",
-                  radius = None, source = None, doc = None, prefix = "", span = (0.0, 1.0),
-                  bridge = None, leds = 0, fuse = None):
+                  radius = None, source = None, doc = None, prefix = "", span = None,
+                  bridge = None, leds = 0, fuse = None, at = None):
     """The one face of a terminal block or a terminal: the points a wire lands
     on, as numbered, each drawn as its clamp: the round opening the
     conductor enters and the rectangular release above it.
 
     A terminal has no mating face to mirror, so this is drawn as it is read.
     How a part numbers its points is the part's claim, not the grid's. `size`
-    is the part's own outline; where the points sit inside it is authored, and
-    the view says so.
+    is the part's own outline. Where the points sit inside it is measured
+    when `at` gives it, off the maker's drawing or model, so each point
+    stands on its opening where the model is drawn; else they are spread over
+    a grid, and the view says so.
 
     Args:
       name: the view's id, `library.name`.
@@ -96,6 +98,11 @@ def terminal_face(name, ports, size, columns = 2, label = "Connection level",
         not its port's.
       span: the share of the height the points take, `(top, bottom)`, from
         0 at the top to 1 at the bottom: a terminal's LEDs sit above them.
+        The whole height by default; not with `at`.
+      at: each point's opening, `{point: (x, y)}` in mm from the outline's
+        top left, y down: its centre, measured; `(x, y, r)` where its size
+        is not `radius`. Every point has one. The release is not drawn then,
+        its place being unmeasured.
       bridge: where a block's bridge or jumper slot is, as a share of the
         height, drawn across the block.
       leds: how many status LEDs the front shows above the points.
@@ -107,6 +114,8 @@ def terminal_face(name, ports, size, columns = 2, label = "Connection level",
     ```python
     face = terminal_face("beckhoff.el1008.face", [str(i) for i in range(1, 9)], (12, 100),
         span = (0.3, 0.95), leds = 8, source = "Beckhoff documentation: terminal points 1 to 8")
+    block = terminal_face("demo.block", ["1", "2"], (5.2, 48.6), columns = 1, radius = 2.4,
+        at = {"1": (2.75, 5.7), "2": (2.75, 42.9)}, source = "the maker's model: each opening's centre")
     ```
     """
     if type(ports) != "list" or not ports:
@@ -116,10 +125,38 @@ def terminal_face(name, ports, size, columns = 2, label = "Connection level",
     if type(size) not in ["list", "tuple"] or len(size) != 2:
         fail("a terminal face needs the part's (width, height) outline")
     width, height = size[0], size[1]
+    if at != None:
+        if span != None:
+            fail("a terminal face takes its points from `at` or spreads them over `span`, not both")
+        if type(at) != "dict":
+            fail("a terminal face's `at` is a dict, {point: (x, y)} in mm; got %s" % type(at))
+        for point in ports:
+            if point not in at:
+                fail("a terminal face's `at` gives no place for point %s" % point)
+        for point in at:
+            if point not in ports:
+                fail("a terminal face's `at` places %s, which is not one of its points %s" % (point, ports))
+            xy = at[point]
+            if type(xy) not in ["list", "tuple"] or len(xy) not in [2, 3] or \
+               not (0 <= xy[0] and xy[0] <= width and 0 <= xy[1] and xy[1] <= height):
+                fail("a terminal face's point %s is placed at %s, outside its %s x %s mm outline" %
+                     (point, xy, width, height))
+    span = span if span != None else (0.0, 1.0)
     top, bottom = span[0] * height, span[1] * height
     rows = (len(ports) + columns - 1) // columns
     cell_w, cell_h = width / columns, (bottom - top) / rows
-    if fuse != None:
+    sizes = {}
+    if at != None:
+        placed = [(point, at[point][0], at[point][1]) for point in ports]
+        sizes = {point: at[point][2] for point in ports if len(at[point]) == 3}
+        # How near the nearest two points are, across or down, which an
+        # opening's default size keeps apart.
+        near = width
+        for i, one in enumerate(placed):
+            for other in placed[i + 1:]:
+                near = min(near, max(abs(one[1] - other[1]), abs(one[2] - other[2])))
+        top = min([y for _, _, y in placed]) - near
+    elif fuse != None:
         # A fuse terminal's two points stand at its ends, outside the carrier.
         if len(ports) != 2 or columns != 1:
             fail("a fuse terminal's face has two points, one above the carrier and one below")
@@ -129,13 +166,16 @@ def terminal_face(name, ports, size, columns = 2, label = "Connection level",
     else:
         placed = [(point, cell_w * (i % columns + 0.5), top + cell_h * (i // columns + 0.62))
                   for i, point in enumerate(ports)]
-    r = radius if radius != None else min(cell_w * 0.3, cell_h * 0.16)
+    r = radius if radius != None else (near * 0.35 if at != None else min(cell_w * 0.3, cell_h * 0.16))
+    size = lambda point: sizes.get(point, r)
     draw = [{"d": _rect(0, 0, width, height), "fill": "surface"}]
-    # Each clamp: the round opening its conductor enters, and the release
-    # above it, which a screwdriver pushes.
-    for _, x, y in placed:
-        draw.append(_circle(x, y, r))
-        draw.append(_rect(x - r * 0.75, y - r - cell_h * 0.34, 1.5 * r, cell_h * 0.24))
+    # Each clamp: the round opening its conductor enters, and, where the
+    # points are spread rather than measured, the release above it, which a
+    # screwdriver pushes.
+    for point, x, y in placed:
+        draw.append(_circle(x, y, size(point)))
+        if at == None:
+            draw.append(_rect(x - r * 0.75, y - r - cell_h * 0.34, 1.5 * r, cell_h * 0.24))
     if bridge != None:
         draw.append(_rect(width * 0.18, bridge * height - 0.6, width * 0.64, 1.2))
     if fuse != None:
@@ -153,11 +193,12 @@ def terminal_face(name, ports, size, columns = 2, label = "Connection level",
         "%s.connection" % name, kind = "wire-entry", label = label, units = "mm",
         size = (width, height),
         draw = draw,
-        regions = {point: {"port": prefix + point, "label": point, "circle": (x, y, r)}
+        regions = {point: {"port": prefix + point, "label": point, "circle": (x, y, size(point))}
                    for point, x, y in placed},
         landmarks = {"first": {"label": "Terminal point %s" % ports[0],
                                "at": (placed[0][1], placed[0][2])}},
-        source = source or "clamps spread evenly inside the stated outline; not a manufacturer drawing",
+        source = source or ("clamps where `at` puts them" if at != None else
+                            "clamps spread evenly inside the stated outline; not a manufacturer drawing"),
         **({"doc": doc} if doc != None else {})
     )
 
