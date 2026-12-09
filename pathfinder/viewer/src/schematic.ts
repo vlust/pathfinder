@@ -755,11 +755,17 @@ async function arrange(
         0,
         ...placed.filter(p => p.side === side).map(p => Math.min((p.socket.label || p.socket.name).length, 28) * 6),
       );
+    // A join between two pins on one row, one each side, runs straight
+    // across: only the others need a track of their own between the sides,
+    // so a connector's contacts, face to back, make it no wider.
+    const straight = (join: (typeof box.joins)[number]) =>
+      rowOf.get(join.a.id) === rowOf.get(join.b.id) && side(join.a) !== side(join.b);
+    const tracked = box.joins.filter(join => !straight(join)).length;
     const width = box.cable
       ? Math.max(96, ...box.rows!.map(row => row.name.length * 7 + 68))
       : Math.max(
           200,
-          labelWidth("WEST") + labelWidth("EAST") + (box.joins.length ? 36 + Math.max(64, box.joins.length * 12) : 48),
+          labelWidth("WEST") + labelWidth("EAST") + (box.joins.length ? 36 + Math.max(64, tracked * 12) : 48),
           ...[box.identity?.type || "", ...box.purposeLines].map(line => line.length * 6 + 24),
         );
     const height = box.cable ? rows * 24 + 24 : Math.max(92, rows * 24 + box.headerHeight + 8);

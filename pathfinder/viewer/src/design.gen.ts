@@ -969,6 +969,24 @@ export type InstanceKind = "module" | "component";
  */
 export type Insulation = [Quantity, Quantity] | Unlimited;
 
+/**
+ * Two harnesses' housings mated to each other: a place on the drawing
+ * that both harnesses land on, each at the other's housing.
+ */
+export type Joint = { 
+/**
+ * The two housings' paths, joined by `+`, in path order.
+ */
+id: string, 
+/**
+ * The two housings, in path order.
+ */
+housings: Array<string>, 
+/**
+ * The harness each housing is in, in the same order.
+ */
+runs: Array<string>, };
+
 export type JsonValue = number | string | boolean | Array<JsonValue> | { [key in string]?: JsonValue } | null;
 
 /**
@@ -2165,7 +2183,11 @@ runs: Array<Run>,
  * Each part joined to another part at a port with nothing built
  * between them, by part.
  */
-attached?: Array<Attached>, };
+attached?: Array<Attached>, 
+/**
+ * Where two of its harnesses plug into each other, by id.
+ */
+joints?: Array<Joint>, };
 
 /**
  * A termination with its ends resolved and its assembly found.

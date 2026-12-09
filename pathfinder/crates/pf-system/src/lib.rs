@@ -9,12 +9,17 @@
 //!
 //! - each **body**: a child module that is not a harness, such as a cabinet
 //!   or a junction box, with the **connectors** it is reached at: the mating
-//!   housings inside it whose ports are on its boundary;
+//!   housings inside it whose ports are on its boundary and which are not
+//!   mated to another housing inside it;
 //! - each **part**: a child component that is not a cable, such as a valve,
 //!   a tank, an instrument or a supply;
 //! - each **run** between them: a harness; a cable, which is the connections
 //!   that name it; or a conductor or a pipe of the system's own in no cable.
-//!   Two ports that touch are a mate and run nowhere.
+//!   Two ports that touch are a mate and run nowhere;
+//! - each **joint**: two harnesses' housings mated to each other, where one
+//!   harness plugs into the next, as a test article's cable plugs into a
+//!   rack's panel harness. Each harness lands on the joint as it would on a
+//!   body's connector.
 //!
 //! A part joined to another part at a port with nothing built between them,
 //! a transmitter on a tank's nozzle, is [`Attached`] to it.
@@ -54,6 +59,22 @@ pub struct System {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<_>")]
     pub attached: Vec<Attached>,
+    /// Where two of its harnesses plug into each other, by id.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
+    pub joints: Vec<Joint>,
+}
+
+/// Two harnesses' housings mated to each other: a place on the drawing
+/// that both harnesses land on, each at the other's housing.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, ts_rs::TS)]
+pub struct Joint {
+    /// The two housings' paths, joined by `+`, in path order.
+    pub id: String,
+    /// The two housings, in path order.
+    pub housings: Vec<String>,
+    /// The harness each housing is in, in the same order.
+    pub runs: Vec<String>,
 }
 
 /// A part joined to another at one of its ports with nothing built between
@@ -275,17 +296,33 @@ pub fn derive(
         .map(|p| (p.id.as_str(), p.instance.as_str()))
         .collect();
 
+    // Each housing mated to another, with the housing it is mated to.
+    let mut mated: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for mate in design.connections.iter().filter(|c| c.by == "mate") {
+        let [Some(a), Some(b)] = [mate.a.port(), mate.b.port()] else {
+            continue;
+        };
+        if let (Some(a), Some(b)) = (port_instance.get(a), port_instance.get(b)) {
+            mated.entry(a).or_default().push(b);
+            mated.entry(b).or_default().push(a);
+        }
+    }
     let mut bodies = vec![];
     for body in children
         .iter()
         .filter(|i| i.kind == InstanceKind::Module && !harness(i))
     {
+        // A housing mated only inside the body, a scope's input and the
+        // lead plugged into it, is no connector the body is reached at.
+        let inner = |path: &str| {
+            (mated.get(path)).is_some_and(|others| others.iter().all(|o| within(o, &body.path)))
+        };
         let connectors: BTreeSet<String> = (boundaries.iter())
             .filter(|b| b.module == body.path)
             .flat_map(|b| &b.inside)
             .filter_map(|port| port_instance.get(port.as_str()))
             .filter_map(|path| index.instance(path))
-            .filter(|i| i.aspects.contains_key("mating"))
+            .filter(|i| i.aspects.contains_key("mating") && !inner(&i.path))
             .map(|i| i.path.clone())
             .collect();
         bodies.push(Body {
@@ -321,6 +358,11 @@ pub fn derive(
         ));
     };
 
+    let harnesses: Vec<&str> = (children.iter())
+        .filter(|i| harness(i))
+        .map(|i| i.path.as_str())
+        .collect();
+    let mut joints: BTreeSet<Joint> = BTreeSet::new();
     for run in children.iter().filter(|i| harness(i)) {
         let mut lands: BTreeMap<(String, Option<String>, Option<String>), Vec<String>> =
             BTreeMap::new();
@@ -359,6 +401,27 @@ pub fn derive(
                         leaves.insert(io, (*own).to_owned());
                         continue;
                     }
+                }
+                // Mated to another harness of the system: both land on the
+                // joint between them.
+                if let Some(other_run) = harnesses.iter().find(|h| within(other, h)) {
+                    let mut pair = [(*own).to_owned(), (*other).to_owned()];
+                    let mut of = [run.path.clone(), (*other_run).to_owned()];
+                    if pair[0] > pair[1] {
+                        pair.swap(0, 1);
+                        of.swap(0, 1);
+                    }
+                    let id = format!("{}+{}", pair[0], pair[1]);
+                    joints.insert(Joint {
+                        id: id.clone(),
+                        housings: pair.to_vec(),
+                        runs: of.to_vec(),
+                    });
+                    plugged.insert(own, (id.clone(), (*other).to_owned()));
+                    lands
+                        .entry((id, Some((*other).to_owned()), None))
+                        .or_default();
+                    continue;
                 }
                 match place(other_port) {
                     Some(on) => {
@@ -539,6 +602,7 @@ pub fn derive(
             parts,
             runs,
             attached,
+            joints: joints.into_iter().collect(),
         },
         findings,
     )
