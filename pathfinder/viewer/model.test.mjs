@@ -450,6 +450,42 @@ test('a function frames its parts, and a wire leaving it ends at a point that na
   assert(!whole.boxes.some(box=>box.interruption) && !whole.edges.some(edge=>edge.interrupted));
 });
 
+test('a cable and a jumper bar stand in the function of the parts they join, and one across two in neither',()=>{
+  // The supply names G, X1 and X2; the door names S. Bar B is fitted into
+  // X1 and X2, and nobody names it. Cable C runs from G to X1, inside the
+  // supply; cable D from X2 to S, across the two.
+  const port=(id,net,domain='electrical')=>{const [instance,name]=id.split(':');return {id,instance,name,net,domain};};
+  const part=(name,type)=>({path:`p/CAB/${name}`,parent:'p/CAB',kind:'component',...(type?{type}:{})});
+  const data=written({instances:[{path:'p',kind:'module'},
+      {path:'p/CAB',parent:'p',kind:'module',aspects:{functions:[
+        {name:'Supply',parts:['p/CAB/G','p/CAB/X1','p/CAB/X2']},{name:'Door',parts:['p/CAB/S']}]}},
+      part('G'),part('X1','x.Block'),part('X2','x.Block'),part('S'),part('B','x.Bar'),
+      {...part('C'),aspects:{part:{kind:'cable'}}},{...part('D'),aspects:{part:{kind:'cable'}}}],
+    ports:[port('p/CAB/G:out','p/CAB/net:v'),port('p/CAB/X1:a','p/CAB/net:v'),port('p/CAB/X1:bridge','p/CAB/net:bar1'),
+      port('p/CAB/X2:a','p/CAB/net:v'),port('p/CAB/X2:bridge','p/CAB/net:bar2'),
+      port('p/CAB/B:p1','p/CAB/net:bar1'),port('p/CAB/B:p2','p/CAB/net:bar2'),port('p/CAB/S:a','p/CAB/net:v')],
+    nets:['v','bar1','bar2'].map(name=>({id:`p/CAB/net:${name}`,owner:'p/CAB',name,domain:'electrical'})),
+    connections:[connection('C.1','p/CAB/net:v','p/CAB/G:out','p/CAB/X1:a',{owner:'p/CAB',cable:'p/CAB/C',designator:'C/1'}),
+      connection('D.1','p/CAB/net:v','p/CAB/X2:a','p/CAB/S:a',{owner:'p/CAB',cable:'p/CAB/D',designator:'D/1'})],
+    types:{'x.Block':{construction:['bridge']},'x.Bar':{construction:['p1','p2']}}});
+  const sheet=PF.projectSchematic(PF.index(data),'p/CAB','electrical');
+  const at=id=>sheet.boxes.find(box=>box.id===id)?.frame;
+  assert.equal(at('p/CAB/B'),'function:p/CAB#0','the bar stands with the terminals it is fitted into');
+  assert.equal(at('cable:p/CAB/C'),'function:p/CAB#0','a cable inside one function is drawn in its frame');
+  assert(sheet.boxes.some(box=>box.id==='cable:p/CAB/D') && !at('cable:p/CAB/D'),
+    'a cable between two functions is the link between them');
+  const ends=edge=>[edge.a,edge.b].map(id=>sheet.sockets.get(id).box).sort();
+  assert(sheet.edges.filter(edge=>edge.connections[0]==='p/CAB/connection:C.1').every(edge=>!edge.interrupted),
+    'the cable inside the supply is not cut at its frame');
+  assert(sheet.edges.filter(edge=>edge.connections[0]==='p/CAB/connection:D.1').every(edge=>edge.interrupted),
+    'the one across is cut at both frames');
+  assert.deepEqual(sheet.edges.filter(edge=>edge.nets[0]==='p/CAB/net:bar1').map(ends),[['p/CAB/B','p/CAB/X1']]);
+  // A bar the sheet names in another function stays where it is named.
+  data.instances[1].aspects.functions[1].parts.push('p/CAB/B');
+  assert.equal(PF.projectSchematic(PF.index(data),'p/CAB','electrical').boxes.find(box=>box.id==='p/CAB/B').frame,
+    'function:p/CAB#1');
+});
+
 test('a module that states nothing is closed, and an assembly is drawn closed until the reader opens it',()=>{
   assert.equal(PF.drawnOpen(PF.index(racked({kind:'shelf'})),'p/RACK/SHELF'),false,'stating nothing is closed');
   const assembly=PF.index(racked({draw:'frame'},{kind:'cabinet'}));

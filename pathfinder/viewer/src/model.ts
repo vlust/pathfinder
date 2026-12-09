@@ -2064,9 +2064,59 @@ function project(idx: Index, scope: string, opened?: Opened | null): Projection 
     socket.physicalName = endpoint;
     socket.label = endpoint;
   }
+  joinFunctions(idx, boxes, sockets, edges, frames);
   // An io group with nothing attached in this drawing, such as an unused
   // screen, would render as an empty off-page box.
   return {boxes: boxes.filter(box => !(box.boundary || box.junction) || box.sockets.length), sockets, edges, frames};
+}
+// A function frames the parts its sheet names, and with them what only
+// joins them: a cable, which the layout sheet states and the sheet cannot
+// name; a part with no place of its own, a jumper bar fitted into
+// terminals; and a tee. Each stands in the function that every part it
+// joins is in, so a block is drawn whole, its wiring inside its frame. One
+// that joins parts of two functions, or a part in none, is the link
+// between them and stays outside both. A part the sheet names stays where
+// it is named.
+function joinFunctions(idx: Index, boxes: Box[], sockets: Map<string, Socket>, edges: Edge[], frames: Frame[]) {
+  if (!frames.some(frame => frame.function)) return;
+  const frameById = new Map(frames.map(frame => [frame.id, frame]));
+  const functionOf = (box: Box | undefined) => {
+    for (let at = box?.frame; at; at = frameById.get(at)?.frame) if (frameById.get(at)?.function) return at;
+    return null;
+  };
+  const joins = (box: Box) => {
+    if (box.boundary || box.interruption || !box.instance || functionOf(box)) return false;
+    if (box.cable || box.junction) return true;
+    const ports = idx.instancePorts.get(box.instance.path) || [];
+    return box.instance.kind === "component" && !!ports.length && ports.every(idx.mounted);
+  };
+  const byId = new Map(boxes.map(box => [box.id, box]));
+  const around = new Map<Box, Box[]>();
+  for (const edge of edges) {
+    const [a, b] = [edge.a, edge.b].map(id => byId.get(sockets.get(id)?.box || ""));
+    if (!a || !b || a === b) continue;
+    for (const [one, other] of [
+      [a, b],
+      [b, a],
+    ]) {
+      if (!around.has(one)) around.set(one, []);
+      around.get(one)!.push(other);
+    }
+  }
+  // A joining part beside another, two bars side by side, goes by the
+  // parts beyond it, and counts for the other once it has found its
+  // function.
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const box of boxes.filter(joins)) {
+      const others = (around.get(box) || []).filter(other => !other.boundary && !joins(other));
+      const found = new Set(others.map(functionOf));
+      const [only] = found;
+      if (found.size !== 1 || !only || (frameById.get(only)!.frame || null) !== (box.frame || null)) continue;
+      box.frame = only;
+      changed = true;
+    }
+  }
 }
 // A cable's conductors in its own order: by designator, the screen last.
 function cableRows(idx: Index, path: string): CableRow[] {
