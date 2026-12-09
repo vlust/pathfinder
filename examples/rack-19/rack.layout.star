@@ -29,7 +29,7 @@ Layout = LayoutPolicy(end = CLIPFIX_35, gap = mm(10), margin = mm(30))
 # the elevation gives, and stranded ends get a ferrule.
 Wiring = WiringPolicy(
     conductor = HookupWire,
-    gauge = mm2(0.75),
+    default_gauge = mm2(0.75),
     colour = {Dc24: RD, Dc0: BU, Pe: GNYE, AcL: BK, AcN: BU},
     default_colour = WH,
     strategy = Star(hub = TERMINAL_BLOCKS))

@@ -281,7 +281,7 @@ load("types.star", "Wire")
 Wire("W1", m1.q1.t, m1.k1.a, colour = BK, gauge = mm2(2.5))
 Wire("W2", m2.q1.t, m2.k1.a, colour = BK, gauge = mm2(2.5))
 Panel(Rail(Row(x0), Row(m1.q1, m1.k1, m2.q1, m2.k1), Row(m1.x1, m2.x1)))
-Cabinet(name = "CAB", wiring = WiringPolicy(conductor = Wire, gauge = mm2(1.5),
+Cabinet(name = "CAB", wiring = WiringPolicy(conductor = Wire, default_gauge = mm2(1.5),
     default_colour = WH, strategy = Star(hub = TERMINAL_BLOCKS)))
 "#;
     let mut files: Vec<(&str, &str)> = (FEEDER.iter().copied())
@@ -319,7 +319,7 @@ load("@pf/layout.star", "Panel", "Rail", "Row")
 load("@pf/wiring.star", "Star", "TERMINAL_BLOCKS", "WiringPolicy")
 load("types.star", "Wire")
 Panel(Rail(Row(x0), Row(m1, m2)))
-Cabinet(name = "CAB", wiring = WiringPolicy(conductor = Wire, gauge = mm2(1.5),
+Cabinet(name = "CAB", wiring = WiringPolicy(conductor = Wire, default_gauge = mm2(1.5),
     default_colour = WH, strategy = Star(hub = TERMINAL_BLOCKS)))
 "#;
     let mut files = FEEDER.to_vec();

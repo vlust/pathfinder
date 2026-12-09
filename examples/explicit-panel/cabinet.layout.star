@@ -14,7 +14,7 @@ and the end brackets each row asks for.
 """
 load("@pf/colours.star", "BK", "BU", "GNYE", "RD", "WH")
 load("@pf/layout.star", "Gap", "LayoutPolicy", "Panel", "RIGHT", "Rail", "Row")
-load("@pf/wiring.star", "Star", "TERMINAL_BLOCKS", "WiringPolicy")
+load("@pf/wiring.star", "Star", "TERMINAL_BLOCKS", "Wired", "WiringPolicy")
 load("@hardware/cables.star", "HookupWire")
 load("@hardware/phoenix.star", "CD_40X60_CUS", "CLIPFIX_35", "NS_35_7_5_PERF")
 load("//interfaces.star", "AcL", "AcN", "Dc0", "Dc24", "Pe")
@@ -32,13 +32,20 @@ Layout = LayoutPolicy(
 
 # The other wires are derived from the nets, as in relay-cabinet: each
 # lands on the nearest free point the layout gives, and stranded ends get a
-# ferrule.
+# ferrule. Mains and earth are 1.5 mm2 by their class, for the 10 A breaker
+# that feeds the cabinet; the control side is 0.75 mm2.
 Wiring = WiringPolicy(
     conductor = HookupWire,
-    gauge = mm2(0.75),
+    gauge = {AcL: mm2(1.5), AcN: mm2(1.5), Pe: mm2(1.5)},
+    default_gauge = mm2(0.75),
     colour = {Dc24: RD, Dc0: BU, Pe: GNYE, AcL: BK, AcN: BU},
     default_colour = WH,
     strategy = Star(hub = TERMINAL_BLOCKS))
+
+# --- Nets wired heavier than their class ---------------------------------------
+# G1's 5 A reaches the fuse unfused: the wire the policy derives there is
+# 1.5 mm2, where the rest of +24 V is 0.75 mm2.
+Wired(psu_p, gauge = mm2(1.5))
 
 # --- Stated wires ----------------------------------------------------------------
 # The fuse feeds the +24 V distribution with one heavier wire, to the first

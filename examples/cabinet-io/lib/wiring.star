@@ -13,7 +13,7 @@ load("@hardware/cables.star", "HookupWire")
 
 ControlWiring = WiringPolicy(
     conductor = HookupWire,
-    gauge = mm2(0.5),
+    default_gauge = mm2(0.5),
     colour = {Dc24: RD, Dc0: BU, Pe: GNYE},
     default_colour = WH,
     # A net that reaches several groups of points is wired as a star

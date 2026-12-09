@@ -51,7 +51,7 @@ load("@pf/rack.star", "Duct", "Elevation", "Plate", "Stack", "U", "Unit")
 load("@pf/wiring.star", "Star", "TERMINAL_BLOCKS", "WiringPolicy")
 load("@hardware/cables.star", "HookupWire")
 load("parts.star", "DUCT", "END", "PANEL", "PLAIN", "RACK", "SHELF")
-Wiring = WiringPolicy(conductor = HookupWire, gauge = mm2(0.75), default_colour = RD,
+Wiring = WiringPolicy(conductor = HookupWire, default_gauge = mm2(0.75), default_colour = RD,
     strategy = Star(hub = TERMINAL_BLOCKS))
 "#;
 

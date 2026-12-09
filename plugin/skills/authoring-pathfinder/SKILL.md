@@ -65,7 +65,10 @@ trusting. A grouping made to save lines has to be opened and read anyway.
 
 - A layout is described in values, `Panel(Rail(Row(...)))`, never in
   coordinates. The assembly crate derives every millimetre.
-- Conductors come from the wiring policy. A conductor that has to be a
+- Conductors come from the wiring policy, sized and coloured by the class
+  of their net: `gauge = {AcL: mm2(1.5), Pe: mm2(1.5)}, default_gauge =
+  mm2(0.75)`. A net its class does not size well, a fused branch, is given
+  once, `Wired(psu_p, gauge = mm2(1.5))`. A conductor that has to be a
   particular way is stated in the layout sheet (rule 7), and the policy
   wires the rest of its net around it: `HookupWire("W1", f1.p2, x1_p1.p1,
   gauge = mm2(1.5), colour = RD)` feeds the +24 V distribution, and every

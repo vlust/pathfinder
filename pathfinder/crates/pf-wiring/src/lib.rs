@@ -32,6 +32,12 @@
 //! policy. A system's policy is the one its assemblies follow, so a net a
 //! system owns is wired inside each assembly it reaches and never between
 //! them: that is a harness's or a field cable's job.
+//!
+//! A derived conductor's size and colour are what the layout sheet's
+//! `Wired` gives its net, else what the policy gives the class of the node
+//! the net is part of, else the policy's default (`pf_aspects::wired`). A
+//! net left with neither is a finding, and so is a locked conductor whose
+//! rule now gives another.
 use std::collections::{BTreeMap, BTreeSet};
 
 use pf_aspects::{aspect, classes, groups, landings, AspectError, Finding, Mating, Outcome, Part};
@@ -64,7 +70,11 @@ pub use terminate::{terminate, terminate_locked};
 #[derive(Debug, Clone, Deserialize)]
 struct Policy {
     conductor: Described,
-    gauge: Value,
+    /// A class to the size of a conductor on a node of it.
+    #[serde(default)]
+    gauge: BTreeMap<String, Value>,
+    #[serde(default)]
+    default_gauge: Option<Value>,
     #[serde(default)]
     colour: BTreeMap<String, String>,
     #[serde(default)]
@@ -257,6 +267,15 @@ pub(crate) fn policies(design: &Design) -> Result<BTreeMap<String, Policy>, Wiri
     Ok(out)
 }
 
+/// A conductor size in words, as a finding names it: `1.5 mm2`.
+fn sized(gauge: Option<&Value>) -> String {
+    gauge
+        .and_then(|g| serde_json::from_value::<pf_aspects::Quantity>(g.clone()).ok())
+        .map_or("with no size".into(), |q| {
+            pf_aspects::Size::Size(q).to_string()
+        })
+}
+
 /// What one net becomes: its id, the module that owns it, the conductors
 /// that build it, the policy they follow, and the hub group, if a star.
 struct Plan<'p>(String, String, Vec<Span>, &'p Policy, Option<String>);
@@ -325,6 +344,8 @@ pub fn realize_locked(
                 .map(move |net| (net.as_str(), class.clone()))
         })
         .collect();
+    // What the layout sheets give one net, over what its class gets.
+    let given = pf_aspects::wired(design)?;
     let groups = groups(design)?;
     let group_of: BTreeMap<&str, usize> = (groups.iter().enumerate())
         .flat_map(|(i, g)| g.ports.iter().map(move |p| (p.as_str(), i)))
@@ -798,11 +819,19 @@ pub fn realize_locked(
         let net = design.nets.iter().find(|n| n.id == net_id).unwrap().clone();
         let class = class_of.get(net_id.as_str()).cloned().flatten();
 
-        let colour = class
-            .as_deref()
-            .and_then(|c| policy.colour.get(c))
-            .or(policy.default_colour.as_ref())
-            .cloned();
+        // The sheet's `Wired` first, then the class, then the policy's
+        // default.
+        let wired = given.get(&net_id);
+        let colour = (wired.and_then(|w| w.colour.clone())).or_else(|| {
+            (class.as_deref().and_then(|c| policy.colour.get(c)))
+                .or(policy.default_colour.as_ref())
+                .cloned()
+        });
+        let size = (wired.and_then(|w| w.gauge.clone())).or_else(|| {
+            (class.as_deref().and_then(|c| policy.gauge.get(c)))
+                .or(policy.default_gauge.as_ref())
+                .cloned()
+        });
         let record_name = (policy.conductor.ty.get("name").and_then(Value::as_str))
             .unwrap_or("pf.Conductor")
             .to_owned();
@@ -871,19 +900,24 @@ pub fn realize_locked(
                             ),
                         ));
                     }
-                    if locked.gauge != policy.gauge {
+                    let locked_size = Some(&locked.gauge).filter(|g| !g.is_null());
+                    if locked_size != size.as_ref() {
                         lock_findings.push((
                             connection.id.clone(),
-                            format!("{name}'s gauge is locked; the rule now gives another"),
+                            format!(
+                                "{name} is locked {}; the rule now makes it {}",
+                                sized(locked_size),
+                                sized(size.as_ref())
+                            ),
                         ));
                     }
                     (
                         locked.colour.clone(),
-                        locked.gauge.clone(),
+                        locked_size.cloned(),
                         Provenance::Input { source: file },
                     )
                 }
-                None => (colour.clone(), policy.gauge.clone(), derived),
+                None => (colour.clone(), size.clone(), derived),
             };
             if let Some(colour) = &colour {
                 connection.attributes.insert("colour".into(), json!(colour));
@@ -891,8 +925,10 @@ pub fn realize_locked(
                     .provenance
                     .insert("colour".into(), source.clone());
             }
-            connection.attributes.insert("gauge".into(), gauge);
-            connection.provenance.insert("gauge".into(), source);
+            if let Some(gauge) = gauge {
+                connection.attributes.insert("gauge".into(), gauge);
+                connection.provenance.insert("gauge".into(), source);
+            }
             // Anything else the conductor type defaults, as any one of it has.
             for (key, schema) in (policy
                 .conductor
@@ -921,7 +957,11 @@ pub fn realize_locked(
             entry.insert("hub".into(), json!(hub));
         }
         entry.insert("conductors".into(), json!(made));
-        if colour.is_none() {
+        let missing: Vec<&str> = [(colour.is_none(), "colour"), (size.is_none(), "size")]
+            .into_iter()
+            .filter_map(|(none, what)| none.then_some(what))
+            .collect();
+        if !missing.is_empty() {
             findings.push(Finding::new(
                 &design.index(),
                 "wiring",
@@ -929,9 +969,10 @@ pub fn realize_locked(
                 Outcome::Insufficient,
                 made.clone(),
                 format!(
-                    "{} carries {}, and the policy gives that no colour",
+                    "{} carries {}, and the policy gives that no {}",
                     net.name,
-                    class.as_deref().unwrap_or("no class")
+                    class.as_deref().unwrap_or("no class"),
+                    missing.join(" and no ")
                 ),
             ));
         }

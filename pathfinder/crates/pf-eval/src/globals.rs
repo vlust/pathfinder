@@ -1138,7 +1138,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         let built = matches!(
             (name, check),
             (
-                "assembly" | "wiring" | "layout" | "pf.labels" | "pf.sections",
+                "assembly" | "wiring" | "pf.wired" | "layout" | "pf.labels" | "pf.sections",
                 _
             ) | ("requirements", Some("panel" | "enclosure"))
         );

@@ -32,8 +32,8 @@ Wire = ConductorType("t.Wire", part = {"kind": "conductor"}, attributes = {
 SolidWire = ConductorType("t.SolidWire", part = {"kind": "conductor"}, attributes = {
     "colour": Attribute(str, default = "WH"), "gauge": Attribute(mm2, default = mm2(0.5)),
     "stranding": Attribute(str, default = "solid")})
-Policy = WiringPolicy(conductor = Wire, gauge = mm2(0.5), default_colour = WH)
-Solid = WiringPolicy(conductor = SolidWire, gauge = mm2(0.5), default_colour = WH)
+Policy = WiringPolicy(conductor = Wire, default_gauge = mm2(0.5), default_colour = WH)
+Solid = WiringPolicy(conductor = SolidWire, default_gauge = mm2(0.5), default_colour = WH)
 "#;
 
 /// What every sheet of a project here loads: the parts above, and what a

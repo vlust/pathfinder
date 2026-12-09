@@ -13,7 +13,8 @@
 //! ([`landings`]), how conductor ends are finished ([`terminations`]), the
 //! [`signals`] parts state, the channels devices state and what each pin
 //! carries, what carries a part and how its maker's model lies on it
-//! ([`Mount`], [`Solid`]), and the
+//! ([`Mount`], [`Solid`]), the size or colour a layout sheet gives the
+//! conductors derived on a net ([`wired`]), and the
 //! shape every check answers in ([`Finding`]), and what each domain calls a
 //! port, a net and what builds a connection ([`words`]), from the standard
 //! library's one table, compiled in.
@@ -29,6 +30,7 @@ mod mating;
 mod mounting;
 mod signals;
 mod terminations;
+mod wired;
 mod words;
 
 use std::collections::BTreeMap;
@@ -53,6 +55,7 @@ pub use signals::{
 pub use terminations::{
     assembly_of, forget, record, resolve, terminations, OnEnd, Stated, Termination, Terminations,
 };
+pub use wired::{wired, Wired, WiredNets};
 pub use words::{table_json, words, Words};
 
 /// An aspect that does not say what its owner expects.
@@ -373,6 +376,7 @@ pub fn check(design: &Design) -> Result<(), AspectError> {
     }
     circuits(design)?;
     functions(design)?;
+    wired(design)?;
     conductors(design)?;
     joining(design)?;
     landings(design)?;

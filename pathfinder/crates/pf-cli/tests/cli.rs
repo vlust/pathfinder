@@ -3143,22 +3143,24 @@ fn explicit_panel_is_wired_on_the_nets_its_sheet_states() {
         })
         .collect();
     wires.sort_by(|x, y| x.0.cmp(&y.0));
+    // Mains and earth are sized by their class, G1's unfused +24 V by the
+    // sheet's `Wired`, and the rest is the policy's default.
     let expected: Vec<(String, String, String, String, f64)> = [
-        ("W10", "X2.2:2", "K2:1", "WH"),
-        ("W11", "X2.4:2", "K2:5", "WH"),
-        ("W12", "X0.L:1", "G1:L", "BK"),
-        ("W13", "X0.N:1", "G1:N", "BU"),
-        ("W14", "X0.PE:1", "G1:PE", "GNYE"),
-        ("W2", "F1:1", "G1:+", "RD"),
-        ("W3", "X1.P3:1", "K1:Up +24 V", "RD"),
-        ("W4", "X1.P3:2", "K1:Us +24 V", "RD"),
-        ("W5", "X1.P1:2", "X2.1:2", "RD"),
-        ("W6", "X1.P2:1", "X2.3:2", "RD"),
-        ("W7", "X1.M1:1", "G1:-", "BU"),
-        ("W8", "X1.M3:1", "K1:Up 0 V", "BU"),
-        ("W9", "X1.M3:2", "K1:Us 0 V", "BU"),
+        ("W10", "X2.2:2", "K2:1", "WH", 0.75),
+        ("W11", "X2.4:2", "K2:5", "WH", 0.75),
+        ("W12", "X0.L:1", "G1:L", "BK", 1.5),
+        ("W13", "X0.N:1", "G1:N", "BU", 1.5),
+        ("W14", "X0.PE:1", "G1:PE", "GNYE", 1.5),
+        ("W2", "F1:1", "G1:+", "RD", 1.5),
+        ("W3", "X1.P3:1", "K1:Up +24 V", "RD", 0.75),
+        ("W4", "X1.P3:2", "K1:Us +24 V", "RD", 0.75),
+        ("W5", "X1.P1:2", "X2.1:2", "RD", 0.75),
+        ("W6", "X1.P2:1", "X2.3:2", "RD", 0.75),
+        ("W7", "X1.M1:1", "G1:-", "BU", 0.75),
+        ("W8", "X1.M3:1", "K1:Up 0 V", "BU", 0.75),
+        ("W9", "X1.M3:2", "K1:Us 0 V", "BU", 0.75),
     ]
-    .map(|(n, a, b, c)| (n.into(), a.into(), b.into(), c.into(), 0.75))
+    .map(|(n, a, b, c, g)| (n.into(), a.into(), b.into(), c.into(), g))
     .to_vec();
     assert_eq!(wires, expected);
     // Nothing in the cabinet is left open.

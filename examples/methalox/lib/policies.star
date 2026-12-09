@@ -19,7 +19,7 @@ Layout = LayoutPolicy(
 # A wire takes the colour of its net's class; a stranded end gets a ferrule.
 Wiring = WiringPolicy(
     conductor = HookupWire,
-    gauge = mm2(0.75),
+    default_gauge = mm2(0.75),
     colour = {Dc24: RD, Dc0: BU, Pe: GNYE, AcL: BK, AcN: BU},
     default_colour = WH,
     strategy = Star(hub = TERMINAL_BLOCKS))

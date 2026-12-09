@@ -41,7 +41,7 @@ HookupWire = ConductorType("hardware.HookupWire",
     doc = """One generic hook-up wire, for wiring inside an enclosure.
 
     A wiring policy derives these from the nets a sheet states, with the
-    colour its convention gives the class and the policy's gauge.
+    colour and the size its convention gives the net's class.
     """)
 
 def hookup_wire(colour, gauge = mm2(0.5)):

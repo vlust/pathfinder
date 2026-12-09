@@ -29,6 +29,12 @@ static NEXT: AtomicUsize = AtomicUsize::new(0);
 /// A plant of a schematic and its layout sheet, over the parts above and
 /// [`RAIL`]; its layout sheet has `Policy`, which wires by `strategy`.
 fn sheet(schematic: &str, layout: &str, strategy: &str) -> Design {
+    evaluated(schematic, layout, strategy).unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// [`sheet`], or the error that stops its evaluation. The layout sheet's own
+/// lines start at line 5.
+fn evaluated(schematic: &str, layout: &str, strategy: &str) -> Result<Design, String> {
     let root = std::env::temp_dir().join(format!(
         "pf-wiring-{}-{}",
         std::process::id(),
@@ -42,15 +48,15 @@ fn sheet(schematic: &str, layout: &str, strategy: &str) -> Design {
         root.join("plant.layout.star"),
         format!(
             "load('parts.star', 'Wire', 'Dc24')\n\
-             load('@pf/wiring.star', 'Chain', 'Star', 'WiringPolicy')\nload('@pf/colours.star', 'RD', 'WH')\n\
-             Policy = WiringPolicy(conductor = Wire, gauge = mm2(0.75), colour = {{Dc24: RD}}, \
+             load('@pf/wiring.star', 'Chain', 'Star', 'Wired', 'WiringPolicy')\nload('@pf/colours.star', 'BU', 'RD', 'WH')\n\
+             Policy = WiringPolicy(conductor = Wire, default_gauge = mm2(0.75), colour = {{Dc24: RD}}, \
              default_colour = WH, strategy = {strategy})\n{layout}"
         ),
     )
     .unwrap();
     let design = pf_eval::evaluate(&root.join("plant.star"))
-        .unwrap_or_else(|e| panic!("{e}"))
-        .design;
+        .map(|evaluation| evaluation.design)
+        .map_err(|e| e.to_string());
     std::fs::remove_dir_all(&root).unwrap();
     design
 }
@@ -495,7 +501,7 @@ fn wire_designators_are_unique_per_assembly() {
         (
             "cabinet.layout.star",
             "load(\"parts.star\", \"Wire\")\nload(\"@pf/wiring.star\", \"WiringPolicy\")\n\
-             Cabinet(name = \"CAB\", wiring = WiringPolicy(conductor = Wire, gauge = mm2(0.75)))\n"
+             Cabinet(name = \"CAB\", wiring = WiringPolicy(conductor = Wire, default_gauge = mm2(0.75)))\n"
                 .to_owned(),
         ),
         (
@@ -556,7 +562,7 @@ fn a_board_inside_a_cabinet_is_joined_by_its_copper_not_by_the_policy() {
         format!(
             "load('parts.star', 'Wire', 'Dc24')\n\
              load('@pf/wiring.star', 'Star', 'WiringPolicy')\nload('@pf/colours.star', 'RD', 'WH')\n\
-             Policy = WiringPolicy(conductor = Wire, gauge = mm2(0.75), colour = {{Dc24: RD}}, \
+             Policy = WiringPolicy(conductor = Wire, default_gauge = mm2(0.75), colour = {{Dc24: RD}}, \
              default_colour = WH, strategy = Star())\n{CABINET}"
         ),
     )
@@ -623,4 +629,182 @@ fn a_net_is_built_through_a_harness_inside_the_assembly() {
         "{:?}",
         open.iter().map(|f| &f.message).collect::<Vec<_>>()
     );
+}
+
+/// Each conductor of the design by name: its two ports, colour and size.
+fn sized(design: &Design) -> Vec<(String, String, String, String, f64)> {
+    let mut out: Vec<_> = (design.connections.iter())
+        .map(|c| {
+            (
+                c.name().to_owned(),
+                c.a.port().unwrap().to_owned(),
+                c.b.port().unwrap().to_owned(),
+                c.attributes["colour"].as_str().unwrap().to_owned(),
+                c.attributes["gauge"]["value"].as_f64().unwrap(),
+            )
+        })
+        .collect();
+    out.sort_by(|x, y| (&x.1, &x.2).cmp(&(&y.1, &y.2)));
+    out
+}
+
+/// A rail, a branch of the same class fused off it, and a signal.
+const BRANCHED: &str = r#"
+rail = Dc24("rail")
+branch = Dc24("branch")
+sig = Net("sig")
+x1 = Block("X1", p1 = rail, p2 = rail)
+x2 = Block("X2", p1 = branch, p2 = branch)
+k1 = Card("K1", a = rail, b = sig)
+k2 = Card("K2", a = branch, b = sig)
+k3 = Card("K3", a = branch)
+"#;
+
+#[test]
+fn a_derived_conductor_is_sized_by_its_class_and_a_wired_net_by_the_sheet() {
+    let mut design = sheet(
+        BRANCHED,
+        r#"
+Sized = WiringPolicy(conductor = Wire, gauge = {Dc24: mm2(1.5)}, default_gauge = mm2(0.5),
+    colour = {Dc24: RD}, default_colour = WH)
+# The branch is wired heavier than its class, and in its own colour.
+Wired(branch, gauge = mm2(2.5), colour = BU)
+# One wire on it is stated, and is built as stated.
+Wire("W9", x2.p1, k2.a, gauge = mm2(1), colour = "BK")
+Cabinet(name = "CAB", wiring = Sized)
+"#,
+        "Star()",
+    );
+    let findings = realize(&mut design).unwrap();
+    assert!(findings.is_empty(), "{findings:?}");
+    let s = |s: &str| s.to_owned();
+    assert_eq!(
+        sized(&design),
+        [
+            // The signal has no class: the default.
+            (s("W3"), s("plant/K1:b"), s("plant/K2:b"), s("WH"), 0.5),
+            // The rail by its class.
+            (s("W2"), s("plant/X1:1"), s("plant/K1:a"), s("RD"), 1.5),
+            (s("W9"), s("plant/X2:1"), s("plant/K2:a"), s("BK"), 1.0),
+            // The rest of the branch as the sheet gives it.
+            (s("W1"), s("plant/X2:2"), s("plant/K3:a"), s("BU"), 2.5),
+        ]
+    );
+    let w1 = (design.connections.iter())
+        .find(|c| c.id == "plant/connection:W1")
+        .unwrap();
+    assert_eq!(
+        w1.provenance["gauge"],
+        Provenance::Derived { tool: TOOL.into() }
+    );
+
+    // A policy that sizes only a class leaves every other net unsized, and
+    // says so.
+    let mut design = sheet(
+        BRANCHED,
+        "Sized = WiringPolicy(conductor = Wire, gauge = {Dc24: mm2(1.5)}, default_colour = WH)\n\
+         Cabinet(name = \"CAB\", wiring = Sized)\n",
+        "Star()",
+    );
+    let findings = realize(&mut design).unwrap();
+    let messages: Vec<&str> = findings.iter().map(|f| f.message.as_str()).collect();
+    assert_eq!(
+        messages,
+        ["sig carries no class, and the policy gives that no size"]
+    );
+    let w1 = (design.connections.iter())
+        .find(|c| c.net == "plant/net:sig")
+        .unwrap();
+    assert!(!w1.attributes.contains_key("gauge"));
+}
+
+#[test]
+fn a_locked_conductor_keeps_its_size_and_a_new_one_from_the_sheet_is_a_finding() {
+    use pf_wiring::{lock_of, realize_locked};
+    use std::collections::BTreeMap;
+    let mut design = sheet(BRANCHED, CABINET, "Star()");
+    realize(&mut design).unwrap();
+    let locks = BTreeMap::from([(
+        "plant".to_owned(),
+        (
+            "plant.wiring.lock.json".to_owned(),
+            lock_of(&design, "plant"),
+        ),
+    )]);
+    let mut again = sheet(
+        BRANCHED,
+        &format!("Wired(rail, gauge = mm2(1.5))\n{CABINET}"),
+        "Star()",
+    );
+    let findings = realize_locked(&mut again, &BTreeMap::new(), &locks).unwrap();
+    let messages: Vec<&str> = findings.iter().map(|f| f.message.as_str()).collect();
+    assert_eq!(
+        messages,
+        ["W3 is locked 0.75 mm2; the rule now makes it 1.5 mm2"]
+    );
+    assert!(sized(&again).iter().all(|(.., gauge)| *gauge == 0.75));
+}
+
+#[test]
+fn a_wired_net_and_a_sized_policy_are_refused_at_their_line() {
+    let refused = |schematic: &str, layout: &str| {
+        evaluated(schematic, layout, "Star()").expect_err("the sheet is refused")
+    };
+    let cases = [
+        // A net given twice is given two answers: the second line says so.
+        (
+            refused(
+                BRANCHED,
+                &format!(
+                    "Wired(rail, gauge = mm2(1.5))\nWired(branch, rail, colour = BU)\n{CABINET}"
+                ),
+            ),
+            "plant.layout.star:6:",
+            "rail is given in another Wired already; a net is given in one at most",
+        ),
+        // With no policy, nothing is derived to size.
+        (
+            refused(BRANCHED, "Wired(rail, gauge = mm2(1.5))\n"),
+            "plant.layout.star:5:",
+            "Wired sizes the conductors a wiring policy derives, and no policy wires plant",
+        ),
+        (
+            refused(
+                BRANCHED,
+                &format!("Wired(\"rail\", gauge = mm2(1.5))\n{CABINET}"),
+            ),
+            "plant.layout.star:5:",
+            "Wired takes nets, such as fused_k1; got string",
+        ),
+        (
+            refused(BRANCHED, &format!("Wired(rail)\n{CABINET}")),
+            "plant.layout.star:5:",
+            "Wired gives the nets a gauge, a colour or both",
+        ),
+        (
+            refused(
+                BRANCHED,
+                "WiringPolicy(conductor = Wire, gauge = mm2(0.75))\n",
+            ),
+            "plant.layout.star:5:",
+            "a size for every net is default_gauge = mm2(0.75)",
+        ),
+        // It says how a net is built: the schematic is told where it goes.
+        (
+            refused(
+                &format!(
+                    "load('@pf/wiring.star', 'Wired')\n{BRANCHED}Wired(rail, gauge = mm2(1.5))\n"
+                ),
+                "",
+            ),
+            "plant.star:12:",
+            "Wired(...) says how a net is built: it is stated in the layout sheet",
+        ),
+    ];
+    for (error, at, message) in cases {
+        assert!(
+            error.contains(at) && error.contains(message),
+            "expected {message:?} at {at}, got {error}"
+        );
+    }
 }
