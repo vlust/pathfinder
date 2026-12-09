@@ -1133,6 +1133,20 @@ error?: string,
 line?: number, };
 
 /**
+ * A function that made library types: a family of them.
+ */
+export type LibraryGeneric = { name: string, 
+/**
+ * The file its body is in, as a sheet loads it: `@parts/abb.star`.
+ */
+file: string, 
+/**
+ * The line of that file that defines it, counted from 1; none for a
+ * function defined inside another.
+ */
+line?: number, };
+
+/**
  * One type a file defines.
  */
 export type LibraryType = { name: string, kind: LibraryTypeKind, 
@@ -1154,7 +1168,15 @@ id?: string,
  * What a constructor says it makes: its type record and the aspects
  * each part it makes carries, as `describe = True` returns them.
  */
-record?: JsonValue, };
+record?: JsonValue, 
+/**
+ * The functions that made it, the most general first: the helper or
+ * generic its constructor was made by, then a helper that called that
+ * one. The types one function made are a family; a library writes
+ * nothing for it (`made_by()`). Empty for a type stated at a file's
+ * top level.
+ */
+family?: Array<LibraryGeneric>, };
 
 /**
  * What a library type is.

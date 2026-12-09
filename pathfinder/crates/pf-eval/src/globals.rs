@@ -1262,6 +1262,48 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         Ok(crate::interfaces::alloc_json(&table, heap, false))
     }
 
+    /// The functions a type's definer was called through, outermost first:
+    /// each one's name and the file its body is in, up to the first whose
+    /// body is the standard library's. A library type made by a helper,
+    /// `_af(9, "11", ...)`, was made by `_af`, and the types one helper
+    /// makes are a family; a helper that calls another, `_hd` calling
+    /// `_terminal`, makes a family within that one's. Empty for a type
+    /// stated at a file's top level. `ComponentType`, `ConductorType`,
+    /// `CableType` and `CordType` read it, so a library writes nothing for it;
+    /// a sheet never needs it.
+    ///
+    /// Examples:
+    ///
+    /// ```python
+    /// made_by()  # [{"name": "_af", "file": "@parts/abb.star"}]
+    /// ```
+    fn made_by<'v>(eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let store = store(eval)?;
+        let std_root = canonical(&store.roots.std_root);
+        let stack = eval.call_stack();
+        let mut chain = vec![];
+        // A frame's location is where its function was called from, so a
+        // function's body is in the file the next frame was called from.
+        for (frame, next) in stack.frames.iter().zip(stack.frames.iter().skip(1)) {
+            let Some(body) = next.location.as_ref() else {
+                break;
+            };
+            let file = std::path::Path::new(body.filename());
+            if canonical(file).starts_with(&std_root) {
+                break;
+            }
+            chain.push(serde_json::json!({
+                "name": frame.name,
+                "file": store.roots.label(&absolute(file)),
+            }));
+        }
+        Ok(crate::interfaces::alloc_json(
+            &serde_json::Value::Array(chain),
+            eval.heap(),
+            false,
+        ))
+    }
+
     /// Report `message` and carry on: the design still builds, and the
     /// warning is carried to the viewer with the line that raised it.
     ///

@@ -127,6 +127,7 @@ def CordType(type_name, ends, category, shielded, sold, part, datasheet = None, 
     PATCH("W20", a1.x001, a2.p1, length = mm(1000))
     ```
     """
+    made = made_by()
     if type(type_name) != "string" or not type_name.strip():
         fail("a cord type needs a name")
     if type(ends) not in ["list", "tuple"] or len(ends) != 2:
@@ -163,7 +164,7 @@ def CordType(type_name, ends, category, shielded, sold, part, datasheet = None, 
 
     def instantiate(name, *ends, length = None, tag = None, describe = False):
         if describe:
-            return {"name": type_name, "type": record, "aspects": {"part": part}}
+            return {"name": type_name, "type": record, "aspects": {"part": part}} | ({"made_by": made} if made else {})
         layout_only("%s is a cord" % name, ", between the jacks it plugs into; a schematic passes the link it builds")
         if len(ends) != 2:
             fail("%s: %s plugs into two jacks, its end a's and its end b's; it is given %d" % (type_name, name, len(ends)))

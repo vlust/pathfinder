@@ -181,6 +181,7 @@ def CableType(type_name, conductors, pairs = {}, screens = {}, jacket = "", part
     w1 = Belden9842("W1", length = mm(2500), a1 = x1.p1, b1 = x5.p1, a2 = x2.p1, b2 = x5.p2)
     ```
     """
+    made = made_by()
     if not conductors:
         fail("a cable needs at least one {built}".format(built = _BUILT))
     pair_for = {}
@@ -239,7 +240,7 @@ def CableType(type_name, conductors, pairs = {}, screens = {}, jacket = "", part
         # A type can be described without being instantiated: the library
         # listing reads what it makes.
         if describe:
-            return {"kind": "cable", "aspects": {"part": stated}, "type": record}
+            return {"kind": "cable", "aspects": {"part": stated}, "type": record} | ({"made_by": made} if made else {})
         layout_only("%s is a cable" % name, ", between the ports its conductors join; a schematic passes the nets they carry")
         if length != None and (not hasattr(length, "unit") or length.unit != "mm" or length.value <= 0):
             fail(type_name + ": length must be positive mm, or left out for the harness to derive")
