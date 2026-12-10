@@ -7,13 +7,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 const TYPES: &str = r#"
 load("@pf/components.star", "Attribute", "ConductorType", "ComponentType")
-load("@pf/terminations.star", "Bare", "Crimp", "Ferrule", "TwinFerrule", "Lug")
+load("@pf/terminations.star", "Bare", "Crimp", "Ferrule", "TwinFerrule", "Lug", "RingLug")
 load("@pf/specs.star", "Landing")
 Wire = ConductorType("t.Wire", attributes = {"gauge": Attribute(mm2, default = mm2(0.5))})
 Thin = ConductorType("t.Thin", attributes = {"gauge": Attribute(awg, default = awg(24))})
 FERRULE_05 = Ferrule(size = mm2(0.5), length = mm(8))
 TWIN_FERRULE_05 = TwinFerrule(size = mm2(0.5), length = mm(8))
 RING = Lug(Part(kind = "ring-lug"), gauge = [(awg(26), awg(22))])
+RING_M5 = RingLug(stud = mm(5), gauge = (mm2(0.5), mm2(1)))
 def Open(name, ports, **given):
     return Component(name, type = {"name": "test.Open(%s)" % ", ".join(sorted(ports)), "landing": {p: Landing() for p in ports}}, ports = ports, **given)
 Plain = ComponentType("t.Plain", pins = ["p"])
@@ -35,7 +36,7 @@ fn sheets(schematic: &str, layout: &str) -> Result<Evaluation, EvalError> {
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     std::fs::create_dir_all(&root).unwrap();
-    let load = "load('types.star', 'Wire', 'Thin', 'FERRULE_05', 'TWIN_FERRULE_05', 'RING', 'Bare', 'Open', 'Plain', 'Housing')\n";
+    let load = "load('types.star', 'Wire', 'Thin', 'FERRULE_05', 'TWIN_FERRULE_05', 'RING', 'RING_M5', 'Bare', 'Open', 'Plain', 'Housing')\n";
     std::fs::write(root.join("types.star"), TYPES).unwrap();
     std::fs::write(
         root.join("plant.star"),
@@ -123,6 +124,21 @@ fn a_termination_type_states_how_many_ends_and_which_sizes_it_takes() {
         XYZ,
         "Wire('W', RING(x['1']), y['1'])\n",
         "is for 26–22 AWG; W is 0.5 mm2, which it does not state it takes",
+        FIRST,
+    );
+}
+
+#[test]
+fn a_ring_lug_of_no_maker_is_named_by_its_stud_and_the_sizes_it_takes() {
+    let design = design(XYZ, "Wire('W', RING_M5(x['1']), y['1'])\n");
+    assert_eq!(
+        design.connections[0].aspects["terminations"]["a"]["parts"],
+        json!([{"kind": "ring-lug", "stud": "M5", "spec": "M5, 0.5 to 1 mm2"}])
+    );
+    fails(
+        XYZ,
+        "Thin('W', RING_M5(x['1']), y['1'])\n",
+        "W is 24 AWG, which it does not state it takes",
         FIRST,
     );
 }

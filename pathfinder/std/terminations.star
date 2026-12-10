@@ -114,6 +114,41 @@ def Lug(part, gauge = []):
     """
     return Termination("lug", parts = [part], gauge = gauge)
 
+def RingLug(stud, gauge, **part):
+    """A ring lug type for a stud or screw: the thread it goes on, and the
+    conductor sizes it is crimped on. With no maker's part number it is
+    any lug of that size, for a landing that takes whichever the workshop
+    has; a maker's lug is the same with its part named in `**part`.
+
+    Args:
+      stud: the stud or screw it goes on, by its thread's diameter:
+        `mm(5)` for M5.
+      gauge: the conductor sizes it is for, a `(from, to)` range in one
+        unit, or one size.
+      **part: what else its part record says: `manufacturer`, `mpn`,
+        `standard`, `insulation`.
+
+    Examples:
+
+    ```python
+    RING_LUG_M5_1 = RingLug(stud = mm(5), gauge = (mm2(0.5), mm2(1)))
+    KLAUKE_6205 = RingLug(stud = mm(5), gauge = (mm2(0.5), mm2(1)), manufacturer = "Klauke", mpn = "6205")
+    Wire("W-PE", RING_LUG_M5_1(a1.body), x1_pe.p1)
+    ```
+    """
+    if not hasattr(stud, "unit") or stud.unit != "mm":
+        fail("a ring lug's stud is the thread it goes on, mm(5) for M5; got %s" % repr(stud))
+    sizes = gauge if type(gauge) == "tuple" else (gauge,)
+    for size in sizes:
+        _size(size, "a ring lug's gauge")
+    if len(sizes) not in [1, 2] or (len(sizes) == 2 and sizes[0].unit != sizes[1].unit):
+        fail("a ring lug's gauge is one size or a (from, to) range in one unit, such as (mm2(0.5), mm2(1))")
+    number = int(stud.value) if stud.value == int(stud.value) else stud.value
+    thread = "M%s" % number
+    span = "%s mm2" % sizes[0].value if len(sizes) == 1 else "%s to %s %s" % (sizes[0].value, sizes[1].value, sizes[0].unit)
+    return Lug(Part(**({"kind": "ring-lug", "stud": thread, "spec": "%s, %s" % (thread, span)} | part)),
+               gauge = [gauge])
+
 """Nothing on the end, on purpose: stripped and landed as it is, as a solid
 conductor goes into a push-in clamp. `Bare(x1.p1)`.
 """
