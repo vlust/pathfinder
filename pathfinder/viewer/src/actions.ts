@@ -337,7 +337,8 @@ export function loadBuild(design: Built, sources: Sources | null, previous: Buil
     expanded.value = new Set([...expanded.value].filter(path => merged.instances.has(path)));
   });
 }
-function selectionKept(one: Selection): boolean {
+/** Whether the build still has what a selection names. */
+export function selectionKept(one: Selection): boolean {
   const {merged} = indexes.value;
   if (one.kind === "none") return true;
   if (one.kind === "mounting") {

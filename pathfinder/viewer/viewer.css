@@ -377,6 +377,9 @@ summary { cursor:pointer; }
 #crumbs > span { flex:none; }
 #crumbs .crumb-gap { padding:0 6px; opacity:.6; }
 #crumbs [aria-current=location] { font-weight:600; color:var(--ink-strong); }
+/* A module above the open one is a way up: pointing at it underlines it. */
+#crumbs [data-crumb] { cursor:pointer; }
+#crumbs [data-crumb]:hover { color:var(--ink-strong); text-decoration:underline; text-underline-offset:3px; }
 #view-choices { margin-right:auto; }
 /* A choice from a set is a row of cells, ruled off from each other; the
    chosen one is solid white, and its label is set in weight as well, so
