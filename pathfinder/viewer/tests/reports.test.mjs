@@ -24,10 +24,13 @@ test('a view is offered where it shows something, and switching keeps the reader
     assert.equal(await pressed(name),'true');
     assert.equal((await state()).scope,'plant','asking a different question never moves the reader');
   }
-  // A cabinet with no layout has no Layout to offer: the interconnect
-  // drawing is a system's.
+  // A cabinet with no layout of its own is seen in the system's
+  // interconnect drawing, where it stands; the reader stays in the cabinet.
   await enter(page,'plant/CAB-1');
-  assert.equal(await page.locator('button[data-view-choice="layout"]').isDisabled(),true);
+  await view(page,'layout');
+  assert.deepEqual([(await state()).scope,(await state()).borrowed,(await state()).provider],['plant/CAB-1','plant','interconnections']);
+  assert.equal(await page.locator('#canvas g[data-equipment="plant/CAB-1"].selected,#canvas g[data-equipment="plant/CAB-1"] .selected').count()>0,true);
+  await view(page,'schematic');
   // A followed node and the selection survive a domain switch.
   await enter(page,'plant');
   await follow(page,'plant/TT-101:1');
@@ -133,10 +136,11 @@ test('a loom is another drawing of the same harness, not a second set of objects
   assert.match(await page.locator('#report').innerText(),/W5 is cut 900 mm and routed 1100 mm: 200 mm short/);
   await view(page,'layout');
   await page.screenshot({path:join(root,'out/viewer-loom.png'),fullPage:true});
-  // A harness with no formboard is not offered Layout.
+  // A harness with no formboard is seen where the system's drawing runs
+  // it, its run lit.
   await enter(page,'plant/DATA-LINK');
-  assert.equal(await page.locator('#canvas').getAttribute('data-view'),'schematic');
-  assert.equal(await page.locator('button[data-view-choice="layout"]').isDisabled(),true);
+  assert.deepEqual(await page.locator('#canvas').evaluate(c=>[c.dataset.view,c.dataset.scope,c.dataset.borrowed]),['layout','plant/DATA-LINK','plant']);
+  assert(await page.locator('#canvas .run.selected,#canvas [data-run="plant/DATA-LINK"].selected').count()>0,'its run is lit');
   assert.deepEqual(errors,[]);await page.close();
 });
 

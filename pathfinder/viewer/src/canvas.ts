@@ -127,6 +127,7 @@ export async function draw() {
   }
   drawn = {scope, view, domain};
   delete $("canvas").dataset.render;
+  delete $("canvas").dataset.borrowed;
   const report = isReport(view),
     inSpace = view === "scene";
   $("components").hidden = report || inSpace;
@@ -134,7 +135,7 @@ export async function draw() {
   $("scene").hidden = !inSpace;
   // What a drawing lays over itself, its controls, a note, the words under
   // the pointer, is its own: each view puts back what it has.
-  for (const id of ["view-controls", "view-note", "view-notes", "view-tip"]) {
+  for (const id of ["view-controls", "view-note", "view-notes", "view-tip", "view-borrowed"]) {
     $(id).hidden = true;
     $(id).replaceChildren();
   }

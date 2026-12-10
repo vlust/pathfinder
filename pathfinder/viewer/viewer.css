@@ -997,6 +997,16 @@ g[data-section]:hover .route-fill { stroke:var(--loom-shell); }
 .view-controls-toggle.layer-courtyard { --sw:var(--crtyd); } .view-controls-toggle.layer-ratsnest { --sw:var(--warn); }
 .view-controls-toggle.layer-silkscreen { margin-top:4px; box-shadow:0 -1px var(--line); }
 .view-controls-note { margin:0; padding:7px 12px; border-top:1px solid var(--line); color:var(--warn); font:11px var(--mono); letter-spacing:0; }
+/* A module with no layout of its own, seen in its parent's: a card in the
+   sheet's lower corner, clear of what a fitted drawing puts first, says
+   whose layout it is, and opens that one. */
+.view-borrowed { position:absolute; z-index:5; bottom:12px; left:12px; max-width:calc(100% - 24px); margin:0; padding:7px 10px;
+  background:var(--paper); border:1px solid var(--line); box-shadow:0 4px 14px #0004; font:400 11.5px var(--mono); color:var(--muted); }
+.view-borrowed[hidden] { display:none; }
+.view-borrowed strong { font-weight:600; color:var(--ink-strong); }
+.view-borrowed-open { padding:0; border:0; background:none; font:600 11.5px var(--mono); letter-spacing:0; text-transform:none; color:var(--ink-strong);
+  text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
+.view-borrowed-open:hover { color:var(--ink); }
 .view-note { position:absolute; z-index:4; left:50%; top:45%; transform:translate(-50%,-50%); width:min(480px,calc(100% - 48px)); padding:22px 26px;
   background:var(--ticks),var(--paper); border:1px solid var(--line); }
 .view-note h2 { margin:0 0 .7rem; font:600 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--ink-strong); }

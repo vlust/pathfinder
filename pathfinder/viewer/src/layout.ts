@@ -223,9 +223,9 @@ function capability(ctx: Pick<Context, "snapshotFor" | "merged">, scope: string)
       label: "No layout of its own",
       reason: `${localName(scope)} is a cable; its ${PF.words("electrical").built}s are in its parent's schematic.`,
     };
-  // A harness is laid out on its formboard and nowhere else: without one,
-  // where its conductors run is not recorded, and the schematic already
-  // shows what they join.
+  // A harness is laid out on its formboard: without one, where its
+  // conductors run is not recorded, and the schematic already shows what
+  // they join. A drawing above it that runs it shows it there (`seenIn`).
   if (PF.aspects(instance).assembly?.kind === "harness")
     return {
       provider: "none",
@@ -247,8 +247,92 @@ function capability(ctx: Pick<Context, "snapshotFor" | "merged">, scope: string)
   };
 }
 
+/** The hardware a layout draws, by path: what a selection can light on it. */
+function drawnParts(chosen: Capability): string[] {
+  switch (chosen.provider) {
+    case "panel":
+      return [...Object.keys(chosen.arranged.placed), ...(chosen.arranged.items || []).map(item => item.id)];
+    case "loom":
+      return chosen.loom.points.flatMap(point => (point.instance ? [point.instance] : []));
+    case "board":
+      return (chosen.board?.footprints || []).flatMap(footprint => (footprint.instance ? [footprint.instance] : []));
+    case "interconnections": {
+      const {bodies, parts, runs} = chosen.system;
+      return [...bodies.flatMap(body => [body.path, ...body.connectors]), ...parts, ...runs.map(run => run.id)];
+    }
+    default:
+      return [];
+  }
+}
+/** Where a scope's Layout is: its own layout, or, where it has none, the
+ * layout of the nearest module above it that draws some of its parts,
+ * with how many it draws. A module none of whose parts any layout above
+ * it draws has no Layout, as one with no layout above it. */
+export interface Seen {
+  at: string;
+  chosen: Capability;
+  parts: number;
+}
+const seenCache = new WeakMap<object, Map<string, Seen>>();
+function seenIn(ctx: Pick<Context, "snapshotFor" | "merged">, scope: string): Seen {
+  let known = seenCache.get(ctx.merged);
+  if (!known) seenCache.set(ctx.merged, (known = new Map()));
+  const kept = known.get(scope);
+  if (kept) return kept;
+  const own = capability(ctx, scope);
+  let seen: Seen = {at: scope, chosen: own, parts: 0};
+  // A cable is in its parent's schematic and nowhere else on its own.
+  if (own.provider === "none" && !PF.carries(ctx.merged, scope))
+    for (let at = ctx.merged.instances.get(scope)?.parent; at; at = ctx.merged.instances.get(at)?.parent) {
+      const above = capability(ctx, at);
+      if (above.provider === "none") continue;
+      const parts = new Set(drawnParts(above).filter(path => PF.within(path, scope))).size;
+      if (parts) {
+        seen = {at, chosen: above, parts};
+        break;
+      }
+    }
+  known.set(scope, seen);
+  return seen;
+}
+
+/** A module with no layout of its own is drawn where its parent's layout
+ * draws it: that layout, its parts lit, under a note that says whose it
+ * is and opens it. The open module stays the open one, and so does the
+ * breadcrumb; the selection is the reader's as before. */
+function borrowed(ctx: Context, seen: Seen): Context {
+  const open = ctx.scope;
+  const note = PFUI.$("view-borrowed");
+  const at = PFUI.el("button", localName(seen.at), "view-borrowed-open");
+  at.type = "button";
+  at.title = `Open ${seen.at} with ${localName(open)} selected`;
+  at.dataset.open = seen.at;
+  at.addEventListener("click", () => {
+    ctx.enter(seen.at);
+    ctx.select("instances", open);
+  });
+  const count = seen.parts === 1 ? "its one part" : `its ${seen.parts} parts`;
+  note.replaceChildren(
+    PFUI.el("strong", localName(open)),
+    " has no layout of its own. Shown in the layout of ",
+    at,
+    `, ${count} lit.`,
+  );
+  note.hidden = false;
+  return Object.create(ctx, {
+    scope: {get: () => seen.at},
+    selects: {value: (path: string) => ctx.selects(path) || PF.within(path, open)},
+    finish: {
+      value: (ticket: number, data?: Record<string, string | undefined>) =>
+        ctx.finish(ticket, {...data, borrowed: seen.at}),
+    },
+  }) as Context;
+}
+
 function render(ctx: Context, ticket: number) {
-  const chosen = capability(ctx, ctx.scope);
+  const seen = seenIn(ctx, ctx.scope);
+  const chosen = seen.chosen;
+  if (seen.at !== ctx.scope) ctx = borrowed(ctx, seen);
   if (chosen.provider === "panel") return PFPanel.render(ctx, ticket, chosen);
   if (chosen.provider === "board") return PFBoard.render(ctx, ticket, chosen);
   if (chosen.provider === "loom" || chosen.provider === "component") return PFLoom.render(ctx, ticket, chosen);
@@ -1278,4 +1362,4 @@ function mark(kind: string, x: number, y: number, wall = 0): SVGElement[] {
   return [svg("path", {d: `M ${x} ${y - half} L ${x + TAB} ${y} L ${x} ${y + half} Z`, class: "boundary-mark"})];
 }
 
-export {capability, render, planOf, cablePoint};
+export {capability, seenIn, render, planOf, cablePoint};
