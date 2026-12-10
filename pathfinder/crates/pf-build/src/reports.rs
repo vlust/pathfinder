@@ -233,6 +233,13 @@ pub fn cables(built: &Built) -> serde_json::Value {
 /// Full part metadata is the grouping key, preserving distinct generic specs.
 /// A part that states how it is `made` is under the assembly's `made`, not
 /// its `items`: it is made from its source, not bought.
+/// Whether a part is ordered on its own: not one delivered with another
+/// part, such as the leads a panel connector comes with, which its
+/// `included_with` names.
+fn bought_apart(part: &serde_json::Value) -> bool {
+    part.get("included_with").is_none()
+}
+
 pub fn bom(built: &Built) -> serde_json::Value {
     let design = &built.design;
     let instances: BTreeMap<_, _> = design
@@ -251,7 +258,7 @@ pub fn bom(built: &Built) -> serde_json::Value {
         if assembly(instance) {
             groups.entry(&instance.path).or_default();
         }
-        let Some(part) = part(instance) else {
+        let Some(part) = part(instance).filter(|p| !p.0.contains_key("included_with")) else {
             continue;
         };
         let mut owner = instance;
@@ -275,7 +282,7 @@ pub fn bom(built: &Built) -> serde_json::Value {
         .filter_map(|i| Some((i.path.as_str(), i.attributes.get("length")?)))
         .collect();
     for connection in design.connections.iter().filter(|c| c.cable.is_none()) {
-        let Some(part) = pf_aspects::billed(design, connection) else {
+        let Some(part) = pf_aspects::billed(design, connection).filter(bought_apart) else {
             continue;
         };
         let mut owner = instances[connection.owner.as_str()];

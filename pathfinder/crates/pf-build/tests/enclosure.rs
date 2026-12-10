@@ -161,6 +161,21 @@ fn a_plate_the_enclosure_takes_that_is_ordered_apart_is_on_the_bill() {
 }
 
 #[test]
+fn a_lead_delivered_with_its_connector_is_not_ordered_again() {
+    let leads = |leads: &str| {
+        let root = project(leads);
+        let built = pf_build::load(&root.join("cabinet.star"), BTreeMap::new(), &[]).unwrap();
+        let bill = pf_build::bom(&built);
+        (bill[0]["items"].as_array().unwrap().iter())
+            .filter(|item| item["part"]["length"].is_object())
+            .count()
+    };
+    assert_eq!(leads("LEADS_1000"), 0);
+    // One that names no part it comes with is bought.
+    assert_eq!(leads("LEADS_100"), 1);
+}
+
+#[test]
 fn a_gland_clamps_the_cable_the_sheet_says_passes_it() {
     let said = |bottom: &str| -> Vec<(Outcome, String)> {
         (findings(&with_bottom("LEADS_1000", bottom), "gland").into_iter())
