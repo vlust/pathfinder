@@ -761,8 +761,9 @@ const portName = (idx: PF.Index, port: Place) =>
 const pickRun = (ctx: Context, run: Run) =>
   ctx.pick(run.kind === "pipe" || run.kind === "conductor" ? "connections" : "instances", run.id);
 const runChosen = (ctx: Context, run: Run) =>
-  ctx.selected.kind === (run.kind === "pipe" || run.kind === "conductor" ? "connections" : "instances") &&
-  ctx.selected.id === run.id;
+  run.kind === "pipe" || run.kind === "conductor"
+    ? ctx.selected.kind === "connections" && ctx.selected.id === run.id
+    : ctx.selects(run.id);
 
 function draw(ctx: Context, plan: Plan, laid: Laid, _system: System) {
   const canvas = PFUI.$("canvas"),
@@ -1010,7 +1011,7 @@ function plugGlyph(at: Pt, dir: Pt = [1, 0], {carrying = false, chosen = false} 
 // A run's own housing at one end: the plug mark at the point, its name
 // beside it, and one click selects it.
 function plugAt(ctx: Context, leg: Leg, run: Run, [x, y]: Pt, dir: Pt = [1, 0]) {
-  const chosen = ctx.selected.kind === "instances" && ctx.selected.id === leg.plug;
+  const chosen = !!leg.plug && ctx.selects(leg.plug);
   const carrying = tracedIn(ctx, run).some(id => onLeg(leg, id));
   const group = svg("g", {
     "data-plug": leg.plug,
@@ -1079,7 +1080,7 @@ function drawJoint(
 function drawSymbols(ctx: Context, unit: Extract<Unit, {kind: "symbol"}>, node: Rect, canvas: Element) {
   for (const member of unit.members) {
     const path = member.path,
-      selected = ctx.selected.kind === "instances" && ctx.selected.id === path;
+      selected = ctx.selects(path);
     const followed = [...ctx.highlight.ports].some(id => idx(ctx).ports.get(id)?.instance === path);
     const [w, h] = [member.shape.def.width, member.shape.def.height];
     const origin = [node.x + member.offset[0], node.y + member.offset[1]];
@@ -1151,7 +1152,7 @@ function drawCard(
   const path = unit.id,
     instance = idx(ctx).instances.get(path)!,
     identity = PF.identity(instance);
-  const selected = ctx.selected.kind === "instances" && ctx.selected.id === path;
+  const selected = ctx.selects(path);
   const followed = [...ctx.highlight.ports].some(id => PF.within(idx(ctx).ports.get(id)?.instance || "", path));
   const group = svg("g", {
     "data-equipment": path,
@@ -1195,7 +1196,7 @@ function drawCard(
     // Each half of a mated pair is its own place to click, marked when it
     // is the one selected: the receptacle inside the wall is the body's
     // housing, the plug outside it the harness's.
-    const chosen = (path: string) => ctx.selected.kind === "instances" && ctx.selected.id === path;
+    const chosen = (path: string) => ctx.selects(path);
     // Where a followed conductor plugs in, both halves are marked.
     const carrying = (port.connector ? port.legs! : port.leg ? [{leg: port.leg, run: port.run!}] : []).some(
       ({leg, run}) => tracedIn(ctx, run).some(id => onLeg(leg, id)),
