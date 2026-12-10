@@ -42,10 +42,10 @@ test('review examples distinguish a completed cabinet, a partial nested module, 
   assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'partial');
   assert.equal(await page.locator('#canvas [data-placed="plant/NESTED/BANK/X1"]').count(),1);
   assert.equal(await page.locator('#canvas [data-placed="plant/NESTED/BANK/X2"]').count(),0);
-  // A bank with no layout of its own is not offered Layout.
+  // A bank with no layout of its own is seen in its parent's.
   await enter(page,'plant/NESTED/BANK');
-  assert.equal(await page.locator('#canvas').getAttribute('data-view'),'schematic');
-  assert.equal(await page.locator('button[data-view-choice="layout"]').isDisabled(),true);
+  assert.equal(await page.locator('#canvas').getAttribute('data-borrowed'),'plant/NESTED');
+  await view(page,'schematic');
   // A board is, laid out or not: one nobody has laid out says so, and
   // names the two commands that make its layout.
   await enter(page,'plant/PCB-PLACED');
@@ -78,6 +78,39 @@ test('a module selected on the schematic lights every part of it the layout plac
   // The open module is no part of what is drawn: selecting it lights nothing.
   await pick(page,'plant/NESTED');await page.keyboard.press('Escape');
   assert.deepEqual(await lit(),[]);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('a module with no layout of its own is seen in its parent\'s, its parts lit, and opens it',async()=>{
+  const {page,errors}=await open('complete-placements');
+  await enter(page,'plant/NESTED/BANK');await page.keyboard.press('Escape');
+  assert.equal(await page.locator('button[data-view-choice="layout"]').isDisabled(),false);
+  await view(page,'layout');
+  const canvas=page.locator('#canvas');
+  assert.equal(await canvas.getAttribute('data-scope'),'plant/NESTED/BANK','the bank stays the open module');
+  assert.equal(await canvas.getAttribute('data-borrowed'),'plant/NESTED');
+  assert.deepEqual(await crumbs(page),['plant','NESTED','BANK'],'and the breadcrumb says so');
+  const lit=()=>page.locator('#canvas [data-placed] rect.selected').evaluateAll(all=>all.map(one=>one.closest('[data-placed]').dataset.placed));
+  assert.deepEqual(await lit(),['plant/NESTED/BANK/X1'],'the bank\'s one placed part, and nothing beside it');
+  assert.match(await page.locator('#view-borrowed').innerText(),/^BANK has no layout of its own\. Shown in the layout of NESTED, its one part lit\.$/);
+  // Nothing is selected: the light is the open module's.
+  assert.equal(await selectedPath(page),'');
+  // The note opens the parent's layout with the bank selected, so its
+  // parts stay lit; Back returns to the bank.
+  await page.locator('#view-borrowed button[data-open="plant/NESTED"]').click();
+  await page.waitForFunction(()=>{const c=document.getElementById('canvas');return c.dataset.render&&c.dataset.scope==='plant/NESTED';});
+  assert.equal(await canvas.getAttribute('data-view'),'layout');
+  assert.equal(await canvas.getAttribute('data-borrowed'),null);
+  assert.equal(await page.locator('#view-borrowed').isHidden(),true);
+  assert.equal(await selectedPath(page),'plant/NESTED/BANK');
+  assert.deepEqual(await lit(),['plant/NESTED/BANK/X1']);
+  await page.goBack();
+  await page.waitForFunction(()=>{const c=document.getElementById('canvas');return c.dataset.render&&c.dataset.scope==='plant/NESTED/BANK';});
+  assert.equal(await canvas.getAttribute('data-borrowed'),'plant/NESTED');
+  // Another view lays no note over itself.
+  await view(page,'schematic');
+  assert.equal(await page.locator('#view-borrowed').isHidden(),true);
+  assert.equal(await canvas.getAttribute('data-borrowed'),null);
   assert.deepEqual(errors,[]);await page.close();
 });
 

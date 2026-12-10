@@ -194,5 +194,5 @@ export type Context = typeof ctx;
 export function offered(name: View, path = scope.value) {
   if (name === "source") return PFSource.available(ctx, path);
   if (name === "scene") return PFScene.available(indexes.value.merged, path);
-  return name !== "layout" || PFLayout.capability(ctx, path).provider !== "none";
+  return name !== "layout" || PFLayout.seenIn(ctx, path).chosen.provider !== "none";
 }
