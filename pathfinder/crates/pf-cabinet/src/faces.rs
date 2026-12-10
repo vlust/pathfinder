@@ -49,6 +49,10 @@ pub const ENCLOSURE: &str = "enclosure";
 /// a shaft its door's distance allows.
 pub const HANDLE: &str = "door-handle";
 
+/// The check that a gland clamps the cable the sheet says passes it, and
+/// that no cable passes two.
+pub const GLAND: &str = "gland";
+
 /// The check that what reaches behind the closed door clears what stands
 /// on the plate beneath it.
 pub const CLEARANCE: &str = "door-clearance";
@@ -90,6 +94,10 @@ pub struct OnFace {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub turns: Option<String>,
+    /// For a gland, the cable the sheet says passes it, by its path.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub cable: Option<String>,
 }
 
 /// One face: its size and what is on it.
@@ -513,6 +521,7 @@ pub fn enclosure(
                 nominal: outline(handle).is_none(),
                 round: false,
                 turns: Some(switch.to_owned()),
+                cable: None,
             });
             let distance = [outside[0] - exit.out, outside[1] - exit.out];
             let stated = through.get("shaft").cloned();
@@ -587,13 +596,15 @@ pub fn enclosure(
             // What the row holds, each part with its outline, so that the
             // row is as tall as its tallest part before any is placed.
             let mut n = 0;
-            let mut held: Vec<Result<(String, Option<Value>, f64, f64, bool, bool), f64>> = vec![];
+            type Held = (String, Option<Value>, f64, f64, bool, bool, Option<String>);
+            let mut held: Vec<Result<Held, f64>> = vec![];
             for item in row {
                 if let Some(g) = item.get("gap").and_then(|g| millimetres(Some(g))) {
                     held.push(Err(g));
                     continue;
                 }
                 n += 1;
+                let cable = item.get("cable").and_then(Value::as_str).map(str::to_owned);
                 let (id, gland, part) = match item {
                     Value::String(at) => {
                         let instance = index.instance(at);
@@ -621,12 +632,12 @@ pub fn enclosure(
                 let outline = part.as_ref().and_then(outline);
                 let nominal = outline.is_none();
                 let (w, h) = outline.unwrap_or((NOMINAL, NOMINAL));
-                held.push(Ok((id, gland, w, h, nominal, round)));
+                held.push(Ok((id, gland, w, h, nominal, round, cable)));
                 tallest = tallest.max(h);
             }
             let mut n = 0;
             for entry in held {
-                let (id, gland, w, h, nominal, round) = match entry {
+                let (id, gland, w, h, nominal, round, cable) = match entry {
                     Err(g) => {
                         space = Some(space.unwrap_or(0.0) + g);
                         along.push(format!("Gap {}", mm(g)));
@@ -673,6 +684,7 @@ pub fn enclosure(
                     nominal,
                     round,
                     turns: None,
+                    cable,
                 });
                 x += w;
             }
@@ -715,6 +727,58 @@ pub fn enclosure(
             ));
         }
         items.extend(handles);
+        // A gland the sheet says a cable passes clamps it, or not.
+        for item in items.iter().filter(|i| i.cable.is_some()) {
+            let cable = item.cable.as_deref().unwrap_or_default();
+            let gland = item.part.as_ref().unwrap_or(&Value::Null);
+            let range = (gland.get("cable").and_then(Value::as_array))
+                .filter(|r| r.len() == 2)
+                .and_then(|r| Some([millimetres(r.first())?, millimetres(r.get(1))?]));
+            let across = (index.instance(cable).and_then(part_of))
+                .and_then(|p| millimetres(p.get("diameter")));
+            let (outcome, message) = match (across, range) {
+                (_, None) => (
+                    Outcome::Insufficient,
+                    format!(
+                        "{} on the {face} states no cable = (least, most) it clamps, so whether it takes {} is not known",
+                        called(gland),
+                        name(cable)
+                    ),
+                ),
+                (None, Some(_)) => (
+                    Outcome::Insufficient,
+                    format!(
+                        "{} states no diameter, so whether {} on the {face} clamps it is not known",
+                        name(cable),
+                        called(gland)
+                    ),
+                ),
+                (Some(d), Some([least, most])) => {
+                    let said = format!(
+                        "{} is {} across, and {} on the {face} clamps {} to {}",
+                        name(cable),
+                        mm(d),
+                        called(gland),
+                        mm(least),
+                        mm(most)
+                    );
+                    if d + 1e-6 < least {
+                        (Outcome::Fail, format!("{said}: {} too thin", mm(least - d)))
+                    } else if d > most + 1e-6 {
+                        (Outcome::Fail, format!("{said}: {} too thick", mm(d - most)))
+                    } else {
+                        (Outcome::Pass, said)
+                    }
+                }
+            };
+            said.push(Said {
+                check: GLAND,
+                id: format!("{path}#gland:{}", item.id),
+                outcome,
+                subjects: vec![cable.to_owned()],
+                message,
+            });
+        }
         // What overlaps on the face, and what stands off it.
         for (i, a) in items.iter().enumerate() {
             let rect = |o: &OnFace| footprint(o.at, o.width, o.height, None);
@@ -872,6 +936,33 @@ pub fn enclosure(
             ));
         }
         faces.insert(face.to_owned(), FaceUse { size, items });
+    }
+    // A cable passes one gland.
+    let mut passes: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for (face, used) in &faces {
+        for item in &used.items {
+            if let Some(cable) = &item.cable {
+                let gland = called(item.part.as_ref().unwrap_or(&Value::Null));
+                passes
+                    .entry(cable)
+                    .or_default()
+                    .push(format!("{gland} on the {face}"));
+            }
+        }
+    }
+    for (cable, glands) in passes.into_iter().filter(|(_, g)| g.len() > 1) {
+        said.push(Said {
+            check: GLAND,
+            id: format!("{path}#gland:{}", name(cable)),
+            outcome: Outcome::Fail,
+            subjects: vec![cable.to_owned()],
+            message: format!(
+                "{} is said to pass {} glands, {}: a cable passes one",
+                name(cable),
+                glands.len(),
+                glands.join(" and ")
+            ),
+        });
     }
     Some(Faces {
         used: EnclosureUse {

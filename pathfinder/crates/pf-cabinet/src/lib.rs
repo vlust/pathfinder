@@ -2173,9 +2173,10 @@ pub fn mounted(arrangement: &Arrangement) -> Vec<Mounted> {
         for (face, used) in &enclosure.faces {
             for item in &used.items {
                 if let Some(part) = &item.part {
-                    let what = match &item.turns {
-                        Some(switch) => format!("handle of {}", named(switch)),
-                        None => item.id.clone(),
+                    let what = match (&item.turns, &item.cable) {
+                        (Some(switch), _) => format!("handle of {}", named(switch)),
+                        (None, Some(cable)) => format!("{} for {}", item.id, named(cable)),
+                        (None, None) => item.id.clone(),
                     };
                     add(
                         part,

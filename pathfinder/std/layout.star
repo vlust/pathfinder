@@ -159,6 +159,8 @@ def _parts(items, into):
             # Space along a face's row; a rail's and a band's rows are
             # spaced by the Gaps between them.
             into.append({"gap": item["gap"]})
+        elif type(item) == "dict" and item.get("pf") == "gland":
+            into.append({"part": item["part"], "cable": item["cable"]})
         elif type(item) == "dict" and item.get("pf") == "through":
             fail("a door handle placed Through(...) its switch stands where the shaft meets the door, in the Face itself, not in a Row")
         elif type(item) in ["component", "module_instance"]:
@@ -204,6 +206,34 @@ def Row(*parts, ends = _UNSTATED):
         row["unstated"] = True
     return row
 
+def Gland(part, cable):
+    """A cable gland on a face of the enclosure and the cable that passes
+    it, in a face's `Row` as a part is.
+
+    `pf-cabinet` holds the cable's outside `diameter`, as its part states
+    it, against the range the gland clamps, its part's `cable = (least,
+    most)`, and says by how much one is outside the other; a cable said to
+    pass two glands is a finding. The gland is on the cabinet's bill with
+    the cable it takes.
+
+    Args:
+      part: the gland, a library's part that states the range it clamps.
+      cable: the cable that passes it, as the layout sheet makes it.
+
+    Examples:
+
+    ```python
+    w5 = OLFLEX_CLASSIC_110_CY_4G1_5("W5", a1 = u1.u, ...)
+    Enclosure(a1, bottom = Face(Row(Gland(SZ_2843_200, w5), Gland(SKINTOP_ST_M12, w10))))
+    ```
+    """
+    if type(part) != "dict" or "kind" not in part or "pf" in part:
+        fail("Gland takes the gland, a library's part such as SKINTOP_ST_M12; got " + type(part))
+    _whole(cable)
+    if type(cable) not in ["cable", "component"]:
+        fail("Gland takes the cable that passes it, a cable the layout sheet states, w5 = ...(\"W5\", ...); got " + type(cable))
+    return {"pf": "gland", "part": part, "cable": cable}
+
 def Face(*items):
     """One face of an enclosure: rows of parts from its top, each row from
     its left as seen from outside, and gaps between rows. `pf-cabinet`
@@ -221,7 +251,8 @@ def Face(*items):
 
     Args:
       *items: `Row(...)`s and `Gap(...)`s, and on the door `Through(...)`;
-        a row may hold a library's part that is mounting hardware, a gland.
+        a row may hold a library's part that is mounting hardware, and a
+        gland with the cable it takes, `Gland(...)`.
 
     Examples:
 

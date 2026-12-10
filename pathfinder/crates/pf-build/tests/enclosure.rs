@@ -1,6 +1,6 @@
 //! A cabinet in its enclosure, as a build reads it with its libraries: the
 //! leads its panel connectors are delivered with, held to the runs they
-//! have to cover, and the plate it takes.
+//! have to cover, the plate it takes, and the cables its glands pass.
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -36,6 +36,12 @@ LEADS_100 = CableType("t.Leads_100",
     conductors = {"1": Conductor("BN", mm2(0.25)), "2": Conductor("WH", mm2(0.25))},
     moulded = True, part = {"length": mm(100)})
 
+# A field cable and two glands, one that clamps it and one too small.
+FIELD = CableType("t.Field",
+    conductors = {"1": Conductor("BN", mm2(0.5)), "2": Conductor("WH", mm2(0.5))}, diameter = mm(9))
+GLAND_M20 = Part(kind = "cable-gland", mpn = "G20", cable = (mm(6), mm(12)), front = (mm(24), mm(24)))
+GLAND_M12 = Part(kind = "cable-gland", mpn = "G12", cable = (mm(3.5), mm(7)), front = (mm(15), mm(15)))
+
 BOX = Part(kind = "enclosure", width = mm(400), height = mm(600), depth = mm(200),
     mounting_panel = Part(kind = "mounting-plate", mpn = "PLATE-1", width = mm(350), height = mm(550)))
 "#;
@@ -44,6 +50,16 @@ BOX = Part(kind = "enclosure", width = mm(400), height = mm(600), depth = mm(200
 /// two blocks on the plate's one rail, the wires stated in the layout sheet
 /// as `leads`.
 fn project(leads: &str) -> std::path::PathBuf {
+    with_bottom(leads, "Row(x1)")
+}
+
+/// [`project`], with the enclosure's bottom face as `bottom`, where the
+/// layout sheet has a field cable `w2` from X2 and X3 to the field.
+fn with_bottom(leads: &str, bottom: &str) -> std::path::PathBuf {
+    let field = match bottom.contains("w2") {
+        true => "w2 = FIELD('W2', a1 = x2.p2, a2 = x3.p2)\n",
+        false => "",
+    };
     let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
         "enclosure-{}",
         NEXT.fetch_add(1, Ordering::Relaxed)
@@ -59,11 +75,13 @@ fn project(leads: &str) -> std::path::PathBuf {
     std::fs::write(
         root.join("cabinet.layout.star"),
         format!(
-            "load('parts.star', 'BOX', 'LEADS_100', 'LEADS_200', 'LEADS_500', 'LEADS_1000')\n\
-             load('@pf/layout.star', 'Enclosure', 'Face', 'Panel', 'Rail', 'Row')\n\
+            "load('parts.star', 'BOX', 'LEADS_100', 'LEADS_200', 'LEADS_500', 'LEADS_1000', 'FIELD', \
+             'GLAND_M12', 'GLAND_M20')\n\
+             load('@pf/layout.star', 'Enclosure', 'Face', 'Gland', 'Panel', 'Rail', 'Row')\n\
              {leads}('W1', a1 = x1.back1, b1 = x2.p1, a2 = x1.back2, b2 = x3.p1)\n\
+             {field}\
              Panel(Rail(Row(x2, x3)))\n\
-             Enclosure(BOX, bottom = Face(Row(x1)))\n\
+             Enclosure(BOX, bottom = Face({bottom}))\n\
              Cabinet(name = 'CAB')\n"
         ),
     )
@@ -140,4 +158,60 @@ fn a_plate_the_enclosure_takes_that_is_ordered_apart_is_on_the_bill() {
         .filter(|item| item["part"]["kind"] == "mounting-plate")
         .count();
     assert_eq!(plates, 0, "{bill:#}");
+}
+
+#[test]
+fn a_gland_clamps_the_cable_the_sheet_says_passes_it() {
+    let said = |bottom: &str| -> Vec<(Outcome, String)> {
+        (findings(&with_bottom("LEADS_1000", bottom), "gland").into_iter())
+            .map(|f| (f.outcome, f.message))
+            .collect()
+    };
+    assert_eq!(
+        said("Row(x1, Gland(GLAND_M20, w2))"),
+        [(
+            Outcome::Pass,
+            "W2 is 9 mm across, and G20 on the bottom clamps 6 mm to 12 mm".to_owned()
+        )]
+    );
+    assert_eq!(
+        said("Row(x1, Gland(GLAND_M12, w2))"),
+        [(
+            Outcome::Fail,
+            "W2 is 9 mm across, and G12 on the bottom clamps 3.5 mm to 7 mm: 2 mm too thick"
+                .to_owned()
+        )]
+    );
+    // One cable, one gland.
+    let twice = said("Row(x1, Gland(GLAND_M20, w2), Gland(GLAND_M20, w2))");
+    assert!(
+        twice.contains(&(
+            Outcome::Fail,
+            "W2 is said to pass 2 glands, G20 on the bottom and G20 on the bottom: a cable passes one"
+                .to_owned()
+        )),
+        "{twice:?}"
+    );
+    // The bill says which cable each gland takes.
+    let root = with_bottom("LEADS_1000", "Row(x1, Gland(GLAND_M20, w2))");
+    let built = pf_build::load(&root.join("cabinet.star"), BTreeMap::new(), &[]).unwrap();
+    let bill = pf_build::bom(&built).to_string();
+    assert!(
+        bill.contains("bottom:1.2 for W2 on the bottom at"),
+        "{bill}"
+    );
+}
+
+#[test]
+fn a_gland_takes_a_cable_and_says_so_at_the_sheet_line() {
+    let root = with_bottom("LEADS_1000", "Row(x1, Gland(GLAND_M20, 'W2'))");
+    let error = pf_build::load(&root.join("cabinet.star"), BTreeMap::new(), &[])
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(
+        error.contains("cabinet.layout.star:5")
+            && error.contains("Gland takes the cable that passes it"),
+        "{error}"
+    );
 }

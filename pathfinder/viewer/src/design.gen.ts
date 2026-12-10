@@ -1455,7 +1455,11 @@ round?: boolean,
 /**
  * For a door handle placed through its switch, the switch it turns.
  */
-turns?: string, };
+turns?: string, 
+/**
+ * For a gland, the cable the sheet says passes it, by its path.
+ */
+cable?: string, };
 
 /**
  * One part standing in a stack.
