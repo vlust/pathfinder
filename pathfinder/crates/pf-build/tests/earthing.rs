@@ -350,3 +350,18 @@ fn an_exposed_part_with_no_protective_earth_in_the_design_is_told_the_class() {
          protective earth: PE's net type carries the class pe, `Pe = net(Net, netclass = \"pe\")`"
     );
 }
+
+#[test]
+fn pe_blocks_on_one_rail_at_pe_need_no_conductor_between_them() {
+    let alone = "pe = Pe(\"PE\")\nx1 = Earth(\"X1\", p1 = Pe(\"M1.PE\"), p2 = pe)\nx2 = Earth(\"X2\", p1 = Pe(\"M2.PE\"), p2 = pe)\n";
+    let unbuilt = |layout: &str| -> Vec<String> {
+        (findings(alone, layout, "termination").into_iter())
+            .filter(|f| f.id.ends_with("#unbuilt"))
+            .map(|f| f.message)
+            .collect()
+    };
+    assert_eq!(
+        unbuilt("Panel(Rail(Row(x1, x2), potential = pe))"),
+        Vec::<String>::new()
+    );
+}
