@@ -121,10 +121,11 @@ export async function follow(page,port) {
   const part=port.slice(0,port.lastIndexOf(':'));
   await pick(page,part);
   await page.locator('#tab-bar .tab[data-tab="Pinout"]').click();
-  // A part shows one face at a time: the port's row is on the face it is on.
+  // A part shows one face at a time, and one with sides lists the pins of
+  // the side it is shown from: the port's row is on the face it is on.
   const row=page.locator(`#tab-panel tr[data-port-id="${port}"]`).first();
   if (!await row.isVisible()) {
-    for (const face of await page.locator('#picture-faces [data-face]').all()) {
+    for (const face of await page.locator(FACE_CHOICES).all()) {
       await face.click();await ready(page);
       if (await row.isVisible()) break;
     }
@@ -310,14 +311,22 @@ export const tableRows=page=>page.locator('#tab-panel table tbody tr').evaluateA
   links:[...row.querySelectorAll('[data-port],[data-select]')].map(one=>one.dataset.port||one.dataset.select)})));
 export const headings=page=>page.locator('#tab-panel table thead').evaluateAll(heads=>heads.map(head=>
   [...head.querySelectorAll('th')].map(cell=>cell.textContent)));
+// A part's faces are chosen by the chips in the drawing's corner, or, of a
+// part with sides, by the side choices in the bar over it.
+export const FACE_CHOICES='#picture-faces [data-face],#side-choices [data-face]';
+// The side a part with sides is shown from, chosen in the bar.
+export async function side(page,name) {
+  await page.locator(`#side-choices [data-side="${name}"]`).click();await ready(page);
+  assert.equal(await page.locator(`#side-choices [data-side="${name}"]`).getAttribute('aria-pressed'),'true');
+}
 // The face shown, and the switcher's faces.
-export const faces=page=>page.evaluate(()=>({
-  tabs:[...document.querySelectorAll('#picture-faces [data-face]')].map(one=>one.dataset.face),
-  chosen:document.querySelector('#picture-faces [aria-selected="true"]')?.dataset.face||null,
+export const faces=page=>page.evaluate(choices=>({
+  tabs:[...document.querySelectorAll(choices)].map(one=>one.dataset.face),
+  chosen:[...document.querySelectorAll(choices)].find(one=>one.matches('[aria-selected="true"],[aria-pressed="true"]'))?.dataset.face||null,
   pictures:document.querySelectorAll('#picture-frame svg').length,
   picture:document.querySelector('#picture-frame svg')?.dataset.face||null,
   tables:document.querySelectorAll('#tab-panel table').length,
-  table:document.querySelector('#tab-panel table')?.dataset.face||null}));
+  table:document.querySelector('#tab-panel table')?.dataset.face||null}),FACE_CHOICES);
 export async function searchFor(page,text,kind,id) {
   await browse(page);await page.locator('#search').fill(text);
   await page.locator(`#results button[data-result-kind="${kind}"][data-result-id="${id}"]`).click();await ready(page);

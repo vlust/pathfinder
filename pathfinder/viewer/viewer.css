@@ -188,6 +188,13 @@ pf-split-edge:is([data-hovering],[data-dragging],:focus-visible)::after { conten
 #picture-views,#picture-tabs { display:flex; flex:1; }
 #picture-fit { width:36px; height:auto; border:0; border-left:1px solid var(--line); }
 #picture-fit:disabled { opacity:.45; cursor:default; color:var(--muted); background:transparent; }
+/* The side a part is shown from, its table and its drawing: two small
+   choices between the views and Fit, the one shown on a raised ground,
+   as the toolbar's domains are. */
+#side-choices { flex:none; padding:0 4px; }
+.side-choice { display:inline-flex; align-items:center; height:26px; padding:0 9px; border:0; color:var(--muted); background:transparent; font:500 9.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; white-space:nowrap; }
+.side-choice:hover { color:var(--ink-strong); background:var(--hover); }
+.side-choice[aria-pressed=true],.side-choice[aria-pressed=true]:hover { color:var(--ink-strong); background:var(--selection); }
 #picture-frame { position:relative; flex:1; min-height:0; overflow:hidden; cursor:grab; touch-action:none;
   background:radial-gradient(circle at 1px 1px,var(--grid) 1px,transparent 1.5px) 0 0/16px 16px,var(--paper); }
 #picture-frame.panning { cursor:grabbing; }

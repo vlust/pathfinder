@@ -3,7 +3,7 @@ import test, {before, after} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
-import {setUp, tearDown, browser, build, artifact, theme, ready, open, browse, enter, view, domain, selectedPath, follow, pick, sidebar, PART_TABS, widen, pinout, pinRow, aboutBlocks, state, sidebarText, crumbs, tableRows, headings, faces, searchFor} from './browser.mjs';
+import {setUp, tearDown, browser, build, artifact, theme, ready, open, browse, enter, view, domain, selectedPath, follow, pick, sidebar, PART_TABS, widen, pinout, pinRow, aboutBlocks, state, sidebarText, crumbs, tableRows, headings, faces, side, searchFor} from './browser.mjs';
 
 before(setUp);
 after(tearDown);
@@ -369,24 +369,25 @@ test('rows are grouped by the interfaces the selection states, each under a bar 
   assert.deepEqual(errors,[]);await page.close();
 });
 
-test('a contact\'s face and back are two rows under its name once, and the faces choose only the drawing',async()=>{
+test('a contact is a row on the side its part is shown from, by its name alone, with what it carries there',async()=>{
   const {page,errors}=await open('methalox');
   await pick(page,'plant/VEHICLE/AV-1/J1');
-  const [electrical]=await pinout(page);
-  assert.deepEqual(electrical.loose.slice(0,4),['plant/VEHICLE/AV-1/J1:face.A','plant/VEHICLE/AV-1/J1:back.A',
-    'plant/VEHICLE/AV-1/J1:face.B','plant/VEHICLE/AV-1/J1:back.B']);
-  const face=await pinRow(page,'plant/VEHICLE/AV-1/J1:face.A'), back=await pinRow(page,'plant/VEHICLE/AV-1/J1:back.A');
-  assert.equal(face.pin,'Aface');
-  assert.equal(back.pin,'└back','the back hangs under the face, the contact named once');
-  assert(face.className.includes('joined')&&back.className.includes('sub'));
-  // The contact carries one signal: its chip is on the face's row only.
-  assert.deepEqual([face.signal,back.signal],[['PT-101p'],[]]);
-  // The table is the same whichever face the view draws.
-  const rows=await tableRows(page);
-  await page.locator('#picture-faces .picture-face').nth(1).click();await ready(page);
-  assert.equal(await page.locator('#picture-faces [aria-selected="true"]').textContent(),'Wire entry');
-  assert.deepEqual(await tableRows(page),rows);
+  let [electrical]=await pinout(page);
+  assert.deepEqual(electrical.loose.slice(0,3),['plant/VEHICLE/AV-1/J1:face.A','plant/VEHICLE/AV-1/J1:face.B','plant/VEHICLE/AV-1/J1:face.C']);
+  const face=await pinRow(page,'plant/VEHICLE/AV-1/J1:face.A');
+  assert.equal(face.pin,'A');
+  assert(!face.className.includes('joined')&&!face.className.includes('sub'));
+  assert.deepEqual(face.signal,['PT-101p']);
+  // The wire entry: the same contacts, each by its name, each with what
+  // it carries; the drawing turns with the table.
+  await side(page,'wire-entry');
+  [electrical]=await pinout(page);
+  assert.deepEqual(electrical.loose.slice(0,3),['plant/VEHICLE/AV-1/J1:back.A','plant/VEHICLE/AV-1/J1:back.B','plant/VEHICLE/AV-1/J1:back.C']);
+  const back=await pinRow(page,'plant/VEHICLE/AV-1/J1:back.A');
+  assert.equal(back.pin,'A');
+  assert.deepEqual(back.signal,['PT-101p']);
   assert.equal(await page.locator('#picture-frame svg').count(),1);
+  assert.match(await page.locator('#picture-frame svg').getAttribute('data-face'),/\.wire-entry$/);
   assert.deepEqual(errors,[]);await page.close();
 });
 
@@ -413,8 +414,10 @@ test('what is at a pin is a mark: a wire, a mate, a pipe, a net with nothing bui
   row=await pinRow(page,'plant/VEHICLE/AV-1/J1:face.A');
   assert.deepEqual([row.via,row.name,row.to,row.net],['mate',null,'W-VEH-1/P1.A','LOX.p_p']);
   // NotConnected(): a cross, and the row dimmed.
+  await side(page,'wire-entry');
   row=await pinRow(page,'plant/VEHICLE/AV-1/J1:back.H');
   assert.deepEqual([row.via,row.to,row.net,row.off],['nc','','',true]);
+  await side(page,'mating-face');
   // A pipe: the thick fluidic line, its designator, the port it runs to.
   await pick(page,'plant/VEHICLE/FV-101');
   row=await pinRow(page,'plant/VEHICLE/FV-101:a');
@@ -575,9 +578,11 @@ test('a harness says what each of its wires is for, without leaving it',async()=
   await widen(page,480);
   let row=await pinRow(page,'plant/VEHICLE/W-VEH-1/P6:face.A');
   assert.deepEqual(row.signal,['FV-101out']);
-  row=await pinRow(page,'plant/VEHICLE/W-VEH-1/P6:back.A');
-  assert.deepEqual([row.via,row.name],['wire','W3 OG']);
   assert.deepEqual((await pinRow(page,'plant/VEHICLE/W-VEH-1/P6:face.B')).signal,['FV-101ret']);
+  // Its wire entry: the wire behind each contact.
+  await side(page,'wire-entry');
+  row=await pinRow(page,'plant/VEHICLE/W-VEH-1/P6:back.A');
+  assert.deepEqual([row.via,row.name,row.signal],['wire','W3 OG',['FV-101out']]);
   assert.deepEqual((await pinRow(page,'plant/VEHICLE/W-VEH-1/P6:back.B')).name,'W4 BU');
   // The harness's io: each tap grouped, its signal on each field.
   await pick(page,'plant/VEHICLE/W-VEH-1');
@@ -686,7 +691,7 @@ test('About puts the sheet\'s words, the values and the part in three blocks, th
   assert.deepEqual(blocks[1],{...blocks[1],values:[],empty:true},'nothing the sheet gives J1 itself: the block keeps its place, empty');
   const part=Object.fromEntries(blocks[2].values);
   assert.deepEqual([part['part number'],part.shell_size,part.arrangement,part.key],['D38999/20FC98PN','13','13-98','N']);
-  assert.deepEqual(await page.locator('#picture-faces .picture-face').allTextContents(),['Mating face','Wire entry']);
+  assert.deepEqual(await page.locator('#side-choices .side-choice').allTextContents(),['Mating face','Wire entry']);
   // A tank's values are the sheet's; it has no datasheet.
   await pick(page,'plant/VEHICLE/TK-101');
   blocks=await aboutBlocks(page);
@@ -928,9 +933,12 @@ test('a node highlighted in the drawing marks the selected component\'s rows on 
   shown=await state(page);
   assert.equal(shown.selected,'plant/STATION/CAB-1/X10');
   assert.notEqual(shown.followed,'');
-  assert.deepEqual((await page.locator('#tab-panel tr.highlight').evaluateAll(rows=>rows.map(one=>one.dataset.portId))).sort(),
-    ['plant/STATION/CAB-1/X10:back.1','plant/STATION/CAB-1/X10:back.3','plant/STATION/CAB-1/X10:face.1','plant/STATION/CAB-1/X10:face.3'],
-    'its rows on the node, and only those, are marked: both loop supplies, which the EL3054 feeds from one +24 V, face and back of each contact');
+  const marked=()=>page.locator('#tab-panel tr.highlight').evaluateAll(rows=>rows.map(one=>one.dataset.portId).sort());
+  assert.deepEqual(await marked(),['plant/STATION/CAB-1/X10:face.1','plant/STATION/CAB-1/X10:face.3'],
+    'its rows on the node, and only those, are marked: both loop supplies, which the EL3054 feeds from one +24 V');
+  // From its wire entry, the backs of the same contacts.
+  await side(page,'wire-entry');
+  assert.deepEqual(await marked(),['plant/STATION/CAB-1/X10:back.1','plant/STATION/CAB-1/X10:back.3']);
   assert.deepEqual(errors,[]);await page.close();
 });
 

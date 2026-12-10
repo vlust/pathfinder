@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {cpSync, readFileSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
-import {setUp, tearDown, root, pf, browser, temp, build, artifact, theme, ready, open, enter, view, domain, selectedPath, follow, pick, sidebar, aboutBlocks, state, hoverOf, drag, watching, commentedProject, faces, near} from './browser.mjs';
+import {setUp, tearDown, root, pf, browser, temp, build, artifact, theme, ready, open, enter, view, domain, selectedPath, follow, pick, sidebar, aboutBlocks, state, hoverOf, drag, watching, commentedProject, faces, side, near} from './browser.mjs';
 
 before(setUp);
 after(tearDown);
@@ -524,22 +524,22 @@ test('one port is the same port in the mating face, the wire entry, and the sche
   assert.equal(await page.locator('#picture-frame svg').count(),0,'a module has no drawing of its own');
   await follow(page,'plant/DATA-LINK/X1:3');
   assert.equal(await page.locator('#picture-frame svg').count(),1);
-  // The faces are chosen in the frame, each by its short name.
-  assert.deepEqual(await page.locator('#picture-faces .picture-face').allTextContents(),['Mating face','Wire entry']);
+  // The sides are chosen in the bar over the frame, each by its name.
+  assert.deepEqual(await page.locator('#side-choices .side-choice').allTextContents(),['Mating face','Wire entry']);
   const region=id=>page.locator(`#picture .pin-region[data-port="${id}"]`);
   assert.match(await region('3').getAttribute('class'),/highlight/);
   assert.doesNotMatch(await region('1').getAttribute('class'),/highlight/);
   const at=async id=>Number(await region(id).getAttribute('cx'));
   const mating=await at('3');
-  await page.locator('#picture-faces .picture-face',{hasText:'Wire entry'}).click();
+  await side(page,'wire-entry');
   // The other side of one part: the shape moves, the port does not.
   assert.notEqual(await at('3'),mating);
   assert.match(await region('3').getAttribute('class'),/highlight/);
   // The schematic marks the same port.
   assert.match(await page.locator('#canvas rect.socket[data-port-id="plant/DATA-LINK/X1:3"]').getAttribute('class'),/highlight/);
-  // The reader keeps the face they chose while reading other parts.
+  // The reader keeps the side they chose while reading other parts.
   await pick(page,'plant/DATA-LINK/W1');await pick(page,'plant/DATA-LINK/X1');
-  assert.equal(await page.locator('#picture-faces .picture-face[aria-selected=true]').textContent(),'Wire entry');
+  assert.equal(await page.locator('#side-choices .side-choice[aria-pressed=true]').textContent(),'Wire entry');
   assert.deepEqual(errors,[]);await page.close();
 });
 
