@@ -1,6 +1,6 @@
 //! A cabinet in its enclosure, as a build reads it with its libraries: the
 //! leads its panel connectors are delivered with, held to the runs they
-//! have to cover.
+//! have to cover, and the plate it takes.
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -113,4 +113,31 @@ fn a_lead_its_part_fixes_is_held_to_its_run_and_names_the_one_of_its_family_that
     // A lead no function made has no family to name.
     let alone = said("LEADS_100");
     assert!(alone[0].1.ends_with("624.5 mm short"), "{alone:?}");
+}
+
+#[test]
+fn a_plate_the_enclosure_takes_that_is_ordered_apart_is_on_the_bill() {
+    let root = project("LEADS_1000");
+    let built = pf_build::load(&root.join("cabinet.star"), BTreeMap::new(), &[]).unwrap();
+    let bill = pf_build::bom(&built);
+    let cab = (bill.as_array().unwrap().iter())
+        .find(|a| a["assembly"] == "cabinet")
+        .unwrap_or_else(|| panic!("{bill:#}"));
+    let plate = (cab["items"].as_array().unwrap().iter())
+        .find(|item| item["part"]["kind"] == "mounting-plate")
+        .unwrap_or_else(|| panic!("{bill:#}"));
+    assert_eq!(plate["part"]["mpn"], "PLATE-1");
+    // One supplied with its enclosure states no order number of its own,
+    // and is not ordered again.
+    std::fs::write(
+        root.join("parts.star"),
+        PARTS.replace("mpn = \"PLATE-1\", ", ""),
+    )
+    .unwrap();
+    let built = pf_build::load(&root.join("cabinet.star"), BTreeMap::new(), &[]).unwrap();
+    let bill = pf_build::bom(&built);
+    let plates = (bill[0]["items"].as_array().unwrap().iter())
+        .filter(|item| item["part"]["kind"] == "mounting-plate")
+        .count();
+    assert_eq!(plates, 0, "{bill:#}");
 }

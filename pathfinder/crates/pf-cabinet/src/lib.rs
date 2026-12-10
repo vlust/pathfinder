@@ -2154,6 +2154,21 @@ pub fn mounted(arrangement: &Arrangement) -> Vec<Mounted> {
         if enclosure.instance.is_none() {
             add(&enclosure.part, "enclosure".to_owned(), None);
         }
+        // A plate the enclosure takes that is ordered apart, by its own
+        // order number; one supplied with it states none, or the part it
+        // comes with.
+        let ordered =
+            |part: &&Value| part.get("mpn").is_some() && part.get("included_with").is_none();
+        if let Some(plate) = enclosure.part.get("mounting_panel").filter(ordered) {
+            add(plate, "mounting plate".to_owned(), None);
+        }
+        for plate in (enclosure.part.get("gland_plates").and_then(Value::as_array))
+            .into_iter()
+            .flatten()
+            .filter(ordered)
+        {
+            add(plate, "gland plate".to_owned(), None);
+        }
         let named = |p: &str| p.rsplit_once('/').map_or(p, |(_, n)| n).to_owned();
         for (face, used) in &enclosure.faces {
             for item in &used.items {
