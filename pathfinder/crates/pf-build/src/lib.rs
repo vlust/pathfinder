@@ -910,7 +910,7 @@ pub fn load(
         let canonical = |file: &Path| file.canonicalize().unwrap_or_else(|_| file.to_owned());
         let roots = pf_eval::ModuleRoots {
             project_root: project.clone(),
-            std_root: canonical(&pf_eval::standard_root()),
+            std_root: pf_eval::standard_root()?,
             libraries: pf_eval::library_roots(root, &options)?
                 .into_iter()
                 .map(|(name, path)| (name, canonical(&path)))

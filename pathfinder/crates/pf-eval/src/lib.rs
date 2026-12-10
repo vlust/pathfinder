@@ -56,7 +56,7 @@
 //!
 //! A path is resolved like this: `parts/Probe.star` from the directory of
 //! the file that names it; `//lib/x.star` from the root sheet's directory;
-//! `@pf/x.star` from this checkout's `std/`; `@name/x.star` from the library
+//! `@pf/x.star` from the standard library the binary carries ([`standard`]); `@name/x.star` from the library
 //! of that name in the nearest `pathfinder.json` above the root sheet,
 //! `{"libraries": {"hardware": "libraries/hardware"}}`, relative to the
 //! manifest, or a commit of a git repository that is fetched once into a
@@ -101,6 +101,7 @@ pub mod layout;
 mod modules;
 pub mod navigation;
 pub mod sources;
+pub mod standard;
 mod terminations;
 mod units;
 mod values;
@@ -357,9 +358,10 @@ fn absolute(path: &Path) -> PathBuf {
     }
     result
 }
-/// The bundled standard-library directory, also watched by CLI callers.
-pub fn standard_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../std")
+/// The directory `@pf/` names: the standard library this binary carries,
+/// unpacked, or the one `PF_STD` names ([`standard`]).
+pub fn standard_root() -> Result<PathBuf, EvalError> {
+    standard::root()
 }
 
 /// The nearest project manifest, shared by sibling examples in a repository.
@@ -445,7 +447,10 @@ pub fn library_values(
                 .as_deref()
                 .unwrap_or_else(|| origin.parent().unwrap_or(&origin)),
         ),
-        std_root: absolute(&options.std_root.clone().unwrap_or_else(standard_root)),
+        std_root: absolute(&match &options.std_root {
+            Some(root) => root.clone(),
+            None => standard_root()?,
+        }),
         libraries: library_roots(&origin, options)?,
     };
     let build =
@@ -500,7 +505,10 @@ fn run(filename: &str, source: &str, options: &EvaluateOptions) -> Result<Evalua
             .as_deref()
             .unwrap_or_else(|| path.parent().unwrap()),
     );
-    let std_root = absolute(&options.std_root.clone().unwrap_or_else(standard_root));
+    let std_root = absolute(&match &options.std_root {
+        Some(root) => root.clone(),
+        None => standard_root()?,
+    });
     let label = path
         .strip_prefix(&project_root)
         .unwrap_or(&path)
@@ -657,7 +665,7 @@ impl ModuleRoots {
         let path = absolute(path);
         Ok(Self {
             project_root: path.parent().unwrap_or(&path).to_owned(),
-            std_root: absolute(&standard_root()),
+            std_root: standard_root()?,
             libraries: library_roots(&path, &EvaluateOptions::default())?,
         })
     }
@@ -804,7 +812,7 @@ pub fn ambient_names() -> Result<Vec<String>, EvalError> {
 impl Store {
     /// A store with only the prelude loaded, to ask what names it gives.
     fn for_names() -> Result<Self, EvalError> {
-        let std_root = absolute(&standard_root());
+        let std_root = standard_root()?;
         let build =
             Build::new("names", "names").map_err(|e| EvalError::new("names", e.to_string()))?;
         let roots = ModuleRoots {

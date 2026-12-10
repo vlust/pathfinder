@@ -7,10 +7,10 @@ link, `Link()`; and the layout sheet states the cord plugged into both,
 a type of a library made here with `CordType`:
 
     lan = Link("LAN")
-    a1 = CX8290("A1", x001 = lan, ...)
-    a2 = FL_SWITCH_1005N("A2", p1 = lan, ...)
+    a1 = CONTROLLER("A1", x001 = lan, ...)
+    a2 = SWITCH("A2", p1 = lan, ...)
 
-    ZK1090_9191("W20", a1.x001, a2.p1)
+    PATCH("W20", a1.x001, a2.p1)
 
 A link is one cord between two jacks, never the eight conductors inside
 it, and a schematic draws it as one line. A cord's plug mates a jack of its
@@ -98,7 +98,7 @@ def CordType(type_name, ends, category, shielded, sold, part, datasheet = None, 
     order number.
 
     Calling the result states one cord in a layout sheet, between the two
-    jacks it plugs into, `ZK1090_9191("W20", a1.x001, a2.p1)`, which the
+    jacks it plugs into, `PATCH("W20", a1.x001, a2.p1)`, which the
     schematic put on one link. Its end a is the first plug, end b the
     second. Its length is one it is sold in: stated, `length = mm(2000)`,
     or, in a cabinet, the shortest that covers the run the layout gives.
@@ -111,7 +111,7 @@ def CordType(type_name, ends, category, shielded, sold, part, datasheet = None, 
       category: the category it is made to, `CAT5E`, `CAT6A`.
       shielded: it carries a screen from shell to shell.
       sold: each length it is sold in with its order number,
-        `[(mm(500), "ZK1090-9191-0005"), (mm(1000), "ZK1090-9191-0010")]`.
+        `[(mm(500), "P-05"), (mm(1000), "P-10")]`.
       part: what every length shares, `Part(kind = "patch-cord", ...)`;
         each length adds its order number and its length.
       datasheet: the maker's page the lengths were read from, a link or

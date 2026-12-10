@@ -35,7 +35,7 @@ fn documented_params(doc: &str) -> BTreeSet<String> {
 #[test]
 fn every_public_std_name_is_documented_with_its_parameters_and_an_example() {
     let mut missing = vec![];
-    let std = pf_eval::standard_root();
+    let std = pf_eval::standard_root().unwrap();
     let mut files: Vec<_> = std::fs::read_dir(&std)
         .unwrap()
         .map(|e| e.unwrap().path())

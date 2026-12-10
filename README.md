@@ -84,7 +84,7 @@ goldens under `pathfinder/tests/conformance/` after an intended change.
 | Path | Holds |
 | --- | --- |
 | `pathfinder/crates/` | the kernel, the evaluator, the assembly crates and the `pf` command |
-| `pathfinder/std/` | `@pf`, the Starlark standard library |
+| `pathfinder/std/` | `@pf`, the Starlark standard library, built into `pf` (`PF_STD` reads it from disk instead) |
 | `pathfinder/viewer/` | the offline viewer and its tests |
 | `libraries/hardware/` | `@hardware`, the shared parts catalogue |
 | `plugin/` | the Claude Code plugin: the skills and the tools beside them |

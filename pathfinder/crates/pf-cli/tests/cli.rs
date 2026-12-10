@@ -3904,3 +3904,147 @@ fn render_says_which_scopes_there_are_and_why_a_view_does_not_apply() {
     );
     assert!(!out.0.join("render").exists(), "nothing is drawn");
 }
+
+/// A `pf` copied out of its checkout loads the `@pf` it was built with:
+/// from its own copy, unpacked into the cache, never from the `std/` it was
+/// built from, which may since have moved on or gone.
+#[test]
+fn a_copied_binary_loads_the_standard_library_it_carries() {
+    let out = Output::new();
+    let (bin, cache, project) = (out.0.join("bin"), out.0.join("cache"), out.0.join("p"));
+    fs::create_dir_all(&bin).unwrap();
+    fs::create_dir_all(&project).unwrap();
+    // Beside the build, so a hard link stands in for the copy and the
+    // binary is not written again into a small temporary directory.
+    let elsewhere = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("pf-copied-{}", std::process::id()));
+    let _ = fs::remove_file(&elsewhere);
+    fs::hard_link(env!("CARGO_BIN_EXE_pf"), &elsewhere)
+        .or_else(|_| fs::copy(env!("CARGO_BIN_EXE_pf"), &elsewhere).map(|_| ()))
+        .unwrap();
+    fs::write(
+        project.join("plant.star"),
+        "\"\"\"A board with one resistor.\"\"\"\n\
+         load(\"@pf/board.star\", \"Resistor\")\n\
+         a = Net()\nb = Net()\n\
+         r1 = Resistor(\"R1\", value = kohm(10), p1 = a, p2 = b)\n",
+    )
+    .unwrap();
+    let pf = |args: &[&str]| {
+        Command::new(&elsewhere)
+            .args(args)
+            .current_dir(&project)
+            .env("PF_CACHE", &cache)
+            .env_remove("PF_STD")
+            .output()
+            .unwrap()
+    };
+    let checked = pf(&["check", "plant.star"]);
+    let shown = pf(&["library", "show", "Resistor"]);
+    let listed = pf(&["library"]);
+    let _ = fs::remove_file(&elsewhere);
+    assert!(
+        checked.status.success(),
+        "{}",
+        String::from_utf8_lossy(&checked.stderr)
+    );
+    // `@pf` is the unpacked copy, and a file of it is named as a sheet
+    // loads it, whatever directory it was read from.
+    let listed = String::from_utf8(listed.stdout).unwrap();
+    let root = listed
+        .lines()
+        .find_map(|line| line.strip_prefix("@pf "))
+        .and_then(|line| line.split_whitespace().next())
+        .unwrap_or_else(|| panic!("{listed}"));
+    let cache = cache.canonicalize().unwrap();
+    assert!(Path::new(root).starts_with(cache.join("std")), "{listed}");
+    assert!(Path::new(root).join("prelude.star").is_file());
+    let shown = String::from_utf8(shown.stdout).unwrap();
+    assert!(shown.contains("@pf/board.star:"), "{shown}");
+    assert!(!shown.contains(&*cache.to_string_lossy()), "{shown}");
+}
+
+/// `PF_STD` names a standard library to read in place of the one `pf`
+/// carries, such as the checkout's while it is being changed, and `pf
+/// watch` rebuilds when a file of it changes. Naming nothing is refused.
+#[test]
+fn pf_std_reads_and_watches_another_standard_library() {
+    let out = Output::new();
+    let std_dir = out.0.join("std");
+    fn copy(from: &Path, to: &Path) {
+        fs::create_dir_all(to).unwrap();
+        for entry in fs::read_dir(from).unwrap() {
+            let path = entry.unwrap().path();
+            let target = to.join(path.file_name().unwrap());
+            if path.is_dir() {
+                copy(&path, &target);
+            } else {
+                fs::copy(&path, &target).unwrap();
+            }
+        }
+    }
+    copy(
+        &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../std"),
+        &std_dir,
+    );
+    let added = std_dir.join("added.star");
+    let definition = |kind: &str| {
+        format!("load(\"@pf/components.star\", \"ComponentType\")\nDevice = ComponentType(\"Device\", part = Part(kind = \"{kind}\"))")
+    };
+    fs::write(&added, definition("first")).unwrap();
+    let source = out.0.join("plant.star");
+    fs::write(
+        &source,
+        "load(\"@pf/added.star\", \"Device\")\nDevice(\"D\")",
+    )
+    .unwrap();
+
+    let nothing = Command::new(env!("CARGO_BIN_EXE_pf"))
+        .args(["check"])
+        .arg(&source)
+        .env("PF_STD", out.0.join("nowhere"))
+        .output()
+        .unwrap();
+    assert!(!nothing.status.success());
+    let stderr = String::from_utf8(nothing.stderr).unwrap();
+    assert!(
+        stderr.contains("PF_STD=") && stderr.contains("not a directory"),
+        "{stderr}"
+    );
+
+    let output = out.0.join("out");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_pf"))
+        .arg("watch")
+        .arg(&source)
+        .arg("-o")
+        .arg(&output)
+        .arg("--no-serve")
+        .env("PF_STD", &std_dir)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let matches = |kind: &str| {
+        fs::read(output.join("design.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Design>(&bytes).ok())
+            .is_some_and(|graph| {
+                graph.instances.iter().any(|instance| {
+                    instance
+                        .aspects
+                        .get("part")
+                        .is_some_and(|part| part["kind"] == kind)
+                })
+            })
+    };
+    let result = std::panic::catch_unwind(|| {
+        wait_until(|| matches("first"));
+        fs::write(&added, definition("second")).unwrap();
+        wait_until(|| matches("second"));
+    });
+    let _ = child.kill();
+    let _ = child.wait();
+    if let Err(error) = result {
+        std::panic::resume_unwind(error);
+    }
+}

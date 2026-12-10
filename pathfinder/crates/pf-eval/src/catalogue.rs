@@ -143,7 +143,7 @@ pub struct Library {
 pub fn libraries(project: &Path) -> Result<Vec<Library>, EvalError> {
     let project = absolute(project);
     let (store, named) = store(&project)?;
-    let mut found = vec![("@pf".to_owned(), absolute(&standard_root()))];
+    let mut found = vec![("@pf".to_owned(), standard_root()?)];
     found.extend(
         named
             .into_iter()
@@ -222,7 +222,7 @@ fn store(project: &Path) -> Result<(Store, BTreeMap<String, PathBuf>), EvalError
     let named = library_roots(&project.join("_"), &EvaluateOptions::default())?;
     let roots = ModuleRoots {
         project_root: project.to_owned(),
-        std_root: absolute(&standard_root()),
+        std_root: standard_root()?,
         libraries: named.clone(),
     };
     let build =

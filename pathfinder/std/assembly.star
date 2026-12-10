@@ -328,7 +328,7 @@ def Bond(circuit, earth, via):
     Examples:
 
     ```python
-    x9 = TopJobS_2002_1671("X9", p1 = zero_v, p2 = pe, purpose = "0 V to PE, opened for the insulation test")
+    x9 = DISCONNECT_BLOCK("X9", p1 = zero_v, p2 = pe, purpose = "0 V to PE, opened for the insulation test")
     Bond(zero_v, pe, via = x9)
     ```
     """
@@ -420,7 +420,7 @@ def Part(**fields):
     Examples:
 
     ```python
-    Part(kind = "terminal", manufacturer = "Phoenix Port", mpn = "3209510", width = mm(5.2))
+    Part(kind = "terminal", manufacturer = "Acme", mpn = "T-2.5", width = mm(5.2))
     ```
     """
     return fields

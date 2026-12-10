@@ -708,10 +708,10 @@ def Solid(file, right = (1, 0, 0), up = (0, 1, 0), origin = (mm(0), mm(0), mm(0)
     ```python
     # The model stands on its height axis, x, its width along z, and puts
     # its origin on the rail's centre line, 36.2 mm above its bottom.
-    EL1008 = ComponentType("beckhoff.EL1008",
+    INPUTS = ComponentType("acme.INPUTS8",
         pins = {...},
         part = Part(kind = "digital-input-terminal", width = mm(12), height = mm(100)),
-        solid = Solid("solids/el1008.stp", right = (0, 0, 1), up = (1, 0, 0),
+        solid = Solid("solids/inputs8.stp", right = (0, 0, 1), up = (1, 0, 0),
                       origin = (mm(-36.2), mm(0), mm(0))),
         mount = OnRail(mm(36.2)))
     ```
@@ -777,8 +777,8 @@ def Fitted(part, role, at = None, offset = (mm(0), mm(0), mm(0)), right = (1, 0,
     Examples:
 
     ```python
-    RSA_50 = ComponentType("bourns.RSA_50", ...,
-        fitted = [Fitted(RSA_HOLDER, role = "rail holder", offset = (mm(0), mm(-10), mm(0)))])
+    SHUNT = ComponentType("acme.SHUNT", ...,
+        fitted = [Fitted(SHUNT_HOLDER, role = "rail holder", offset = (mm(0), mm(-10), mm(0)))])
     ```
     """
     if type(part) != "dict" or "kind" not in part:
@@ -1010,7 +1010,7 @@ def ComponentType(type_name, pins = {}, ports = {}, jacks = {}, attributes = {},
       landing: what each port a wire lands on takes, `Landing(...)` by port
         parameter or marking.
       accessories: parts the family needs beside it with no connectivity of
-        their own, by role: `{"end-cover": D_ST_2_5}`.
+        their own, by role: `{"end-cover": END_COVER}`.
       footprint: how it is made on a printed circuit board, the `footprint`
         aspect every instance carries: `Footprint(...)`, a `.kicad_mod` file
         whose pads are the markings of its pins, or `Generic(...)`, a Zener
