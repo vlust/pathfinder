@@ -662,6 +662,12 @@ button.icon.source-add:hover { color:var(--on-fill); background:var(--run-fill);
 .symbol.added path { stroke:var(--added); }
 .symbol.removed path { stroke:var(--removed); stroke-dasharray:6 4; }
 .symbol.changed path { stroke:var(--changed); }
+/* A connector's contact: the stub and the circle in the symbol's line, a
+   pin's rod drawn heavy, its number small over the stub. A followed
+   contact is drawn in the strongest ink. */
+.symbol path.contact-pin { stroke-width:3.2; stroke-linecap:butt; }
+.symbol.contact-art.highlight path { stroke:var(--ink-strong); }
+.contact-number { fill:var(--ink-2); font:9px var(--mono); pointer-events:none; }
 /* A module drawn open: a frame its parts stand in, quieter than a card. */
 .frame { fill:transparent; stroke:var(--frame); stroke-width:max(1px,var(--hairline)); stroke-dasharray:6 4; cursor:pointer; }
 .frame.selected { stroke:var(--ink-strong); stroke-dasharray:none; }
