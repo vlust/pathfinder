@@ -11,7 +11,6 @@ out. A cable is a cable type of a library, generic ones too:
 load("@pf/quantities.star", "mm", "mm2")
 load("@pf/specs.star", "Landing")
 load("@pf/allocation.star", "allocation")
-load("@pf/symbols.star", _connector_symbol = "connector")
 
 
 def _checked(ITF, name, value, label):
@@ -84,12 +83,6 @@ def Connector(name, ITF, face, gender, back = None, pins = None, tag = None):
     if gender not in ["male", "female"]:
         fail("%s: connector gender must be male or female" % name)
     assigned = allocation(ITF.fields, pins)
-    # Drawing anchors are not port numbers: rows are numbered, and bound to the
-    # allocated ports in field order.
-    fields = sorted(ITF.fields) if pins == None else ITF.fields
-    symbol = _connector_symbol(len(ITF.fields), gender)(
-        **({"face%d" % (i + 1): "face." + assigned[f] for i, f in enumerate(fields)} |
-           {"back%d" % (i + 1): "back." + assigned[f] for i, f in enumerate(fields)}))
     return Component(name,
         ports = {"face." + assigned[f]: face[f] for f in ITF.fields} |
                {"back." + assigned[f]: back[f] if back != None else None for f in ITF.fields},
@@ -101,7 +94,7 @@ def Connector(name, ITF, face, gender, back = None, pins = None, tag = None):
         attributes = {"gender": gender} | ({"tag": tag} if tag != None else {}),
         aspects = {
             "part": {"kind": "connector", "gender": gender},
-            "presentation": {"purpose": gender + " mating connector", "symbol": {"default": symbol}},
+            "presentation": {"purpose": gender + " mating connector"},
             "mating": {"face": ["face." + assigned[f] for f in ITF.fields], "gender": gender} |
                       ({"allocation": assigned} if pins != None else {}),
         })
@@ -130,8 +123,6 @@ def connector(contacts, gender):
         fail("connector gender must be male or female")
     pins = [str(i + 1) for i in range(contacts)]
     parameters = ["face" + p for p in pins] + ["back" + p for p in pins]
-    symbol = _connector_symbol(contacts, gender)(
-        **({"face" + p: "face." + p for p in pins} | {"back" + p: "back." + p for p in pins}))
 
     def make(name, tag = None, **given):
         for key in given:
@@ -147,7 +138,7 @@ def connector(contacts, gender):
             attributes = {"gender": gender} | ({"tag": tag} if tag != None else {}),
             aspects = {
                 "part": {"kind": "connector", "gender": gender},
-                "presentation": {"purpose": gender + " mating connector", "symbol": {"default": symbol}},
+                "presentation": {"purpose": gender + " mating connector"},
                 "mating": {"face": ["face." + p for p in pins], "gender": gender},
             })
     return make
