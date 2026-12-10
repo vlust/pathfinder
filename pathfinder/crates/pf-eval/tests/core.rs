@@ -644,6 +644,58 @@ Component("Q", attributes = {
 }
 
 #[test]
+fn a_cabinet_rating_is_written_in_its_own_unit() {
+    let graph = build(
+        r#"
+Component("Q", attributes = {
+    "icu": kA(10), "power": kW(5.5), "transformer": VA(63), "big": kVA(1.6), "withstand": s(1),
+    "pulse": ms(50), "ambient": degC(40), "torque": Nm(1.2), "let_through": A2s(1500),
+})
+"#,
+    );
+    let q = &graph.instance("plant/Q").unwrap().attributes;
+    for (key, value, unit) in [
+        ("icu", json!(10), "kA"),
+        ("power", json!(5.5), "kW"),
+        ("transformer", json!(63), "VA"),
+        ("big", json!(1.6), "kVA"),
+        ("withstand", json!(1), "s"),
+        ("pulse", json!(50), "ms"),
+        ("ambient", json!(40), "°C"),
+        ("torque", json!(1.2), "N·m"),
+        ("let_through", json!(1500), "A²s"),
+    ] {
+        assert_eq!(q[key], json!({"value": value, "unit": unit}), "{key}");
+    }
+}
+
+#[test]
+fn a_unit_reads_a_quantity_of_its_kind_as_a_number_of_it() {
+    let graph = build(
+        r#"
+Component("Q", attributes = {
+    "half": A.of(mA(500)), "ten": kA.of(A(10000)), "same": A.of(A(2.5)), "kw": kW.of(W(750)),
+    "ms": ms.of(s(2)), "kept": mA(500),
+})
+"#,
+    );
+    let q = &graph.instance("plant/Q").unwrap().attributes;
+    assert_eq!(q["half"], json!(0.5));
+    assert_eq!(q["ten"], json!(10.0));
+    assert_eq!(q["same"], json!(2.5));
+    assert_eq!(q["kw"], json!(0.75));
+    assert_eq!(q["ms"], json!(2000.0));
+    // What it read is recorded as it was written.
+    assert_eq!(q["kept"], json!({"value": 500, "unit": "mA"}));
+    let at = fails(
+        "x = A.of(V(24))",
+        "A.of takes a current, such as A(1); 24 V is a voltage",
+    );
+    assert!(at.contains("plant.star:1"), "{at}");
+    fails("x = A.of(3)", "A.of takes a quantity");
+}
+
+#[test]
 fn a_unit_as_a_type_takes_every_quantity_of_its_kind_and_nothing_else() {
     let sheet = |value: &str| {
         format!(
