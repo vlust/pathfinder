@@ -31,7 +31,8 @@ and what is below. The policy runs a duct above every rail and band and
 below the last; a `Panel` that states a `Duct` has its ducts across the
 plate where it states them instead. A layout file beside the sheet still
 wins: it is what someone pinned, and the build checks it against the
-`Panel`.
+`Panel`. `Enclosure` says what is on the door and the walls the same way,
+and a door handle `Through` the switch it operates.
 """
 
 def _mm(value, label):
@@ -88,7 +89,8 @@ def LayoutPolicy(rail = None, duct = None, end = None, gap = mm(10), clearance =
 
 def Gap(length):
     """Space kept as written: along a rail inside a `Rail`, between two rails
-    inside a `Panel`.
+    inside a `Panel`, between two rows of a `Face`, and between two parts
+    of a face's `Row`. It stands in place of the policy's gap there.
 
     Args:
       length: the space, in mm.
@@ -97,6 +99,7 @@ def Gap(length):
 
     ```python
     Rail(Row(x0), Gap(mm(10)), Row(supply))
+    Face(Row(x10, Gap(mm(24)), x11))
     ```
     """
     return {"pf": "gap", "gap": _mm(length, "Gap")}
@@ -152,6 +155,12 @@ def _parts(items, into):
         _whole(item)
         if type(item) in ["list", "tuple"]:
             _parts(item, into)
+        elif type(item) == "dict" and item.get("pf") == "gap":
+            # Space along a face's row; a rail's and a band's rows are
+            # spaced by the Gaps between them.
+            into.append({"gap": item["gap"]})
+        elif type(item) == "dict" and item.get("pf") == "through":
+            fail("a door handle placed Through(...) its switch stands where the shaft meets the door, in the Face itself, not in a Row")
         elif type(item) in ["component", "module_instance"]:
             into.append(item)
         elif type(item) == "dict" and "kind" in item:
@@ -164,10 +173,15 @@ def _parts(items, into):
 
 def Row(*parts, ends = _UNSTATED):
     """Parts that stand together, in this order: on one rail, or side by
-    side on the plate.
+    side on the plate or on a face of the enclosure.
+
+    On a face, a `Gap` in the row is the space there as written, in place
+    of the policy's gap between two parts, or after the margin at the
+    row's start: so a column of connectors lines up with the one above it.
 
     Args:
-      *parts: components or modules, or lists of them.
+      *parts: components or modules, or lists of them; on a face, `Gap`s
+        between them.
       ends: on a rail, which ends the policy's end brackets close: `BOTH`,
         the default, `LEFT`, `RIGHT`, or None. A row on the plate takes no
         brackets, and states none.
@@ -177,12 +191,13 @@ def Row(*parts, ends = _UNSTATED):
     ```python
     Row(coupler, inputs, outputs, endcap)
     Row(supply, ends = None)
+    Row(x10, Gap(mm(24)), x11)
     ```
     """
     if ends != None and (type(ends) != "dict" or ends.get("pf") != "ends"):
         fail("ends is BOTH, LEFT, RIGHT or None; got " + type(ends))
     found = _parts(parts, [])
-    if not found:
+    if not [one for one in found if type(one) != "dict" or "gap" not in one]:
         fail("a Row needs at least one part")
     row = {"pf": "row", "row": found, "ends": ends["ends"] if ends != None else "none"}
     if ends == _UNSTATED:
@@ -193,31 +208,82 @@ def Face(*items):
     """One face of an enclosure: rows of parts from its top, each row from
     its left as seen from outside, and gaps between rows. `pf-cabinet`
     derives every millimetre from the parts' stated sizes and the policy's
-    margin and gap, and reports a row or a face that does not fit.
+    margin and gap, and reports a row or a face that does not fit, and two
+    parts on it that overlap.
+
+    A door handle that turns a switch on the plate is no row's: it is
+    placed `Through(switch, handle)`, where the switch's shaft meets the
+    door, and the rows stand round it.
+
+    A part on a face that states how far it reaches into the enclosure,
+    `behind`, from the face's inside, is held against what stands on the
+    plate beneath it with the door closed.
 
     Args:
-      *items: `Row(...)`s and `Gap(...)`s; a row may hold a library's part
-        that is mounting hardware, a gland.
+      *items: `Row(...)`s and `Gap(...)`s, and on the door `Through(...)`;
+        a row may hold a library's part that is mounting hardware, a gland.
 
     Examples:
 
     ```python
     Face(Row(start_button, ready_lamp))
     Face(Row(x10, x11), Gap(mm(20)), Row(GLAND_M20))
+    Face(Through(q0, DOOR_HANDLE), Row(s1, h1))
     ```
     """
     rows = []
     for item in items:
         _whole(item)
-        if type(item) == "dict" and item.get("pf") in ["row", "gap"]:
+        if type(item) == "dict" and item.get("pf") in ["row", "gap", "through"]:
             rows.append(item)
         elif type(item) in ["component", "module_instance", "list", "tuple"]:
             rows.append(Row(item))
         else:
-            fail("Face takes Row(...) and Gap(...); got " + type(item))
-    if not [one for one in rows if one["pf"] == "row"]:
+            fail("Face takes Row(...), Gap(...) and Through(...); got " + type(item))
+    if not [one for one in rows if one["pf"] in ["row", "through"]]:
         fail("a Face needs at least one row")
     return {"pf": "face", "rows": rows}
+
+def Through(switch, handle, shaft = None):
+    """A door handle that turns a switch on the plate through the door, and
+    the shaft between them: in the door's `Face`.
+
+    `pf-cabinet` derives the rest from the parts' `Shaft(...)`s: the
+    handle stands on the door where the switch's shaft meets it with the
+    door closed; the shaft runs from the switch towards the door; and it
+    is the shortest of the handle's `shafts` that is long enough for the
+    door's distance and not too long for it, by the handle's overlap. A
+    shaft stated here is held against that range instead. Handle and
+    shaft are on the cabinet's bill, in its 3D view and on its door.
+
+    Args:
+      switch: the switch on the plate, a component whose part states its
+        `shaft`.
+      handle: the handle, a library's part with a `shaft`, and the shafts
+        it takes as `shafts`.
+      shaft: the shaft, one of a library's parts with a `length`, where the
+        sheet chooses it.
+
+    Examples:
+
+    ```python
+    Enclosure(ENCLOSURE_600X600X210, door = Face(Through(q0, DOOR_HANDLE), Row(s1, h1)))
+    Through(q0, DOOR_HANDLE, shaft = SHAFT_200)
+    ```
+    """
+    _whole(switch)
+    if type(switch) != "component":
+        fail("Through takes the switch the handle turns, a component on the plate; got " + type(switch))
+    if type(handle) != "dict" or "kind" not in handle or "pf" in handle:
+        fail("Through takes the handle, a library's `Part(kind = \"door-handle\", shaft = Shaft(...), ...)`; got " + type(handle))
+    if type(handle.get("shaft")) != "dict" or handle["shaft"].get("pf") != "shaft":
+        fail("%s states no shaft = Shaft(...): where a shaft enters it is not known" % handle.get("designation", handle.get("mpn", handle["kind"])))
+    through = {"switch": switch, "handle": handle}
+    if shaft != None:
+        if type(shaft) != "dict" or "kind" not in shaft or "length" not in shaft:
+            fail("Through's shaft is a library's part with a length, such as SHAFT_160; got " + type(shaft))
+        through["shaft"] = shaft
+    return {"pf": "through", "through": through}
 
 _FACES = ["door", "back", "left", "right", "top", "bottom"]
 
@@ -234,7 +300,11 @@ def Enclosure(part, door = None, back = None, left = None, right = None, top = N
 
     `pf-cabinet` places each face's rows as `Face` describes them, from the
     enclosure part's width, height and depth, reports what does not fit, and
-    estimates the length of a wire from the plate to a part on a face.
+    estimates the length of a wire from the plate to a part on a face. A
+    handle `Through(...)` its switch stands where the switch's shaft meets
+    the door, on the shortest of the handle's shafts the door's distance
+    allows; and with the door closed, what reaches `behind` it is checked
+    against what stands out of the plate beneath.
 
     Args:
       part: the enclosure, a component or a library's part, whose part
@@ -249,7 +319,8 @@ def Enclosure(part, door = None, back = None, left = None, right = None, top = N
     Examples:
 
     ```python
-    Enclosure(ENCLOSURE_600X600X210, door = Face(Row(s1, h1)), bottom = Face(Row(x10, x11)))
+    Enclosure(ENCLOSURE_600X600X210, door = Face(Through(q0, DOOR_HANDLE), Row(s1, h1)),
+        bottom = Face(Row(x10, Gap(mm(24)), x11)))
     Enclosure(a1, door = Face(Row(s1, h1)))
     ```
     """
@@ -269,10 +340,19 @@ def Enclosure(part, door = None, back = None, left = None, right = None, top = N
             continue
         if type(face) != "dict" or face.get("pf") != "face":
             fail("Enclosure %s takes Face(...); got %s" % (name, type(face)))
-        faces[name] = [{"row": one["row"]} if one["pf"] == "row" else {"gap": one["gap"]} for one in face["rows"]]
+        entries = []
         for one in face["rows"]:
             if one["pf"] == "row":
+                entries.append({"row": one["row"]})
                 subjects.extend([p for p in one["row"] if type(p) != "dict"])
+            elif one["pf"] == "gap":
+                entries.append({"gap": one["gap"]})
+            elif name != "door":
+                fail("a handle Through(...) a switch stands on the door; the %s is a wall" % name)
+            else:
+                entries.append({"through": one["through"]})
+                subjects.append(one["through"]["switch"])
+        faces[name] = entries
     if type(part) == "component":
         require("enclosure", at = [part] + subjects, instance = part, faces = faces)
         return
@@ -312,6 +392,8 @@ def Rail(*items, potential = None):
         if type(item) in ["component", "module_instance", "list", "tuple"]:
             contents.append(Row(item))
         elif type(item) == "dict" and item.get("pf") in ["row", "gap"]:
+            if item["pf"] == "row":
+                _no_gap(item, "on a rail")
             contents.append(item)
         else:
             fail("Rail takes Row(...), Gap(...) or parts; got " + type(item))
@@ -351,6 +433,7 @@ def OnPlate(*items):
         elif type(item) == "dict" and item.get("pf") == "row":
             if not item.get("unstated"):
                 fail("a Row on the plate takes no end brackets, so it states no ends; they close a row on a Rail")
+            _no_gap(item, "on the plate")
             contents.append(item)
         elif type(item) == "dict" and item.get("pf") == "gap":
             contents.append(item)
@@ -359,6 +442,10 @@ def OnPlate(*items):
     if not [one for one in contents if one["pf"] == "row"]:
         fail("an OnPlate needs at least one row")
     return {"pf": "on-plate", "plate": contents}
+
+def _no_gap(row, where):
+    if [one for one in row["row"] if type(one) == "dict" and "gap" in one]:
+        fail("a Gap %s stands between its Rows: %s" % (where, "Rail(Row(...), Gap(mm(10)), Row(...))" if where == "on a rail" else "OnPlate(Row(...), Gap(mm(10)), Row(...))"))
 
 def _along(items):
     """A rail's or a band's contents as the crate reads them."""

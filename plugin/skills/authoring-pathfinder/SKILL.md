@@ -399,11 +399,18 @@ nothing about it is a string:
   source, an `.stl` as OpenSCAD writes it. The bill lists it under what is
   made, and a model older than its source is a `made-model` finding: make
   it again. `examples/rack-19` has one of each.
+- A door handle that turns a switch on the plate is placed
+  `Through(q0, OHYS2AJ)` in the door's `Face`, never in a `Row` and never
+  at a position: the handle stands where the switch's shaft meets the door,
+  and the shaft is the shortest of the handle's `shafts` the door's
+  distance allows. State `shaft = ...` only to pin one on purpose.
 
 **Why:** a workshop needs every part, bought or made, and a drawing that
 shows where each goes; a part that is only a comment is not on the bill
 and not in the drawing. **From:** the owner's printed holders for the rig's
-PicoScopes and shunt, 9 Dec 2026.
+PicoScopes and shunt, 9 Dec 2026. The handle's position and shaft are
+derived because the switch's drawing fixes both: a stated one drifts when
+the switch moves. **From:** the owner's door handles, 10 Dec 2026.
 
 ## Placement hints
 
@@ -450,10 +457,10 @@ stands in the P&ID's arrangement.
     wired, a part that belongs in another block;
   - **layout**: a part overlapping a duct, another part or the plate's edge,
     a rail fuller than its length, a part listed as not placed;
-  - **3d-front, 3d-iso** (the door drawn open to the left): a door device
-    reaching further behind the door than the room left in front of the
-    plate's parts, a part standing out of the enclosure, a note that a part
-    has no model or no depth.
+  - **3d-front, 3d-iso** (the door drawn open to the left): a part
+    standing out of the enclosure, a note that a part has no model or no
+    depth. A door part reaching into a plate part with the door closed is
+    the `door-clearance` finding.
   Fix what you find, render again, and look again.
 - `pathfinder/run build <root sheet> -o out/<name>`, then send
   `out/<name>/index.html` to the owner.

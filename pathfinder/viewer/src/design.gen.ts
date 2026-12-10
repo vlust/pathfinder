@@ -658,7 +658,11 @@ export type DuctUse = { from: [number, number], to: [number, number], width: num
 /**
  * The enclosure an assembly is built in, and its faces.
  */
-export type EnclosureUse = { part: JsonValue, width: number, height: number, depth: number, faces: { [key in string]?: FaceUse }, };
+export type EnclosureUse = { part: JsonValue, width: number, height: number, depth: number, faces: { [key in string]?: FaceUse }, 
+/**
+ * The shafts from switches on the plate to handles on the door.
+ */
+shafts?: Array<ShaftUse>, };
 
 /**
  * The length a wire has to cover between the two placed parts it joins,
@@ -1423,7 +1427,8 @@ export type OnFace = {
  */
 id: string, 
 /**
- * The part, for mounting hardware that is no instance: a gland.
+ * The part, for mounting hardware that is no instance: a gland, a
+ * door handle.
  */
 part?: JsonValue, at: [number, number], width: number, height: number, 
 /**
@@ -1433,7 +1438,11 @@ nominal?: boolean,
 /**
  * Its front is round, `width` across.
  */
-round?: boolean, };
+round?: boolean, 
+/**
+ * For a door handle placed through its switch, the switch it turns.
+ */
+turns?: string, };
 
 /**
  * One part standing in a stack.
@@ -2006,6 +2015,31 @@ export type SessionStart = { comments: Array<number>, via: SessionVia, };
  * How the reader asked for a session to be started.
  */
 export type SessionVia = "t3" | "command";
+
+/**
+ * The shaft from a switch on the plate to the handle on the door that
+ * turns it.
+ */
+export type ShaftUse = { 
+/**
+ * The switch, by its path, and the handle, by its id on the door.
+ */
+switch: string, handle: string, 
+/**
+ * Where it comes out of the switch, in mm from the plate's top left
+ * corner, and how far out of the plate.
+ */
+at: [number, number], out: number, 
+/**
+ * The shaft, as stated or chosen: a library's part, and its length.
+ * None where no length the handle takes serves the door's distance.
+ */
+part?: JsonValue, length?: number, 
+/**
+ * From the switch's front to the door's outside, in mm: the least the
+ * shaft serves, where the plate can be set at a depth.
+ */
+distance: number, };
 
 /**
  * One sheet as it was read: its file, from the project's folder, its
