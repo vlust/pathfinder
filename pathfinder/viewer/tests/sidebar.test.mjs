@@ -985,7 +985,7 @@ test('a part\'s layout fills each pin with what is on it: its conductor\'s colou
   });
   for (const name of ['dark','light']) {
     await theme(page,name);
-    await page.locator('#picture-faces [data-face$="mating-face"]').click();await ready(page);
+    await side(page,'mating-face');
     let shown=await pins();
     // The mating face shows the conductor landed at the back of each cavity.
     assert.equal(shown['face.A'].pin,'wired');
@@ -1004,7 +1004,7 @@ test('a part\'s layout fills each pin with what is on it: its conductor\'s colou
     assert.equal(shown['face.H'].label,0.38,'its number faded as its row is');
     assert.equal(shown['face.G'].label,1);
     // The wire entry shows the same, each conductor where it lands.
-    await page.locator('#picture-faces [data-face$="wire-entry"]').click();await ready(page);
+    await side(page,'wire-entry');
     shown=await pins();
     assert.equal(shown['back.A'].red,true);
     assert.equal(shown['back.H'].pin,'not-connected');
