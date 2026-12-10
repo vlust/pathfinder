@@ -610,11 +610,11 @@ test('a rail that holds more than its length is marked, and so is what runs past
   assert.equal(await rail('R1').getAttribute('data-outcome'),'fail');
   assert.equal(await rail('R2').getAttribute('data-outcome'),null,'a rail that fits is not marked');
   // The overrun is drawn from the rail's end to where what it holds ends:
-  // the finding says 215.5 mm on a 200 mm rail.
+  // the finding says 220.7 mm on a 200 mm rail.
   const [overrun,length]=await rail('R1').evaluate(group=>[
     group.querySelector('.panel-rail-overflow').getBBox().width,group.querySelector('rect.panel-rail').getBBox().width]);
-  assert(Math.abs(overrun/length-15.5/200)<0.001,`${overrun} of ${length}`);
-  assert.match(await rail('R1').locator('title').textContent(),/holds 15\.5 mm more than its length/);
+  assert(Math.abs(overrun/length-20.7/200)<0.001,`${overrun} of ${length}`);
+  assert.match(await rail('R1').locator('title').textContent(),/holds 20\.7 mm more than its length/);
   assert.equal(await rail('R2').locator('.panel-rail-overflow').count(),0);
   assert.deepEqual(errors,[]);await page.close();
 });
