@@ -307,8 +307,8 @@ fn a_point_short_of_conductors_says_what_would_take_them() {
     let (_, findings) = finish(&mut design);
     assert!(
         findings.iter().any(|f| f.message
-            == "s needs 2 conductors at K2, which has 1 free point: 1 short; K2:a takes 2 in one \
-                twin-ferrule: state one there in the layout sheet for 1 more point"),
+            == "s needs 2 conductors at K2, which has 1 free point: 1 short; K2:a takes 2 conductors \
+                as twin-ferrule: state a twin-ferrule there in the layout sheet for 1 more point"),
         "{findings:?}"
     );
     // Stated, it does.
@@ -347,6 +347,25 @@ fn a_point_short_of_conductors_says_what_would_take_them() {
 }
 
 #[test]
+fn a_clamp_that_takes_two_conductors_is_given_two_each_finished_on_its_own() {
+    // K2's clamp takes two conductors, as its datasheet states: the policy
+    // lands two there, each in a ferrule of its own, and nothing needs
+    // stating.
+    let two = "two = Landing(conductors = 2, forms = [Form(SINGLE, stranding = \"fine\"), \
+               Form(SINGLE, stranding = \"fine\", conductors = 2)])\n\
+               Two = ComponentType(\"t.Two\", pins = [\"a\"], landing = {\"a\": two})\n\
+               s = Net(\"s\")\nk1 = Two(\"K1\", a = s)\nk2 = Two(\"K2\", a = s)\nk3 = Two(\"K3\", a = s)\n";
+    let mut design = sheets(two, "Cabinet(name = \"CAB\", wiring = Policy)\n");
+    let (all, findings) = finish(&mut design);
+    assert!(findings.is_empty(), "{findings:?}");
+    let here = at(&all, "plant/K2:a");
+    assert_eq!(here.len(), 2, "{all:?}");
+    assert!(here
+        .iter()
+        .all(|t| t.form == "ferrule" && t.ends.len() == 1));
+}
+
+#[test]
 fn every_net_short_of_points_is_said_at_once_with_all_that_takes_its_conductors() {
     // Three hubs short of points: twins cover a and b; c is short one more,
     // which X4, a block with a point to spare, can take from a stated wire.
@@ -379,11 +398,12 @@ fn every_net_short_of_points_is_said_at_once_with_all_that_takes_its_conductors(
         said,
         [
             "a needs 4 conductors at X1, which has 2 free points: 2 short; X1:1 and X1:2 each take 2 \
-             in one twin-ferrule: state one on each in the layout sheet for 2 more points",
-            "b needs 3 conductors at X2, which has 2 free points: 1 short; X2:1 takes 2 in one \
-             twin-ferrule: state one there in the layout sheet for 1 more point",
+             conductors as twin-ferrule: state a twin-ferrule on each in the layout sheet for 2 more points",
+            "b needs 3 conductors at X2, which has 2 free points: 1 short; X2:1 takes 2 conductors as \
+             twin-ferrule: state a twin-ferrule there in the layout sheet for 1 more point",
             "c needs 5 conductors at X3, which has 2 free points: 3 short; X3:1 and X3:2 each take 2 \
-             in one twin-ferrule: state one on each in the layout sheet for 2 more points; that leaves \
+             conductors as twin-ferrule: state a twin-ferrule on each in the layout sheet for 2 more \
+             points; that leaves \
              1 short, for another point on c: a block with more clamps, or another block joined to X3 \
              by a jumper and put on c, or a conductor the layout sheet states from X4 to another part \
              on c, which then feeds it instead of X3",

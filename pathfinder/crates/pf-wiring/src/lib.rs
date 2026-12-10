@@ -412,6 +412,12 @@ pub fn realize_locked(
             }
         }
     }
+    // How many conductors the policy lands on a port: as many separate ones
+    // as its landing takes, each finished on its own, or what a termination
+    // stated there takes.
+    let points_at = |id: &str, port: &Port| -> usize {
+        (stated.get(id).copied().unwrap_or(1)).max(takes(port) as usize)
+    };
     // The conductors sheets state on each net: each joins the groups its
     // ends are in.
     let mut stated_on: BTreeMap<&str, Vec<&Connection>> = BTreeMap::new();
@@ -671,8 +677,9 @@ pub fn realize_locked(
                     takes(port) > 0
                 })
                 .flat_map(|id| {
+                    let port = design.ports.iter().find(|p| p.id == **id).unwrap();
                     let landed = arriving.get(id).map_or(0, Vec::len);
-                    let points = stated.get(id).copied().unwrap_or(1);
+                    let points = points_at(id, port);
                     std::iter::repeat_n(id.clone(), points.saturating_sub(landed))
                 })
                 .collect()
@@ -753,7 +760,7 @@ pub fn realize_locked(
                 if !here.contains(id.as_str()) || takes(port) == 0 {
                     continue;
                 }
-                let now = stated.get(id).copied().unwrap_or(1);
+                let now = points_at(id, port);
                 let Some(table) = (index.instance(&port.instance))
                     .and_then(|i| i.ty.as_deref())
                     .and_then(|ty| tables.get(ty))
@@ -779,23 +786,33 @@ pub fn realize_locked(
                     .all(|(_, f, n)| (f, n) == (&several[0].1, &several[0].2));
                 let takes = if alike && several.len() > 1 {
                     format!(
-                        "{} each take {} in one {}",
+                        "{} each take {} conductors as {}",
                         and(&ports),
                         several[0].2,
                         several[0].1
                     )
                 } else {
                     let each: Vec<String> = (several.iter())
-                        .map(|(p, f, n)| format!("{p} takes {n} in one {f}"))
+                        .map(|(p, f, n)| format!("{p} takes {n} conductors as {f}"))
                         .collect();
                     and(&each)
                 };
+                // What to state: the termination of that form at the port,
+                // which then takes that many.
+                let forms: Vec<String> = several.iter().map(|(_, f, _)| f.clone()).collect();
+                let mut named = forms.clone();
+                named.dedup();
                 text += &format!(
-                    "; {takes}: state {} in the layout sheet for {} more point{}",
-                    if several.len() == 1 {
-                        "one there"
+                    "; {takes}: state {} {} in the layout sheet for {} more point{}",
+                    if named.len() == 1 {
+                        format!("a {}", named[0])
                     } else {
-                        "one on each"
+                        "its termination".to_owned()
+                    },
+                    if several.len() == 1 {
+                        "there"
+                    } else {
+                        "on each"
                     },
                     short - left,
                     if short - left == 1 { "" } else { "s" },
