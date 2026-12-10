@@ -617,6 +617,62 @@ fn loaded_functions_values_and_module_factories_keep_lexical_paths() {
 }
 
 #[test]
+fn a_module_takes_the_library_type_a_sheet_chose_and_makes_it() {
+    let project = Project::new(&[
+        (
+            "lib/parts.star",
+            "load('@pf/components.star', 'ComponentType')\n\
+             SMALL = ComponentType('t.SMALL', pins = {'p1': '1', 'p2': '2'}, part = Part(kind = 'switch', mpn = 'S-1'))\n\
+             LARGE = ComponentType('t.LARGE', pins = {'p1': '1', 'p2': '2'}, part = Part(kind = 'switch', mpn = 'L-1'))\n",
+        ),
+        (
+            "lib/feeder.star",
+            "\"\"\"A feeder.\"\"\"\nload('parts.star', 'SMALL')\nload('@pf/ratings.star', 'part_of')\n\
+             line = io(Net)\nswitch = config(Type, default = None)\n\
+             chosen = switch or SMALL\n\
+             checked = fail('not a switch') if part_of(chosen)['kind'] != 'switch' else chosen\n\
+             q1 = chosen('Q1', p1 = line)\n",
+        ),
+        (
+            "plant.star",
+            "load('lib/parts.star', 'LARGE')\nFeeder = Module('lib/feeder.star')\nline = Net('L')\n\
+             Feeder(name = 'M1', line = line)\nFeeder(name = 'M2', line = line, switch = LARGE)\n",
+        ),
+    ]);
+    let graph = project.design();
+    assert_eq!(
+        graph.instance("plant/M1/Q1").unwrap().ty.as_deref(),
+        Some("t.SMALL")
+    );
+    assert_eq!(
+        graph.instance("plant/M2/Q1").unwrap().ty.as_deref(),
+        Some("t.LARGE")
+    );
+    // The design records which type the sheet passed.
+    assert_eq!(
+        graph.instance("plant/M2").unwrap().attributes["switch"],
+        json!({"type": "t.LARGE"})
+    );
+    // A function the sheet defines is not a library's type.
+    project.write(
+        "plant.star",
+        "Feeder = Module('lib/feeder.star')\ndef mine(name):\n    return None\n\
+         Feeder(name = 'M1', line = Net('L'), switch = mine)\n",
+    );
+    let error = project.fails("switch: a module takes a function only from a file it loads");
+    assert!(
+        error.diagnostic.at.contains("plant.star:4"),
+        "{}",
+        error.diagnostic.at
+    );
+    project.write(
+        "plant.star",
+        "Feeder = Module('lib/feeder.star')\nFeeder(name = 'M1', line = Net('L'), switch = 'LARGE')\n",
+    );
+    project.fails("config \"switch\" expects Type");
+}
+
+#[test]
 fn a_module_instance_takes_an_explicit_name() {
     let project = Project::new(&[
         (

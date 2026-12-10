@@ -928,6 +928,23 @@ impl Store {
             }
         }
     }
+    /// Keep every loaded file's heap alive for as long as `module`'s: a
+    /// library's type passed to a module instance is a value of one.
+    fn keep_loaded(&self, module: &Module) {
+        let passes = self
+            .contexts
+            .borrow()
+            .last()
+            .is_some_and(|context| context.args.values().any(interfaces::Argument::defines));
+        if passes {
+            for loaded in self.loaded.borrow().values() {
+                module.frozen_heap().add_reference(loaded.frozen_heap());
+            }
+            if let Some(prelude) = self.prelude.borrow().as_ref() {
+                module.frozen_heap().add_reference(prelude.frozen_heap());
+            }
+        }
+    }
     fn load_library(&self, path: &Path, called_at: &str) -> Result<FrozenModule, EvalError> {
         if let Some(module) = self.loaded.borrow().get(path) {
             return Ok(module.clone());
@@ -1042,6 +1059,7 @@ impl Store {
             let loader = self.loader(&ast, path)?;
             let (mut parts, scope) = Module::with_temp_heap(|module| {
                 self.start(&module);
+                self.keep_loaded(&module);
                 {
                     let mut eval = Evaluator::new(&module);
                     eval.extra = Some(self);
