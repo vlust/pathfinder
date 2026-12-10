@@ -259,16 +259,25 @@ fn library_at(store: &Store, name: String, root: PathBuf) -> Library {
     }
 }
 
-/// Every `.star` file under `root`, sorted.
+/// The directory of a library whose sheets are designs that test it, not
+/// types it offers: `pf library check` builds them, and the listing leaves
+/// them out.
+pub const TESTS: &str = "tests";
+
+/// Every `.star` file under `root`, sorted, but its tests.
 fn files(root: &Path) -> Vec<PathBuf> {
     let mut found = vec![];
     let mut pending = vec![root.to_owned()];
+    let tests = root.join(TESTS);
     while let Some(dir) = pending.pop() {
         let Ok(entries) = std::fs::read_dir(&dir) else {
             continue;
         };
         for entry in entries.flatten() {
             let path = entry.path();
+            if path == tests {
+                continue;
+            }
             if path.is_dir() {
                 pending.push(path);
             } else if path.extension().is_some_and(|e| e == "star") {
