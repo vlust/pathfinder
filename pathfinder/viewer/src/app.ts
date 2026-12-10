@@ -13,6 +13,7 @@ import * as Browser from "./browser.tsx";
 import * as Canvas from "./canvas.ts";
 import * as PFComments from "./comments.tsx";
 import * as Controls from "./controls.ts";
+import * as ScopeHistory from "./history.ts";
 import {ctx, offered} from "./context.ts";
 import type {Built} from "./design.gen.ts";
 import * as Marks from "./marks.tsx";
@@ -86,6 +87,7 @@ Controls.onFit(Canvas.fit);
 Marks.start();
 Agent.bridge();
 Agent.relay();
+ScopeHistory.start();
 
 // --- Keys ----------------------------------------------------------------------------
 // Esc stops the highlighting, as the bottom bar's Stop does.

@@ -73,7 +73,8 @@ export async function open(name) {
 // The browser drops from the breadcrumb; it is opened before anything in it
 // is used, its search cleared.
 export async function browse(page) {
-  if (await page.locator('#browser').isHidden()) await page.locator('#scope-button').click();
+  // Pressed on its mark: a press on a module above the open one opens that module.
+  if (await page.locator('#browser').isHidden()) await page.locator('#scope-button svg').click();
 }
 export async function enter(page,id) {
   await browse(page);

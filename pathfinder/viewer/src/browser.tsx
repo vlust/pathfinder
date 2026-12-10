@@ -223,6 +223,15 @@ export const keepCrumbEnd = () => {
   $("crumbs").scrollLeft = $("crumbs").scrollWidth;
 };
 
+/** A press on a module above the open one opens it, and only that: the
+ * browser stays as it was. */
+function upTo(event: MouseEvent, path: string) {
+  event.preventDefault();
+  event.stopPropagation();
+  closeBrowser();
+  Controls.enterScope(path, event);
+}
+
 function Breadcrumb() {
   const {merged} = S.indexes.value,
     scope = S.scope.value;
@@ -249,9 +258,22 @@ function Breadcrumb() {
       <span id="crumbs">
         {crumb.map((i, n) => [
           n ? <span class="crumb-gap">›</span> : null,
-          <span class="crumb" aria-current={i.path === scope ? "location" : undefined}>
-            {localName(i.path)}
-          </span>,
+          i.path === scope ? (
+            <span class="crumb" aria-current="location">
+              {localName(i.path)}
+            </span>
+          ) : (
+            // biome-ignore lint/a11y: a module above inside the breadcrumb's button; the keyboard goes up with Alt+Left, or by the browser's tree
+            <span
+              class="crumb"
+              data-crumb={i.path}
+              title={`Open ${i.path}`}
+              onClick={event => upTo(event, i.path)}
+              onPointerDown={event => event.stopPropagation()}
+            >
+              {localName(i.path)}
+            </span>
+          ),
         ])}
       </span>
     </button>

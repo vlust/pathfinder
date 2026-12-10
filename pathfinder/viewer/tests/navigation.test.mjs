@@ -356,6 +356,32 @@ test('offline assembly navigation, highlighting, and search',async()=>{
   await page.close();
 });
 
+test('a module above the open one is a press away, and Back goes the way the reader came',async()=>{
+  const {page,errors}=await open('complete-placements');
+  const scopeIs=id=>page.waitForFunction(id=>{const c=document.getElementById('canvas');return c.dataset.render&&c.dataset.scope===id;},id);
+  await pick(page,'plant/CAB-1');await page.keyboard.press('Escape');
+  await enter(page,'plant/NESTED/BANK');await page.keyboard.press('Escape');
+  assert.deepEqual(await crumbs(page),['plant','NESTED','BANK']);
+  assert.match(page.url(),/#plant\/NESTED\/BANK$/,'the address names the module open');
+  // The open module is no way up; the two above it are.
+  assert.deepEqual(await page.locator('#crumbs [data-crumb]').evaluateAll(all=>all.map(one=>one.dataset.crumb)),['plant','plant/NESTED']);
+  await page.locator('#crumbs [data-crumb="plant/NESTED"]').click();await scopeIs('plant/NESTED');
+  assert.deepEqual(await crumbs(page),['plant','NESTED']);
+  assert.equal(await page.locator('#browser').isHidden(),true,'going up opens no browser');
+  // Back and Forward (the browser's, a mouse's side buttons) walk the modules
+  // the reader went through, and Back returns what was selected there.
+  await page.goBack();await scopeIs('plant/NESTED/BANK');
+  await page.goBack();await scopeIs('plant');
+  assert.equal(await selectedPath(page),'plant/CAB-1','the root is returned to with its selection');
+  assert.equal(new URL(page.url()).hash,'','the root is the page alone');
+  await page.goForward();await scopeIs('plant/NESTED/BANK');
+  await page.goForward();await scopeIs('plant/NESTED');
+  // A reload opens the module the address names.
+  await page.reload();await scopeIs('plant/NESTED');
+  await page.locator('#crumbs [data-crumb="plant"]').click();await scopeIs('plant');
+  assert.deepEqual(errors,[]);await page.close();
+});
+
 test('the browser separates expansion and opening while preserving branches and keyboard focus',async()=>{
   const {page,errors}=await open('one');
   await browse(page);
