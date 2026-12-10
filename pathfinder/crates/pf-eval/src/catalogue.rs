@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use starlark::docs::{DocItem, DocMember};
-use starlark::syntax::ast::{Expr, Stmt};
+use starlark::syntax::ast::{AssignTargetP, Expr, Stmt};
 use starlark::syntax::{AstModule, Dialect};
 use std::collections::BTreeMap;
 
@@ -351,7 +351,7 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
                 doc: module_docstring(&ast).as_deref().and_then(first_line),
                 line: None,
                 id: None,
-                record: None,
+                record: Some(sheet_record(store, path)),
                 family: vec![],
             }],
             error: None,
@@ -391,10 +391,15 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
                 id: None,
                 // A part is its own record: what each one is, as the bill
                 // carries it.
-                record: (kind == Kind::Part)
-                    .then(|| value.value().to_json_value().ok())
-                    .flatten()
-                    .map(|part| serde_json::json!({"aspects": {"part": part}})),
+                record: match kind {
+                    Kind::Part => (value.value().to_json_value().ok())
+                        .map(|part| serde_json::json!({"aspects": {"part": part}})),
+                    // A module a file exports: the sheet it makes, and what
+                    // that sheet takes.
+                    Kind::Module => (value.value().downcast_ref::<ModuleCallable>())
+                        .map(|module| sheet_record(store, &module.path)),
+                    _ => None,
+                },
                 family: vec![],
             });
         }
@@ -495,6 +500,63 @@ fn declares(ast: &AstModule) -> bool {
         },
         _ => false,
     })
+}
+
+/// A module's sheet as the project names it, and what it takes.
+fn sheet_record(store: &Store, sheet: &Path) -> serde_json::Value {
+    let parameters = (std::fs::read_to_string(sheet).ok())
+        .and_then(|source| AstModule::parse("sheet", source, &Dialect::Standard).ok())
+        .map(|ast| parameters(&ast))
+        .unwrap_or_default();
+    serde_json::json!({ "sheet": store.label(sheet), "parameters": parameters })
+}
+
+/// What a sheet takes, as it declares it at its top level: each `config`
+/// and `io` by its name, `config` or `io`, what it is written to take (its
+/// arguments as the sheet writes them), the condition it is declared under
+/// where it is `io(T) if flag else None`, and the doc above it.
+fn parameters(ast: &AstModule) -> Vec<serde_json::Value> {
+    let Stmt::Statements(stmts) = &ast.statement().node else {
+        return vec![];
+    };
+    let docs = docs::assigned(ast);
+    let text = |span| ast.file_span(span).source_span().to_owned();
+    let mut found = vec![];
+    for stmt in stmts.iter() {
+        let Stmt::Assign(assign) = &stmt.node else {
+            continue;
+        };
+        let AssignTargetP::Identifier(name) = &assign.lhs.node else {
+            continue;
+        };
+        let (call, when) = match &assign.rhs.node {
+            Expr::If(branches) => (&branches.1, Some(text(branches.0.span))),
+            _ => (&assign.rhs, None),
+        };
+        let Expr::Call(callee, args) = &call.node else {
+            continue;
+        };
+        let Expr::Identifier(what) = &callee.node else {
+            continue;
+        };
+        if what.node.ident != "config" && what.node.ident != "io" {
+            continue;
+        }
+        let takes: Vec<String> = (args.args.iter()).map(|a| text(a.span)).collect();
+        let mut parameter = serde_json::json!({
+            "name": name.node.ident,
+            "declared": what.node.ident,
+            "takes": takes.join(", "),
+        });
+        if let Some(when) = when {
+            parameter["when"] = when.into();
+        }
+        if let Some(doc) = docs.get(&name.node.ident) {
+            parameter["doc"] = doc.split_whitespace().collect::<Vec<_>>().join(" ").into();
+        }
+        found.push(parameter);
+    }
+    found
 }
 
 /// The line, counted from 1, where a file first assigns or defines `name`
