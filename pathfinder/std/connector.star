@@ -12,7 +12,7 @@ where a sheet's builder buys them.
 
 A library family function puts them together for a sheet:
 
-    x10 = Heavycon("X10", housing = HC_STA_B10_BWD, insert = HC_B10_I_UT_F,
+    x10 = Rectangular("X10", housing = B10_BASE, insert = B10_F,
         face1 = field.valve_out, back1 = valve.out, ...)
 
 and `configured` here makes the one component: two ports per cavity,
@@ -95,9 +95,9 @@ def Insert(family, name, gender, cavities, landing, size = None, arrangement = N
     Examples:
 
     ```python
-    HC_B10_I_UT_F = Insert("phoenix.HEAVYCON-B", "HC-B 10-I-UT-F", "female",
+    B10_F = Insert("acme.B", "B10-F", "female",
         cavities = [Cavity(str(n)) for n in range(1, 11)] + [Cavity("PE")],
-        landing = SCREW, size = "B10", part = Part(kind = "contact-insert", mpn = "1648186"))
+        landing = SCREW, size = "B10", part = Part(kind = "contact-insert", mpn = "B10-F"))
     ```
     """
     if gender not in ["male", "female"]:
@@ -159,7 +159,7 @@ def Housing(family, name, role, takes, style = None, part = None, datasheet = No
     Examples:
 
     ```python
-    HC_STA_B10_BWD = Housing("phoenix.HEAVYCON-B", "HC-STA-B10-BWD-ELC-AL", "receptacle",
+    B10_BASE = Housing("acme.B", "B10-BASE", "receptacle",
         takes = ["B10"], style = "panel mounting base", part = Part(kind = "connector-housing"))
     ```
     """
@@ -295,9 +295,9 @@ def cordset(type_name, ends, wires, length, part, doc = None, symbol = None):
     Examples:
 
     ```python
-    SAC = cordset("phoenix.SAC", ends = [m12_face("A", 5, "male", "plug", prefix = "a."),
+    CORD = cordset("acme.CORD", ends = [m12_face("A", 5, "male", "plug", prefix = "a."),
         m12_face("A", 5, "female", "plug", prefix = "b.")], wires = {"1": "1"}, length = mm(1500),
-        part = Part(kind = "cordset", mpn = "1681606"))
+        part = Part(kind = "cordset", mpn = "CORD-M12-1.5"))
     ```
     """
     if type(ends) != "list" or len(ends) != 2:

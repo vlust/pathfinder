@@ -19,7 +19,7 @@ dielectric, `X7R`, a diode's package, `DO_214AA`, a colour of light,
 `GREEN`; one it does not export is a name Starlark does not know. A test
 point says what it is, `RoundPad(mm(1.5))`. A manufacturer's part is a
 type of a library, made with `Bought`, and a sheet calls it by its part
-number: `SMBJ36A("D1", a = gnd, k = bus)`.
+number: `TVS36("D1", a = gnd, k = bus)`.
 
 A part states its schematic symbol as it states its footprint, as a file:
 `KicadSymbol(...)`, a KiCad symbol whose pin numbers are its pins'
@@ -57,9 +57,9 @@ def Footprint(file):
     Examples:
 
     ```python
-    Thvd1450 = ComponentType("hardware.THVD1450",
+    Transceiver = ComponentType("acme.RS485",
         pins = {"r": "1", "re": "2", "de": "3", "d": "4", "gnd": "5", "a": "6", "b": "7", "vcc": "8"},
-        part = Part(kind = "RS-485 transceiver", manufacturer = "Texas Instruments", mpn = "THVD1450DR"),
+        part = Part(kind = "RS-485 transceiver", manufacturer = "Acme", mpn = "RS485-S8"),
         footprint = Footprint("footprints/SOIC-8_3.9x4.9mm_P1.27mm.kicad_mod"))
     ```
     """
@@ -89,10 +89,10 @@ def KicadSymbol(file, name = None):
     Examples:
 
     ```python
-    Thvd1450 = ComponentType("hardware.THVD1450",
+    Transceiver = ComponentType("acme.RS485",
         pins = {"r": "1", "re_n": "2", "de": "3", "d": "4", "gnd": "5", "a": "6", "b": "7", "vcc": "8"},
         footprint = Footprint("footprints/SOIC-8_3.9x4.9mm_P1.27mm.kicad_mod"),
-        symbol = KicadSymbol("symbols/THVD1450DR.kicad_sym"))
+        symbol = KicadSymbol("symbols/RS485-S8.kicad_sym"))
     ```
     """
     if type(file) != "string" or not file.endswith(".kicad_sym"):
@@ -1040,7 +1040,7 @@ def Bought(generic, type_name, part, datasheet = None, doc = None, **values):
     """A manufacturer's part that a generic part makes: a library's type for
     one part number, with its values the datasheet's.
 
-    A sheet calls it by its name and its pins, `SMBJ36A("D1", a = gnd, k =
+    A sheet calls it by its name and its pins, `TVS36("D1", a = gnd, k =
     bus)`, and states none of its values, so a sheet never names a part
     number. The values are checked as the generic checks a sheet's; the
     part names the manufacturer and the part number, which Zener is given
@@ -1060,7 +1060,7 @@ def Bought(generic, type_name, part, datasheet = None, doc = None, **values):
     Examples:
 
     ```python
-    SMBJ36A = Bought(Tvs, "bourns.SMBJ36A", part = Part(manufacturer = "Bourns", mpn = "SMBJ36A"),
+    TVS36 = Bought(Tvs, "acme.TVS36", part = Part(manufacturer = "Acme", mpn = "TVS-36A"),
         package = DO_214AA, reverse_standoff_voltage = V(36), peak_pulse_power = W(600))
     ```
     """

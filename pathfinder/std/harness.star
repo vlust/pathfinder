@@ -339,13 +339,13 @@ def Labels(conductor = None, cable = None):
     Examples:
 
     ```python
-    Labels(conductor = TMS_SCE_1_8, cable = TMS_SCE_1_4)
+    Labels(conductor = MARKER_S, cable = MARKER_M)
     ```
     """
     layout_only("Labels(...) says how the harness is built")
     for label, part in [("conductor", conductor), ("cable", cable)]:
         if part != None and (type(part) != "dict" or "kind" not in part):
-            fail("Labels %s takes a marker part from a library, such as TMS_SCE_1_8" % label)
+            fail("Labels %s takes a marker part from a library, `Part(kind = \"marker-sleeve\", ...)`" % label)
     if conductor == None and cable == None:
         fail("Labels names a marker for conductor ends, for cable ends, or both")
     aspect("pf.labels", {key: value for key, value in [("conductor", conductor), ("cable", cable)] if value != None})

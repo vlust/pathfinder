@@ -373,7 +373,7 @@ def Part(**fields):
     Examples:
 
     ```python
-    Part(kind = "terminal", manufacturer = "Phoenix Port", mpn = "3209510", width = mm(5.2))
+    Part(kind = "terminal", manufacturer = "Acme", mpn = "T-2.5", width = mm(5.2))
     ```
     """
     return fields

@@ -16,7 +16,7 @@ part the description leaves out is reported, and is not placed anywhere.
         OnPlate(Row(t1), Gap(mm(20)), Row(u1, u2)),
         plate = (mm(400), mm(520)))
 
-    Panel(Rail(Row(x1)), Duct(CD_40X60_CUS), Rail(Row(x2)))
+    Panel(Rail(Row(x1)), Duct(DUCT_40X60), Rail(Row(x2)))
 
     Cabinet(name = "CAB-RL", layout = ControlLayout)
 
@@ -43,7 +43,7 @@ def _part(value, label):
     if value == None:
         return None
     if type(value) != "dict" or "kind" not in value:
-        fail("%s takes a part record from a library, such as NS_35_7_5_PERF" % label)
+        fail("%s takes a part record from a library, `Part(...)`" % label)
     return value
 
 def LayoutPolicy(rail = None, duct = None, end = None, gap = mm(10), clearance = mm(10),
@@ -69,8 +69,8 @@ def LayoutPolicy(rail = None, duct = None, end = None, gap = mm(10), clearance =
     Examples:
 
     ```python
-    ControlLayout = LayoutPolicy(rail = NS_35_7_5_PERF, duct = CD_40X60_CUS,
-        end = CLIPFIX_35, gap = mm(10))
+    ControlLayout = LayoutPolicy(rail = RAIL_35, duct = DUCT_40X60,
+        end = END_BRACKET_35, gap = mm(10))
     ```
     """
     if type(spare) not in ["int", "float"] or spare < 0 or spare >= 1:
@@ -113,17 +113,17 @@ def Duct(part):
 
     Args:
       part: the duct, a library's part that states its width, such as
-        CD_40X60_CUS.
+        DUCT_40X60.
 
     Examples:
 
     ```python
-    Panel(Rail(Row(x1, x2)), Duct(CD_40X60_CUS), Rail(Row(x3, x4)))
+    Panel(Rail(Row(x1, x2)), Duct(DUCT_40X60), Rail(Row(x3, x4)))
     Unit(U(20), DIN_PANEL_3U, Duct(CD_25X40), Rail(Row(x1, x2)))
     ```
     """
     if type(part) != "dict" or "kind" not in part or "pf" in part:
-        fail("Duct takes a wiring duct's part from a library, such as CD_40X60_CUS")
+        fail("Duct takes a wiring duct's part from a library, `Part(kind = \"wiring-duct\", ...)`")
     if "width" not in part:
         fail("Duct takes a part that states its width; %s states none" % part.get("designation", part["kind"]))
     return {"pf": "duct", "duct": part}
@@ -203,7 +203,7 @@ def Face(*items):
 
     ```python
     Face(Row(start_button, ready_lamp))
-    Face(Row(x10, x11), Gap(mm(20)), Row(G_INS_M20))
+    Face(Row(x10, x11), Gap(mm(20)), Row(GLAND_M20))
     ```
     """
     rows = []
@@ -243,12 +243,12 @@ def Enclosure(part, door = None, back = None, left = None, right = None, top = N
     Examples:
 
     ```python
-    Enclosure(C_S6_A_600X600X210, door = Face(Row(s1, h1)), bottom = Face(Row(x10, x11)))
+    Enclosure(ENCLOSURE_600X600X210, door = Face(Row(s1, h1)), bottom = Face(Row(x10, x11)))
     ```
     """
     layout_only("Enclosure(...) says how the cabinet is built")
     if type(part) != "dict" or "kind" not in part:
-        fail("Enclosure takes the enclosure's part from a library, such as C_S6_A_600X600X210")
+        fail("Enclosure takes the enclosure's part from a library, `Part(kind = \"enclosure\", ...)`")
     faces = {}
     subjects = []
     for name, face in [("door", door), ("back", back), ("left", left), ("right", right), ("top", top),
