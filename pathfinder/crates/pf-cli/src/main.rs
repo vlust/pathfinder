@@ -46,6 +46,37 @@ struct Source {
 }
 
 #[derive(Args)]
+struct Findings {
+    #[command(flatten)]
+    source: Source,
+    /// List only the findings of this check, `wiring` say; repeat for several
+    #[arg(long, value_name = "CHECK")]
+    check: Vec<String>,
+    /// List only the findings with this outcome; repeat for several
+    #[arg(long, value_enum)]
+    outcome: Vec<OutcomeArg>,
+}
+
+#[derive(Clone, Copy, PartialEq, ValueEnum)]
+enum OutcomeArg {
+    Pass,
+    Fail,
+    Insufficient,
+    NotApplicable,
+}
+
+impl OutcomeArg {
+    fn outcome(self) -> pf_build::Outcome {
+        match self {
+            OutcomeArg::Pass => pf_build::Outcome::Pass,
+            OutcomeArg::Fail => pf_build::Outcome::Fail,
+            OutcomeArg::Insufficient => pf_build::Outcome::Insufficient,
+            OutcomeArg::NotApplicable => pf_build::Outcome::NotApplicable,
+        }
+    }
+}
+
+#[derive(Args)]
 struct Build {
     #[command(flatten)]
     source: Source,
@@ -290,8 +321,9 @@ enum Command {
         #[arg(long, value_enum, default_value = "electrical")]
         domain: DomainArg,
     },
-    /// Print the engineering check findings as JSON
-    Findings(Source),
+    /// Print the engineering check findings as JSON: a count of every
+    /// finding by check and outcome, then the findings asked for
+    Findings(Findings),
     /// Print a JSON bill of materials grouped by nearest assembly
     Bom(Source),
     /// Print physical electrical connection endpoints and conductor assignments
@@ -488,6 +520,43 @@ fn publish(path: &Path, contents: &str) -> std::io::Result<()> {
 /// it was built from. Later builds keep those names and values and report
 /// every difference the rule makes, so a change to a rule or a sheet is a
 /// finding and a diff, never a silent change on the shop floor.
+/// The findings of a build, counted first: by check, how many of each
+/// outcome, over every finding, so what is left to fix shows before any of
+/// it; then the findings of the checks and outcomes asked for, or all.
+fn findings(args: &Findings) -> Result<String, Box<dyn Error>> {
+    let built = load(&args.source)?;
+    let all = &built.derived.findings;
+    let mut summary: BTreeMap<&str, BTreeMap<pf_build::Outcome, usize>> = BTreeMap::new();
+    for finding in all {
+        *(summary.entry(&finding.check).or_default())
+            .entry(finding.outcome)
+            .or_default() += 1;
+    }
+    if let Some(unknown) = (args.check.iter()).find(|c| !summary.contains_key(c.as_str())) {
+        let checks: Vec<&str> = summary.keys().copied().collect();
+        return Err(format!(
+            "no finding is of check {unknown}; this design's checks are {}",
+            checks.join(", ")
+        )
+        .into());
+    }
+    let outcomes: Vec<pf_build::Outcome> = args.outcome.iter().map(|o| o.outcome()).collect();
+    let listed: Vec<&pf_build::Finding> = (all.iter())
+        .filter(|f| args.check.is_empty() || args.check.contains(&f.check))
+        .filter(|f| outcomes.is_empty() || outcomes.contains(&f.outcome))
+        .collect();
+    // A struct, so the count is written before the findings.
+    #[derive(serde::Serialize)]
+    struct Listed<'a> {
+        summary: BTreeMap<&'a str, BTreeMap<pf_build::Outcome, usize>>,
+        findings: Vec<&'a pf_build::Finding>,
+    }
+    Ok(serde_json::to_string_pretty(&Listed {
+        summary,
+        findings: listed,
+    })?)
+}
+
 fn lock(source: &Source) -> Result<(), Box<dyn Error>> {
     let written = pf_build::locks(&source.root, config(source)?)?;
     if written.is_empty() {
@@ -665,10 +734,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
                 serde_json::to_string_pretty(&pf_build::netlist(&built, domain.as_str()))?
             );
         }
-        Command::Findings(source) => println!(
-            "{}",
-            serde_json::to_string_pretty(&load(&source)?.derived.findings)?
-        ),
+        Command::Findings(args) => println!("{}", findings(&args)?),
         Command::Bom(source) => println!(
             "{}",
             serde_json::to_string_pretty(&pf_build::bom(&load(&source)?))?

@@ -24,8 +24,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use pf_aspects::{
-    classes, conductors, mates, resolve, terminations, unverified, AspectError, Conductor, Finding,
-    Mate, Termination,
+    classes, conductors, mates, resolve, terminations, unverified, AspectError, Conductor, Mate,
+    Termination,
 };
 use pf_cabinet::{Arrangement, Layout, LayoutError};
 use pf_eval::Diagnostic;
@@ -78,7 +78,7 @@ pub use reports::{
 
 // What a reader of a build names: its records, its words and its findings,
 // and how two builds differ.
-pub use pf_aspects::{words, Domain, Outcome};
+pub use pf_aspects::{words, Domain, Finding, Outcome};
 pub use pf_ir::{diff, Connection, Design, End, Instance, Node, Provenance};
 pub use pf_wiring::Lock;
 

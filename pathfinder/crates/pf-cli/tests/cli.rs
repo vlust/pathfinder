@@ -2318,7 +2318,8 @@ fn check_reports_what_it_could_not_conclude_and_never_calls_it_validated() {
         "{text}"
     );
     let findings = cli(&["findings"], &source);
-    let rows: Value = serde_json::from_slice(&findings.stdout).unwrap();
+    let rows: Value =
+        serde_json::from_slice::<Value>(&findings.stdout).unwrap()["findings"].clone();
     // The three stated requirements come first, the schematic's before its
     // layout sheet's; what the cabinet's layout concluded follows them.
     // The limit on cable length and the isolation of two nodes are
@@ -2359,7 +2360,8 @@ fn source_and_saved_design_rebuild_the_same_findings() {
     );
     let expected = cli(&["findings"], &source);
     assert!(expected.status.success());
-    let expected: Value = serde_json::from_slice(&expected.stdout).unwrap();
+    let expected: Value =
+        serde_json::from_slice::<Value>(&expected.stdout).unwrap()["findings"].clone();
     assert_eq!(
         read(&out.0.join("design.json"))["derived"]["findings"],
         expected
@@ -2377,8 +2379,51 @@ fn source_and_saved_design_rebuild_the_same_findings() {
         "{}",
         String::from_utf8_lossy(&actual.stderr)
     );
-    let actual: Value = serde_json::from_slice(&actual.stdout).unwrap();
+    let actual: Value =
+        serde_json::from_slice::<Value>(&actual.stdout).unwrap()["findings"].clone();
     assert_eq!(actual, expected);
+}
+
+#[test]
+fn findings_are_counted_by_check_and_outcome_before_those_asked_for() {
+    let source = example("explicit-panel/plant.star");
+    let all: Value = serde_json::from_slice(&cli(&["findings"], &source).stdout).unwrap();
+    // The count comes first, over every finding, by check and outcome.
+    let text = String::from_utf8(cli(&["findings"], &source).stdout).unwrap();
+    assert!(text.trim_start().starts_with("{\n  \"summary\""), "{text}");
+    let summary = all["summary"].as_object().unwrap();
+    let counted: u64 = (summary.values())
+        .flat_map(|outcomes| outcomes.as_object().unwrap().values())
+        .map(|n| n.as_u64().unwrap())
+        .sum();
+    assert_eq!(counted as usize, all["findings"].as_array().unwrap().len());
+    assert_eq!(all["summary"]["rail-fill"], json!({"pass": 3}));
+    // Asked for one check and one outcome, it lists only those, and still
+    // counts them all.
+    let asked = cli(
+        &["findings", "--check", "fit", "--outcome", "pass"],
+        &source,
+    );
+    let asked: Value = serde_json::from_slice(&asked.stdout).unwrap();
+    assert_eq!(asked["summary"], all["summary"]);
+    let listed = asked["findings"].as_array().unwrap();
+    assert_eq!(
+        listed.len() as u64,
+        all["summary"]["fit"]["pass"].as_u64().unwrap()
+    );
+    assert!(listed
+        .iter()
+        .all(|f| f["check"] == "fit" && f["outcome"] == "pass"));
+    // A check the design has no finding of names the ones it has.
+    let unknown = cli(&["findings", "--check", "wirng"], &source);
+    assert!(!unknown.status.success());
+    let said = String::from_utf8_lossy(&unknown.stderr);
+    assert!(
+        said.contains(
+            "no finding is of check wirng; this design's checks are conductor-length, fit,"
+        ),
+        "{said}"
+    );
 }
 
 #[test]
@@ -2844,7 +2889,7 @@ fn a_harness_is_routed_on_the_formboard_beside_its_sheet() {
         String::from_utf8_lossy(&again.stderr)
     );
     assert_eq!(
-        serde_json::from_slice::<Value>(&again.stdout).unwrap(),
+        serde_json::from_slice::<Value>(&again.stdout).unwrap()["findings"],
         serde_json::to_value(&graph.derived.findings).unwrap()
     );
 }
