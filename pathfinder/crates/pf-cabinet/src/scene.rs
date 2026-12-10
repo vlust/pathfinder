@@ -18,7 +18,7 @@ use pf_scene::{Builder, Item, ItemKind, Region, Scene, Triangles};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::faces::EnclosureUse;
+use crate::faces::{EnclosureUse, RAIL_DEPTH};
 use crate::Arrangement;
 
 const EPSILON: f64 = 1e-6;
@@ -695,10 +695,6 @@ impl Boxes {
     }
 }
 
-/// How far a part on a rail stands out from the plate: a TS 35 × 7.5
-/// rail's depth.
-const RAIL_DEPTH: f64 = 7.5;
-
 /// An enclosure's walls, outside the size it states, in mm.
 const WALL: f64 = 1.5;
 
@@ -716,7 +712,10 @@ const WALL: f64 = 1.5;
 /// the left. A scene draws no glass, and a closed door would hide the plate.
 /// What is on a face stands out from it, placed by its solid in its own
 /// frame: its origin the bottom left corner of its outline as seen from
-/// outside, on the face's outside, its z out of the enclosure.
+/// outside, on the face's outside, its z out of the enclosure; a part that
+/// states how far it reaches `behind` the face is drawn that far in. A
+/// handle's shaft is drawn from its switch's shaft exit along its axis, its
+/// length as chosen, towards where the closed door's handle would take it.
 ///
 /// The scene's frame is `pf-scene`'s, z up: x across from the enclosure's
 /// left as seen from the front, y back from its door, z up from its bottom.
@@ -803,17 +802,19 @@ pub fn cabinet(
                         }
                         NOMINAL
                     });
+                // What it states it reaches behind the face is inside.
+                let behind = (part.as_ref())
+                    .and_then(|p| dimension(p, "behind"))
+                    .unwrap_or(0.0)
+                    .min(d);
+                let near = add(part_frame.origin, out, -behind);
                 let far = add(
-                    add(
-                        add(part_frame.origin, right.0, item.width),
-                        up.0,
-                        item.height,
-                    ),
+                    add(add(near, right.0, item.width), up.0, item.height),
                     out,
                     d,
                 );
                 boxes.put(
-                    part_frame.origin,
+                    near,
                     far,
                     tint(part.as_ref()),
                     if instance.is_some() {
@@ -825,6 +826,44 @@ pub fn cabinet(
                 );
             }
         }
+    }
+    // Each shaft from its switch's front towards the door, as its model
+    // along its x from its switch's end, or a bar its size across.
+    for shaft in enclosure.map(|e| &e.shafts[..]).unwrap_or_default() {
+        let Some(length) = shaft.length else {
+            continue;
+        };
+        let start = add(frame.point(shaft.at), frame.out, shaft.out);
+        let up = frame.down.map(|v| -v);
+        let part_frame = PartFrame {
+            origin: start,
+            right: frame.out,
+            up,
+            out: cross(Point(frame.out), Point(up)),
+        };
+        let name = format!("shaft of {}", shaft.switch);
+        if boxes.hardware(
+            models,
+            shaft.part.as_ref(),
+            None,
+            &part_frame,
+            &name,
+            &mut unread,
+        ) {
+            continue;
+        }
+        let half = (shaft.part.as_ref())
+            .and_then(|p| dimension(p, "size"))
+            .unwrap_or(6.0)
+            / 2.0;
+        let corner = |k: f64| add(add(start, frame.right, k * half), up, k * half);
+        boxes.put(
+            corner(-1.0),
+            add(corner(1.0), frame.out, length),
+            METAL,
+            ItemKind::Body,
+            None,
+        );
     }
     boxes.finish(&arranged.assembly, &unread, &shallow)
 }

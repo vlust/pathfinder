@@ -858,6 +858,67 @@ def OnWall():
     """
     return {"pf": "mount", "on": "wall"}
 
+def Shaft(at, axis = (0, 0, 1), size = None, overlap = None):
+    """Where a part is turned by a shaft, as its part record states it,
+    `Part(..., shaft = Shaft(...))`: a switch turned through its
+    enclosure's door, and the door handle that turns it.
+
+    A switch states the point its shaft comes out at, on its front, in its
+    own frame (`Solid`): from its bottom left corner, across its width, up
+    its height, and out from the plane it is mounted at; and the direction
+    it comes out in. A door handle states where the shaft enters it on its
+    front, seen from outside from its bottom left corner, and how much of a
+    shaft it and its switch take up: a shaft is longer than the distance
+    from the switch's front, where it comes out, to the door's outside by
+    at least the least `overlap` and at most the most. A layout sheet ties
+    the two with `Through(switch, handle)`: the handle stands on the door
+    where the shaft meets it, and the shaft is the shortest it is sold in
+    that the overlap allows.
+
+    A maker's catalogue gives the door's distance from the switch's back
+    that each shaft length serves, `L` from `L min` to `L max` for a shaft
+    `A` long: the overlap is the switch's front height less `L max - A`,
+    up to its front height less `L min - A`.
+
+    Args:
+      at: where its shaft is: on a switch, three lengths, across, up and
+        out; on a handle, two, across and up its front.
+      axis: on a switch, the direction its shaft comes out in, in its own
+        frame: `(0, 0, 1)`, straight out of its front, the default.
+      size: the shaft it takes, across: `mm(6)` for a 6 mm square shaft.
+      overlap: on a handle, the least and the most a shaft runs into it and
+        its switch together, `(mm(31), mm(48))`; None for an end the maker
+        does not state.
+
+    Examples:
+
+    ```python
+    OT25F3 = ComponentType("abb.OT25F3", ...,
+        part = Part(kind = "switch-disconnector", ...,
+            shaft = Shaft(at = (mm(17.5), mm(34), mm(56.15)), size = mm(6))))
+    OHBS2AJ = Part(kind = "door-handle", ..., width = mm(65), height = mm(65),
+        shaft = Shaft(at = (mm(32.5), mm(32.5)), size = mm(6), overlap = (mm(31), mm(48))),
+        shafts = [OXS6X120, OXS6X160, OXS6X250])
+    ```
+    """
+    if type(at) not in ["tuple", "list"] or len(at) not in [2, 3]:
+        fail("a shaft's at is where it is: three lengths on a switch, two on a handle's front; got %r" % (at,))
+    point = [_length(c, "each coordinate of a shaft's at") for c in at]
+    if type(axis) not in ["tuple", "list"] or len(axis) != 3 or not all([type(c) in ["int", "float"] for c in axis]) or \
+       abs(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2] - 1) > 1e-6:
+        fail("a shaft's axis is a unit direction of its part's frame, such as (0, 0, 1); got %r" % (axis,))
+    shaft = {"pf": "shaft", "at": point, "axis": [float(c) for c in axis]}
+    if size != None:
+        shaft["size"] = _length(size, "a shaft's size")
+    if overlap != None:
+        if type(overlap) not in ["tuple", "list"] or len(overlap) != 2 or overlap == [None, None] or overlap == (None, None):
+            fail("a shaft's overlap is its least and its most, (mm(31), mm(48)), either None where it is not stated; got %r" % (overlap,))
+        least, most = [None if one == None else _length(one, "a shaft's overlap") for one in overlap]
+        if least != None and most != None and least.value > most.value:
+            fail("a shaft's overlap is its least, then its most; %r is more than %r" % (least, most))
+        shaft["overlap"] = {key: value for key, value in [("least", least), ("most", most)] if value != None}
+    return shaft
+
 def Datasheet(url, read = None, unread = {}):
     """Where a type's values were read, on which day, and what that source
     does not state.

@@ -163,6 +163,75 @@ fn a_duct_takes_a_place_in_the_panels_order() {
     );
 }
 
+/// An enclosure and a door handle, before the layout sheet's own lines,
+/// which start at line 6.
+const DOOR: &str = "load(\"@pf/layout.star\", \"Enclosure\", \"Face\", \"Through\")
+load(\"@pf/components.star\", \"Shaft\")
+BOX = Part(kind = \"enclosure\", width = mm(400), height = mm(400), depth = mm(200))
+H65 = Part(kind = \"door-handle\", mpn = \"H65\", shaft = Shaft(at = (mm(32.5), mm(32.5)), size = mm(6), overlap = (mm(31), mm(48))))
+";
+
+#[test]
+fn a_handle_stands_through_its_switch_and_a_gap_spaces_a_row_on_a_face() {
+    let design = panel(&format!(
+        "{DOOR}Panel(Rail(Row(x1)))\nEnclosure(BOX, door = Face(Through(x1, H65), Row(x2, Gap(mm(24)))))"
+    ))
+    .design();
+    let requirements = &design.instance("plant/CAB-1").unwrap().aspects["requirements"];
+    let enclosure = (requirements.as_array().unwrap().iter())
+        .find(|r| r["check"] == "enclosure")
+        .unwrap();
+    let door = &enclosure["params"]["faces"]["door"];
+    assert_eq!(door[0]["through"]["switch"], "plant/CAB-1/X1");
+    assert_eq!(door[0]["through"]["handle"]["mpn"], "H65");
+    assert_eq!(
+        door[1]["row"],
+        serde_json::json!(["plant/CAB-1/X2", {"gap": {"value": 24, "unit": "mm"}}])
+    );
+    assert_eq!(
+        enclosure["at"],
+        serde_json::json!(["plant/CAB-1/X1", "plant/CAB-1/X2"])
+    );
+    // A handle is on the door, through a switch, and never in a row; a
+    // handle that says nowhere a shaft enters it is no handle to place so.
+    let fails = |layout: &str, expected: &str, line: usize| {
+        panel(&format!("{DOOR}Panel(Rail(Row(x1)))\n{layout}"))
+            .fails(expected, &format!("cabinet.layout.star:{line}"));
+    };
+    fails(
+        "Enclosure(BOX, left = Face(Through(x1, H65)))",
+        "a handle Through(...) a switch stands on the door; the left is a wall",
+        7,
+    );
+    fails(
+        "Enclosure(BOX, door = Face(Row(Through(x1, H65))))",
+        "a door handle placed Through(...) its switch stands where the shaft meets the door, in the Face itself",
+        7,
+    );
+    fails(
+        "Enclosure(BOX, door = Face(\n    Through(x1, Part(kind = \"door-handle\", mpn = \"H0\"))))",
+        "H0 states no shaft = Shaft(...)",
+        8,
+    );
+    // Where a shaft is, and how much of it a handle takes, are values that
+    // read as one.
+    fails(
+        "Shaft(at = (mm(17.5), mm(34), mm(56)), axis = (0, 0, 2))",
+        "a shaft's axis is a unit direction of its part's frame",
+        7,
+    );
+    fails(
+        "Shaft(at = (mm(32.5), mm(32.5)), overlap = (mm(48), mm(31)))",
+        "a shaft's overlap is its least, then its most",
+        7,
+    );
+    // On a rail, a Gap stands between rows; in a row it spaces only a face.
+    panel("Panel(\n    Rail(Row(x1, Gap(mm(10)), x2)))").fails(
+        "a Gap on a rail stands between its Rows",
+        "cabinet.layout.star:3",
+    );
+}
+
 #[test]
 fn a_layout_sheet_is_evaluated_once_for_each_instance_of_its_schematic() {
     let project = Project::new(&[

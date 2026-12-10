@@ -63,7 +63,13 @@ pub const FILE_SUFFIX: &str = ".layout.json";
 pub const TOOL: &str = "pf-cabinet";
 
 /// The things this crate concludes from a measured layout.
-pub const CHECKS: [&str; 3] = ["rail-fill", "panel-fit", "conductor-length"];
+pub const CHECKS: [&str; 5] = [
+    "rail-fill",
+    "panel-fit",
+    "conductor-length",
+    faces::HANDLE,
+    faces::CLEARANCE,
+];
 
 /// A DIN rail's profile when its part states none: EN 60715 TS 35.
 const RAIL_PROFILE: f64 = 35.0;
@@ -911,8 +917,10 @@ pub fn arrange(
         path,
         policy_mm("margin", 30.0),
         policy_mm("gap", 10.0),
+        &arranged,
     );
-    if let Some((_, problems)) = &enclosure {
+    if let Some(faces) = &enclosure {
+        let problems = &faces.problems;
         let at = faces::stated(instance).map(|r| r.at).unwrap_or_default();
         let outcome = if problems.is_empty() {
             Outcome::Pass
@@ -935,8 +943,18 @@ pub fn arrange(
             at,
             message,
         ));
+        for said in &faces.said {
+            findings.push(Finding::new(
+                &index,
+                said.check,
+                &said.id,
+                said.outcome,
+                said.subjects.clone(),
+                said.message.clone(),
+            ));
+        }
     }
-    let enclosure = enclosure.map(|(used, _)| used);
+    let enclosure = enclosure.map(|faces| faces.used);
     let on_face = |p: &str| enclosure.as_ref().and_then(|e| e.place(p)).is_some();
     let mut unplaced: Vec<String> = (design.instances.iter())
         .filter(|i| owner(&index, &i.path) == Some(path))
@@ -2097,23 +2115,41 @@ pub fn mounted(arrangement: &Arrangement) -> Vec<Mounted> {
             None,
         );
     }
-    // The enclosure itself, and the hardware on its faces, a gland.
+    // The enclosure itself, the hardware on its faces, a gland or a door
+    // handle, and the shafts from switches to their handles.
     if let Some(enclosure) = &arrangement.enclosure {
         add(&enclosure.part, "enclosure".to_owned(), None);
+        let named = |p: &str| p.rsplit_once('/').map_or(p, |(_, n)| n).to_owned();
         for (face, used) in &enclosure.faces {
             for item in &used.items {
                 if let Some(part) = &item.part {
+                    let what = match &item.turns {
+                        Some(switch) => format!("handle of {}", named(switch)),
+                        None => item.id.clone(),
+                    };
                     add(
                         part,
                         format!(
-                            "{} on the {face} at {}, {}",
-                            item.id,
+                            "{what} on the {face} at {}, {}",
                             mm(item.at[0]),
                             mm(item.at[1])
                         ),
                         None,
                     );
                 }
+            }
+        }
+        for shaft in &enclosure.shafts {
+            if let Some(part) = &shaft.part {
+                add(
+                    part,
+                    format!(
+                        "shaft of {}, {} from its front to the door's outside",
+                        named(&shaft.switch),
+                        mm(shaft.distance)
+                    ),
+                    None,
+                );
             }
         }
     }
