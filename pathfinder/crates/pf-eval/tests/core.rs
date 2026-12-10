@@ -392,6 +392,25 @@ Component("Q", attributes = {
 }
 
 #[test]
+fn dark_and_light_blue_are_codes_of_their_own_beside_blue() {
+    // IEC 60204-1 gives dark blue to DC control circuits and light blue to
+    // the neutral; each is a value a sheet loads, and reads by its name.
+    let graph = build(
+        r#"
+load("@pf/colours.star", "BU", "DB", "LB", "WH", "colour_name", "striped")
+Component("Q", attributes = {
+    "codes": [BU["code"], DB["code"], LB["code"]],
+    "dark": colour_name("WHDB"), "light": colour_name(striped(LB, WH)["code"]),
+})
+"#,
+    );
+    let q = &graph.instance("plant/Q").unwrap().attributes;
+    assert_eq!(q["codes"], json!(["BU", "DB", "LB"]));
+    assert_eq!(q["dark"], "dark blue on white");
+    assert_eq!(q["light"], "white on light blue");
+}
+
+#[test]
 fn aspects_are_stored_under_a_known_or_namespaced_name_and_name_what_they_are_about() {
     let graph = build(
         r#"

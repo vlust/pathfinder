@@ -723,11 +723,12 @@ svg circle:focus-visible,svg rect:focus-visible { stroke:var(--ink); stroke-widt
    unspecified, grey — so a shade still says which insulation it is. */
 :root { --wire-unknown:#858585;
   --wire-WH:#a9a18a; --wire-SR:#8a939c; --wire-SN:#8a939c; --wire-GY:#6e6e6e;
-  --wire-YE:#ad8d00; --wire-OG:#d4702a; --wire-PK:#c7658a; --wire-TQ:#2a9c95; }
+  --wire-YE:#ad8d00; --wire-OG:#d4702a; --wire-PK:#c7658a; --wire-TQ:#2a9c95; --wire-LB:#3d8fd1; }
 :root[data-theme=dark] {
   --wire-BK:#5c5c5c; --wire-BN:#a3653c; --wire-RD:#e24a47; --wire-GN:#33a152;
   --wire-BU:#3f7fe6; --wire-VT:#a764cc; --wire-WH:#ffffff; --wire-SR:#bfc3c7; --wire-SN:#bfc3c7;
-  --wire-GY:#969696; --wire-YE:#f5d52b; --wire-OG:#ef831d; --wire-PK:#ef91b4; --wire-TQ:#35b8b0; }
+  --wire-GY:#969696; --wire-YE:#f5d52b; --wire-OG:#ef831d; --wire-PK:#ef91b4; --wire-TQ:#35b8b0;
+  --wire-DB:#5b6fe0; --wire-LB:#7fb8ec; }
 .wire-paint { fill:none; stroke:var(--wire); stroke-width:max(1.8px,var(--hairline)); stroke-linejoin:round; stroke-linecap:round; pointer-events:none; }
 .wire-stripe:is(.added,.removed,.changed) { display:none; }
 .wire-paint-group { pointer-events:none; }
