@@ -1312,11 +1312,6 @@ const portsOnNet = (idx: PF.Index, net: string | undefined) =>
 // with the part: no other table carries it.
 const portDoc = (idx: PF.Index, port: Port) =>
   typeFacts(idx, idx.instances.get(port.instance)?.type).ports?.[port.name]?.doc || "";
-// Whether the sheet passed a port NotConnected(): free on purpose.
-function notConnected(idx: PF.Index, port: Port) {
-  const free = idx.instances.get(port.instance)?.aspects?.["pf.not_connected"];
-  return Array.isArray(free) && free.includes(port.name);
-}
 // Which domains have a Signal column: those a signal is carried in.
 const SIGNALLED = new Set(["electrical"]);
 // The columns of a domain's table, in their order of importance as the
@@ -1359,7 +1354,7 @@ function atPin(idx: PF.Index, port: Port, from: string | null): At[] {
     }));
   const mate = idx.matedTo.get(port.id);
   if (mate) return [{via: {kind: "mate"}, to: portLink(idx, mate, port.net, from)}];
-  if (notConnected(idx, port)) return [{via: {kind: "nc"}}];
+  if (PF.notConnected(idx, port)) return [{via: {kind: "nc"}}];
   const others = port.net ? portsOnNet(idx, port.net).filter(id => id !== port.id) : [];
   if (others.length)
     return [
