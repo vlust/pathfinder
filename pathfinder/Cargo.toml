@@ -33,6 +33,9 @@ triangulate = { git = "https://github.com/diodeinc/foxtrot.git", rev = "9e1165c9
 # A flat polygon with holes into triangles: a board's body, copper and marking.
 earcut = "0.4"
 base64 = "0.22"
+# The parts database `pf library build` writes, with SQLite built in so `pf`
+# needs none on the machine.
+rusqlite = { version = "0.44", features = ["bundled"] }
 # The TypeScript types of what the build writes, for the viewer: see
 # `crates/pf-cli/src/types.rs`.
 ts-rs = { version = "11", features = ["serde-json-impl", "no-serde-warnings"] }

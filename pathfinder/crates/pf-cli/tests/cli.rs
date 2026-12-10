@@ -1976,6 +1976,151 @@ Drive = ComponentType("acme.Drive",
 }
 
 #[test]
+fn a_project_builds_a_database_of_every_part_its_libraries_hold_as_evaluated() {
+    let library = Output::new();
+    fs::create_dir_all(&library.0).unwrap();
+    fs::write(
+        library.0.join("pathfinder.json"),
+        r#"{"libraries": {"parts": "."}}"#,
+    )
+    .unwrap();
+    // Two blocks of one family, their clamping point stated once for
+    // both, in AWG and in mm2; a resistor in kilohms.
+    fs::write(
+        library.0.join("blocks.star"),
+        r#"load("@pf/components.star", "ComponentType", "Datasheet")
+load("@pf/specs.star", "Form", "Landing")
+load("@pf/terminations.star", "Bare")
+
+_POINT = Landing(gauge = [(awg(24), awg(12))],
+    forms = [Form(Bare, stranding = "solid"), Form(Bare, stranding = "fine", gauge = [(mm2(0.5), mm2(2.5))])])
+
+def _block(mpn, width):
+    return ComponentType("acme.B" + mpn, pins = {"a": "1", "b": "2"},
+        part = Part(kind = "terminal-block", manufacturer = "Acme", mpn = mpn, width = mm(width)),
+        datasheet = Datasheet("https://example.com/" + mpn, read = "2026-12-01",
+            unread = {"depth": "the page gives none"}),
+        landing = {"a": _POINT, "b": _POINT},
+        doc = "A terminal block.")
+
+B5 = _block("B-5", 5.2)
+B8 = _block("B-8", 8.2)
+R1 = ComponentType("acme.R1", pins = ["1", "2"],
+    part = Part(kind = "resistor", manufacturer = "Acme", mpn = "R-1", resistance = kohm(14.7)),
+    doc = "A resistor.")
+"#,
+    )
+    .unwrap();
+    fs::write(library.0.join("bad.star"), "X = undefined_name\n").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_pf"))
+        .args(["library", "build"])
+        .current_dir(&library.0)
+        .output()
+        .unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        out.status.success(),
+        "{text}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // It says where it is, what it holds and how it is asked.
+    let path = library.0.join("out/library.sqlite");
+    assert!(
+        text.starts_with(&format!(
+            "wrote {}: ",
+            path.canonicalize().unwrap().display()
+        )),
+        "{text}"
+    );
+    assert!(
+        text.contains("not read, its types are missing: @parts/bad.star:1: "),
+        "{text}"
+    );
+    assert!(text.contains("CREATE TABLE sizes ("), "{text}");
+    assert!(text.contains("sqlite3 -header "), "{text}");
+
+    let db = rusqlite::Connection::open(&path).unwrap();
+    let rows = |sql: &str| -> Vec<Vec<String>> {
+        let mut statement = db.prepare(sql).unwrap();
+        let columns = statement.column_count();
+        statement
+            .query_map([], |row| {
+                (0..columns)
+                    .map(|i| {
+                        Ok(match row.get_ref(i)? {
+                            rusqlite::types::ValueRef::Null => "null".to_owned(),
+                            rusqlite::types::ValueRef::Integer(n) => n.to_string(),
+                            rusqlite::types::ValueRef::Real(x) => x.to_string(),
+                            rusqlite::types::ValueRef::Text(t) => {
+                                String::from_utf8_lossy(t).into_owned()
+                            }
+                            rusqlite::types::ValueRef::Blob(_) => "blob".to_owned(),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    let rows = |sql: &str| -> Vec<String> { rows(sql).iter().map(|r| r.join("|")).collect() };
+    // A type is found by what the helper made of it, and loaded as it says.
+    assert_eq!(
+        rows(
+            "SELECT name, load, kind, maker, family, source, datasheet \
+             FROM types WHERE json_extract(part, '$.width.value') > 6"
+        ),
+        [
+            "B8|load(\"@parts/blocks.star\", \"B8\")|terminal-block|Acme|_block|@parts/blocks.star:17|https://example.com/B-8"
+        ]
+    );
+    // A quantity is in the unit of its kind, with what was written.
+    assert_eq!(
+        rows(
+            "SELECT json_extract(part, '$.resistance.value'), json_extract(part, '$.resistance.unit'), \
+             json_extract(part, '$.resistance.stated') FROM types WHERE name = 'R1'"
+        ),
+        ["14700|Ω|14.7 kΩ"]
+    );
+    // What each pin takes, the shared landing read for both, AWG as mm2.
+    assert_eq!(
+        rows(
+            "SELECT p.port, p.pin, p.conductors FROM ports p JOIN types t ON t.id = p.type \
+             WHERE t.name = 'B5'"
+        ),
+        ["a|1|1", "b|2|1"]
+    );
+    assert_eq!(
+        rows(
+            "SELECT termination, stranding, conductors, min, max, stated FROM sizes s \
+             JOIN types t ON t.id = s.type WHERE t.name = 'B5' AND pin = '1'"
+        ),
+        [
+            "null|null|1|0.2|4|24 to 12 AWG",
+            "bare|solid|1|0.2|4|24 to 12 AWG",
+            "bare|fine|1|0.5|2.5|0.5 to 2.5 mm2",
+        ]
+    );
+    // A block that takes 2.5 mm2 fine-stranded, narrowest first.
+    assert_eq!(
+        rows(
+            "SELECT DISTINCT t.name FROM types t JOIN sizes s ON s.type = t.id \
+             WHERE s.stranding = 'fine' AND 2.5 BETWEEN s.min AND s.max \
+             ORDER BY json_extract(t.part, '$.width.value')"
+        ),
+        ["B5", "B8"]
+    );
+    assert_eq!(
+        rows("SELECT value, why FROM unread u JOIN types t ON t.id = u.type WHERE t.name = 'B5'"),
+        ["depth|the page gives none"]
+    );
+    assert_eq!(
+        rows("SELECT library, file, line FROM unreadable"),
+        ["@parts|bad.star|1"]
+    );
+}
+
+#[test]
 fn a_search_ranks_parts_groups_each_family_and_reads_one_type_whole() {
     let library = Output::new();
     fs::create_dir_all(&library.0).unwrap();

@@ -104,6 +104,7 @@ pub mod sources;
 pub mod standard;
 mod terminations;
 mod units;
+pub use units::base_unit;
 mod values;
 
 use anyhow::{anyhow, ensure};
