@@ -490,6 +490,9 @@ pub fn build(
     checked.extend(pf_checks::pinout(&design, &conductors).map_err(BuildError::Aspect)?);
     // Every net inside an assembly is built, or the gap is a finding.
     checked.extend(pf_checks::open(&design, &conductors).map_err(BuildError::Aspect)?);
+    // Bonds open and are made once, rails state their potential, and every
+    // exposed conductive part reaches protective earth.
+    checked.extend(pf_checks::earthing(&design, &nodes).map_err(BuildError::Aspect)?);
     checked.extend(routed);
     // What the sheet states about finishing ends, as checked when it was
     // resolved; and every termination, as recorded on the ends.

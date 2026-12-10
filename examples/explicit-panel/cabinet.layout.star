@@ -8,11 +8,12 @@ millimetre: each part's position along its rail, or across the plate, from
 the datasheet widths of the parts before it, the spacing down the plate
 from the tallest part on each rail and on the plate, a duct above every
 rail and the filter and below the last, and the end brackets each row asks
-for.
+for. Rail 1 is at PE, and says so: the feet of X0.PE and X0.PE2 join it,
+so the two blocks are one place for the PE conductors to land.
 
     Plate   Z1
-    Rail 1  X0.L X0.N X0.PE | G1 | F1 | K1 K2 K3 K4
-    Rail 2  X1.P1 X1.P2 X1.P3 | X1.M1 X1.M2 X1.M3
+    Rail 1  X0.L X0.N X0.PE X0.PE2 | G1 | F1 | K1 K2 K3 K4
+    Rail 2  X1.P1 X1.P2 X1.P3 | X1.M1 X1.M2 X1.M3 X1.B
     Rail 3  X2.1 X2.2 X2.3 X2.4
 """
 load("@pf/colours.star", "BK", "BU", "GNYE", "RD", "WH")
@@ -70,18 +71,19 @@ expose(x0_l, x0_n, x0_pe, x2_1, x2_2, x2_3, x2_4)
 Panel(
     z1,
     Rail(
-        Row(x0_l, x0_n, x0_pe),
+        Row(x0_l, x0_n, x0_pe, x0_pe2),
         Gap(mm(10)),
         Row(g1, ends = None),
         Gap(mm(10)),
         Row(f1),
         Gap(mm(15)),
         Row(k1, k2, k3, k4, ends = RIGHT),
+        potential = mains.PE,
     ),
     Rail(
         Row(x1_p1, x1_p2, x1_p3),
         Gap(mm(15)),
-        Row(x1_m1, x1_m2, x1_m3),
+        Row(x1_m1, x1_m2, x1_m3, x1_b),
     ),
     Rail(
         Row(x2_1, x2_2, x2_3, x2_4),

@@ -24,7 +24,7 @@ load("@hardware/phoenix.star", "PT_2_5", "PT_2_5_BU", "PT_2_5_PE", "PT_4_HESI", 
 load("@hardware/heavycon.star", "Heavycon", "HC_STA_B10_BWD", "HC_B10_I_UT_F")
 load("@hardware/interfaces.star", "Loop420")
 load("//lib/ethernet.star", "IE_M12_ADAP_S")
-load("//lib/interfaces.star", "Ac230", "Dc0", "Dc24", "Pe", "Umbilical")
+load("//lib/interfaces.star", "Ac230", "Dc0", "Dc24", "Umbilical")
 
 mains = io(Ac230)
 # The skid's two pressure loops, on the wall connector to the junction box.
@@ -40,9 +40,9 @@ Presentation(kind = "control cabinet", lens = ELECTRICAL)
 psu_p = Dc24("+24V")
 fused = Dc24("+24V-F")
 zero_v = Dc0("0V")
-pe_rail = Pe("PE-RAIL")
 pc_24v = Net("PC24")
 pc_0v = Net("PC0")
+pc_pe = Net("PC-PE")
 ecat_out = Link("ECAT-OUT")
 # Behind each wall connector, the circuits on their way to the strips; and
 # past the strips, at the terminals that read and drive them.
@@ -65,7 +65,7 @@ lamp = Net("LAMP")
 # its points are on the net, and the cable lands on the first.
 x0_l = PT_2_5("X0.L", p = mains.L, purpose = "mains L")
 x0_n = PT_2_5_BU("X0.N", p = mains.N, purpose = "mains N")
-x0_pe = PT_2_5_PE("X0.PE", p = mains.PE, rail = pe_rail, purpose = "protective earth")
+x0_pe = PT_2_5_PE("X0.PE", p = mains.PE, purpose = "protective earth")
 g1 = QUINT4_PS_1AC_24DC_5("G1", L = mains.L, N = mains.N, PE = mains.PE, p = psu_p, n = zero_v,
     purpose = "24 V DC control supply")
 g2 = QUINT4_CHARGER_1AC_24DC_10("G2", L = mains.L, N = mains.N, PE = mains.PE, bat_p = charge_p, bat_n = charge_n,
@@ -74,12 +74,12 @@ f1 = PT_4_HESI("F1", p1 = psu_p, p2 = fused, purpose = "24 V DC control circuit 
 
 # --- Rail 2: EtherCAT block -----------------------------------------------------------
 k1 = EK1100("K1", us_p = fused, up_p = fused, us_n = zero_v, up_n = zero_v, x2 = ecat_out,
-    pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail, purpose = "EtherCAT coupler")
-k2 = EL1008("K2", in1 = present_sig, in2 = start, pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail,
+    pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pc_pe, purpose = "EtherCAT coupler")
+k2 = EL1008("K2", in1 = present_sig, in2 = start, pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pc_pe,
     purpose = "umbilical present, start button")
-k3 = EL2008("K3", out1 = lamp, pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail, purpose = "door lamp")
+k3 = EL2008("K3", out1 = lamp, pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pc_pe, purpose = "door lamp")
 k4 = EL3054("K4", in1 = pt301.n, supply1 = pt301.p, in2 = pt302.n, supply2 = pt302.p,
-    pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail, purpose = "PT-301 and PT-302 loops")
+    pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pc_pe, purpose = "PT-301 and PT-302 loops")
 k5 = EL6021("K5", tx_p = data_a, rx_p = data_a, tx_n = data_b, rx_n = data_b, purpose = "RS-485 to the vehicle")
 k6 = EL9011("K6")
 

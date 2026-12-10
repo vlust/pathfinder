@@ -937,7 +937,14 @@ pub fn arrange(
         ));
     }
     let enclosure = enclosure.map(|(used, _)| used);
-    let on_face = |p: &str| enclosure.as_ref().and_then(|e| e.place(p)).is_some();
+    // The enclosure itself, where it is one of the cabinet's components:
+    // placed as the enclosure, its earth studs on its body, door and plates.
+    let enclosure_part: Option<String> =
+        faces::stated(instance).and_then(|r| r.params.get("instance")?.as_str().map(str::to_owned));
+    let on_face = |p: &str| {
+        enclosure.as_ref().and_then(|e| e.place(p)).is_some()
+            || enclosure_part.as_deref() == Some(p)
+    };
     let mut unplaced: Vec<String> = (design.instances.iter())
         .filter(|i| owner(&index, &i.path) == Some(path))
         .filter(|i| i.kind == InstanceKind::Component || i.aspects.contains_key("assembly"))
@@ -994,7 +1001,9 @@ pub fn arrange(
             let mut at: Vec<Landed<'_>> = (end.lands.iter())
                 .filter_map(|port| Some((port, *instance_of.get(port.as_str())?)))
                 .filter_map(|(port, instance)| {
-                    if face_parts.iter().any(|p| p == instance) {
+                    if face_parts.iter().any(|p| p == instance)
+                        || enclosure_part.as_deref() == Some(instance)
+                    {
                         return Some((instance.to_owned(), None));
                     }
                     place_of(instance).map(|(p, placed)| {

@@ -338,6 +338,23 @@ parts, could not be read, even cropped. The blocks are how a schematic says
 how the system works, so each is drawn alone at a scale that reads.
 **From:** agents designing control cabinets, 10 Dec 2026.
 
+### 11. Earthing is stated, never worked around
+
+A circuit bonded to earth keeps its own net: the schematic puts a part that
+opens between them on both and states the bond, `x9 = TopJobS_2002_1671("X9",
+p1 = zero_v, p2 = pe)` and `Bond(zero_v, pe, via = x9)`, once per circuit.
+A rail that PE blocks stand on states its potential in the layout sheet,
+`Rail(..., potential = pe)`; a block's foot is given no net. The enclosure
+is a component the schematic puts its earth studs on PE with, `a1 =
+AX_1058_000("A1", body = pe, door = pe, ...)`, placed by `Enclosure(a1)`,
+and an earth strap is a conductor the layout sheet states between two studs.
+
+**Why:** a 0 V and a PE on one node lose their classes and colours, a net
+shared by every foot joins rails that are not joined, and an enclosure that
+is only a part has no stud for the `exposed` check to find.
+**From:** agents designing control cabinets, and the owner's direction for
+earthing, 10 Dec 2026.
+
 ## The shape of the two sheets
 
 As in the reference, top to bottom. The schematic, `<sheet>.star`:

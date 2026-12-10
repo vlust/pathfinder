@@ -1122,6 +1122,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         if let Some(call) = match name {
             "presentation" => Some("Presentation"),
             "functions" => Some("Function"),
+            "pf.bonds" => Some("Bond"),
             "device" => Some("Channel"),
             _ => None,
         } {

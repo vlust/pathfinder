@@ -37,6 +37,8 @@ Panel(
         Row(g2, ends = None),
         Gap(mm(10)),
         Row(f1),
+        # X0.PE's foot bonds the rail to PE.
+        potential = mains.PE,
     ),
     Rail(
         Row(k1, k2, k3, k4, k5, k6, ends = RIGHT),

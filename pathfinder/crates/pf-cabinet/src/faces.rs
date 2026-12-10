@@ -128,6 +128,22 @@ pub fn stated(instance: &Instance) -> Option<Requirement> {
     stated.0.into_iter().find(|r| r.check == ENCLOSURE)
 }
 
+/// The enclosure's part: the part of the component a sheet gives, or the
+/// library's part it names.
+pub fn part(design: &Design, requirement: &Requirement) -> Option<Value> {
+    match requirement.params.get("instance").and_then(Value::as_str) {
+        Some(instance) => Some(Value::Object(
+            aspect::<Part>(design.index().instance(instance)?, "part")
+                .ok()
+                .flatten()?
+                .0
+                .into_iter()
+                .collect(),
+        )),
+        None => requirement.params.get("part").cloned(),
+    }
+}
+
 /// How a part with no stated outline is drawn, in mm.
 const NOMINAL: f64 = 20.0;
 
@@ -141,7 +157,7 @@ pub fn enclosure(
 ) -> Option<(EnclosureUse, Vec<String>)> {
     let index = design.index();
     let requirement = stated(index.instance(path)?)?;
-    let part = requirement.params.get("part")?.clone();
+    let part = part(design, &requirement)?;
     let (width, height, depth) = (
         millimetres(part.get("width"))?,
         millimetres(part.get("height"))?,
@@ -150,7 +166,8 @@ pub fn enclosure(
     let name = |p: &str| p.rsplit_once('/').map_or(p, |(_, n)| n).to_owned();
     let mut problems = vec![];
     let mut faces = BTreeMap::new();
-    let described = requirement.params.get("faces").and_then(Value::as_object)?;
+    let empty = serde_json::Map::new();
+    let described = (requirement.params.get("faces").and_then(Value::as_object)).unwrap_or(&empty);
     for face in FACES {
         let Some(rows) = described.get(face).and_then(Value::as_array) else {
             continue;

@@ -99,7 +99,7 @@ def _along(items):
             for one in items]
 
 def _rail(item):
-    return {"rail": _along(item["rail"])}
+    return {"rail": _along(item["rail"])} | ({"potential": item["potential"]} if "potential" in item else {})
 
 def _plate(items, what):
     """Rails, bands of the plate, ducts and gaps from the top, as the crate

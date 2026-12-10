@@ -136,7 +136,8 @@ def _pt(mpn, item, slug, kind, colour, height, doc, rail_foot = False):
             series = "PT", colour = colour, width = mm(5.2), height = mm(height), depth = mm(35.3)),
         datasheet = url,
         nets = [["1", "2", "bridge"] + (["rail"] if rail_foot else [])],
-        construction = ["bridge"] + (["rail"] if rail_foot else []),
+        construction = ["bridge"],
+        foot = "rail" if rail_foot else None,
         landing = {"p1": _pt_point(url), "p2": _pt_point(url)},
         symbol = EarthTerminalBlock(a = "1", b = "2", bridge = "bridge", rail = "rail") if rail_foot
                  else TerminalBlock(a = "1", b = "2", bridge = "bridge"),
@@ -174,8 +175,9 @@ PT_2_5_PE = _pt("PT 2,5-PE", "3209536", "ground-modular-terminal-block-pt-25-pe-
     "ground-terminal-block", "green-yellow", 48.5, rail_foot = True,
     doc = """Protective conductor terminal block, push-in, 2.5 mm², 5.2 mm wide, green-yellow.
 
-    Its foot bonds it to the DIN rail it snaps onto, so the rail is a third
-    connection, the `rail` pin, made by mounting. 48.5 mm tall and 35.3 mm deep.
+    Its foot bonds it to the DIN rail it snaps onto, the `rail` pin: a rail
+    that states its potential, `Rail(..., potential = pe)`, joins the feet of
+    every block on it. 48.5 mm tall and 35.3 mm deep.
     """)
 
 # Source: https://www.phoenixcontact.com/en-pc/products/fuse-modular-terminal-block-pt-4-hesi-5x20-3211861

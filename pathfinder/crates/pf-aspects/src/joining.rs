@@ -10,9 +10,10 @@
 //! classes is a finding.
 //!
 //! A **group** is ports joined without a conductor: through a part's own net,
-//! or through a module net whose every port is a `construction` port, one
-//! joined by mounting (power contacts, a rail foot). Ports in one group are
-//! interchangeable places to land a conductor.
+//! through a module net whose every port is a `construction` port, one
+//! joined by mounting (power contacts, a bridge's shaft), or through a rail
+//! at a stated potential, which joins the feet of the parts on it. Ports in
+//! one group are interchangeable places to land a conductor.
 use std::collections::{BTreeMap, BTreeSet};
 
 use pf_ir::{Design, InstanceKind, Node};
@@ -134,7 +135,16 @@ pub fn classes(design: &Design, nodes: &[Node]) -> (BTreeMap<String, String>, Ve
                     &node.id,
                     Outcome::Fail,
                     subjects,
-                    format!("one node carries {}", stated.join(" and ")),
+                    if classes.contains_key(crate::PROTECTIVE_EARTH) {
+                        format!(
+                            "one node carries {}: a circuit bonded to earth stays a net of its own, \
+                             joined to PE through a part that opens between them, `Bond(zero_v, pe, \
+                             via = x9)`",
+                            stated.join(" and ")
+                        )
+                    } else {
+                        format!("one node carries {}", stated.join(" and "))
+                    },
                 ));
             }
         }
@@ -142,9 +152,10 @@ pub fn classes(design: &Design, nodes: &[Node]) -> (BTreeMap<String, String>, Ve
     (carried, findings)
 }
 
-/// Groups: ports joined through a part's own net, or through a module net
-/// that only construction ports sit on. Named by their smallest port; a port joined to nothing is a group
-/// of one.
+/// Groups: ports joined through a part's own net, through a module net
+/// that only construction ports sit on, or through a rail at a stated
+/// potential, by the feet of the parts on it. Named by their smallest port;
+/// a port joined to nothing is a group of one.
 pub fn groups(design: &Design) -> Result<Vec<Group>, AspectError> {
     let joining = joining(design)?;
     let parts = components(design);
@@ -176,6 +187,20 @@ pub fn groups(design: &Design) -> Result<Vec<Group>, AspectError> {
             }
         };
         for pair in joined.windows(2) {
+            sets.join(pair[0], pair[1]);
+        }
+    }
+    // A rail at a stated potential joins the feet of every part on it; a
+    // rail that states none joins nothing.
+    let feet = crate::feet(design);
+    for rail in crate::rails(design)
+        .iter()
+        .filter(|r| r.potential.is_some())
+    {
+        let on: Vec<usize> = (crate::feet_on(&feet, rail).iter())
+            .filter_map(|(_, foot)| at.get(foot.as_str()).copied())
+            .collect();
+        for pair in on.windows(2) {
             sets.join(pair[0], pair[1]);
         }
     }

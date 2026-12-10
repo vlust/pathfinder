@@ -3515,10 +3515,6 @@
       "plant/MAINS:PE",
       "plant/STATION/CAB-1/G1:PE",
       "plant/STATION/CAB-1/G2:PE",
-      "plant/STATION/CAB-1/K1:PE",
-      "plant/STATION/CAB-1/K2:PE",
-      "plant/STATION/CAB-1/K3:PE",
-      "plant/STATION/CAB-1/K4:PE",
       "plant/STATION/CAB-1/X0.PE:1",
       "plant/STATION/CAB-1/X0.PE:2",
       "plant/STATION/CAB-1/X0.PE:bridge",
@@ -3808,6 +3804,12 @@
     [
       "plant/STATION/CAB-1/H1:X1",
       "plant/STATION/CAB-1/K3:1"
+    ],
+    [
+      "plant/STATION/CAB-1/K1:PE",
+      "plant/STATION/CAB-1/K2:PE",
+      "plant/STATION/CAB-1/K3:PE",
+      "plant/STATION/CAB-1/K4:PE"
     ],
     [
       "plant/STATION/CAB-1/K1:X1"

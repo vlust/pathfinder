@@ -156,7 +156,7 @@ fn a_build_says_which_checks_failed_so_0_errors_is_never_read_as_a_pass() {
     assert!(text.contains("0 errors\nchecks failed: "), "{text}");
     assert!(
         text.contains(
-            "what rail R1 holds ends 215.5 mm along it, with R1.6, and the rail is 200 mm long"
+            "what rail R1 holds ends 220.7 mm along it, with R1.6, and the rail is 200 mm long"
         ),
         "{text}"
     );
@@ -2582,7 +2582,7 @@ fn findings_are_counted_by_check_and_outcome_before_those_asked_for() {
     let said = String::from_utf8_lossy(&unknown.stderr);
     assert!(
         said.contains(
-            "no finding is of check wirng; this design's checks are conductor-length, fit,"
+            "no finding is of check wirng; this design's checks are bond, conductor-length, fit,"
         ),
         "{said}"
     );
@@ -3548,7 +3548,8 @@ fn explicit_panel_is_wired_on_the_nets_its_sheet_states() {
     // lands there and the policy wires onward through the filter to the
     // supply, and earths both from the PE block's two clamps. On a bridged
     // rail each wire takes the nearest free clamp, since the sheet puts
-    // every block on its net.
+    // every block on its net. The PE rail joins X0.PE and X0.PE2, so PE
+    // lands on either; 0 V and PE each reach their side of X1.B, the bond.
     let mut wires: Vec<(String, String, String, String, f64)> = (graph.design.connections.iter())
         .filter(|c| {
             c.origin
@@ -3571,20 +3572,22 @@ fn explicit_panel_is_wired_on_the_nets_its_sheet_states() {
     // Mains and earth are sized by their class, G1's unfused +24 V by the
     // sheet's `Wired`, and the rest is the policy's default.
     let expected: Vec<(String, String, String, String, f64)> = [
-        ("W10", "X2.2:2", "K2:1", "WH", 0.75),
-        ("W11", "X2.4:2", "K2:5", "WH", 0.75),
-        ("W12", "G1:L", "Z1:L'", "BK", 1.5),
-        ("W13", "G1:N", "Z1:N'", "BU", 1.5),
-        ("W14", "X0.L:1", "Z1:L", "BK", 1.5),
-        ("W15", "X0.N:1", "Z1:N", "BU", 1.5),
-        ("W16", "X0.PE:1", "G1:PE", "GNYE", 1.5),
-        ("W17", "X0.PE:2", "Z1:PE", "GNYE", 1.5),
+        ("W10", "X1.M2:2", "X1.B:1", "BU", 0.75),
+        ("W11", "X2.2:2", "K2:1", "WH", 0.75),
+        ("W12", "X2.4:2", "K2:5", "WH", 0.75),
+        ("W13", "G1:L", "Z1:L'", "BK", 1.5),
+        ("W14", "G1:N", "Z1:N'", "BU", 1.5),
+        ("W15", "X0.L:1", "Z1:L", "BK", 1.5),
+        ("W16", "X0.N:1", "Z1:N", "BU", 1.5),
+        ("W17", "X0.PE2:1", "G1:PE", "GNYE", 1.5),
+        ("W18", "X0.PE2:2", "X1.B:2", "GNYE", 1.5),
+        ("W19", "X0.PE:1", "Z1:PE", "GNYE", 1.5),
         ("W2", "F1:1", "G1:+", "RD", 1.5),
         ("W3", "X1.P3:1", "K1:Up +24 V", "RD", 0.75),
         ("W4", "X1.P3:2", "K1:Us +24 V", "RD", 0.75),
         ("W5", "X1.P1:2", "X2.1:2", "RD", 0.75),
         ("W6", "X1.P2:1", "X2.3:2", "RD", 0.75),
-        ("W7", "X1.M1:1", "G1:-", "BU", 0.75),
+        ("W7", "X1.M2:1", "G1:-", "BU", 0.75),
         ("W8", "X1.M3:1", "K1:Up 0 V", "BU", 0.75),
         ("W9", "X1.M3:2", "K1:Us 0 V", "BU", 0.75),
     ]

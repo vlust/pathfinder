@@ -6,12 +6,15 @@
 //! A sheet states a requirement with `require(check, at = [...], ...)` and
 //! the kernel stores it unread. This crate is one engine that reads some of
 //! them. It also checks, unasked, that every net inside an assembly is
-//! built ([`open`]). It is optional: without it every requirement is reported as not
+//! built ([`open`]), and that the design is earthed as its sheets say
+//! ([`earthing`]). It is optional: without it every requirement is reported as not
 //! verified, and a design builds all the same.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+mod earthing;
 mod mating;
+pub use earthing::earthing;
 pub use mating::{fit, mating, pinout};
 
 use pf_aspects::{aspect, AspectError, Finding, Outcome, Requirement, Requirements};

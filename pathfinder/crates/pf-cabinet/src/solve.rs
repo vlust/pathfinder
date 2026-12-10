@@ -457,7 +457,8 @@ pub fn solve_plate(design: &Design, path: &str, params: &Value) -> Result<Solved
         .instance(path)
         .and_then(crate::faces::stated)
         .and_then(|r| {
-            let panel = r.params.get("part")?.get("mounting_panel")?;
+            let part = crate::faces::part(design, &r)?;
+            let panel = part.get("mounting_panel")?;
             Some((dimension(panel, "width")?, dimension(panel, "height")?))
         });
 

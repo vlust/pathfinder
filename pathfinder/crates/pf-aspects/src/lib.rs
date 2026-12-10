@@ -23,6 +23,7 @@
 //! `assembly` aspect. This crate reads no file at run time.
 
 mod conductor;
+mod earthing;
 mod findings;
 mod joining;
 mod landing;
@@ -42,6 +43,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub use conductor::{conductors, entries, landed, Conductor, End, BUILT, ENTRIES, LANDS};
+pub use earthing::{
+    bonds, earth_points, feet, feet_on, rails, Bond, Bonds, Rail, StatedBond, BONDS,
+    PROTECTIVE_EARTH,
+};
 pub use findings::{unverified, Finding, Outcome, Requirement, Requirements};
 pub use joining::{classes, groups, joining, unmounted, Group, Joining};
 pub use landing::{
@@ -380,6 +385,7 @@ pub fn check(design: &Design) -> Result<(), AspectError> {
     }
     circuits(design)?;
     functions(design)?;
+    bonds(design)?;
     wired(design)?;
     conductors(design)?;
     joining(design)?;

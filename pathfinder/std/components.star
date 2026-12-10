@@ -167,9 +167,10 @@ def _place(domain, physical, required, optional, doc):
         fail("a %s cannot be both required and optional" % port)
     return {"physical": physical, "domain": domain, "required": required, "optional": optional, "doc": doc}
 
-def Pin(physical, required = False, optional = False, doc = ""):
+def Pin(physical, required = False, optional = False, doc = "", earths = None):
     """An electrical port of a type, in its `pins` group, where a marking alone
-    does not say enough: it must or may be left open, or it has a doc.
+    does not say enough: it must or may be left open, it has a doc, or it
+    earths metal a person can touch.
 
     `pins = {"p": "1"}` already binds parameter `p` to marking 1; `Pin` adds
     what an instance owes it. Given a list of markings, the parameter puts one
@@ -186,15 +187,28 @@ def Pin(physical, required = False, optional = False, doc = ""):
       optional: it may be left open without anyone having forgotten it, a spare
         supply point.
       doc: what the pin is for.
+      earths: the exposed conductive part this pin is the earth point of,
+        named as its maker names it: an enclosure's `"door"`, a contactor's
+        `"heatsink"`. Every such pin of a design has to reach protective
+        earth, a node of class `pe`, and the `exposed` check lists each one
+        that does not.
 
     Examples:
 
     ```python
     pins = {"p": "1", "n": "2", "supply": Pin("Up", optional = True)}
     pins = {"p1": "1", "p2": "2", "p": ["1", "2"]}
+    pins = {"door": Pin("PE door", earths = "door", doc = "the M8 earth stud welded to the door")}
     ```
     """
-    return _place("electrical", physical, required, optional, doc)
+    place = _place("electrical", physical, required, optional, doc)
+    if earths != None:
+        if type(earths) != "string" or not earths.strip():
+            fail("a pin earths an exposed conductive part, named as its maker names it, earths = \"door\"; got %r" % (earths,))
+        if type(physical) == "list":
+            fail("a pin that earths %s is one earth point, a marking, not a list" % earths)
+        place["earths"] = earths.strip()
+    return place
 
 def Port(physical, required = False, optional = False, doc = ""):
     """A fluidic port of a type, in its `ports` group, where a marking alone
@@ -932,7 +946,7 @@ def datasheet_fields(type_name, datasheet):
 def ComponentType(type_name, pins = {}, ports = {}, jacks = {}, attributes = {}, part = None, datasheet = None,
                   symbol = None, doc = None, nets = [], purpose = None, part_attributes = {},
                   representations = [], mating = None, model = None, draw = None,
-                  aspects = {}, construction = [],
+                  aspects = {}, construction = [], foot = None, opens = [],
                   landing = {}, accessories = {}, footprint = None, solid = None, mount = None, shown = [],
                   fitted = []):
     """Define a component type: a library record and the constructor that makes
@@ -983,8 +997,16 @@ def ComponentType(type_name, pins = {}, ports = {}, jacks = {}, attributes = {},
         with no box and no name.
       aspects: a library's own aspects, under namespaced keys.
       construction: the ports joined by mounting rather than by a conductor:
-        power rails between bus terminals, the foot that clips a block to a
-        rail.
+        power rails between bus terminals, a bridge's shaft.
+      foot: the pin by which the rail it snaps onto joins it, a PE block's
+        foot. A sheet gives it no net: the rail joins the feet of every part
+        on it, at the potential the layout sheet states for that rail,
+        `Rail(..., potential = pe)`.
+      opens: pairs of pins a link joins in service that can be opened
+        without a conductor being touched, a disconnect block's knife:
+        `[("1", "2")]`. The two sides are two nodes, as a fuse's are. A
+        `Bond` is made through such a part, so an insulation test can lift
+        it.
       landing: what each port a wire lands on takes, `Landing(...)` by port
         parameter or marking.
       accessories: parts the family needs beside it with no connectivity of
@@ -1144,6 +1166,7 @@ def ComponentType(type_name, pins = {}, ports = {}, jacks = {}, attributes = {},
                      ({"required": True} if field["required"] else {}) |
                      ({"optional": True} if field["optional"] else {}) |
                      ({"doc": field["doc"]} if field["doc"] else {}) |
+                     ({"earths": field["earths"]} if "earths" in field else {}) |
                      ({"jack": field["jack"]} if "jack" in field else {})
                  for physical, field in declared.items()},
         # The ports in the order the type declares them, which the map above,
@@ -1166,6 +1189,28 @@ def ComponentType(type_name, pins = {}, ports = {}, jacks = {}, attributes = {},
         fail(type_name + ": construction must list physical ports of the type")
     if construction:
         record["construction"] = list(construction)
+    if foot != None:
+        if type(foot) != "string" or declared_ports.get(foot) != "electrical":
+            fail("%s: foot names the pin the rail joins, one of its pins; got %r" % (type_name, foot))
+        if foot in construction:
+            fail("%s: %s is its foot, which the rail joins; it is not also a construction port" % (type_name, foot))
+        if declared[foot]["required"]:
+            fail("%s: %s is its foot, which a sheet gives no net, so it is not required" % (type_name, foot))
+        record["foot"] = foot
+    if type(opens) != "list":
+        fail("%s: opens is a list of pairs of pins, [(\"1\", \"2\")]" % type_name)
+    for pair in opens:
+        if type(pair) not in ["list", "tuple"] or len(pair) != 2 or pair[0] == pair[1]:
+            fail("%s: opens is a list of pairs of two pins, [(\"1\", \"2\")]; got %r" % (type_name, pair))
+        for marking in pair:
+            if declared_ports.get(marking) != "electrical":
+                fail("%s: opens names %r, which is not one of its pins" % (type_name, marking))
+        if [net for net in own if pair[0] in (net if type(net) == "list" else net["ports"]) and
+                                  pair[1] in (net if type(net) == "list" else net["ports"])]:
+            fail("%s: %s and %s are on one of its own nets, joined for good; a link that opens joins two nodes" % (
+                type_name, pair[0], pair[1]))
+    if opens:
+        record["opens"] = [list(pair) for pair in opens]
     if type(landing) != "dict":
         fail(type_name + ": landing must map ports to Landing(...)")
     physical_of = {parameter: field["physical"] for parameter, field in parameters.items()}
@@ -1289,6 +1334,13 @@ def ComponentType(type_name, pins = {}, ports = {}, jacks = {}, attributes = {},
                         type_name, port, marking, given_by[marking], parameter + "." + each, port))
                 supplied[marking] = getattr(given, each)
                 given_by[marking] = parameter + "." + each
+        # The rail joins a foot, at the potential its layout sheet states;
+        # a net a sheet gave it would join every foot on it, whatever rail
+        # each stands on.
+        if foot != None and supplied.get(foot) != None and type(supplied[foot]) != "not_connected":
+            fail(("%s: %s is the foot %s stands on its rail by, and the rail joins it: give it no net, " +
+                  "and state the rail's potential in the layout sheet, Rail(..., potential = pe)") % (
+                type_name, given_by[foot], name))
         # Everything required and left out, said at once.
         missing = ["%s %s (marked %s)" % (words(field["domain"])["port"], parameter, field["physical"])
                    for parameter, field in parameters.items()

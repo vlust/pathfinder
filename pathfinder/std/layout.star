@@ -222,17 +222,23 @@ def Face(*items):
 _FACES = ["door", "back", "left", "right", "top", "bottom"]
 
 def Enclosure(part, door = None, back = None, left = None, right = None, top = None, bottom = None):
-    """This cabinet's enclosure, a library's part, and what is on each of its
-    faces, in values: `door`, the wall opposite the mounting plate's
-    `back`, `left` and `right` as seen from the front, `top`, and `bottom`,
-    where a gland plate is. The mounting plate is the `Panel`.
+    """This cabinet's enclosure, and what is on each of its faces, in
+    values: `door`, the wall opposite the mounting plate's `back`, `left`
+    and `right` as seen from the front, `top`, and `bottom`, where a gland
+    plate is. The mounting plate is the `Panel`.
+
+    The enclosure is one of the cabinet's components where its type has
+    pins, the earth studs of its body, door and plates, which the
+    schematic puts on PE; or a library's part, where it has none, a
+    plastic box.
 
     `pf-cabinet` places each face's rows as `Face` describes them, from the
     enclosure part's width, height and depth, reports what does not fit, and
     estimates the length of a wire from the plate to a part on a face.
 
     Args:
-      part: the enclosure, with `width`, `height` and `depth`.
+      part: the enclosure, a component or a library's part, whose part
+        states `width`, `height` and `depth`.
       door: `Face(...)` on the door.
       back: on the back wall, behind the plate.
       left: on the left wall, seen from the front.
@@ -244,11 +250,17 @@ def Enclosure(part, door = None, back = None, left = None, right = None, top = N
 
     ```python
     Enclosure(C_S6_A_600X600X210, door = Face(Row(s1, h1)), bottom = Face(Row(x10, x11)))
+    Enclosure(a1, door = Face(Row(s1, h1)))
     ```
     """
     layout_only("Enclosure(...) says how the cabinet is built")
-    if type(part) != "dict" or "kind" not in part:
-        fail("Enclosure takes the enclosure's part from a library, such as C_S6_A_600X600X210")
+    _whole(part)
+    if type(part) == "function":
+        fail(("Enclosure takes the cabinet's enclosure made in the schematic, where its earth studs are put " +
+              "on PE, a1 = AX_1058_000(\"A1\", body = pe, door = pe, ...), and here Enclosure(a1, ...); " +
+              "it is given the component type"))
+    if type(part) != "component" and (type(part) != "dict" or "kind" not in part):
+        fail("Enclosure takes the cabinet's enclosure, a component such as a1, or a library's part such as C_S6_A_600X600X210")
     faces = {}
     subjects = []
     for name, face in [("door", door), ("back", back), ("left", left), ("right", right), ("top", top),
@@ -261,23 +273,37 @@ def Enclosure(part, door = None, back = None, left = None, right = None, top = N
         for one in face["rows"]:
             if one["pf"] == "row":
                 subjects.extend([p for p in one["row"] if type(p) != "dict"])
+    if type(part) == "component":
+        require("enclosure", at = [part] + subjects, instance = part, faces = faces)
+        return
     if not faces:
         fail("an Enclosure states what is on at least one face")
     if not subjects:
         fail("an Enclosure places at least one of the cabinet's parts on a face")
     require("enclosure", at = subjects, part = part, faces = faces)
 
-def Rail(*items):
+def Rail(*items, potential = None):
     """One rail's contents from the left: rows and gaps. A part on its own is
     a row of one.
 
+    A rail is metal. A part whose type has a `foot`, a PE terminal block,
+    joins it, so the rail joins the feet of every such part on it: one
+    place, which a conductor to any of their clamps reaches. That holds
+    only on a rail that states its `potential`; a foot on a rail that
+    states none is a `rail` finding that says what to write, and so is a
+    foot on another net than the rail's, and a rail at a potential that no
+    foot on it bonds.
+
     Args:
       *items: `Row`s, `Gap`s, parts or lists of parts.
+      potential: the net the rail is at, `pe`, as a value: the net of the
+        clamps whose feet stand on it.
 
     Examples:
 
     ```python
     Rail(Row(relays), Gap(mm(15)), Row(strip))
+    Rail(Row(x0_l, x0_n, x0_pe), potential = pe)
     ```
     """
     contents = []
@@ -291,7 +317,9 @@ def Rail(*items):
             fail("Rail takes Row(...), Gap(...) or parts; got " + type(item))
     if not [one for one in contents if one["pf"] == "row"]:
         fail("a Rail needs at least one row")
-    return {"pf": "rail", "rail": contents}
+    if potential != None and (type(potential) != "net" or potential.domain != "electrical"):
+        fail("a Rail's potential is the electrical net it is at, a value such as pe; got %s" % type(potential))
+    return {"pf": "rail", "rail": contents} | ({"potential": potential} if potential != None else {})
 
 def OnPlate(*items):
     """One band across the mounting plate, from the left, of parts screwed to
@@ -373,7 +401,8 @@ def Panel(*items, plate = None):
         kind = item.get("pf") if type(item) == "dict" else None
         if kind in ["rail", "on-plate"]:
             along = item["rail"] if kind == "rail" else item["plate"]
-            rails.append({"rail": _along(along)} if kind == "rail" else {"plate": _along(along)})
+            rails.append(({"rail": _along(along)} | ({"potential": item["potential"]} if "potential" in item else {}))
+                         if kind == "rail" else {"plate": _along(along)})
             for one in along:
                 if one["pf"] == "row":
                     if [p for p in one["row"] if type(p) == "dict"]:

@@ -21,6 +21,7 @@ load("@pf/terminations.star", "Bare")
 load("@hardware/ferrules.star", "FERRULES")
 load("@pf/components.star", "ComponentType", "Pin")
 load("@pf/representations.star", "terminal_face")
+load("@pf/symbols.star", "DisconnectTerminalBlock")
 
 def _conductors(push_in_solid):
     """The family's clamping range. Only the push-in minimum varies by block."""
@@ -91,7 +92,8 @@ def _block(mpn, kind, points, colour, doc, datasheet, height, width = 5.2, fuse 
             series = "TOPJOB S", colour = colour, width = mm(width), height = mm(height)),
         datasheet = datasheet,
         nets = [] if fuse else [[str(i + 1) for i in range(points)] + (["rail"] if rail_foot else []) + ["jumper"]],
-        construction = (["rail"] if rail_foot else []) + ([] if fuse else ["jumper"]),
+        construction = [] if fuse else ["jumper"],
+        foot = "rail" if rail_foot else None,
         landing = {"p%d" % (i + 1): point or _point(datasheet, ferrule) for i in range(points)},
         # Its front: each clamping point a conductor opening with the
         # operating slot above it, top to bottom, and the jumper slot
@@ -169,10 +171,10 @@ TopJobS_2002_1207 = _block("2002-1207", "ground-terminal-block", 2, "green-yello
     datasheet = "https://www.wago.com/us/rail-chassis-terminal-blocks/topjobs-ground-terminal-block/p/2002-1207",
     doc = """2-conductor ground terminal block, 2.5 mm², 5.2 mm wide, green-yellow.
 
-    A ground block is bonded to the DIN-35 rail it snaps onto, so the rail is a
-    third connection: the `rail` pin, a connection made by mounting that no
-    wire lands on. How the rail itself reaches the enclosure's earth is a
-    separate decision this type does not make.
+    A ground block is bonded to the DIN-35 rail it snaps onto by its foot,
+    the `rail` pin, which no wire lands on: a rail that states its
+    potential, `Rail(..., potential = pe)`, joins the feet of every block on
+    it, and a conductor to any of their clamps bonds the rail.
 
     It is rated to IEC/EN 60947-7-2, the standard for protective conductor
     blocks rather than the one the through blocks are rated to, and states no
@@ -222,6 +224,53 @@ TopJobS_2002_1611 = _block("2002-1611", "fuse-terminal-block", 2, "gray", width 
 
     %s A fine-stranded conductor with a collared ferrule is accepted from
     1 to 2.5 mm².
+    """ % _conductors("0.75"))
+
+# --- Disconnect/test block ------------------------------------------------------
+# Source: WAGO's data sheet for the 2002-1671, page 1: "2-conductor
+# disconnect/test terminal block; with test option; orange disconnect link";
+# the drawing, 66.1 mm long, 32.9 mm above the rail; the symbol, a clamp,
+# a knife link and a clamp. Page 2, "Notes": "The 2 mm test slot is only
+# approved for high impedance measurement up to max. 100 mA"; "Electrical
+# data": IEC/EN 60947-7-1, 400 V, 6 kV, 16 A; UL 1059 300 V 15 A; CSA 300 V
+# 10 A. "Connection Data": 2 potentials, 2 clamping units, 2 jumper slots;
+# solid 0.25 to 4 mm² (22 to 12 AWG), pushed in from 0.75 mm²;
+# fine-stranded 0.25 to 4 mm²; in an insulated ferrule 0.25 to 2.5 mm²
+# (22 to 14 AWG), pushed in from 1 mm²; stripped 10 to 12 mm. "Physical
+# data": 5.2 mm wide, 66.1 mm high, 32.9 mm from the rail's upper edge.
+_2002_1671 = "https://wago.priintcloud.com/datasheets/2002-1671/en"
+TopJobS_2002_1671 = ComponentType("wago.TopJobS_2002_1671",
+    pins = {"p1": "1", "p2": "2",
+            # The slots a jumper bar is pushed into, one on each side of
+            # the link: a bar commons one side of a row of these blocks.
+            "jumper1": Pin("jumper 1", optional = True),
+            "jumper2": Pin("jumper 2", optional = True)},
+    part = Part(kind = "disconnect-terminal-block", manufacturer = "WAGO", mpn = "2002-1671",
+        series = "TOPJOB S", colour = "gray", width = mm(5.2), height = mm(66.1), depth = mm(32.9)),
+    datasheet = _2002_1671,
+    # The knife link opens without a conductor being touched: the two sides
+    # are two nodes, and a bond made through the block can be lifted.
+    nets = [["1", "jumper 1"], ["2", "jumper 2"]],
+    construction = ["jumper 1", "jumper 2"],
+    opens = [("1", "2")],
+    landing = {"p1": _point(_2002_1671, (mm2(0.25), mm2(2.5))), "p2": _point(_2002_1671, (mm2(0.25), mm2(2.5)))},
+    symbol = DisconnectTerminalBlock(a = "1", b = "2", bridge_a = "jumper 1", bridge_b = "jumper 2"),
+    representations = [terminal_face("wago.TopJobS_2002_1671", ["1", "2"], (5.2, 66.1), columns = 1, label = "Front",
+        source = _2002_1671 + "; the clamps are drawn top to bottom inside the stated outline")],
+    doc = """2-conductor disconnect/test terminal block, 2.5 mm², 5.2 mm wide, gray, orange knife link.
+
+    Two clamping points on two nodes, joined by a pivoting knife link that
+    opens without a conductor being touched: where a 0 V is bonded to PE,
+    the block an insulation test lifts the bond at, `Bond(zero_v, pe, via =
+    x9)`. Each side has a 2 mm test slot, for a high-impedance measurement
+    up to 100 mA only.
+
+    Rated 400 V, 6 kV and 16 A to IEC/EN 60947-7-1; 300 V and 15 A under
+    UL 1059, 300 V and 10 A under CSA.
+
+    %s A fine-stranded conductor with an insulated ferrule is accepted from
+    0.25 to 2.5 mm², and from 1 mm² if it is to be pushed in. It is 66.1 mm
+    tall and stands 32.9 mm above the rail.
     """ % _conductors("0.75"))
 
 # Source: https://www.wago.com/global/rail-mount-terminal-blocks/jumper/p/2002-405
