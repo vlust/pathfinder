@@ -65,9 +65,12 @@ def _single(type_name, conductor, part, datasheet, doc):
         attributes = {"length": Attribute(mm)} | fixed,
         part = part, datasheet = datasheet, doc = doc)
 
-    def instantiate(name, *ends, length = None, tag = None, describe = False):
+    def instantiate(name, *ends, length = None, tag = None, describe = False, **given):
         if describe:
             return Constructor(name, describe = True)
+        if given:
+            fail("%s: unknown parameter%s %s; it takes its name and the two ports it joins, in that order, then length and tag" % (
+                type_name, "s" if len(given) > 1 else "", ", ".join(sorted(given))))
         layout_only("%s is a conductor" % name, ", between the ports it joins; a schematic passes the net it carries")
         # A wire whose length the sheet does not state takes the one its
         # harness's route derives.

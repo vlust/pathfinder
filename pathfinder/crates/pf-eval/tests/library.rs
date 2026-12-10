@@ -513,6 +513,14 @@ fn a_generic_cable_is_a_cable_type_whose_ends_name_the_ports_they_land_on() {
         "unknown parameter c1; it takes each conductor's end by side, a1, a2 on side A and b1, b2 on \
          side B; and length and tag",
     );
+    // A product of one conductor takes its two ports in order, and a
+    // cable's ends by name are refused with what it takes instead.
+    layout_fails(
+        &schematic,
+        "load(\"@hardware/cables.star\", \"RedWire\")\nRedWire(\"W\", a1 = left[\"1\"], b1 = right[\"1\"])",
+        "unknown parameters a1, b1; it takes its name and the two ports it joins, in that order, then \
+         length and tag",
+    );
 }
 #[test]
 fn a_part_and_a_conductor_of_one_sheet_are_named_apart() {
@@ -777,7 +785,8 @@ fn a_single_conductor_is_one_connection_and_no_part() {
     layout_fails(
         &schematic,
         "Wire(\"W\", x.pe, length = mm(1), colour = \"BK\")",
-        "extra named parameter",
+        "test.Wire: unknown parameter colour; it takes its name and the two ports it joins, in that \
+         order, then length and tag",
     );
     fails(&format!("{CABLES}\nCableType(\"T\", conductors = {{\"1\": Conductor(\"RD\", mm2(1))}}, parameters = {{\"x\": \"A.1\"}})"), "Found `parameters` extra named parameter");
 }
