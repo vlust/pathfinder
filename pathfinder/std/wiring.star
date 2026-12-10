@@ -5,8 +5,11 @@ A sheet says which ports must be one: its nets. Where an assembly has a
 policy, `pf-wiring` adds the connections that build those nets: which ports a
 conductor joins, its colour and its size. A derived conductor is a connection
 of the policy's conductor type, like an authored one, marked as derived; the
-net stays as the sheet stated it. A net the sheet builds itself, by stating
-one conductor on it, is left alone.
+net stays as the sheet stated it. A conductor or a cable the layout sheet
+states on a net is part of how it is built: the policy wires the rest of the
+net around it, from the points it leaves free, and derives nothing on a net
+whose stated conductors join it all. A mating face is joined by what mates
+with it; the rest of its net is wired from the connector's other side.
 
     load("@pf/wiring.star", "Star", "TERMINAL_BLOCKS", "WiringPolicy", "Wired")
     load("@pf/colours.star", "BK", "BU", "GNYE", "RD", "WH")

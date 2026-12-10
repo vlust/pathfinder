@@ -9,7 +9,7 @@ use pf_wiring::{realize, restore, TOOL};
 /// card with two points, and a wire; and a cabinet that wires by `strategy`.
 const PARTS: &str = r#"
 load("@pf/components.star", "Attribute", "ComponentType", "ConductorType", "Pin")
-load("@pf/specs.star", "Landing", "UNLIMITED")
+load("@pf/specs.star", "Landing", "Mating", "UNLIMITED")
 load("@pf/wiring.star", "Chain", "Star", "WiringPolicy")
 load("@pf/colours.star", "RD", "WH")
 
@@ -42,7 +42,8 @@ fn evaluated(schematic: &str, layout: &str, strategy: &str) -> Result<Design, St
     ));
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(root.join("parts.star"), format!("{PARTS}{RAIL}")).unwrap();
-    let parts = "load('parts.star', 'Block', 'Card', 'Wire', 'Dc24', 'Bus', 'Bridge', 'Ground')\n";
+    let parts =
+        "load('parts.star', 'Block', 'Card', 'Wire', 'Dc24', 'Bus', 'Bridge', 'Ground', 'Socket')\n";
     std::fs::write(root.join("plant.star"), format!("{parts}{schematic}")).unwrap();
     std::fs::write(
         root.join("plant.layout.star"),
@@ -260,6 +261,50 @@ Card("K2", a = rail)
 }
 
 #[test]
+fn a_net_through_a_connectors_face_is_wired_from_its_other_side() {
+    // A signal arriving through the sheet's io on a panel socket's face:
+    // the face is joined by what mates with it, and the rest of the net,
+    // behind the wall, is the policy's around the wire the sheet states.
+    let mut design = sheet(
+        r#"
+sig = io(Net)
+x9 = Socket("X9", face1 = sig, back1 = sig)
+x1 = Block("X1", p1 = sig, p2 = sig)
+Card("K1", a = sig)
+"#,
+        &format!(
+            "Wire(\"W1\", x9.back1, x1.p1, colour = \"BK\", gauge = mm2(0.5))\nexpose(x9.face1)\n{CABINET}"
+        ),
+        "Star()",
+    );
+    let findings = realize(&mut design).unwrap();
+    assert!(findings.is_empty(), "{findings:?}");
+    assert_eq!(
+        wires(&design),
+        [("plant/X1:2".into(), "plant/K1:a".into(), "WH".into())]
+    );
+    // With nothing stated, the socket's back is one more point to join.
+    let mut design = sheet(
+        r#"
+sig = io(Net)
+x9 = Socket("X9", face1 = sig, back1 = sig)
+x1 = Block("X1", p1 = sig, p2 = sig)
+Card("K1", a = sig)
+"#,
+        &format!("expose(x9.face1)\n{CABINET}"),
+        "Star()",
+    );
+    realize(&mut design).unwrap();
+    assert_eq!(
+        wires(&design),
+        [
+            ("plant/X1:1".into(), "plant/K1:a".into(), "WH".into()),
+            ("plant/X1:2".into(), "plant/X9:back.1".into(), "WH".into()),
+        ]
+    );
+}
+
+#[test]
 fn a_lock_keeps_built_wires_and_reports_every_difference_the_rule_makes() {
     use pf_wiring::{lock_of, realize_locked, Lock};
     use std::collections::BTreeMap;
@@ -345,6 +390,9 @@ Bridge = ComponentType("t.Bridge", pins = ["a", "b"], nets = [["a", "b"]],
 Ground = ComponentType("t.Ground", pins = {"p1": "1", "p2": "2",
     "foot": Pin("foot", optional = True)}, nets = [["1", "2", "foot"]], construction = ["foot"],
     part = Part(kind = "ground-terminal-block"), landing = {"p1": point, "p2": point})
+Socket = ComponentType("t.Socket", pins = {"face1": "face.1", "back1": "back.1"},
+    nets = [["face.1", "back.1"]], mating = Mating(face = ["face.1"], family = "t", role = "receptacle",
+    cavities = ["1"]), part = Part(kind = "panel-connector"), landing = {"back1": point})
 "#;
 
 #[test]

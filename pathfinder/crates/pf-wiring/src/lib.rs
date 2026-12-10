@@ -28,9 +28,10 @@
 //! not a reason to leave it: it joins the groups its two ends are in, and
 //! takes the points it lands on, and the policy wires the groups that are
 //! still apart. A net whose stated conductors join all its groups gets
-//! nothing derived. What is left alone: a net with a mating face on it (a
-//! mate is physical by mating), and every port outside an assembly with a
-//! policy. A system's policy is the one its assemblies follow, so a net a
+//! nothing derived. What is left alone: a mating face, which is joined by
+//! what mates with it (the rest of its net is wired, from the connector's
+//! other side, the contacts behind a panel connector's face), and every
+//! port outside an assembly with a policy. A system's policy is the one its assemblies follow, so a net a
 //! system owns is wired inside each assembly it reaches and never between
 //! them: that is a harness's or a field cable's job.
 //!
@@ -599,11 +600,12 @@ pub fn realize_locked(
         }
         scopes.extend(by.into_iter().map(|(module, ports)| (net, module, ports)));
     }
-    for (net, module, ports) in scopes {
+    for (net, module, mut ports) in scopes {
         let policy = &policies[&module];
-        if ports.iter().any(|p| faces.contains(&p.id)) {
-            continue;
-        }
+        // A mating face is joined by what mates with it, not by a
+        // conductor: the policy wires the rest of the net, from the
+        // connector's other side, and lands nothing on the face.
+        ports.retain(|p| !faces.contains(&p.id));
         let here: BTreeSet<&str> = ports.iter().map(|p| p.id.as_str()).collect();
         let mut groups_here: Vec<usize> = vec![];
         for port in &ports {
