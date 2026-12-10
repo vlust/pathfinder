@@ -113,6 +113,23 @@ export async function domain(page,name) {
   if (await choice.isVisible() && await choice.getAttribute('aria-pressed')!=='true') {await choice.click();await ready(page);}
   assert.equal(await page.locator('#canvas').getAttribute('data-domains'),name);
 }
+// A connector's rows as the schematic draws them, each read from the side
+// its wire comes in on: how far from that edge each of its marks stands
+// (null where it has none), its texts, and the ports its row holds.
+export const contacts=(page,path)=>page.locator(`#canvas g[data-instance="${path}"] g.contact`).evaluateAll(rows=>rows.map(row=>{
+  const width=row.closest('g[data-instance]').querySelector('rect.box').width.baseVal.value;
+  const from=x=>row.dataset.wireSide==='EAST'?width-x:x;
+  const span=selector=>{
+    const one=row.querySelector(selector);if (!one) return null;
+    const box=one.getBBox();return {from:Math.min(from(box.x),from(box.x+box.width)),to:Math.max(from(box.x),from(box.x+box.width)),y:box.y+box.height/2};
+  };
+  const port=one=>({port:one.dataset.portId,y:one.y.baseVal.value+one.height.baseVal.value/2});
+  return {pin:row.dataset.contact,gender:row.dataset.gender,wire:row.dataset.wireSide,
+    label:row.querySelector('.contact-label').textContent,number:row.querySelector('.contact-number').textContent,
+    stub:span('.contact-stub'),rod:span('.contact-pin'),cup:span('.contact-socket'),ring:span('.contact-point'),
+    name:span('.contact-label'),numbered:span('.contact-number'),text:[...row.querySelectorAll('text')].map(one=>one.textContent).join(' '),
+    ports:[...row.querySelectorAll('rect.socket')].map(port)};
+}));
 // What is selected, as the drawing records it: a path, or nothing.
 export const selectedPath=page=>page.locator('#canvas').getAttribute('data-selected');
 // Follow the node on one pin: select its part and click its row in the
