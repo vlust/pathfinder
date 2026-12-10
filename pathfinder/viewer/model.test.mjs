@@ -759,10 +759,11 @@ test('physical endpoint labels resolve through wrappers without replacing circui
   const socket=strip.sockets.find(s=>s.name==='a.fill_out');
   assert.equal(socket.label,'3:a');
   assert.deepEqual(socket.physicalPorts,['plant/CAB-1/X1/3:a']);
-  // The generic connector is one component: its sockets are its physical pins
-  // and they bind its own symbol.
+  // The generic connector is one component: its sockets are its physical
+  // pins. It carries no drawing of its own: the schematic draws a
+  // connector as its contacts.
   const connector=view.boxes.find(b=>b.id==='plant/CAB-1/X10');
-  assert(connector.symbol.drawn,'physical pin names bind the connector symbol');
+  assert(!connector.symbol?.drawn,'a generic connector brings no drawing of its own');
   assert(connector.sockets.some(s=>s.name==='back.3'));
   assert(view.edges.some(e=>e.label==='back.fill_out'),'a wire to a physical pin keeps its net name');
   const ambiguous=structuredClone(design);

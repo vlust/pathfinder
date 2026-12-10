@@ -331,8 +331,10 @@ test('allocated cabinet ports show physical pins, and the pin table names wires 
   await enter(page,'plant/CAB-1');
   const strip=page.locator('#canvas g[data-instance="plant/CAB-1/X1"]');
   assert((await strip.locator('.socket-label').allTextContents()).includes('3:a'));
+  // A generic connector is drawn as its contacts, each named by its pin.
   const connector=page.locator('#canvas g[data-instance="plant/CAB-1/X10"]');
-  assert((await connector.locator('.socket-label').allTextContents()).includes('back.3'));
+  const named=await connector.locator('.contact-label').allTextContents();
+  assert(named.includes('X10-3'),JSON.stringify(named));
   await strip.screenshot({path:join(root,'out/viewer-allocated-strip.png')});
   // A module's Connections are its io, never the pins of the blocks inside.
   await strip.locator('rect.box').click();await ready(page);
