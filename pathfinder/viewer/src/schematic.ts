@@ -6,7 +6,7 @@
  * instances, ports, and conductors they are both drawings of.
  */
 import type {Context} from "./context.ts";
-import type {Hints, Part, Port} from "./design.gen.ts";
+import type {Gender, Hints, Part, Port} from "./design.gen.ts";
 import type {SelectionKind} from "./state.ts";
 import * as PF from "./model.ts";
 import * as PFUI from "./ui.ts";
@@ -120,6 +120,30 @@ export interface DrawnBox extends PF.Box {
   height?: number;
   captionLines?: string[];
   highlightCount?: number;
+  connector?: ConnectorDrawing | null;
+}
+/** One contact of a connector, one row of its symbol: the pin it is, the
+ * port its mating side is and the port a wire lands on behind it. A
+ * contact whose wire lands on its mating port itself has no `back`. */
+interface Contact {
+  pin: string;
+  label: string;
+  face: PF.Socket;
+  back?: PF.Socket;
+}
+/** A connector drawn as a schematic draws one: no card, one row per
+ * contact, read from the wire to the mate. */
+interface ConnectorDrawing {
+  contacts: Contact[];
+  /** Pins or sockets, as its mating face states; null where it does not. */
+  gender: Gender | null;
+  /** Its wires land on ports of their own behind the face, so the face
+   * and the wires stand on opposite sides. */
+  across: boolean;
+  /** How long the stub is that a wire comes in on: room for the longest
+   * pin number above it. */
+  stub: number;
+  width: number;
 }
 /** A parent net drawn as a tag beside the one pin it meets, rather than
  * routed: the line, the io and the pin it joins, the side it stands on,
@@ -194,6 +218,67 @@ function functionFrame(frame: DrawnFrame): Arrange.Frame {
     minWidth: Math.ceil(width),
     minHeight: top + 40,
   };
+}
+
+// A connector's row, from the wire's side: a stub the wire comes in on,
+// its pin number above the stub's end; at that end the mating mark, a pin's
+// rod or a socket's cup around the stub's end; the contact, a small open
+// circle; and the contact's name. Rows stand at the card's pitch, so a
+// connector's wires run as a card's do.
+const CONTACT = {row: 24, rod: 8, cup: 4.5, ring: 3, label: 6};
+// Where the contact's circle stands from the stub's end, past the mark of
+// either gender.
+const contactRing = (stub: number) => stub + CONTACT.rod + 1.5 + CONTACT.ring;
+const contactLabel = (stub: number) => contactRing(stub) + CONTACT.ring + CONTACT.label;
+// A part is drawn as a connector when it is one: one mating face, and
+// every port it has on the sheet a contact of that face, its mating side
+// or the port behind it that a wire lands on, joined to it by the
+// contact's own net. A part with several faces is a device that carries
+// connectors, an instrument, an adapter or a board, and keeps its card; a
+// part whose author drew it keeps that drawing.
+function connectorOf(merged: PF.Index, box: DrawnBox): ConnectorDrawing | null {
+  const instance = box.instance;
+  if (instance?.kind !== "component" || box.cable || box.boundary || box.junction || box.interruption) return null;
+  if (box.symbol?.drawn || !box.sockets.length) return null;
+  const mating = PF.aspects(instance).mating;
+  const faces = !mating ? [] : "faces" in mating ? mating.faces : [{...mating, ports: mating.face}];
+  if (faces.length !== 1) return null;
+  const [face] = faces;
+  const portOf = (socket: PF.Socket) => (socket.ports.length === 1 ? merged.ports.get(socket.ports[0]) : undefined);
+  const onFace = (socket: PF.Socket) => face.ports.includes(portOf(socket)?.name as string);
+  // Behind each face port, the one port its contact's net joins it to. A
+  // net that joins two face ports, or reaches a second port behind one,
+  // commons contacts inside the part, which only its card can show.
+  const behind = new Map<string, {back: PF.Socket; net: string}>(),
+    taken = new Set<string>();
+  for (const join of box.joins) {
+    const [front, back] = onFace(join.a) ? [join.a, join.b] : [join.b, join.a];
+    if (!onFace(front) || onFace(back) || behind.has(front.id) || taken.has(back.id)) return null;
+    behind.set(front.id, {back, net: join.net});
+    taken.add(back.id);
+  }
+  if (!box.sockets.every(socket => onFace(socket) || taken.has(socket.id))) return null;
+  const name = localName(instance.path);
+  const contacts = box.sockets
+    .filter(onFace)
+    .map((socket): Contact => {
+      const port = portOf(socket)!.name,
+        joined = behind.get(socket.id);
+      // The contact's number: its cavity as the face states it, else the
+      // name of its own net, else the port's.
+      const pin =
+        face.cavities?.[face.ports.indexOf(port)] ||
+        (joined && merged.nets.get(joined.net)?.name) ||
+        socket.physicalName ||
+        port;
+      return {pin, label: `${name}-${pin}`, face: socket, ...(joined ? {back: joined.back} : {})};
+    })
+    .sort((a, b) => a.pin.localeCompare(b.pin, undefined, {numeric: true}));
+  const stub = Math.ceil(Math.max(22, ...contacts.map(one => textWidth(one.pin, "contact-number") + 8)));
+  const width = Math.ceil(
+    contactLabel(stub) + Math.max(0, ...contacts.map(one => textWidth(one.label, "socket-label"))) + 8,
+  );
+  return {contacts, gender: face.gender ?? null, across: contacts.some(one => one.back), stub, width};
 }
 
 function renderDomainState(ctx: SheetContext) {
@@ -438,7 +523,9 @@ async function arrange(
             .filter((join): join is Join => !!join.a && !!join.b && join.a.id !== join.b.id)
         : [];
     if (joins.length) headerHeight += 12;
-    return Object.assign(box, {identity, purposeLines, headerHeight, joins});
+    const drawn: DrawnBox = Object.assign(box, {identity, purposeLines, headerHeight, joins});
+    drawn.connector = connectorOf(merged, drawn);
+    return drawn;
   });
   const fixedSides = PF.presentationSides(merged, boxes, edges, sockets);
   // A harness's ports are grouped by the connector they are on, a flying
@@ -645,8 +732,53 @@ async function arrange(
       });
       continue;
     }
-    // A connector is read across: its mating face on one side, its wires
-    // on the other, each face pin on the row of the pin behind it.
+    // A connector is drawn as its contacts, one row each, and read
+    // across: its mating face toward what it mates, its wires on the other
+    // side, each contact's two ports on its one row. Where a contact's wire
+    // lands on its mating port, its contacts face what they meet together.
+    // Its name and type stand above it, as a symbol's do.
+    const connector = box.connector;
+    if (connector) {
+      const caption = [short(localName(box.instance!.path), 32), box.identity!.type, ...box.purposeLines];
+      box.captionLines = caption;
+      const captionWidth =
+        Math.ceil(Math.max(...caption.map((line, i) => textWidth(line, i ? "node-subtitle" : "node-title")))) + 6;
+      const captionHeight = caption.length * CAPTION_LINE + 4;
+      const spill = Math.max(0, Math.ceil((captionWidth - connector.width) / 2));
+      const group = (face: boolean) => (connector.across ? (face ? "face" : "wires") : "contacts");
+      box.width = connector.width;
+      box.height = connector.contacts.length * CONTACT.row;
+      graphBoxes.push({
+        id: box.id,
+        frame: box.frame,
+        pins: connector.contacts.flatMap(({face, back}) => [
+          {id: face.id, group: group(true)},
+          ...(back ? [{id: back.id, group: group(false)}] : []),
+        ]),
+        ...(connector.across ? {apart: [["face", "wires"]] as [string, string][]} : {}),
+        shape: sides => ({
+          width: box.width!,
+          height: box.height!,
+          pins: new Map(
+            connector.contacts.flatMap(({face, back}, row) =>
+              [face, ...(back ? [back] : [])].map(socket => [
+                socket.id,
+                {side: sides.get(socket.id) || "WEST", at: CONTACT.row / 2 + row * CONTACT.row},
+              ]),
+            ),
+          ),
+          margin: {
+            top: captionHeight + 12,
+            left: Math.max(spill, tagRoom(box.id, "WEST", sides)),
+            right: Math.max(spill, tagRoom(box.id, "EAST", sides)),
+          },
+        }),
+      });
+      continue;
+    }
+    // A part with a mating face it does not draw as a connector is still
+    // read across: its mating face on one side, its wires on the other,
+    // each face pin on the row of the pin behind it.
     const face = box.instance?.kind === "component" && !box.cable ? matingPorts(box.instance.path) : new Set<string>();
     const onFace = (socket: PF.Socket) =>
       socket.ports.some(port => {
@@ -801,6 +933,7 @@ async function arrange(
   const near = (edge: PF.Edge, box: string) => sockets.get(sockets.get(edge.a)!.box === box ? edge.a : edge.b)!;
   const isBridge = (box: DrawnBox) =>
     !box.boundary &&
+    !box.connector &&
     (box.junction || box.joins.length > 0) &&
     (edgesAt.get(box.id) || []).length > 1 &&
     (edgesAt.get(box.id) || []).every(edge => far(edge, box.id).box !== box.id && slot(far(edge, box.id)));
@@ -1285,7 +1418,7 @@ async function render(ctx: SheetContext, ticket: number) {
             width: placed.width,
             height: frameHeight,
             rx: 0,
-            class: `box ${symbol ? "symbol-frame" : box.instance?.aspects?.assembly ? "assembly" : ""} ${box.boundary ? "boundary" : ""} ${mark("instances", path!)} ${count && !symbol ? "highlight" : ""} ${selected.kind === "instances" && selected.id === path ? "selected" : ""}`,
+            class: `box ${symbol || box.connector ? "symbol-frame" : box.instance?.aspects?.assembly ? "assembly" : ""} ${box.boundary ? "boundary" : ""} ${mark("instances", path!)} ${count && !symbol && !box.connector ? "highlight" : ""} ${selected.kind === "instances" && selected.id === path ? "selected" : ""}`,
           });
       if (rect && path) {
         activate(rect, () => ctx.pick("instances", path));
@@ -1308,10 +1441,11 @@ async function render(ctx: SheetContext, ticket: number) {
       const labelOf = (socket: PF.Socket) => short(socket.label || socket.name, 28);
       const routes = internalRoutes(box, placed, id => 18 + labelOf(sockets.get(id)!).length * 6);
       const attention = ({net}: Join) => (mark("nets", net) ? 1 : 0) + (ctx.highlight.nets.has(net) ? 2 : 0);
-      // A join inside a part is drawn in the part's ink.
+      // A join inside a part is drawn in the part's ink. A connector's
+      // joins are its contacts, which its rows already are.
       const colour: PF.WireColour | null = null;
       for (const {id, net, a, b} of [...box.joins]
-        .filter(join => shows(join.a))
+        .filter(join => shows(join.a) && !box.connector)
         .sort((x, y) => attention(x) - attention(y))) {
         const d = routes.get(id)!;
         const wire = svg("path", {
@@ -1327,10 +1461,9 @@ async function render(ctx: SheetContext, ticket: number) {
           group.appendChild(hit);
         } else group.append(wire, hit);
       }
-      if (symbol) {
-        paint(symbol, group, `${mark("instances", path!)} ${count && box.sockets.length <= 2 ? "highlight" : ""}`);
-        const caption = captionOf(box),
-          label = placed.labels?.find(l => l.id === "caption");
+      // A drawing with no card is named above it, centred.
+      const captionAbove = () => {
+        const label = placed.labels?.find(l => l.id === "caption");
         const at = {x: (label?.x ?? 0) + (label?.width ?? placed.width) / 2, y: (label?.y ?? -40) + 12};
         box.captionLines!.forEach((line, i) => {
           const text = svg(
@@ -1346,9 +1479,20 @@ async function render(ctx: SheetContext, ticket: number) {
           text.addEventListener("click", () => ctx.pick("instances", path!));
           group.appendChild(text);
         });
+      };
+      if (symbol) {
+        paint(symbol, group, `${mark("instances", path!)} ${count && box.sockets.length <= 2 ? "highlight" : ""}`);
+        captionAbove();
         group.appendChild(
-          svg("title", {}, said(path!, caption, `Drawn as ${box.symbol!.name}`, CHANGES[mark("instances", path!)])),
+          svg(
+            "title",
+            {},
+            said(path!, captionOf(box), `Drawn as ${box.symbol!.name}`, CHANGES[mark("instances", path!)]),
+          ),
         );
+      } else if (box.connector) {
+        captionAbove();
+        group.appendChild(svg("title", {}, said(path!, captionOf(box), null, CHANGES[mark("instances", path!)])));
       } else if (box.cable) {
         group.append(
           svg("path", {class: "card-ticks", d: ticks(placed.width, frameHeight)}),
@@ -1390,7 +1534,7 @@ async function render(ctx: SheetContext, ticket: number) {
       // rather than a mark on the frame: the rows are ruled like a table and
       // the row itself is what a reader points at to follow its node.
       const rows = [...new Set((placed.ports || []).map(p => p.y + 3))].sort((a, b) => a - b);
-      if (!symbol && !box.junction)
+      if (!symbol && !box.junction && !box.connector)
         rows
           .slice(1)
           .forEach((y, i) =>
@@ -1420,8 +1564,9 @@ async function render(ctx: SheetContext, ticket: number) {
         }
         group.appendChild(dot);
       }
-      if (box.cable) {
-        drawCable(box, placed, group);
+      if (box.cable || box.connector) {
+        if (box.cable) drawCable(box, placed, group);
+        else drawConnector(box, placed, group);
         if (opener) group.appendChild(opener);
         canvas.appendChild(group);
         continue;
@@ -1595,6 +1740,104 @@ async function render(ctx: SheetContext, ticket: number) {
           ),
         );
         group.appendChild(hit);
+      }
+    }
+    // A connector's rows: each contact read from the side its wire comes
+    // in on, the stub, its pin number over the stub's end, the mark of
+    // its mating end, a pin's rod or a socket's cup, the contact's circle
+    // and its name. A connector that does not state its gender has no
+    // mark: the stub runs on to the contact. The two ports of a contact
+    // are the two halves of its row, the wire's and the mate's, each to
+    // point at and follow on its own.
+    function drawConnector(box: DrawnBox, placed: LaidNode, group: SVGGElement) {
+      const {contacts, gender, across, stub} = box.connector!,
+        path = box.instance!.path,
+        w = placed.width;
+      const at = new Map((placed.ports || []).map(port => [port.id, {x: port.x + 3, y: port.y + 3}]));
+      const east = (socket: PF.Socket) => at.get(socket.id)!.x > w / 2;
+      const ring = contactRing(stub),
+        reach = gender ? stub : ring - CONTACT.ring;
+      for (const {pin, label, face, back} of contacts) {
+        if (!at.has(face.id) || !shows(face)) continue;
+        const y = at.get(face.id)!.y;
+        // The wire comes in on the side of the port it lands on: the one
+        // behind the face, or the face's own where it lands there.
+        const fromEast = back ? east(back) : across ? !east(face) : east(face);
+        const x = (along: number) => round(fromEast ? w - along : along);
+        const active = [face, back].some(socket => socket?.nets.some(net => ctx.highlight.nets.has(net)));
+        const row = svg("g", {
+          class: `contact ${active ? "highlight" : ""}`,
+          "data-contact": pin,
+          "data-gender": gender || "unstated",
+          "data-wire-side": fromEast ? "EAST" : "WEST",
+        });
+        // Each port's half of the row, to point at: the wire's from its
+        // edge to the contact, the mate's from the contact on.
+        const halves: [PF.Socket, number, number][] = back
+          ? [
+              [back, 0, ring],
+              [face, ring, w],
+            ]
+          : [[face, 0, w]];
+        for (const [socket, from, to] of halves) {
+          const left = Math.min(x(from), x(to)),
+            width = Math.abs(x(to) - x(from));
+          const lit = socket.nets.some(net => ctx.highlight.nets.has(net));
+          row.appendChild(
+            svg("rect", {x: left, y: y - 12, width, height: 24, class: `socket-band ${lit ? "highlight" : ""}`}),
+          );
+          const hit = svg("rect", {
+            x: left,
+            y: y - 12,
+            width,
+            height: 24,
+            class: `socket row ${socket.domain} ${stateOf("ports", socket.ports) || stateOf("nets", socket.nets)} ${lit ? "highlight" : ""}`,
+            "data-port-id": socket.ports[0] || "",
+            "aria-label": socket.ports[0] || `${box.id} ${socket.name}`,
+          });
+          activate(hit, () =>
+            socket.nets.length === 1 ? ctx.select("instances", path, socket.nets[0]) : ctx.pick("instances", path),
+          );
+          hit.appendChild(svg("title", {}, `${label} · ${socket.name}\n${socket.nets.map(ctx.netLabel).join("\n")}`));
+          row.appendChild(hit);
+        }
+        const art = svg("g", {class: `symbol contact-art ${mark("instances", path)} ${active ? "highlight" : ""}`});
+        art.appendChild(svg("path", {d: `M${x(0)},${y} H${x(reach)}`, class: "contact-stub"}));
+        if (gender === "male")
+          art.appendChild(svg("path", {d: `M${x(stub)},${y} H${x(stub + CONTACT.rod)}`, class: "contact-pin"}));
+        if (gender === "female")
+          art.appendChild(
+            svg("path", {
+              d: `M${x(stub)},${y - CONTACT.cup} A${CONTACT.cup},${CONTACT.cup} 0 0 ${fromEast ? 0 : 1} ${x(stub)},${y + CONTACT.cup}`,
+              class: "contact-socket",
+            }),
+          );
+        const r = CONTACT.ring;
+        art.appendChild(
+          svg("path", {
+            d: `M${x(ring - r)},${y} A${r},${r} 0 1 0 ${x(ring + r)},${y} A${r},${r} 0 1 0 ${x(ring - r)},${y}`,
+            class: "contact-point fill-surface",
+          }),
+        );
+        row.append(
+          art,
+          svg(
+            "text",
+            {x: x(stub - 2), y: y - 4, "text-anchor": fromEast ? "start" : "end", class: "contact-number"},
+            pin,
+          ),
+          svg(
+            "text",
+            {
+              x: x(contactLabel(stub)),
+              y: y + 3.5,
+              "text-anchor": fromEast ? "end" : "start",
+              class: `socket-label contact-label ${active ? "highlight" : ""}`,
+            },
+            label,
+          ),
+        );
+        group.appendChild(row);
       }
     }
     ctx.finish(ticket, {view: "schematic"});

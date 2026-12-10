@@ -5,7 +5,7 @@ import {chmodSync, readFileSync, realpathSync, rmSync, writeFileSync} from 'node
 import {resolve, join} from 'node:path';
 import {createServer} from 'node:http';
 import * as PF from '../src/model.ts';
-import {setUp, tearDown, root, pf, browser, build, artifact, theme, ready, open, browse, enter, view, domain, selectedPath, follow, pick, sidebar, widen, state, crumbs, hoverOf, watching, commentedProject, bom} from './browser.mjs';
+import {setUp, tearDown, root, pf, browser, build, artifact, theme, ready, open, browse, enter, view, domain, selectedPath, follow, pick, sidebar, widen, state, crumbs, hoverOf, watching, commentedProject, bom, contacts} from './browser.mjs';
 
 before(setUp);
 after(tearDown);
@@ -237,15 +237,15 @@ test('continuity inside a component is drawn as the node it is, not as a fan of 
   assert.equal(new Set(supply.map(d=>spineOf(d).x)).size,1,'and they share one spine');
   assert.equal(new Set(supply.map(d=>spineOf(d).end)).size,1,'to the side the supply points are on');
   await page.close();
-  // Ports of a connector are separate nodes across one housing. Nothing may
-  // put them on a shared spine, which would say they are commoned.
+  // Ports of a connector are separate nodes across one housing: each
+  // contact is a row of its own, and no line inside the housing joins two.
   const mated=await open('harness');
   await enter(mated.page,'plant/MATED-PAIR');
-  const ports=Object.values(await (async id=>mated.page
-    .locator(`#canvas g[data-instance="${id}"] path.internal-connection[data-join]`)
-    .evaluateAll(nodes=>Object.fromEntries(nodes.map(n=>[n.dataset.join,n.getAttribute('d')]))))('plant/MATED-PAIR/X1'));
-  assert.equal(ports.length,4,'every cavity of the housing spans its own port');
-  assert(ports.every(d=>spineOf(d)===null),`separate ports stay separate lines: ${ports}`);
+  const housing=mated.page.locator('#canvas g[data-instance="plant/MATED-PAIR/X1"]');
+  assert.equal(await housing.locator('path.internal-connection').count(),0,'nothing inside the housing commons its contacts');
+  const rows=await contacts(mated.page,'plant/MATED-PAIR/X1');
+  assert.deepEqual(rows.map(one=>one.pin),['1','2','3','4'],'every cavity of the housing is its own row');
+  assert.equal(new Set(rows.map(one=>one.ports[0].y)).size,4);
   assert.deepEqual(errors,[]);assert.deepEqual(mated.errors,[]);await mated.page.close();
 });
 
