@@ -568,7 +568,7 @@ mod tests {
         let dir = dir.canonicalize().unwrap();
         let roots = ModuleRoots {
             project_root: dir.clone(),
-            std_root: canonical(&crate::standard_root()),
+            std_root: crate::standard_root().unwrap(),
             libraries: BTreeMap::new(),
         };
         (dir, roots)

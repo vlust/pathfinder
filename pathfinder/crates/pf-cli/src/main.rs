@@ -641,7 +641,7 @@ fn zen(args: &Zen) -> Result<ExitCode, Box<dyn Error>> {
     // A footprint is named as `load()` names a file, from the root sheet.
     let roots = pf_eval::ModuleRoots {
         project_root: args.root.parent().unwrap_or(Path::new(".")).to_owned(),
-        std_root: pf_eval::standard_root(),
+        std_root: pf_eval::standard_root()?,
         libraries: pf_eval::library_roots(&args.root, &options)?,
     };
     let read = |label: &str| -> Result<String, String> {

@@ -59,7 +59,11 @@ pub fn watch(watch: &Watch) -> Result<(), Box<dyn Error>> {
     if output == project {
         return Err("watch output must differ from the source directory".into());
     }
-    let roots = [project.to_owned(), pf_eval::standard_root()];
+    // The standard library `pf` carries cannot change while it runs; one
+    // read from disk (`PF_STD`) is watched like the sheets.
+    let roots: Vec<_> = std::iter::once(project.to_owned())
+        .chain(pf_eval::standard::overridden()?)
+        .collect();
     let scan = || -> std::io::Result<_> {
         let mut files = BTreeMap::new();
         let output = output.canonicalize().unwrap_or_else(|_| output.clone());
@@ -141,10 +145,13 @@ pub fn watch(watch: &Watch) -> Result<(), Box<dyn Error>> {
             Err(error) => eprintln!("serve disabled: cannot bind {}: {error}", watch.serve),
         }
     }
+    let watched: Vec<_> = roots
+        .iter()
+        .map(|root| root.display().to_string())
+        .collect();
     eprintln!(
-        "watching {}, {}, and declared shared libraries; Ctrl-C to stop",
-        project.display(),
-        roots[1].display()
+        "watching {} and declared shared libraries; Ctrl-C to stop",
+        watched.join(", ")
     );
     let mut scan_failed = false;
     loop {
