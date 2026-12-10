@@ -243,7 +243,10 @@ fn shown(value: &Value) -> Option<String> {
         Value::Array(items) => {
             let shown: Option<Vec<String>> = items.iter().map(shown).collect();
             let shown = shown?;
-            // Quantities in one unit read as a size: `200 × 140 mm`.
+            // Quantities in one unit: a pair of anything but lengths is a
+            // rating's range, `0.4 to 0.63 A`, as a library writes one, and
+            // more of them its steps, `2, 3, 4 A`; lengths read as a size,
+            // `200 × 140 mm`.
             let units: BTreeSet<&str> = (items.iter())
                 .filter_map(|item| item.get("unit")?.as_str())
                 .collect();
@@ -255,7 +258,12 @@ fn shown(value: &Value) -> Option<String> {
                 items.len() > 1 && values.len() == items.len(),
             ) {
                 let values: Vec<String> = values.into_iter().map(number_text).collect();
-                return Some(format!("{} {}", values.join(" × "), unit_text(unit)));
+                let between = match (values.len(), **unit == "mm") {
+                    (_, true) => " × ",
+                    (2, false) => " to ",
+                    _ => ", ",
+                };
+                return Some(format!("{} {}", values.join(between), unit_text(unit)));
             }
             Some(shown.join(", "))
         }
@@ -1459,6 +1467,23 @@ mod tests {
         assert_eq!(
             shown(&json!({"value": 1.5, "unit": "mm2"})).unwrap(),
             "1.5 mm²"
+        );
+        assert_eq!(
+            shown(&json!([{"value": 0.4, "unit": "A"}, {"value": 0.63, "unit": "A"}])).unwrap(),
+            "0.4 to 0.63 A"
+        );
+        assert_eq!(
+            shown(&json!([{"value": 0.5, "unit": "mm2"}, {"value": 2.5, "unit": "mm2"}])).unwrap(),
+            "0.5 to 2.5 mm²"
+        );
+        assert_eq!(
+            shown(&json!([{"value": 2, "unit": "A"}, {"value": 3, "unit": "A"}, {"value": 10, "unit": "A"}])).unwrap(),
+            "2, 3, 10 A"
+        );
+        assert_eq!(
+            shown(&json!([{"value": 45, "unit": "mm"}, {"value": 90, "unit": "mm"}, {"value": 78.5, "unit": "mm"}]))
+                .unwrap(),
+            "45 × 90 × 78.5 mm"
         );
     }
 }
