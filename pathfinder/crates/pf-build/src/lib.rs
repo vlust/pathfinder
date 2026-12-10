@@ -39,7 +39,7 @@ use serde_json::Value;
 pub use compare::{differences, Difference, Side};
 pub use files::{
     formboard_name, layout_name, layouts, lock_name, taken, AssemblyCrate, Behind, Input, Layouts,
-    SolidView, READS,
+    SolidView, Variant, READS,
 };
 pub use html::{
     render_explorer, render_html, render_html_against, viewer_files, viewer_revision, VIEWER_DIR,
@@ -679,11 +679,69 @@ fn measure_cabinets(
                 .map_err(|error| BuildError::Layout(file.clone(), error))?;
         absent(diagnostics, file, &arranged.absent);
         findings.extend(panel_finding(design, cabinet, &layout, &arranged));
+        let found = longer_leads(design, &layouts.variants, &arranged, found);
         arrangements.push(arranged);
         findings.extend(found);
     }
     pf_cabinet::annotate(design, &arrangements);
     Ok((arrangements, findings))
+}
+
+/// A lead its part fixes that does not reach names the type of its family
+/// that does, the shortest, where its library has one; and says so where
+/// none of its family is long enough.
+fn longer_leads(
+    design: &Design,
+    variants: &BTreeMap<String, Vec<files::Variant>>,
+    arranged: &Arrangement,
+    mut findings: Vec<Finding>,
+) -> Vec<Finding> {
+    let millimetres = |value: Option<&Value>| -> Option<f64> {
+        let value = value?;
+        (value.get("unit")?.as_str()? == "mm").then_some(())?;
+        value.get("value")?.as_f64()
+    };
+    for finding in (findings.iter_mut())
+        .filter(|f| f.check == "conductor-length" && f.outcome == Outcome::Fail)
+    {
+        let Some(id) = finding.subjects.first() else {
+            continue;
+        };
+        let Some(conductor) = design.connections.iter().find(|c| c.id == *id) else {
+            continue;
+        };
+        let (Some(_), Some(run)) = (
+            pf_cabinet::lead(design, conductor),
+            (arranged.estimates.iter())
+                .find(|e| e.conductor == *id)
+                .map(|e| e.length),
+        ) else {
+            continue;
+        };
+        let Some(family) = (conductor.cable.as_deref())
+            .and_then(|cable| design.instance(cable))
+            .and_then(|cable| cable.ty.as_deref())
+            .and_then(|ty| variants.get(ty))
+        else {
+            continue;
+        };
+        let serves = (family.iter())
+            .filter_map(|v| Some((millimetres(v.part.get("length"))?, v)))
+            .filter(|(length, _)| *length + 1e-6 >= run)
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        finding.message += &match serves {
+            Some((length, variant)) => format!(
+                "; {}, of its family, is {}{}",
+                variant.name,
+                pf_cabinet::mm(length),
+                (variant.part.get("included_with").and_then(Value::as_str))
+                    .map_or(String::new(), |with| format!(", delivered with {with}"))
+            ),
+            None if family.is_empty() => continue,
+            None => "; no type of its family is long enough".to_owned(),
+        };
+    }
+    findings
 }
 
 /// Lay out each rack from the elevation its sheet states, and measure its

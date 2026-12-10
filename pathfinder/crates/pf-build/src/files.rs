@@ -75,6 +75,20 @@ pub struct Layouts {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<_>")]
     pub behind: Vec<Behind>,
+    /// The other types of the family each lead the design uses was made
+    /// by, by the lead's type: what a build names where a lead its part
+    /// fixes does not reach. Input, like the parts the layouts name: as
+    /// their libraries defined them when the build read them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(optional, as = "Option<_>")]
+    pub variants: BTreeMap<String, Vec<Variant>>,
+}
+
+/// A type of a lead's family: what a sheet calls it, and its part.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+pub struct Variant {
+    pub name: String,
+    pub part: Value,
 }
 
 /// One file of attribute values from outside the source: what supplied them,
@@ -355,6 +369,35 @@ pub fn layouts(evaluated: &pf_eval::Evaluation) -> Result<Layouts, BuildError> {
                 .map_err(BuildError::Flow)?;
             slot.insert(flow);
         }
+    }
+    // The family of every lead whose part fixes its length, read where the
+    // root sheet reads its libraries.
+    let origin = (evaluated.sheets.iter())
+        .find(|(ty, _)| !ty.starts_with('@'))
+        .map(|(_, file)| file);
+    for cable in (design.instances.iter()).filter(|i| {
+        (i.aspects.get("part"))
+            .is_some_and(|p| p.get("kind") == Some(&"cable".into()) && p.get("length").is_some())
+    }) {
+        let Some(ty) = cable.ty.as_deref() else {
+            continue;
+        };
+        let made = design.types.get(ty).and_then(|t| t.get("made_by"));
+        let (Some(origin), Some(made)) = (origin, made) else {
+            continue;
+        };
+        if layouts.variants.contains_key(ty) {
+            continue;
+        }
+        let family = pf_eval::catalogue::family(origin, made).unwrap_or_default();
+        let variants = (family.into_iter())
+            .filter(|d| d.id.as_deref() != Some(ty))
+            .filter_map(|d| {
+                let part = d.record?.pointer("/aspects/part")?.clone();
+                Some(Variant { name: d.name, part })
+            })
+            .collect();
+        layouts.variants.insert(ty.to_owned(), variants);
     }
     for module in design
         .instances

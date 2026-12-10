@@ -237,7 +237,10 @@ def CableType(type_name, conductors, pairs = {}, screens = {}, jacket = "", part
 
     if not all([_end_name(id) for id in records]):
         fail("cable {built} ids are letters, digits and underscores, so each end is a sheet's name".format(built = _BUILT))
-    record = {"name": type_name, "by": "conductor"} | ({"doc": clean(doc)} if clean(doc) != None else {}) | sources
+    # The family it was made by goes with its record: a build names a type
+    # of the same family that serves where this one does not, a longer lead.
+    record = {"name": type_name, "by": "conductor"} | ({"doc": clean(doc)} if clean(doc) != None else {}) | sources | \
+             ({"made_by": made} if made else {})
 
     def instantiate(name, length = None, tag = None, describe = False, **given):
         # A type can be described without being instantiated: the library

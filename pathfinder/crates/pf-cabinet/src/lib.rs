@@ -447,7 +447,8 @@ pub struct Estimate {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<_>")]
     pub ducts: Vec<String>,
-    /// The length the sheet states, in mm, when it states one.
+    /// The length the sheet states, in mm, when it states one, or its part
+    /// does, for a lead a connector is delivered with.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub authored: Option<f64>,
@@ -536,7 +537,8 @@ fn dimension(part: &Value, name: &str) -> Option<f64> {
     millimetres(part.get(name)).filter(|v| v.is_finite() && *v > 0.0)
 }
 
-fn mm(value: f64) -> String {
+/// A length in words, to a tenth of a millimetre: `137 mm`.
+pub fn mm(value: f64) -> String {
     format!("{} mm", (value * 10.0).round() / 10.0)
 }
 
@@ -1087,6 +1089,11 @@ pub fn arrange(
             let authored = own
                 .filter(|c| !c.provenance.contains_key("length"))
                 .and_then(|c| millimetres(c.attributes.get("length")));
+            // A lead its part fixes, a connector's moulded wires, is as long
+            // as the part says, and held to its run as a stated length is.
+            let fixed = own
+                .and_then(|c| lead(design, c))
+                .filter(|_| authored.is_none());
             let between = format!("{} and {}", named(a.0), named(b.0));
             // A cord is bought in the lengths it is sold in: the shortest
             // that covers the run, or none.
@@ -1094,7 +1101,13 @@ pub fn arrange(
             // A conductor the sheet gives no length is cut to its run, and a
             // cord bought in the shortest length that covers it: either
             // reaches, by construction.
-            match (authored, &cord) {
+            match (authored.or(fixed), &cord) {
+                (Some(cut), _) if fixed.is_some() && cut + 1e-6 < length => report(Outcome::Fail, format!(
+                    "{wire} is a {} lead, as its part states, and has {} to cover between {between}: {} short",
+                    mm(cut), mm(length), mm(length - cut))),
+                (Some(cut), _) if fixed.is_some() => report(Outcome::Pass, format!(
+                    "{wire} is a {} lead, as its part states, and has {} to cover between {between}: {} to spare",
+                    mm(cut), mm(length), mm(cut - length))),
                 (None, Some(cord)) => match cord.bought(length) {
                     Some(bought) => report(Outcome::Pass, format!(
                         "{wire} is bought as {}, the shortest it is sold in that covers its run of {} between {between}",
@@ -1117,7 +1130,7 @@ pub fn arrange(
                 length,
                 route,
                 ducts: through,
-                authored,
+                authored: authored.or(fixed),
             });
         }
     }
@@ -1126,6 +1139,14 @@ pub fn arrange(
     arranged.estimates = estimates;
     arranged.enclosure = enclosure;
     Ok((arranged, findings))
+}
+
+/// How long a conductor is by its part, where its part fixes it: one of a
+/// cable whose part states its `length`, the wires a connector is
+/// delivered with or a cordset. None for one cut to its run.
+pub fn lead(design: &Design, conductor: &pf_ir::Connection) -> Option<f64> {
+    let cable = design.instance(conductor.cable.as_deref()?)?;
+    millimetres(cable.aspects.get("part")?.get("length"))
 }
 
 /// The way a wire runs on a plate between where it lands on two placed

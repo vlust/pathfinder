@@ -695,7 +695,8 @@ route?: Array<[number, number]>,
  */
 ducts?: Array<string>, 
 /**
- * The length the sheet states, in mm, when it states one.
+ * The length the sheet states, in mm, when it states one, or its part
+ * does, for a lead a connector is delivered with.
  */
 authored?: number, };
 
@@ -1082,7 +1083,14 @@ views?: { [key in string]?: Array<SolidView> },
  * Each made part whose model is older than the file it is made from,
  * as the build found the files. Input, like the views.
  */
-behind?: Array<Behind>, };
+behind?: Array<Behind>, 
+/**
+ * The other types of the family each lead the design uses was made
+ * by, by the lead's type: what a build names where a lead its part
+ * fixes does not reach. Input, like the parts the layouts name: as
+ * their libraries defined them when the build read them.
+ */
+variants?: { [key in string]?: Array<Variant> }, };
 
 /**
  * One leg of a run on the interconnect drawing: one place it lands.
@@ -2271,6 +2279,11 @@ vertical: string, mirror?: boolean, bold?: boolean, italic?: boolean,
 face?: string, });
 
 export type Unlimited = "unlimited";
+
+/**
+ * A type of a lead's family: what a sheet calls it, and its part.
+ */
+export type Variant = { name: string, part: JsonValue, };
 
 /**
  * A via: a plated hole joining copper layers.

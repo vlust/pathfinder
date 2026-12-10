@@ -159,6 +159,51 @@ pub fn libraries(project: &Path) -> Result<Vec<Library>, EvalError> {
         .collect())
 }
 
+/// The types of one family: those the functions `made_by` names made, as
+/// `made_by()` recorded them for one of its types, outermost first, each
+/// `{"name": ..., "file": ...}`. Read from the files those functions are in,
+/// as a sheet at `origin` loads them, so a build can name a sibling of a
+/// type the sheet uses, a longer lead. Empty for a type no function made.
+pub fn family(origin: &Path, made_by: &serde_json::Value) -> Result<Vec<Defined>, EvalError> {
+    let chain: Vec<(String, String)> = (made_by.as_array().into_iter().flatten())
+        .filter_map(|f| {
+            Some((
+                f["name"].as_str()?.to_owned(),
+                f["file"].as_str()?.to_owned(),
+            ))
+        })
+        .collect();
+    if chain.is_empty() {
+        return Ok(vec![]);
+    }
+    let origin = absolute(origin);
+    let roots = ModuleRoots {
+        project_root: origin.parent().unwrap_or(&origin).to_owned(),
+        std_root: standard_root()?,
+        libraries: library_roots(&origin, &EvaluateOptions::default())?,
+    };
+    let build =
+        Build::new("library", "library").map_err(|e| EvalError::new("library", e.to_string()))?;
+    let store = Store::new(build, roots, Default::default(), &origin.to_string_lossy())?;
+    // The family as the catalogue records it: the most general first.
+    let wanted: Vec<(String, String)> = chain.iter().rev().cloned().collect();
+    let mut files: Vec<&str> = chain.iter().map(|(_, file)| file.as_str()).collect();
+    files.dedup();
+    let mut found = vec![];
+    for file in files {
+        let path = (store.roots.resolve_from_any_root(file, &origin))
+            .map_err(|e| EvalError::new(file, e.to_string()))?;
+        let root = path.parent().unwrap_or(&path).to_owned();
+        found.extend(read(&store, &root, &path).defines.into_iter().filter(|d| {
+            let made: Vec<(String, String)> = (d.family.iter())
+                .map(|g| (g.name.clone(), g.file.clone()))
+                .collect();
+            made == wanted
+        }));
+    }
+    Ok(found)
+}
+
 /// The one library whose directory is `root`, read as a project that uses
 /// it reads it: by the name its own `pathfinder.json` gives it, as
 /// `{"libraries": {"pf-library": "."}}` in the library's directory.
@@ -405,6 +450,11 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
         let Some(described) = said.get_mut(&defined.name) else {
             return false;
         };
+        // A cable's type record carries its family too, for a build; the
+        // listing says it once, as the family.
+        if let Some(ty) = described.get_mut("type").and_then(|t| t.as_object_mut()) {
+            ty.remove("made_by");
+        }
         if let Some(made) = described.as_object_mut().and_then(|d| d.remove("made_by")) {
             let made: Vec<(String, String)> = (made.as_array().into_iter().flatten())
                 .filter_map(|f| {

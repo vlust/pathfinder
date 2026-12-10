@@ -4277,11 +4277,23 @@
     },
     "hardware.DinCable2x05": {
       "by": "conductor",
-      "doc": "A generic cable of 2 conductors, 0.5 mm2, numbered and coloured by DIN 47100."
+      "doc": "A generic cable of 2 conductors, 0.5 mm2, numbered and coloured by DIN 47100.",
+      "made_by": [
+        {
+          "file": "@hardware/cables.star",
+          "name": "din_cable"
+        }
+      ]
     },
     "hardware.DinCable8x05": {
       "by": "conductor",
-      "doc": "A generic cable of 8 conductors, 0.5 mm2, numbered and coloured by DIN 47100."
+      "doc": "A generic cable of 8 conductors, 0.5 mm2, numbered and coloured by DIN 47100.",
+      "made_by": [
+        {
+          "file": "@hardware/cables.star",
+          "name": "din_cable"
+        }
+      ]
     },
     "hardware.Frame": {
       "port_order": [],
