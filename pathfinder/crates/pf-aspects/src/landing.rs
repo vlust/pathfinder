@@ -44,6 +44,73 @@ impl Size {
     }
 }
 
+/// The cross-sections IEC 60947-1 (Table 5) gives as equivalent to wire
+/// gauges in AWG, by gauge; AWG 0 is 1/0. 1 mm2 has no gauge of its own.
+const EQUIVALENT: [(f64, f64); 16] = [
+    (24.0, 0.2),
+    (22.0, 0.34),
+    (20.0, 0.5),
+    (18.0, 0.75),
+    (16.0, 1.5),
+    (14.0, 2.5),
+    (12.0, 4.0),
+    (10.0, 6.0),
+    (8.0, 10.0),
+    (6.0, 16.0),
+    (4.0, 25.0),
+    (2.0, 35.0),
+    (0.0, 50.0),
+    (-1.0, 70.0),
+    (-2.0, 95.0),
+    (-3.0, 120.0),
+];
+
+/// A size as a cross-section in mm2, so one in AWG and one in mm2 can be
+/// compared: a gauge the standard pairs with a metric size is that size,
+/// and any other gauge is its nominal area, π/4 · (0.127 mm · 92^((36 − n)/39))².
+pub fn equivalent_area(size: &Quantity) -> Option<f64> {
+    match size.unit.as_str() {
+        "mm2" => Some(size.value),
+        "AWG" => Some(
+            (EQUIVALENT.iter())
+                .find(|(gauge, _)| *gauge == size.value)
+                .map_or_else(
+                    || {
+                        let diameter = 0.127 * 92f64.powf((36.0 - size.value) / 39.0);
+                        std::f64::consts::PI / 4.0 * diameter * diameter
+                    },
+                    |(_, area)| *area,
+                ),
+        ),
+        _ => None,
+    }
+}
+
+impl Size {
+    /// Whether `size`, stated in the other of AWG and mm2, is this entry by
+    /// the standard equivalence: a listed size is the one the standard
+    /// pairs with it, a range holds it between its ends' equivalents.
+    pub fn accepts_equivalent(&self, size: &Quantity) -> bool {
+        if self.unit() == size.unit {
+            return false;
+        }
+        let Some(area) = equivalent_area(size) else {
+            return false;
+        };
+        let close = |a: f64, b: f64| (a - b).abs() <= 1e-9 * a.abs().max(b.abs()).max(1.0);
+        match self {
+            Self::Size(one) => equivalent_area(one).is_some_and(|a| close(a, area)),
+            Self::Range([a, b]) => match (equivalent_area(a), equivalent_area(b)) {
+                (Some(a), Some(b)) => {
+                    let (low, high) = (a.min(b), a.max(b));
+                    (low <= area || close(low, area)) && (area <= high || close(area, high))
+                }
+                _ => false,
+            },
+        }
+    }
+}
+
 impl std::fmt::Display for Size {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {

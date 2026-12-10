@@ -81,7 +81,7 @@ pub(crate) const UNITS: &[Unit] = &[
         name: "awg",
         symbol: "AWG",
         kind: "AWG",
-        words: "a wire gauge in AWG, recorded as AWG and never converted to square millimetres",
+        words: "a wire gauge in AWG, recorded as AWG; the fit check compares it with square millimetres by the equivalence of IEC 60947-1",
         whole: Some((0, 40)),
         example: "Core(\"WHBU\", awg(24))",
     },

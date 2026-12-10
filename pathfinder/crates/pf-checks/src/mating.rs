@@ -410,15 +410,20 @@ fn judge(
     let insulation = quantity(wire.attributes.get("insulation"));
     let mut unknown = vec![];
     let mut refused = vec![];
+    let mut equivalent = false;
     match (&gauge, landing.gauge.as_slice()) {
         (_, []) => unknown.push(format!("the {port} states no accepted {built} sizes")),
         (None, _) => unknown.push(format!("the {built} states no size")),
         (Some(size), accepted) => {
             if accepted.iter().any(|a| a.accepts(size)) {
                 // Accepted as stated, in the unit the manufacturer used.
-            } else if accepted.iter().all(|a| a.unit() != size.unit) {
-                // Equal areas in two unit systems are not evidence that a
-                // commercial size is approved; say so rather than convert.
+            } else if accepted.iter().any(|a| a.accepts_equivalent(size)) {
+                // Accepted by the standard AWG–mm2 equivalence, which the
+                // pass says.
+                equivalent = true;
+            } else if accepted.iter().all(|a| a.unit() != size.unit)
+                && pf_aspects::equivalent_area(size).is_none()
+            {
                 unknown.push(format!(
                     "the {built} is {} {} and the {port} is specified in {}",
                     size.value,
@@ -427,7 +432,19 @@ fn judge(
                 ));
             } else {
                 let listed: Vec<String> = accepted.iter().map(Size::to_string).collect();
-                let listed = listed.join(", ");
+                let mut listed = listed.join(", ");
+                // A size in the other unit says what it is taken as.
+                if accepted.iter().all(|a| a.unit() != size.unit) {
+                    if let Some(area) =
+                        pf_aspects::equivalent_area(size).filter(|_| size.unit == "AWG")
+                    {
+                        listed += &format!(
+                            "; {} AWG is taken as {} mm2 by the AWG–mm2 equivalence of IEC 60947-1",
+                            size.value,
+                            (area * 1000.0).round() / 1000.0
+                        );
+                    }
+                }
                 refused.push(if accepted.iter().all(|a| matches!(a, Size::Size(_))) {
                     format!(
                         "{} {} is not among the accepted sizes ({listed})",
@@ -469,8 +486,13 @@ fn judge(
             format!("{label}: {}", unknown.join("; ")),
         );
     }
+    let by = if equivalent {
+        ", its size by the AWG–mm2 equivalence of IEC 60947-1"
+    } else {
+        ""
+    };
     (Outcome::Pass, format!(
-        "{label}: the terminated {built} is within the {port}'s accepted size and insulation diameter"))
+        "{label}: the terminated {built} is within the {port}'s accepted size and insulation diameter{by}"))
 }
 
 /// Every cavity of a connector's face is stated: connected, its back on a

@@ -522,6 +522,62 @@ Cabinet(name = "CAB", layout = Layout)
 }
 
 #[test]
+fn a_point_rated_in_awg_takes_a_conductor_in_mm2_by_the_standard_equivalence() {
+    // K1's point is rated 24–12 AWG only; the wires are in mm2. By the
+    // equivalence of IEC 60947-1 that is 0.2–4 mm2: 0.75 and 1 mm2 are
+    // taken, 6 mm2 is not.
+    let schematic = r#""""Cards rated in AWG."""
+load("@pf/components.star", "ComponentType")
+load("@pf/specs.star", "Landing", "UNLIMITED")
+Card = ComponentType("t.Card", pins = ["a"],
+    landing = {"a": Landing(gauge = [(awg(24), awg(12))], insulation = UNLIMITED)})
+n = Net("n")
+k1 = Card("K1", a = n)
+k2 = Card("K2", a = n)
+"#;
+    let fit = |gauge: &str| {
+        let layout = format!(
+            "load('@hardware/cables.star', 'hookup_wire')\nload('@pf/colours.star', 'RD')\n\
+             hookup_wire(RD, gauge = {gauge})('W1', k1.a, k2.a, length = mm(300))\n\
+             Skid(name = 'PLANT')\n"
+        );
+        let root = project(
+            "awg-fit",
+            &[
+                ("plant.star", schematic),
+                ("plant.layout.star", &layout),
+                (
+                    "pathfinder.json",
+                    &serde_json::json!({"libraries": {"hardware":
+                        example("../libraries/hardware").canonicalize().unwrap()}})
+                    .to_string(),
+                ),
+            ],
+        );
+        let built = pf_build::load(&root.join("plant.star"), Default::default(), &[]).unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+        (built.derived.findings.into_iter())
+            .filter(|f| f.check == "fit" && f.subjects.iter().any(|s| s.ends_with("K1:a")))
+            .map(|f| (f.outcome, f.message))
+            .collect::<Vec<_>>()
+    };
+    for gauge in ["mm2(0.75)", "mm2(1)"] {
+        let found = fit(gauge);
+        assert!(
+            matches!(&found[..], [(pf_aspects::Outcome::Pass, m)]
+                if m.ends_with(", its size by the AWG–mm2 equivalence of IEC 60947-1")),
+            "{gauge}: {found:?}"
+        );
+    }
+    let found = fit("mm2(6)");
+    assert!(
+        matches!(&found[..], [(pf_aspects::Outcome::Fail, m)]
+            if m.ends_with("6 mm2 is outside the accepted sizes (24–12 AWG)")),
+        "{found:?}"
+    );
+}
+
+#[test]
 fn a_core_free_at_one_end_says_the_statement_that_leaves_it_free_and_a_spare_needs_none() {
     let schematic = r#""""Three cards and a cable between them."""
 load("@pf/components.star", "ComponentType")
