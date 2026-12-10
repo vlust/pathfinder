@@ -13,21 +13,24 @@ sheet depends on it. When no library has it, `adding-parts` adds it.
 ## The loop
 
 ```sh
-pf library                                  # each library by kind: how many, who makes them
-pf library find <words> [--kind K] [--maker M]   # best first, a line a type, families together
-pf library show <NAME|mpn>                  # one type whole: load line, family, values, unread, pins, landings
-pf library check <@name>                    # what a library leaves unread, per type
+pf library build                  # every library evaluated into out/library.sqlite; prints its tables
+sqlite3 -header out/library.sqlite "SELECT ..."   # ask for the parts that fit
+pf library show <NAME|mpn>        # read the one or two candidates whole
 ```
 
-`find` reads names, mpn, kind, maker, series, family, every part value,
-mating face and doc; `24v` finds `24 V`. A type is one line, `file:line
-NAME kind maker mpn doc`. The types one library function made (`_af`,
-`_ms132`) are one family: a line naming it, then a line a type with the
-values that tell them apart; a family too long to list shows its range,
-and `find <function>` lists it. Faint matches are counted at the end;
-`--all` lists them. `show` gives the `load(...)` line to copy. A library
-that keeps datasheets has the part's under `<library>/datasheets/<mpn>/`;
-grep its `source.md` for a value the type does not carry.
+Build the database once a session, and again after a library changes.
+It holds what the checks read: values a helper computed, each family's
+members, the landing a terminal shares with others. Ask it for what the
+part must do, by kind (`SELECT kind, count(*) FROM types GROUP BY kind`
+lists them), maker, values (`json_extract(part, '$.width.value')`,
+lengths in mm, sizes in mm2, other quantities in V, A, W), the sizes a pin
+takes (`sizes`), the face it mates with (`faces`). A rating a library wrote
+as text, `"9 A"`, is text: `CAST(... AS REAL)` reads its number, `LIKE` its
+words. Then `show` the one or two rows that answer, for the `load(...)` line
+and what the record leaves unread. `pf library find <words>` is there for a
+name or an mpn. A library that keeps datasheets has the part's under
+`<library>/datasheets/<mpn>/`; grep its `source.md` for a value the type
+does not carry.
 
 ## The rules
 
@@ -35,9 +38,9 @@ Each rule has its reason and where it came from.
 
 ### 1. Search before you choose, by what the part must do
 
-Search by kind and rating (`find contactor 24v`, `find --kind supply
-24v`), by maker (`--maker abb`), and by mpn when one is in mind. Try the
-words the maker uses: a type's doc and designation are the maker's. Prefer a type that is there:
+Query by kind and rating (`kind = 'contactor'`, a coil of `24 V DC`), by
+maker, and by mpn when one is in mind. Try the words the maker uses: a
+type's doc and designation are the maker's. Prefer a type that is there:
 it was read against its datasheet, and other sheets use it.
 
 **Why:** a part already in a library has been read once; choosing another

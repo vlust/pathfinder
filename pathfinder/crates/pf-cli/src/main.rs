@@ -292,6 +292,15 @@ enum LibraryCommand {
         #[arg(long, default_value = ".")]
         project: PathBuf,
     },
+    /// Write every type of every library the project can load, evaluated,
+    /// to one SQLite database in the project's out/, and print where it is,
+    /// its tables and a query: choose a part by asking it with sqlite3,
+    /// then `show` the one or two that answer
+    Build {
+        /// The project's directory; the current one by default
+        #[arg(default_value = ".")]
+        project: PathBuf,
+    },
     /// Serve the explorer of one library, kept current as its files change
     /// (Ctrl-C to stop)
     Serve {
@@ -850,6 +859,25 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             "{}",
             pf_build::finding::show(&pf_build::catalogue(&project)?, &name)
         ),
+        Command::Library(Library {
+            command: Some(LibraryCommand::Build { project }),
+            ..
+        }) => {
+            let path = pf_build::database::path(&project);
+            let written = pf_build::database::write(&pf_build::catalogue(&project)?, &path)?;
+            let path = path.canonicalize().unwrap_or(path);
+            println!("wrote {}: {} types", path.display(), written.types);
+            for unreadable in &written.unreadable {
+                println!("not read, its types are missing: {unreadable}");
+            }
+            println!(
+                "\nAsk it with sqlite3; built again, it holds the libraries as they are then.\n\n{}\n\
+                 sqlite3 -header {} \"\n{}\"",
+                pf_build::database::SCHEMA,
+                path.display(),
+                pf_build::database::EXAMPLE
+            );
+        }
         Command::Library(Library {
             command:
                 Some(LibraryCommand::Serve {

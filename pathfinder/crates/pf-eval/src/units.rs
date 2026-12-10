@@ -272,6 +272,41 @@ pub(crate) fn recorded(symbol: &str) -> Option<&'static Unit> {
     UNITS.iter().find(|unit| unit.symbol == symbol)
 }
 
+/// A quantity recorded in `symbol` as the unit of its kind with no prefix,
+/// for comparing quantities written in different units: `kΩ` as `Ω` times
+/// 10³, `µF` as `F` times 10⁻⁶. A kind named by its own symbol (`mm`,
+/// `mm2`, `AWG`, `bar`, `DN`) is its own unit. None for a symbol no unit
+/// records.
+pub fn base_unit(value: f64, symbol: &str) -> Option<(f64, &'static str)> {
+    let unit = recorded(symbol)?;
+    if unit.kind == unit.symbol || unit.kind == "ratio" {
+        return Some((value, unit.symbol));
+    }
+    let mut chars = unit.symbol.chars();
+    let exponent = match chars.next()? {
+        'p' => -12,
+        'n' => -9,
+        'µ' => -6,
+        'm' => -3,
+        'k' => 3,
+        'M' => 6,
+        'G' => 9,
+        _ => return Some((value, unit.symbol)),
+    };
+    let base = chars.as_str();
+    if base.is_empty() {
+        return Some((value, unit.symbol));
+    }
+    // Divided rather than multiplied by a power below one, so 2.2 µF is
+    // 2.2e-6 F and not 2.2000000000000003e-6.
+    let scaled = if exponent < 0 {
+        value / 10f64.powi(-exponent)
+    } else {
+        value * 10f64.powi(exponent)
+    };
+    Some((scaled, base))
+}
+
 /// Whether `json`, a value as the design records it, is a quantity of
 /// `kind`: a number and a unit of it.
 pub(crate) fn is_quantity_of(json: &serde_json::Value, kind: &str) -> bool {
@@ -422,5 +457,24 @@ impl<'v> StarlarkValue<'v> for UnitValue {
 pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     for unit in UNITS {
         builder.set(unit.name, UnitValue { unit });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::base_unit;
+
+    #[test]
+    fn a_quantity_is_compared_in_the_unit_of_its_kind() {
+        assert_eq!(base_unit(14.7, "kΩ"), Some((14700.0, "Ω")));
+        assert_eq!(base_unit(2.2, "µF"), Some((2.2e-6, "F")));
+        assert_eq!(base_unit(50.0, "mΩ"), Some((0.05, "Ω")));
+        assert_eq!(base_unit(16.0, "MHz"), Some((16e6, "Hz")));
+        assert_eq!(base_unit(24.0, "V"), Some((24.0, "V")));
+        // A kind named by its own symbol has no prefix to take off.
+        assert_eq!(base_unit(45.0, "mm"), Some((45.0, "mm")));
+        assert_eq!(base_unit(1.5, "mm2"), Some((1.5, "mm2")));
+        assert_eq!(base_unit(1.0, "%"), Some((1.0, "%")));
+        assert_eq!(base_unit(1.0, "Nm"), None);
     }
 }

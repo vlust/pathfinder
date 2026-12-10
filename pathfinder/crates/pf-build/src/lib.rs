@@ -15,6 +15,7 @@
 //! from the KiCad file `pcb` made for it by `pf-board`
 //! ([`Derived::boards`]), and shown in 3D ([`Derived::scenes`]).
 mod compare;
+pub mod database;
 mod files;
 pub mod finding;
 pub mod flow;
