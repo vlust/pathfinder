@@ -218,6 +218,18 @@ impl EvalError {
             },
         }
     }
+    /// A failure inside a library's module, reported where the sheet
+    /// called it: a module checks what it was given, so its `fail` is the
+    /// caller's to read at their own line. The module's line it failed at
+    /// stays in the message, in place of a helper's it called there.
+    fn at_call(self, call: &str) -> Self {
+        let Diagnostic { at, message, .. } = self.diagnostic;
+        let message = match message.rfind(" (raised at ") {
+            Some(start) if message.ends_with(')') => message[..start].to_owned(),
+            _ => message,
+        };
+        Self::new(call, format!("{message} (raised at {at})"))
+    }
     fn starlark(error: starlark::Error, filename: &str) -> Self {
         if let starlark::ErrorKind::Other(inner) | starlark::ErrorKind::Native(inner) = error.kind()
         {

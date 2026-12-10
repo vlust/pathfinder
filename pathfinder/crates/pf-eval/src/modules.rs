@@ -379,7 +379,9 @@ impl<'v> StarlarkValue<'v> for ModuleCallable {
                     Ok(value)
                 });
             store.state.borrow_mut().build.end_module();
-            Ok(result?)
+            // A library's module fails at the sheet line that called it.
+            let library = store.label(&self.path).starts_with('@');
+            Ok(result.map_err(|e| if library { e.at_call(&line) } else { e })?)
         })();
         result
             .map(|v| eval.heap().alloc(v))

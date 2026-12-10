@@ -1423,3 +1423,39 @@ fn a_bought_part_is_a_generic_with_its_values_and_its_part_number_stated_once() 
         assert!(error.diagnostic.at.contains("plant.star:2"), "{bought}: {error}");
     }
 }
+
+#[test]
+fn a_librarys_module_fails_at_the_sheet_line_that_called_it() {
+    let project = Project::new(&[
+        ("pathfinder.json", r#"{"libraries": {"hw": "hw"}}"#),
+        ("hw/modules.star", "Feeder = Module('modules/feeder.star')\n"),
+        (
+            "hw/modules/feeder.star",
+            "\"\"\"A feeder.\"\"\"\nload('@pf/ratings.star', 'choose')\ncurrent = config(A)\n\
+             checked = fail('no starter holds %s A' % current.value) if current.value > 10 else None\n\
+             given = choose('Q1', None, [], lambda part: True, 'a starter') if current.value > 5 else None\n",
+        ),
+        (
+            "plant.star",
+            "load('@hw/modules.star', 'Feeder')\nFeeder(name = 'M1', current = A(2))\n\
+             Feeder(name = 'M2', current = A(40))\n",
+        ),
+    ]);
+    let error = project.fails("no starter holds 40 A (raised at @hw/modules/feeder.star:4");
+    assert!(
+        error.diagnostic.at.ends_with("plant.star:3:1-37"),
+        "{}",
+        error.diagnostic.at
+    );
+    // A std helper's failure names the module's line that called it.
+    project.write(
+        "plant.star",
+        "load('@hw/modules.star', 'Feeder')\nFeeder(name = 'M1', current = A(6))\n",
+    );
+    let error = project.fails("Q1: none of  serves; it needs a starter. Choose one that does and pass it (raised at @hw/modules/feeder.star:5");
+    assert!(
+        error.diagnostic.at.ends_with("plant.star:2:1-36"),
+        "{}",
+        error.diagnostic.at
+    );
+}
