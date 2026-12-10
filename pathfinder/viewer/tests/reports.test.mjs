@@ -8,7 +8,7 @@ import {execFileSync} from 'node:child_process';
 import {createServer} from 'node:http';
 import * as PF from '../src/model.ts';
 import * as PFBom from '../src/bom.ts';
-import {setUp, tearDown, root, pf, source, browser, build, artifact, theme, setTheme, ready, open, enter, view, domain, selectedPath, follow, pick, sidebar, pinout, aboutBlocks, state, identityLines, bom, bomRows, bomGroups, tableRows, faces, searchFor} from './browser.mjs';
+import {setUp, tearDown, root, pf, source, browser, build, artifact, theme, setTheme, ready, open, enter, view, domain, selectedPath, follow, pick, sidebar, pinout, aboutBlocks, state, identityLines, bom, bomRows, bomGroups, tableRows, faces, side, searchFor} from './browser.mjs';
 
 before(setUp);
 after(tearDown);
@@ -559,25 +559,21 @@ test('the overview names each line by what is built and each port by its part, n
 test('a plug shows what is built at each port: a conductor at its wire entry, a mate at its face',async()=>{
   const {page,errors}=await open('methalox');
   await pick(page,'plant/STATION/W-FLD-1/X1');
-  // Both sides of contact 1 are in the one table, whichever face the
-  // drawing shows: the face row names the contact, the back hangs under it.
-  const rows=await tableRows(page);
-  const face=rows.find(row=>row.port==='plant/STATION/W-FLD-1/X1:face.1');
-  const entry=rows.find(row=>row.port==='plant/STATION/W-FLD-1/X1:back.1');
-  assert.equal(rows.indexOf(entry),rows.indexOf(face)+1);
+  const mark=port=>page.locator(`#tab-panel tr[data-port-id="${port}"] .via-mark`).getAttribute('data-via');
+  // Contact 1 is a row on each side, named by the contact alone.
   // Mating face: mated to the cabinet's receptacle, named from where the
   // two meet, the STATION; what it carries, and the net it is on.
-  assert.deepEqual(face.cells,['1face','PT-301p+1','','CAB-1/X10.1','PT-301.wall.p','']);
+  const face=(await tableRows(page)).find(row=>row.port==='plant/STATION/W-FLD-1/X1:face.1');
+  assert.deepEqual(face.cells,['1','PT-301p+1','','CAB-1/X10.1','PT-301.wall.p','']);
   assert.deepEqual(face.links,['plant/STATION/CAB-1/X10:face.1']);
+  assert.equal(await mark(face.port),'mate');
   // Wire entry: the conductor by its designator and colour, and the junction
-  // box terminal it lands on; its signal is the face's, said once.
-  assert.deepEqual(entry.cells,['└back','','W1/1 BN','SKID-1/JB-1/X1.1.1','PT-301.jb.p','']);
+  // box terminal it lands on; what it carries, as the face does.
+  await side(page,'wire-entry');
+  const entry=(await tableRows(page)).find(row=>row.port==='plant/STATION/W-FLD-1/X1:back.1');
+  assert.deepEqual(entry.cells,['1','PT-301p+1','W1/1 BN','SKID-1/JB-1/X1.1.1','PT-301.jb.p','']);
   assert.deepEqual(entry.links,['plant/STATION/SKID-1/JB-1/X1.1:1']);
-  const mark=port=>page.locator(`#tab-panel tr[data-port-id="${port}"] .via-mark`).getAttribute('data-via');
-  assert.deepEqual([await mark(face.port),await mark(entry.port)],['mate','wire']);
-  // A face chosen in the drawing changes the drawing only.
-  await page.locator('#picture-faces [data-face="phoenix.HEAVYCON.plug.HC-B_10-I-UT-M.wire-entry"]').click();await ready(page);
-  assert.deepEqual(await tableRows(page),rows);
+  assert.equal(await mark(entry.port),'wire');
   assert.deepEqual(errors,[]);await page.close();
 });
 
