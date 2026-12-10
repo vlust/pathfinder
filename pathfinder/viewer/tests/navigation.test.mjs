@@ -64,6 +64,23 @@ test('review examples distinguish a completed cabinet, a partial nested module, 
   assert.deepEqual(errors,[]);await page.close();
 });
 
+test('a module selected on the schematic lights every part of it the layout places, however deep',async()=>{
+  const {page,errors}=await open('complete-placements');
+  await enter(page,'plant/NESTED');await page.keyboard.press('Escape');
+  await page.locator('#canvas g[data-instance="plant/NESTED/BANK"] rect.box').first().click();await ready(page);
+  assert.equal(await selectedPath(page),'plant/NESTED/BANK');
+  await view(page,'layout');
+  const lit=()=>page.locator('#canvas [data-placed] rect.selected').evaluateAll(all=>all.map(one=>one.closest('[data-placed]').dataset.placed));
+  assert.deepEqual(await lit(),['plant/NESTED/BANK/X1'],'the bank\'s one placed part, and nothing beside it');
+  // A part alone lights alone, as it always did.
+  await page.locator('#canvas [data-placed="plant/NESTED/BANK/X1"] rect.box').click();await ready(page);
+  assert.deepEqual(await lit(),['plant/NESTED/BANK/X1']);
+  // The open module is no part of what is drawn: selecting it lights nothing.
+  await pick(page,'plant/NESTED');await page.keyboard.press('Escape');
+  assert.deepEqual(await lit(),[]);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
 test('a followed net shows each of its wires on the panel, and a picked wire is followed alone',async()=>{
   const graph=JSON.parse(readFileSync(artifact('cabinet-io','design.json'),'utf8'));
   const {estimates}=graph.derived.arrangements.find(one=>one.assembly==='plant/CAB-IO');

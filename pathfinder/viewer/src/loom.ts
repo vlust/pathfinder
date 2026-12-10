@@ -681,7 +681,9 @@ function render(ctx: Context, ticket: number, capability: Offered<"loom" | "comp
       const port = (ctx.highlight.snapshot === "previous" ? ctx.old : ctx.current)?.ports.get(id);
       return sameSnapshot && port && shown.has(port.domain) && PF.within(port.instance, point.instance);
     }).length;
-    const selected = ctx.selected.kind === (end ? "connections" : "instances") && ctx.selected.id === point.instance;
+    const selected = end
+      ? ctx.selected.kind === "connections" && ctx.selected.id === point.instance
+      : ctx.selects(point.instance);
     const body = bodies.get(point)!;
     const {facePath, representation} = body;
     const [w, h] = body.size;
@@ -697,7 +699,7 @@ function render(ctx: Context, ticket: number, capability: Offered<"loom" | "comp
       // Choosing the part chooses what the side view shows: the component
       // whose face it is, so the panel opens on that face and its pins.
       const subject = body.representation ? body.facePath : point.instance;
-      const chosen = selected || (ctx.selected.kind === "instances" && ctx.selected.id === subject);
+      const chosen = selected || ctx.selects(subject);
       const {dir, inline} = facing(loom.sections, point, at);
       const centred = glyph.centred || inline;
       const shift = centred && !glyph.centred ? -(glyph.box[0] + glyph.box[2]) / 2 : 0;
