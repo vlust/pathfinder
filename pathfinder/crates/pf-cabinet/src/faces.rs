@@ -23,7 +23,9 @@
 //! enclosure's `installation_depth`, from the plate to the door's inside,
 //! and its `door_thickness`. Where the plate can be set at a depth, an
 //! installation depth from one length to another, the shaft is the
-//! shortest that serves some setting, and the finding says which settings. A handle a row places is held against the
+//! shortest that serves some setting, and the finding says which settings.
+//! The rows flow round such a handle: a part that would stand where it
+//! is goes on past it, the policy's gap clear of it. A handle a row places is held against the
 //! shafts of the cabinet's switches instead (`door-handle`). What a door
 //! part states it reaches behind the door, `behind`, is held against what
 //! stands on the plate beneath it (`door-clearance`).
@@ -452,139 +454,9 @@ pub fn enclosure(
             _ => [width, depth],
         };
         let mut items = vec![];
-        let mut y = margin;
-        // A stated gap stands in place of the policy's, between rows as
-        // between two parts of a row.
-        let mut stated_gap: Option<f64> = None;
-        let mut started = false;
-        // What adds up down the face: each row's height, and the gaps.
-        let mut down = vec![format!("{} margin", mm(margin))];
-        let mut rows = 0;
-        for entry in entries {
-            if let Some(g) = millimetres(entry.get("gap")) {
-                stated_gap = Some(stated_gap.unwrap_or(0.0) + g);
-                down.push(format!("Gap {}", mm(g)));
-                continue;
-            }
-            let Some(row) = entry.get("row").and_then(Value::as_array) else {
-                continue;
-            };
-            rows += 1;
-            let r = rows;
-            if started {
-                let g = stated_gap.unwrap_or(gap);
-                if stated_gap.is_none() {
-                    down.push(mm(gap));
-                }
-                y += g;
-            } else {
-                y += stated_gap.unwrap_or(0.0);
-            }
-            stated_gap = None;
-            started = true;
-            let mut x = margin;
-            let mut tallest: f64 = 0.0;
-            let mut placed: Vec<OnFace> = vec![];
-            let mut along = vec![format!("{} margin", mm(margin))];
-            let mut space: Option<f64> = None;
-            let mut n = 0;
-            for item in row {
-                if let Some(g) = item.get("gap").and_then(|g| millimetres(Some(g))) {
-                    space = Some(space.unwrap_or(0.0) + g);
-                    along.push(format!("Gap {}", mm(g)));
-                    continue;
-                }
-                n += 1;
-                let (id, gland, part) = match item {
-                    Value::String(at) => {
-                        let instance = index.instance(at);
-                        let part = instance.and_then(part_of);
-                        // A part fitted to it with an outline on a face, a
-                        // connector's housing, is what the face holds.
-                        let fitted = (instance.and_then(|i| i.aspects.get("pf.parts")))
-                            .and_then(Value::as_array)
-                            .into_iter()
-                            .flatten()
-                            .filter_map(|f| f.get("part"))
-                            .find(|p| p.get("front").is_some() && outline(p).is_some())
-                            .cloned();
-                        let shown = fitted.or(part);
-                        (at.clone(), None, shown)
-                    }
-                    other => {
-                        let part = other.get("part").cloned().unwrap_or(Value::Null);
-                        (format!("{face}:{r}.{n}"), Some(part.clone()), Some(part))
-                    }
-                };
-                let round = part
-                    .as_ref()
-                    .is_some_and(|p| millimetres(p.get("front")).is_some());
-                let outline = part.as_ref().and_then(outline);
-                let nominal = outline.is_none();
-                let (w, h) = outline.unwrap_or((NOMINAL, NOMINAL));
-                match (n > 1, space) {
-                    (_, Some(g)) => x += g,
-                    (true, None) => {
-                        x += gap;
-                        along.push(mm(gap));
-                    }
-                    (false, None) => {}
-                }
-                space = None;
-                along.push(format!("{} {}", name(&id), mm(w)));
-                placed.push(OnFace {
-                    id,
-                    part: gland,
-                    at: [x + w / 2.0, 0.0],
-                    width: w,
-                    height: h,
-                    nominal,
-                    round,
-                    turns: None,
-                });
-                x += w;
-                tallest = tallest.max(h);
-            }
-            x += space.unwrap_or(0.0);
-            for item in &mut placed {
-                item.at[1] = y + tallest / 2.0;
-            }
-            along.push(format!("{} margin", mm(margin)));
-            if x + margin > size[0] + 1e-6 {
-                problems.push(format!(
-                    "row {r} of the {face} takes {} with its margins, and the {face} is {} wide: {} too much; \
-                     it holds {}: move a part to another row of the Face, or an enclosure with a wider {face}",
-                    mm(x + margin),
-                    mm(size[0]),
-                    mm(x + margin - size[0]),
-                    along.join(", ")
-                ));
-            }
-            let tallest_part = (placed.iter())
-                .max_by(|a, b| a.height.total_cmp(&b.height))
-                .map(|p| name(&p.id))
-                .unwrap_or_default();
-            down.push(format!(
-                "row {r} {} ({tallest_part} the tallest)",
-                mm(tallest)
-            ));
-            items.extend(placed);
-            y += tallest;
-        }
-        let used = y + stated_gap.unwrap_or(0.0) + margin;
-        down.push(format!("{} margin", mm(margin)));
-        if started && used > size[1] + 1e-6 {
-            problems.push(format!(
-                "the {face}'s rows take {} with its margins, and it is {} tall: {} too much; from the top, {}: \
-                 move a part into a row with room, take out a Gap, or an enclosure with a taller {face}",
-                mm(used),
-                mm(size[1]),
-                mm(used - size[1]),
-                down.join(", ")
-            ));
-        }
+        let mut handles: Vec<OnFace> = vec![];
         // A handle through its switch: where the switch's shaft meets the
-        // door, closed.
+        // door, closed. It stands there first, and the rows flow round it.
         for through in entries.iter().filter_map(|e| e.get("through")) {
             let Some(switch) = through.get("switch").and_then(Value::as_str) else {
                 continue;
@@ -632,7 +504,7 @@ pub fn enclosure(
                 door[0] - grip.at[0] + w / 2.0,
                 door[1] + grip.at[1] - h / 2.0,
             ];
-            items.push(OnFace {
+            handles.push(OnFace {
                 id: id.clone(),
                 part: Some(handle.clone()),
                 at: centre,
@@ -677,6 +549,172 @@ pub fn enclosure(
                 setting = [setting[0].max(d[0] + back), setting[1].min(d[1] + back)];
             }
         }
+        let mut y = margin;
+        // A stated gap stands in place of the policy's, between rows as
+        // between two parts of a row.
+        let mut stated_gap: Option<f64> = None;
+        let mut started = false;
+        // What adds up down the face: each row's height, and the gaps.
+        let mut down = vec![format!("{} margin", mm(margin))];
+        let mut rows = 0;
+        for entry in entries {
+            if let Some(g) = millimetres(entry.get("gap")) {
+                stated_gap = Some(stated_gap.unwrap_or(0.0) + g);
+                down.push(format!("Gap {}", mm(g)));
+                continue;
+            }
+            let Some(row) = entry.get("row").and_then(Value::as_array) else {
+                continue;
+            };
+            rows += 1;
+            let r = rows;
+            if started {
+                let g = stated_gap.unwrap_or(gap);
+                if stated_gap.is_none() {
+                    down.push(mm(gap));
+                }
+                y += g;
+            } else {
+                y += stated_gap.unwrap_or(0.0);
+            }
+            stated_gap = None;
+            started = true;
+            let mut x = margin;
+            let mut tallest: f64 = 0.0;
+            let mut placed: Vec<OnFace> = vec![];
+            let mut along = vec![format!("{} margin", mm(margin))];
+            let mut space: Option<f64> = None;
+            // What the row holds, each part with its outline, so that the
+            // row is as tall as its tallest part before any is placed.
+            let mut n = 0;
+            let mut held: Vec<Result<(String, Option<Value>, f64, f64, bool, bool), f64>> = vec![];
+            for item in row {
+                if let Some(g) = item.get("gap").and_then(|g| millimetres(Some(g))) {
+                    held.push(Err(g));
+                    continue;
+                }
+                n += 1;
+                let (id, gland, part) = match item {
+                    Value::String(at) => {
+                        let instance = index.instance(at);
+                        let part = instance.and_then(part_of);
+                        // A part fitted to it with an outline on a face, a
+                        // connector's housing, is what the face holds.
+                        let fitted = (instance.and_then(|i| i.aspects.get("pf.parts")))
+                            .and_then(Value::as_array)
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|f| f.get("part"))
+                            .find(|p| p.get("front").is_some() && outline(p).is_some())
+                            .cloned();
+                        let shown = fitted.or(part);
+                        (at.clone(), None, shown)
+                    }
+                    other => {
+                        let part = other.get("part").cloned().unwrap_or(Value::Null);
+                        (format!("{face}:{r}.{n}"), Some(part.clone()), Some(part))
+                    }
+                };
+                let round = part
+                    .as_ref()
+                    .is_some_and(|p| millimetres(p.get("front")).is_some());
+                let outline = part.as_ref().and_then(outline);
+                let nominal = outline.is_none();
+                let (w, h) = outline.unwrap_or((NOMINAL, NOMINAL));
+                held.push(Ok((id, gland, w, h, nominal, round)));
+                tallest = tallest.max(h);
+            }
+            let mut n = 0;
+            for entry in held {
+                let (id, gland, w, h, nominal, round) = match entry {
+                    Err(g) => {
+                        space = Some(space.unwrap_or(0.0) + g);
+                        along.push(format!("Gap {}", mm(g)));
+                        continue;
+                    }
+                    Ok(part) => part,
+                };
+                n += 1;
+                match (n > 1, space) {
+                    (_, Some(g)) => x += g,
+                    (true, None) => {
+                        x += gap;
+                        along.push(mm(gap));
+                    }
+                    (false, None) => {}
+                }
+                space = None;
+                // A handle where the part would stand: the part goes on past
+                // it, the policy's gap clear of it, as from a part beside it.
+                let (top, bottom) = (y + (tallest - h) / 2.0, y + (tallest + h) / 2.0);
+                while let Some(handle) = handles.iter().find(|handle| {
+                    let [left, above, right, below] =
+                        footprint(handle.at, handle.width, handle.height, None);
+                    above - gap < bottom - 1e-6
+                        && below + gap > top + 1e-6
+                        && left - gap < x + w - 1e-6
+                        && right + gap > x + 1e-6
+                }) {
+                    let right = footprint(handle.at, handle.width, handle.height, None)[2];
+                    along.push(format!(
+                        "{} round the handle {}",
+                        mm(right + gap - x),
+                        called(handle.part.as_ref().unwrap_or(&Value::Null))
+                    ));
+                    x = right + gap;
+                }
+                along.push(format!("{} {}", name(&id), mm(w)));
+                placed.push(OnFace {
+                    id,
+                    part: gland,
+                    at: [x + w / 2.0, 0.0],
+                    width: w,
+                    height: h,
+                    nominal,
+                    round,
+                    turns: None,
+                });
+                x += w;
+            }
+            x += space.unwrap_or(0.0);
+            for item in &mut placed {
+                item.at[1] = y + tallest / 2.0;
+            }
+            along.push(format!("{} margin", mm(margin)));
+            if x + margin > size[0] + 1e-6 {
+                problems.push(format!(
+                    "row {r} of the {face} takes {} with its margins, and the {face} is {} wide: {} too much; \
+                     it holds {}: move a part to another row of the Face, or an enclosure with a wider {face}",
+                    mm(x + margin),
+                    mm(size[0]),
+                    mm(x + margin - size[0]),
+                    along.join(", ")
+                ));
+            }
+            let tallest_part = (placed.iter())
+                .max_by(|a, b| a.height.total_cmp(&b.height))
+                .map(|p| name(&p.id))
+                .unwrap_or_default();
+            down.push(format!(
+                "row {r} {} ({tallest_part} the tallest)",
+                mm(tallest)
+            ));
+            items.extend(placed);
+            y += tallest;
+        }
+        let used = y + stated_gap.unwrap_or(0.0) + margin;
+        down.push(format!("{} margin", mm(margin)));
+        if started && used > size[1] + 1e-6 {
+            problems.push(format!(
+                "the {face}'s rows take {} with its margins, and it is {} tall: {} too much; from the top, {}: \
+                 move a part into a row with room, take out a Gap, or an enclosure with a taller {face}",
+                mm(used),
+                mm(size[1]),
+                mm(used - size[1]),
+                down.join(", ")
+            ));
+        }
+        items.extend(handles);
         // What overlaps on the face, and what stands off it.
         for (i, a) in items.iter().enumerate() {
             let rect = |o: &OnFace| footprint(o.at, o.width, o.height, None);

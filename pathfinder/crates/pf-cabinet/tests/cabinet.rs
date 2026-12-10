@@ -1236,23 +1236,41 @@ fn fitted_switch(door: Value, distance: f64) -> Design {
 #[test]
 fn a_handle_that_overlaps_a_door_part_or_reaches_into_a_part_beneath_it_is_a_finding() {
     // K1's shaft is at 77.5, 84 on the plate, and so on the door: the
-    // handle covers 45 to 110 across and 51.5 to 116.5 down, and K2, the
-    // first row's, 30 to 60 and 30 to 76.
+    // handle covers 45 to 110 across and 51.5 to 116.5 down. K2, the first
+    // row's, would cover 30 to 60 and 30 to 76: it goes on past the
+    // handle, the policy's 10 mm clear of it, which this door is too
+    // narrow for, and the finding says by how much.
     let door = json!([{"row": ["plant/CAB/K2"]}, {"through": {"switch": "plant/CAB/K1", "handle": handle()}}]);
-    let (cab, findings, _) = solved(&fitted_switch(door, 200.0));
-    assert_eq!(
-        cab.enclosure.as_ref().unwrap().faces["door"].items[1].at,
-        [77.5, 84.0]
-    );
+    let (cab, findings, _) = solved(&fitted_switch(door.clone(), 200.0));
+    let items = &cab.enclosure.as_ref().unwrap().faces["door"].items;
+    assert_eq!(items[1].at, [77.5, 84.0]);
+    assert_eq!(items[0].at, [135.0, 53.0]);
     assert_eq!(
         said(&findings, "enclosure:plant/CAB#enclosure"),
         (
             Outcome::Fail,
-            "on the door, K2 overlaps the handle H65 through K1 by 15 mm across and 24.5 mm down: \
-             move the row it is in with a Gap"
+            "row 1 of the door takes 180 mm with its margins, and the door is 168.8 mm wide: 11.2 mm \
+             too much; it holds 30 mm margin, 90 mm round the handle H65, K2 30 mm, 30 mm margin: \
+             move a part to another row of the Face, or an enclosure with a wider door"
                 .to_owned()
         )
     );
+    // On a door wide enough, the row stands round the handle and nothing
+    // overlaps; the plate, centred behind it, moves the handle 15.6 mm.
+    let mut wide = fitted_switch(door, 200.0);
+    let cab = wide.instances.iter_mut().find(|i| i.path == CAB).unwrap();
+    let requirements = cab.aspects.get_mut("requirements").unwrap();
+    let enclosure = (requirements.as_array_mut().unwrap().iter_mut())
+        .find(|r| r["check"] == "enclosure")
+        .unwrap();
+    enclosure["params"]["part"]["width"] = json!({"value": 200, "unit": "mm"});
+    let (cab, findings, _) = solved(&wide);
+    assert_eq!(
+        said(&findings, "enclosure:plant/CAB#enclosure").0,
+        Outcome::Pass
+    );
+    let items = &cab.enclosure.as_ref().unwrap().faces["door"].items;
+    assert_eq!(items[0].at, [150.6, 53.0]);
 
     // K2 moved down over X1's blocks by Gaps, reaching 50 mm behind a
     // door 100 mm from the plate; the blocks, 60 mm deep on their 7.5 mm
