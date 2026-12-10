@@ -250,6 +250,16 @@ tr.selectable:hover { background:var(--hover); }
 .view-art.fill-surface { fill:var(--paper); }
 .view-art.fill-ink { fill:var(--ink); }
 .pin-region { fill:transparent; stroke:var(--muted); stroke-width:1.1; vector-effect:non-scaling-stroke; cursor:pointer; }
+/* A pin is filled by what is on it: a wired pin with its conductor's
+   insulation colour (--pin, set per pin), keeping the neutral outline so
+   a white or a black one still reads against the sheet, and its number
+   haloed in the sheet's colour so it reads on any fill; a pin the sheet
+   left NotConnected() greyed out, its number faded as its row is. Every
+   other pin stays an outline. Following and selection outrank both. */
+.pin-region.wired { fill:var(--pin); }
+.pin-region.wired + .region-label { fill:var(--ink-strong); stroke:var(--paper); stroke-width:.22em; stroke-linejoin:round; paint-order:stroke; }
+.pin-region.spare { fill:color-mix(in srgb,var(--line) 45%,transparent); stroke:var(--line); }
+.pin-region.spare + .region-label { opacity:.38; }
 /* A port on the node being followed is lit lime: it is the
    active thing. Pointing at one outlines it white. */
 .pin-region:hover { stroke:var(--ink-strong); stroke-width:2; }

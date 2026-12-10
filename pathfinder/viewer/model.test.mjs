@@ -802,6 +802,45 @@ test('a line takes the colour of the conductor it is, and a net nothing builds h
   assert.equal(PF.connectionLabel(idx,'p/connection:M'),'mated');
 });
 
+test('a pin is what is on it: its conductors in their colours, NotConnected(), or nothing; a contact is one pin from either side',()=>{
+  // A plug's cavities, a mating side joined inside it to a wire side that
+  // takes a conductor, and a terminal block whose two points both do.
+  const port=(component,name)=>({id:`${component}:${name}`,instance:component,name,net:`${component}:${name}`,domain:'electrical'});
+  const cavities=['1','2','3','4'];
+  const idx=PF.index(written({instances:[{path:'p',kind:'module'},
+      {path:'p/X',parent:'p',kind:'component',type:'x.Plug',aspects:{'pf.not_connected':['back.3']}},
+      {path:'p/T',parent:'p',kind:'component',type:'x.Block'},
+      {path:'p/B',parent:'p',kind:'component'}],
+    ports:[...cavities.flatMap(n=>[port('p/X',`face.${n}`),port('p/X',`back.${n}`)]),port('p/T','1'),port('p/T','2'),
+      port('p/B','1'),port('p/B','2'),port('p/B','3')],
+    nets:[...cavities.map(n=>({id:`p/X:${n}`,owner:'p/X',domain:'electrical',name:n,ports:[`p/X:face.${n}`,`p/X:back.${n}`]})),
+      {id:'p/T:1-2',owner:'p/T',domain:'electrical',name:'1',ports:['p/T:1','p/T:2']}],
+    types:{'x.Plug':{landing:Object.fromEntries(cavities.map(n=>[`back.${n}`,{conductors:1}]))},
+      'x.Block':{landing:{'1':{conductors:1},'2':{conductors:1}}}},
+    connections:[connection('W1','n1','p/X:back.1','p/B:1',{designator:'W1',attributes:{colour:'RD'}}),
+      connection('W2','n2','p/X:back.2','p/B:2',{designator:'W2',attributes:{colour:'WH'}}),
+      connection('W3','n2','p/X:back.2','p/B:3',{designator:'W3',attributes:{colour:'GN/YE'}}),
+      connection('W4','n4','p/T:1','p/B:1',{designator:'W4',attributes:{colour:'BU'}}),
+      connection('M','n5','p/X:face.4','p/B:2',{by:'mate'})]}));
+  const on=id=>{
+    const one=PF.onPin(idx,idx.ports.get(id));
+    return one.kind==='wired'?one.conductors.map(c=>`${c.id.split(':').pop()} ${c.colour.label}`):one.kind;
+  };
+  assert.deepEqual(on('p/X:back.1'),['W1 RD']);
+  assert.deepEqual(on('p/X:face.1'),['W1 RD'],'the mating face shows the conductor landed at the back of its cavity');
+  assert.deepEqual(on('p/X:face.2'),['W2 WH','W3 GN/YE'],'two conductors on one pin, in the order they land');
+  assert.equal(on('p/X:back.3'),'not-connected');
+  assert.equal(on('p/X:face.3'),'not-connected','a spare cavity is spare from either side');
+  assert.equal(on('p/X:face.4'),'neutral','a mate is no conductor: nothing to colour');
+  assert.deepEqual(on('p/T:1'),['W4 BU']);
+  assert.equal(on('p/T:2'),'neutral','a terminal block\'s points are each their own pin');
+  // A conductor of no stated colour leaves its pin neutral.
+  const plain=PF.index(written({instances:[{path:'p',kind:'module'},{path:'p/T',parent:'p',kind:'component'},{path:'p/B',parent:'p',kind:'component'}],
+    ports:[port('p/T','1'),port('p/B','1')],
+    connections:[connection('W','n','p/T:1','p/B:1')]}));
+  assert.equal(PF.onPin(plain,plain.ports.get('p/T:1')).kind,'neutral');
+});
+
 test('physical views come from the type, in authored order, and report a missing one',()=>{
   const face=(id,label)=>({id,kind:'mating-face',label,units:'mm',width:10,height:10,draw:[{d:'M 0 0 L 10 10'}]});
   const idx=PF.index(written({instances:[{path:'p',kind:'module'},
