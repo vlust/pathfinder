@@ -306,10 +306,9 @@ fn a_point_short_of_conductors_says_what_would_take_them() {
     let mut design = sheets(chain, "Cabinet(name = \"CAB\", wiring = Policy)\n");
     let (_, findings) = finish(&mut design);
     assert!(
-        findings.iter().any(|f| f.message.ends_with(
-            "which has 1 free points: plant/K2:a takes 2 in one twin-ferrule: \
-             state one there in the layout sheet, and it takes 2 of them"
-        )),
+        findings.iter().any(|f| f.message
+            == "s needs 2 conductors at K2, which has 1 free point: 1 short; K2:a takes 2 in one \
+                twin-ferrule: state one there in the layout sheet for 1 more point"),
         "{findings:?}"
     );
     // Stated, it does.
@@ -339,13 +338,67 @@ fn a_point_short_of_conductors_says_what_would_take_them() {
     let mut design = sheets(one, "Cabinet(name = \"CAB\", wiring = Policy)\n");
     let (_, findings) = finish(&mut design);
     assert!(
-        findings.iter().any(|f| f.message.ends_with(
-            "which has 1 free points: none of its points takes two conductors in one termination, \
-             so a part with more points on s takes the rest: a block with more clamps, or one joined \
-             to it by a jumper and put on the net"
-        )),
+        findings.iter().any(|f| f.message
+            == "s needs 2 conductors at K2, which has 1 free point: 1 short; none of its points takes \
+                two conductors in one termination, so another point on s takes the rest: a block with \
+                more clamps, or another block joined to K2 by a jumper and put on s"),
         "{findings:?}"
     );
+}
+
+#[test]
+fn every_net_short_of_points_is_said_at_once_with_all_that_takes_its_conductors() {
+    // Three hubs short of points: twins cover a and b; c is short one more,
+    // which X4, a block with a point to spare, can take from a stated wire.
+    let schematic = "a = Net(\"a\")\nx1 = Block(\"X1\", p1 = a, p2 = a)\n\
+        Card(\"K1\", a = a)\nCard(\"K2\", a = a)\nCard(\"K3\", a = a)\nCard(\"K4\", a = a)\n\
+        b = Net(\"b\")\nx2 = Block(\"X2\", p1 = b, p2 = b)\n\
+        Card(\"L1\", a = b)\nCard(\"L2\", a = b)\nCard(\"L3\", a = b)\n\
+        c = Net(\"c\")\nx3 = Block(\"X3\", p1 = c, p2 = c)\nx4 = Block(\"X4\", p1 = c, p2 = c)\n\
+        Card(\"M1\", a = c)\nCard(\"M2\", a = c)\nCard(\"M3\", a = c)\nm4 = Card(\"M4\", a = c)\n";
+    let cabinet = "Cabinet(name = \"CAB\", wiring = Policy)\n";
+    // A build says each once: not again as a net that is not built, or
+    // that nothing builds.
+    let plant = project(
+        PARTS,
+        &[("plant.star", schematic), ("plant.layout.star", cabinet)],
+    );
+    let built = pf_build::load(&plant, Default::default(), &[]).unwrap();
+    let checks: Vec<&str> = (built.derived.findings.iter())
+        .filter(|f| f.outcome != Outcome::Pass && f.outcome != Outcome::NotApplicable)
+        .map(|f| f.check.as_str())
+        .collect();
+    assert_eq!(checks, ["wiring"; 3], "{:?}", built.derived.findings);
+    let mut design = sheets(schematic, cabinet);
+    let (_, findings) = finish(&mut design);
+    let said: Vec<&str> = (findings.iter())
+        .filter(|f| f.check == "wiring")
+        .map(|f| f.message.as_str())
+        .collect();
+    assert_eq!(
+        said,
+        [
+            "a needs 4 conductors at X1, which has 2 free points: 2 short; X1:1 and X1:2 each take 2 \
+             in one twin-ferrule: state one on each in the layout sheet for 2 more points",
+            "b needs 3 conductors at X2, which has 2 free points: 1 short; X2:1 takes 2 in one \
+             twin-ferrule: state one there in the layout sheet for 1 more point",
+            "c needs 5 conductors at X3, which has 2 free points: 3 short; X3:1 and X3:2 each take 2 \
+             in one twin-ferrule: state one on each in the layout sheet for 2 more points; that leaves \
+             1 short, for another point on c: a block with more clamps, or another block joined to X3 \
+             by a jumper and put on c, or a conductor the layout sheet states from X4 to another part \
+             on c, which then feeds it instead of X3",
+        ]
+    );
+    // One round of what they say, and everything is wired.
+    let mut design = sheets(
+        schematic,
+        &format!(
+            "TWIN(x1.p1)\nTWIN(x1.p2)\nTWIN(x2.p1)\nTWIN(x3.p1)\nTWIN(x3.p2)\n\
+             Wire(\"W9\", x4.p2, m4.a)\n{cabinet}"
+        ),
+    );
+    let (_, findings) = finish(&mut design);
+    assert!(findings.is_empty(), "{findings:?}");
 }
 
 #[test]
@@ -635,6 +688,49 @@ fn a_port_that_takes_a_conductor_and_that_no_conductor_reaches_is_a_finding() {
         "{findings:?}"
     );
     assert_eq!(all.len(), 2);
+}
+
+#[test]
+fn a_module_with_no_layout_sheet_says_so_once_and_what_that_sheet_states() {
+    let unbuilt = |design: &mut Design| -> Vec<String> {
+        let (_, findings) = finish(design);
+        (findings.iter())
+            .filter(|f| f.id.ends_with("#unbuilt"))
+            .map(|f| f.message.clone())
+            .collect()
+    };
+    // A schematic checked before its layout sheet is written.
+    let body =
+        "a = Net(\"a\")\nb = Net(\"b\")\nCard(\"K1\", a = a, b = b)\nCard(\"K2\", a = a, b = b)\n";
+    let mut design = evaluate(&project(PARTS, &[("plant.star", body)]));
+    assert_eq!(
+        unbuilt(&mut design),
+        [
+            "nothing builds nets a and b of plant: 4 ports take a conductor there, and none lands; plant \
+             has no layout sheet: plant.layout.star beside plant.star states the conductors that build \
+             them, the Panel that places its parts and the kind call, Cabinet(...), whose wiring policy \
+             derives the rest"
+        ]
+    );
+    // A cabinet in a system, before its own layout sheet: the cabinet's
+    // nets are its own sheet's to build, not the system's.
+    let mut design = evaluate(&project(
+        PARTS,
+        &[
+            ("cabinet.star", body),
+            ("plant.star", "Module('cabinet.star')(name = 'CAB')\n"),
+            ("plant.layout.star", "System(name = 'PLANT')\n"),
+        ],
+    ));
+    assert_eq!(
+        unbuilt(&mut design),
+        [
+            "nothing builds nets a and b of CAB: 4 ports take a conductor there, and none lands; CAB has \
+             no layout sheet: cabinet.layout.star beside cabinet.star states the conductors that build \
+             them, the Panel that places its parts and the kind call, Cabinet(...), whose wiring policy \
+             derives the rest"
+        ]
+    );
 }
 
 #[test]

@@ -1043,7 +1043,9 @@ fn no_conductor_type_takes_a_or_b() {
         "x1 = Open('X1', ports = {'1': supply})\n",
         "Wire('W', a = x1['1'], length = mm(1))\n",
     )
-    .fails("unknown parameter a; expected colour, length, tag");
+    .fails(
+        "unknown parameter a; it takes the two ports it joins, then attributes colour, length (required); and tag",
+    );
 }
 
 /// A module with a lead: a conductor from its part to the free end its

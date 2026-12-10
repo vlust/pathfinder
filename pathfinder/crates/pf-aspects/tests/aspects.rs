@@ -576,6 +576,14 @@ fn a_landing_table_says_what_each_pin_takes_and_names_a_pin_it_lacks() {
     assert!(point.gauge[0].accepts(&size(2.5, "mm2")));
     assert!(!point.gauge[0].accepts(&size(6.0, "mm2")));
     assert!(point.gauge[1].accepts(&size(20.0, "AWG")));
+    // A size in the other unit is the one IEC 60947-1 pairs with it: 20
+    // AWG is 0.5 mm2, and 24 AWG, which the range holds, 0.2 mm2.
+    assert!(!point.gauge[1].accepts(&size(0.5, "mm2")));
+    assert!(point.gauge[1].accepts_equivalent(&size(0.5, "mm2")));
+    assert!(!point.gauge[1].accepts_equivalent(&size(0.75, "mm2")));
+    assert!(point.gauge[0].accepts_equivalent(&size(22.0, "AWG")));
+    assert!(!point.gauge[0].accepts_equivalent(&size(24.0, "AWG")));
+    assert!(!point.gauge[0].accepts_equivalent(&size(2.5, "mm2")));
     assert_eq!(point.gauge[0].to_string(), "0.25–4 mm2");
     design.types.insert(
         "block".into(),

@@ -496,6 +496,45 @@ def _expected(field):
         return "one of " + ", ".join([_shown(one) for one in field["allowed"]])
     return _type_name(ty)
 
+def _signature(parameters, several, circuits, attributes, declared_ports):
+    """What a call of a type takes, for an error that has to say: each port
+    parameter by name with its marking, whether it must or may be left
+    open, each circuit, each attribute, and the markings only `pins = {...}`
+    reaches."""
+    by_domain = {}
+    reached = {}
+    for parameter, field in parameters.items():
+        notes = []
+        if parameter != field["physical"]:
+            notes.append("marked " + field["physical"])
+        if field["required"]:
+            notes.append("required")
+        if field["optional"]:
+            notes.append("optional")
+        by_domain.setdefault(field["domain"], []).append(parameter + (" (" + ", ".join(notes) + ")" if notes else ""))
+        reached[field["physical"]] = True
+    for parameter, field in several.items():
+        by_domain.setdefault(field["domain"], []).append("%s (one net on %s)" % (parameter, ", ".join(field["physical"])))
+        for marking in field["physical"]:
+            reached[marking] = True
+    for parameter, field in circuits.items():
+        by_domain.setdefault(field["domain"], []).append("%s (a %s)" % (parameter, field["circuit"].name))
+        for marking in field["fields"].values():
+            reached[marking] = True
+    said = []
+    for keyword, domain in GROUPS.items():
+        if domain in by_domain:
+            said.append(keyword + " " + ", ".join(by_domain[domain]))
+        left = [m for m, d in declared_ports.items() if d == domain and m not in reached]
+        if left:
+            said.append("%s = {...} for %s" % (keyword, ", ".join(left)))
+    if attributes:
+        said.append("attributes " + ", ".join([key + (" (required)" if field["required"] else "")
+                                               for key, field in attributes.items()]))
+    if not said:
+        return "no parameter but name, tag, purpose and fitted"
+    return "; ".join(said) + "; and name, tag, purpose and fitted"
+
 def _resolve(type_name, attributes, values):
     """An instance's attribute values: what it gave, else the default, each
     checked against its declaration."""
@@ -1211,8 +1250,8 @@ def ComponentType(type_name, pins = {}, ports = {}, jacks = {}, attributes = {},
         unknown = [key for key in values if key not in attributes and key not in parameters and
                    key not in several and key not in circuits]
         if unknown:
-            fail(type_name + ": unknown parameter " + unknown[0] + "; expected " +
-                ", ".join(sorted(list(parameters) + list(several) + list(circuits) + list(attributes))))
+            fail("%s: unknown parameter%s %s; it takes %s" % (type_name, "s" if len(unknown) > 1 else "",
+                ", ".join(unknown), _signature(parameters, several, circuits, attributes, declared_ports)))
         supplied = dict(by_marking)
         given_by = {marking: "pins" if marking in pins else ("ports" if marking in ports else "jacks")
                     for marking in by_marking}
@@ -1250,10 +1289,14 @@ def ComponentType(type_name, pins = {}, ports = {}, jacks = {}, attributes = {},
                         type_name, port, marking, given_by[marking], parameter + "." + each, port))
                 supplied[marking] = getattr(given, each)
                 given_by[marking] = parameter + "." + each
-        for parameter, field in parameters.items():
-            physical = field["physical"]
-            if field["required"] and supplied.get(physical) == None:
-                fail("%s: missing required %s %s (marked %s)" % (type_name, words(field["domain"])["port"], parameter, physical))
+        # Everything required and left out, said at once.
+        missing = ["%s %s (marked %s)" % (words(field["domain"])["port"], parameter, field["physical"])
+                   for parameter, field in parameters.items()
+                   if field["required"] and supplied.get(field["physical"]) == None]
+        missing += ["attribute " + key for key, field in attributes.items() if field["required"] and key not in values]
+        if missing:
+            fail("%s: missing required %s; it takes %s" % (type_name, ", ".join(missing),
+                _signature(parameters, several, circuits, attributes, declared_ports)))
         resolved = _resolve(type_name, attributes, values)
         # A port given nothing is handed its domain, and gets a net of its own
         # named after the component and the port. A port marked NotConnected()
@@ -1373,8 +1416,9 @@ def ConductorType(type_name, domain = _NET, attributes = {}, part = None, datash
         layout_only("%s is a %s" % (name, by), ", between the ports it joins; a schematic passes the net it carries")
         unknown = [key for key in values if key not in attributes]
         if unknown:
-            fail(type_name + ": unknown parameter " + unknown[0] + "; expected " +
-                ", ".join(sorted(["tag"] + list(attributes))))
+            fail("%s: unknown parameter%s %s; it takes the two ports it joins, then %s" % (
+                type_name, "s" if len(unknown) > 1 else "", ", ".join(unknown),
+                _signature({}, {}, {}, attributes, {}).replace("name, tag, purpose and fitted", "tag")))
         if tag != None and type(tag) != "string":
             fail(type_name + ": tag must be a string")
         # The ports its two ends land on, end a first.

@@ -185,9 +185,9 @@ Card("K3", a = s)
     assert_eq!(finding.outcome, Outcome::Fail);
     assert_eq!(
         finding.message,
-        "s needs 2 conductors at the group of plant/K2:a, which has 1 free points: none of its points \
-         takes two conductors in one termination, so a part with more points on s takes the rest: a \
-         block with more clamps, or one joined to it by a jumper and put on the net"
+        "s needs 2 conductors at K2, which has 1 free point: 1 short; none of its points takes two \
+         conductors in one termination, so another point on s takes the rest: a block with more \
+         clamps, or another block joined to K2 by a jumper and put on s"
     );
     assert!(wires(&design).is_empty());
 
@@ -414,14 +414,14 @@ Card("K1", a = pe)
         CABINET,
         "Star()",
     );
-    let cause = "mounting joins the ports on RAIL (X1:foot and 1 more) only while every port on it \
-                 is joined by mounting, and X2:2 is a point a conductor lands on: put it on another net; \
-                 its own part joins X2:2 to RAIL already, through X2:foot";
+    let cause = "mounting joins X1:foot and 1 more by their contacts, side by side, only on a net \
+                 nothing else is on, and RAIL also has X2:2, which a conductor lands on: put X2:2 on \
+                 another net, or give X1.foot and X2.foot a net of their own, `rail = Net()` and \
+                 `foot = rail`; its own part joins X2:2 to RAIL already, through X2:foot";
     let wiring = realize(&mut design).unwrap();
     assert!(
         wiring.iter().any(|f| f.id == "wiring:plant/net:RAIL"
-            && f.message
-                .ends_with(&format!("none of them is free to take one; {cause}"))),
+            && f.message == format!("RAIL is not wired; {cause}")),
         "{wiring:?}"
     );
     let conductors = pf_aspects::conductors(&design).unwrap();
@@ -451,6 +451,42 @@ Card("K1", a = pe)
     assert!(realize(&mut design).unwrap().is_empty());
     let conductors = pf_aspects::conductors(&design).unwrap();
     assert!(pf_checks::open(&design, &conductors).unwrap().is_empty());
+}
+
+#[test]
+fn contacts_mounting_joins_on_the_net_conductors_land_on_are_told_the_net_a_foot_is_on() {
+    // K1 and K2 earth by contacts that touch side by side, as a power
+    // contact's PE does; given PE itself, which X1's clamp is on as well,
+    // mounting does not join them, and the finding names the net to give
+    // them: the one X1's foot is on, which its own metal joins to PE.
+    let schematic = r#"
+load("@pf/components.star", "ComponentType")
+Contact = ComponentType("t.Contact", pins = ["pe"], construction = ["pe"])
+pe = Net("PE")
+rail = Net("PE-RAIL")
+Ground("X1", p1 = pe, foot = rail)
+Contact("K1", pe = pe)
+Contact("K2", pe = pe)
+Card("K3", a = pe)
+"#;
+    let mut design = sheet(schematic, CABINET, "Star()");
+    let wiring = realize(&mut design).unwrap();
+    let pe = (wiring.iter())
+        .find(|f| f.id == "wiring:plant/net:PE")
+        .unwrap_or_else(|| panic!("{wiring:?}"));
+    assert_eq!(
+        pe.message,
+        "PE is not wired; mounting joins K1:pe and 1 more by their contacts, side by side, only on a \
+         net nothing else is on, and PE also has K3:a and 1 more, which conductors land on: put K1.pe \
+         and K2.pe on PE-RAIL, the net X1.foot is on, which X1's own metal joins to PE"
+    );
+    // Given that net, they are joined, and PE is wired.
+    let mut design = sheet(
+        &schematic.replace("pe = pe)", "pe = rail)"),
+        CABINET,
+        "Star()",
+    );
+    assert!(realize(&mut design).unwrap().is_empty());
 }
 
 #[test]
@@ -560,7 +596,17 @@ Card("K2", a = rail)
     assert_eq!(finding.subjects, ["plant/net:rail"]);
     assert_eq!(
         finding.message,
-        "rail is not built in plant: K1 and K2 and X1 are not joined"
+        "rail is not built in plant: K1, K2 and X1 are not joined"
+    );
+    // A part in two of the pieces is named by its ports.
+    let two = sheet(
+        "rail = Dc24(\"rail\")\nCard(\"K1\", a = rail, b = rail)\nCard(\"K2\", a = rail)\n",
+        CABINET,
+        "Star()",
+    );
+    assert_eq!(
+        open(&two)[0].message,
+        "rail is not built in plant: K1:a, K1:b and K2 are not joined"
     );
     // Fully wired, it reports nothing.
     realize(&mut design).unwrap();

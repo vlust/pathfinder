@@ -814,6 +814,12 @@ test('wire colours preserve stripe order and reject unknown metadata safely',()=
   assert.deepEqual(PF.wireColour('WHBU').colours,['#ffffff','#2469d8']);
   assert.deepEqual(PF.wireColour('BU/WH').colours,['#2469d8','#ffffff']);
   assert.equal(PF.wireColour('GN/YE').colours.length,2);
+  // IEC 60204-1's dark blue for DC control and light blue for the neutral,
+  // each its own colour beside blue, painted by its theme's ink.
+  const blues=['DB','LB','BU'].map(code=>PF.wireColour(code));
+  assert.equal(new Set(blues.map(one=>one.colours[0])).size,3);
+  assert.deepEqual(PF.wireColour('WHDB').inks,['var(--wire-WH,#ffffff)','var(--wire-DB,#23379b)']);
+  assert.equal(PF.wireColour('LB').label,'LB');
   for(const value of [null,{},'','BUX','url(https://example.com)']) assert.deepEqual(PF.wireColour(value).colours,[]);
 });
 

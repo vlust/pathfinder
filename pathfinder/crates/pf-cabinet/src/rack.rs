@@ -534,6 +534,7 @@ fn arrange_stated(
             path,
             &plate.arrangement,
             room,
+            crate::Holder::Unit,
         ));
     }
     let reaching = reach(path, units, &elevation, &plates);

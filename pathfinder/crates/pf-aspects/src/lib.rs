@@ -44,7 +44,9 @@ use serde_json::Value;
 pub use conductor::{conductors, entries, landed, Conductor, End, BUILT, ENTRIES, LANDS};
 pub use findings::{unverified, Finding, Outcome, Requirement, Requirements};
 pub use joining::{classes, groups, joining, unmounted, Group, Joining};
-pub use landing::{landings, Contact, Form, Insulation, Landing, Offer, Size, Unlimited};
+pub use landing::{
+    equivalent_area, landings, Contact, Form, Insulation, Landing, Offer, Size, Unlimited,
+};
 pub use mating::{
     mate_connections, mates, Face, Gender, HousingRole, Mate, Mating, Quantity, MATING,
 };

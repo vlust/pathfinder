@@ -626,6 +626,69 @@ impl Build {
             .flatten()
             .collect();
         let exposed = &exposed[..];
+        // Every part exposed on no io net, said at once at the first's line:
+        // each with the nets its ports are on, and what a sheet writes.
+        let off_io: Vec<(&String, &String)> = (exposed.iter())
+            .filter_map(|(item, at)| match item {
+                Exposed::Part(path) => Some((path, at)),
+                _ => None,
+            })
+            .filter(|(path, _)| {
+                !(self.design.ports.iter()).any(|p| p.instance == **path && on_io(&p.net))
+            })
+            .collect();
+        if let Some((_, at)) = off_io.first() {
+            let net_name = |id: &str| {
+                (self.design.nets.iter())
+                    .find(|n| n.id == id)
+                    .map_or(id.to_owned(), |n| n.name.clone())
+            };
+            let parts: Vec<String> = (off_io.iter())
+                .map(|(path, _)| {
+                    let on: Vec<String> = (self.design.ports.iter())
+                        .filter(|p| p.instance == **path)
+                        .map(|p| format!("{} on {}", p.name, net_name(&p.net)))
+                        .collect();
+                    format!("{} ({})", self.port_name(path), on.join(", "))
+                })
+                .collect();
+            let first = self.port_name(off_io[0].0);
+            // The net the first part's first port is on, as the schematic
+            // names it, is the one to make an io; a net it names no
+            // variable by gets a name the sheet chooses.
+            let onto = (self.design.ports.iter())
+                .find(|p| p.instance == *off_io[0].0)
+                .map(|p| net_name(&p.net))
+                .filter(|n| {
+                    n.starts_with(|c: char| c.is_ascii_alphabetic())
+                        && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                })
+                .map_or_else(
+                    || "`outside = io(Net)`, given to the port the outside lands on".to_owned(),
+                    |n| format!("`{n} = io(Net)` where it says `{n} = Net(...)`"),
+                );
+            let declared = if io.is_empty() {
+                format!("{here} declares no io")
+            } else {
+                let fields: Vec<&str> = io.iter().map(|(f, _)| f.as_str()).collect();
+                format!("{here}'s io are {}", fields.join(", "))
+            };
+            return Err(fail(
+                at,
+                format!(
+                    "{} {} on no io net of {here}, and the outside reaches a module only through its io; \
+                     {declared}. Make the net the outside lands on an io in the schematic, {onto}, one io \
+                     for each connection the outside makes, or leave {first} out of expose(...). A sheet \
+                     checked on its own gets a net for each io it declares, as its parent would pass one",
+                    match &parts[..] {
+                        [one] => one.clone(),
+                        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+                        [] => String::new(),
+                    },
+                    if parts.len() == 1 { "is" } else { "are" },
+                ),
+            ));
+        }
         for (item, at) in exposed {
             match item {
                 Exposed::Cable(..) => unreachable!("read as its conductors above"),
@@ -634,15 +697,6 @@ impl Build {
                         .filter(|p| p.instance == *path && on_io(&p.net))
                         .map(|p| p.id.clone())
                         .collect();
-                    if found.is_empty() {
-                        return Err(fail(
-                            at,
-                            format!(
-                                "{} is on no io net of {here}: expose what the outside lands on or mates with",
-                                self.port_name(path)
-                            ),
-                        ));
-                    }
                     ports.extend(found);
                 }
                 Exposed::Within(path, several) => {

@@ -2569,6 +2569,8 @@ const wireSwatches: Record<string, string> = {
   YE: "#f5d52b",
   GN: "#27823e",
   BU: "#2469d8",
+  DB: "#23379b",
+  LB: "#7fb8ec",
   VT: "#8845ae",
   GY: "#969696",
   PK: "#ef91b4",

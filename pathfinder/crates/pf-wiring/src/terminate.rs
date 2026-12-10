@@ -396,9 +396,26 @@ pub fn terminate_locked(
             }
             at = index.instance(here).and_then(|i| i.parent.as_deref());
         }
+        // A module with no layout sheet of its own, outside any assembly
+        // but a system: the sheet it lacks is what builds them.
+        let sheet = index.instance(owner).and_then(|i| i.ty.as_deref());
+        let without = sheet
+            .filter(|sheet| sheet.ends_with(".star"))
+            .filter(|sheet| (design.types.get(*sheet)).is_none_or(|t| t.get("layout").is_none()))
+            .filter(|_| assembly.is_none_or(|(path, kind)| kind == "system" && path != *owner));
         let missing = match assembly {
             _ if policies.contains_key(*owner) => {
                 format!("the wiring policy derives no {built} there")
+            }
+            _ if without.is_some() => {
+                let sheet = without.unwrap_or_default();
+                let file = sheet.rsplit_once('/').map_or(sheet, |(_, f)| f);
+                let stem = file.strip_suffix(".star").unwrap_or(file);
+                format!(
+                    "{name} has no layout sheet: {stem}.layout.star beside {file} states the {built}s that \
+                     build them, the Panel that places its parts and the kind call, Cabinet(...), whose \
+                     wiring policy derives the rest"
+                )
             }
             None => format!(
                 "{name} is in no assembly: a layout sheet beside its sheet states the {built}s \

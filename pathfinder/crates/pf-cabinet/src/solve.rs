@@ -200,7 +200,7 @@ fn read(params: &Value) -> Result<Vec<Down>, LayoutError> {
 }
 
 /// A requirement's parameters as one value.
-fn params(requirement: &Requirement) -> Value {
+pub(crate) fn params(requirement: &Requirement) -> Value {
     Value::Object(requirement.params.clone().into_iter().collect())
 }
 
@@ -634,6 +634,13 @@ pub fn solve_plate(design: &Design, path: &str, params: &Value) -> Result<Solved
     // is not a length.
     let checked = layout.checked(false)?;
     Ok((checked, parts))
+}
+
+/// How many ducts a panel's params state across the plate.
+pub(crate) fn ducts_stated(params: &Value) -> usize {
+    read(params).map_or(0, |down| {
+        (down.iter()).filter(|d| matches!(d, Down::Duct(_))).count()
+    })
 }
 
 /// The order of the parts on each rail, top to bottom, as a layout has them:
