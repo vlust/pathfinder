@@ -1055,7 +1055,9 @@ def ComponentType(type_name, pins = {}, ports = {}, jacks = {}, attributes = {},
       model: the `model` aspect: what a simulation puts in its place.
       draw: `BOX` or `CONNECTION`, overriding how a parent draws an instance:
         a connection, a tee, is drawn as its ports meeting at one point,
-        with no box and no name.
+        with no box and no name. A part whose every pin is a `construction`
+        port, all on one net, a jumper bar, is drawn as a connection
+        without it.
       aspects: a library's own aspects, under namespaced keys.
       construction: the ports joined by mounting rather than by a conductor:
         power rails between bus terminals, a bridge's shaft.
@@ -1305,6 +1307,12 @@ def ComponentType(type_name, pins = {}, ports = {}, jacks = {}, attributes = {},
     if draw != None and (type(draw) != "dict" or draw.get("pf") != "draw" or draw["draw"] not in ["box", "connection"]):
         fail(type_name + ": draw takes BOX or CONNECTION")
     presentation = {"draw": draw["draw"]} if draw != None else {}
+    # A part whose every pin is a construction leg, pushed into the parts it
+    # joins and never wired, all on one net, a jumper bar or a plug-in
+    # bridge, is drawn as the joint between what it bridges: no box.
+    if draw == None and construction and sorted(construction) == sorted(declared) and len(own) == 1 and \
+       sorted(own[0] if type(own[0]) == "list" else own[0]["ports"]) == sorted(declared):
+        presentation["draw"] = "connection"
     if used:
         presentation["symbol"] = _drawn_as(used)
     if views:

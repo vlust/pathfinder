@@ -328,6 +328,39 @@ Component("K3", ports = {"+24 V": None, "2": None, "4": None, "in": None, "a": L
 }
 
 #[test]
+fn a_part_of_construction_legs_on_one_net_is_drawn_as_the_joint_it_makes() {
+    let graph = build(
+        r#"
+load("@pf/components.star", "ComponentType")
+Bar = ComponentType("t.Bar", pins = {"p1": "1", "p2": "2", "p3": "3"},
+    nets = [["1", "2", "3"]], construction = ["1", "2", "3"])
+Busbar = ComponentType("t.Busbar", pins = {"p1": "1", "p2": "2", "p3": "3", "p4": "4"},
+    nets = [["1", "3"], ["2", "4"]], construction = ["1", "2", "3", "4"])
+Block = ComponentType("t.Block", pins = {"p1": "1", "p2": "2", "bridge": "b"},
+    nets = [["1", "2", "b"]], construction = ["b"])
+Boxed = ComponentType("t.Boxed", pins = {"p1": "1", "p2": "2"}, nets = [["1", "2"]],
+    construction = ["1", "2"], draw = BOX)
+Bar("X1")
+Busbar("X2")
+Block("X3")
+Boxed("X4")
+"#,
+    );
+    let drawn = |path: &str| {
+        let instance = graph.instances.iter().find(|i| i.path == path).unwrap();
+        (instance.aspects.get("presentation")).and_then(|p| p.get("draw").cloned())
+    };
+    // A jumper bar: every pin a leg pushed into a block, all one node.
+    assert_eq!(drawn("plant/X1"), Some("connection".into()));
+    // Legs on two nodes are two joints, which a sheet's own drawing says.
+    assert_eq!(drawn("plant/X2"), None);
+    // A block a bar is pushed into is wired at its other points.
+    assert_eq!(drawn("plant/X3"), None);
+    // What the type states wins.
+    assert_eq!(drawn("plant/X4"), Some("box".into()));
+}
+
+#[test]
 fn port_groups_and_aliases_are_views_of_the_same_ports() {
     let graph = build(
         r#"

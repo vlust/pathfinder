@@ -218,13 +218,12 @@ test('continuity inside a component is drawn as the node it is, not as a fan of 
     if (level) return {x:Number(level[3]),y:Number(level[2]),end:Number(level[4])};
     return corners.length===2 && corners[0].x===corners[1].x ? {x:corners[0].x,y:corners[1].y,end:Number(end[1])} : null;
   };
-  // A jumper bar is one node. Its pins reach one spine rather than converging
-  // on whichever of them its net happens to list first.
-  const jumper=Object.values(await routes('plant/CAB-IO/X1.J'));
-  assert.equal(jumper.length,4);
-  assert(jumper.every(d=>spineOf(d)),`a node is drawn orthogonally: ${jumper}`);
-  assert.equal(new Set(jumper.map(d=>spineOf(d).x)).size,1,'the pins of one node share one spine');
-  assert.equal(new Set(jumper.map(d=>spineOf(d).end)).size,1,'and the spine reaches the pin they are all on');
+  // A jumper bar, every pin a leg on one net, is the node it makes: drawn as
+  // its dot, with nothing inside it.
+  const jumper=page.locator('#canvas g[data-instance="plant/CAB-IO/X1.J"]');
+  assert.deepEqual(await routes('plant/CAB-IO/X1.J'),{},'a joint draws no join inside it');
+  assert.equal(await jumper.locator('rect.box').count(),0,'and no box');
+  assert.equal(await jumper.locator('.junction-dot').count(),1,'but the dot that selects it');
   // The supply points of an analog terminal are one net of five points: the
   // +24 V power contact and the four points it feeds. It is drawn as the one
   // node it is, the contact on one side reaching every point through one

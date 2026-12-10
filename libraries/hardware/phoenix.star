@@ -228,11 +228,9 @@ def _fbs(positions, item, slug, width):
             colour = "red", width = mm(width)),
         datasheet = url,
         nets = [names],
-        # Each leg is pushed into a block's function shaft: mounted, never wired.
+        # Each leg is pushed into a block's function shaft: mounted, never
+        # wired. So a circuit diagram draws it as the joint between them.
         construction = names,
-        # On a circuit diagram a bridge is the joint between the shafts it
-        # joins, not a part drawn apart from them.
-        draw = CONNECTION,
         doc = """Plug-in bridge, %d positions at 5.2 mm, red, 24 A.
 
         Pushed into the function shafts of %d PT blocks standing side by side,

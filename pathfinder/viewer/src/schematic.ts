@@ -430,13 +430,14 @@ async function arrange(
     // A part's own net joins its pins, so each pin finds the port drawn
     // for it; a port drawn only by net is found by the net it carries.
     // One net of several pins is drawn from its first pin to each of the
-    // others: one junction, however many pins it has.
+    // others: one junction, however many pins it has. A part drawn as a
+    // junction is that node already and joins nothing inside it.
     const socketFor = (port: string) => {
       const net = merged.ports.get(port)?.net;
       return box.sockets.find(s => s.ports.includes(port)) || box.sockets.find(s => !!net && s.nets.includes(net));
     };
     const joins =
-      !box.symbol?.drawn && box.instance?.kind === "component"
+      !box.symbol?.drawn && !box.junction && box.instance?.kind === "component"
         ? [...merged.joins.keys()]
             .filter(id => merged.nets.get(id)!.owner === box.id)
             .flatMap(id => {
