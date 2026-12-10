@@ -74,6 +74,9 @@ export interface TypeRecord {
   symbols?: Record<string, JsonValue>;
   representations?: Record<string, JsonValue>;
   construction?: string[];
+  // The ports a conductor lands on, each with what it takes; the viewer
+  // reads only which ports are named.
+  landing?: Record<string, JsonValue>;
 }
 // A stroke of a drawing, and a word it writes. Drawings are JSON a
 // comparison writes back into a build, so they are types and not
@@ -2623,6 +2626,55 @@ function edgeColour(idx: Index, edge: {connections?: readonly string[]}, scope?:
   if (scope && boardOf(idx, scope)) return {colours: [], label: "Copper on the board", copper: true};
   return {colours: [], label: "Net — nothing built on it", logical: true};
 }
+// Whether the sheet passed a port NotConnected(): free on purpose.
+function notConnected(idx: Index, port: Port): boolean {
+  const free = idx.instances.get(port.instance)?.aspects?.["pf.not_connected"];
+  return Array.isArray(free) && free.includes(port.name);
+}
+// A contact of a part is two of its ports joined inside it, one that a
+// conductor lands on and one that does not: a connector's cavity, its
+// mating side and its wire side, `face.1` and `back.1` or `1` and
+// `1 back`. A terminal block's points all take a conductor, so each is
+// its own pin. Each port's other side, per index.
+const contactSides = new WeakMap<Index, Map<string, string>>();
+function otherSide(idx: Index, port: Port): Port | undefined {
+  let sides = contactSides.get(idx);
+  if (!sides) {
+    sides = new Map();
+    for (const net of idx.design.nets) {
+      const ends = (net.ports || []).map(id => idx.ports.get(id));
+      if (ends.length !== 2 || ends.some(one => !one || one.instance !== net.owner)) continue;
+      const [a, b] = ends as [Port, Port];
+      const landing = typeRecord(idx.design, idx.instances.get(a.instance)?.type)?.landing || {};
+      if (Object.hasOwn(landing, a.name) === Object.hasOwn(landing, b.name)) continue;
+      sides.set(a.id, b.id);
+      sides.set(b.id, a.id);
+    }
+    contactSides.set(idx, sides);
+  }
+  return lookup(idx.ports, sides.get(port.id));
+}
+// What is on a pin, as a part's layout draws it: the conductors landed on
+// it, each with its insulation colour, where one of them has a colour;
+// else NotConnected(), where the sheet says so; else nothing to say. A
+// contact is one pin seen from either side: its mating face shows the
+// conductor landed at its back, and a spare cavity is spare on both. What
+// is built wins over NotConnected(), which a conductor on it contradicts.
+export type OnPin =
+  | {kind: "wired"; conductors: {id: string; colour: WireColour}[]}
+  | {kind: "not-connected"}
+  | {kind: "neutral"};
+function onPin(idx: Index, port: Port): OnPin {
+  const other = otherSide(idx, port);
+  const sides = other ? [port, other] : [port];
+  const ids = new Set(sides.flatMap(side => (idx.atPort.get(side.id) || []).map(({id}) => id)));
+  const conductors = [...ids]
+    .filter(id => idx.conductors.get(id)?.by === "conductor")
+    .map(id => ({id, colour: wireColour(idx.conductors.get(id)?.attributes?.colour)}));
+  if (conductors.some(one => one.colour.colours.length)) return {kind: "wired", conductors};
+  if (sides.some(side => notConnected(idx, side))) return {kind: "not-connected"};
+  return {kind: "neutral"};
+}
 
 export {
   rackSheet,
@@ -2678,6 +2730,8 @@ export {
   presentationSides,
   wireColour,
   edgeColour,
+  notConnected,
+  onPin,
   loom,
   cableOf,
   connectionName,

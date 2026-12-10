@@ -952,3 +952,60 @@ test('a view is drawn on the face of the ports it reaches: a transmitter\'s conn
     const copy=node.cloneNode(true);copy.querySelector('#picture-faces').remove();return copy.textContent;}),'','nothing but the chips');
   assert.deepEqual(errors,[]);await page.close();
 });
+
+test('a part\'s layout fills each pin with what is on it: its conductor\'s colour, grey where NotConnected(), else nothing',async()=>{
+  const {page,errors}=await open('methalox');
+  // The vehicle harness's plug P3: cavities A to F wired, E and F with a
+  // tracer, G with nothing on it, and H, J and K NotConnected().
+  await pick(page,'plant/VEHICLE/W-VEH-1/P3');
+  const pins=()=>page.locator('#preview-canvas .pin-region').evaluateAll(regions=>{
+    // The ink a colour code is drawn in, in this theme: its shade where
+    // the theme gives one, else its swatch.
+    const SWATCH={RD:'#d52b28',WH:'#ffffff'};
+    const ink=code=>{
+      const probe=document.createElement('i');probe.style.color=`var(--wire-${code},${SWATCH[code]})`;document.body.appendChild(probe);
+      const colour=getComputedStyle(probe).color;probe.remove();return colour;
+    };
+    return Object.fromEntries(regions.map(one=>{
+      const style=getComputedStyle(one), gradient=style.fill.match(/url\("?#([^")]+)/)?.[1];
+      return [one.dataset.port,{pin:one.dataset.pin,colours:one.dataset.colours,title:one.querySelector('title')?.textContent,
+        red:style.fill===ink('RD'),fill:gradient?'gradient':style.fill,
+        bands:gradient?[...document.getElementById(gradient).querySelectorAll('stop')].map(stop=>
+          [Number(stop.getAttribute('offset')).toFixed(2),getComputedStyle(stop).stopColor===ink('WH')?'WH':getComputedStyle(stop).stopColor===ink('RD')?'RD':'?']):null,
+        label:Number(getComputedStyle(one.nextElementSibling).opacity)}];
+    }));
+  });
+  for (const name of ['dark','light']) {
+    await theme(page,name);
+    await page.locator('#picture-faces [data-face$="mating-face"]').click();await ready(page);
+    let shown=await pins();
+    // The mating face shows the conductor landed at the back of each cavity.
+    assert.equal(shown['face.A'].pin,'wired');
+    assert.equal(shown['face.A'].colours,'RD');
+    assert.equal(shown['face.A'].red,true,`${name}: filled with the ink its conductor is drawn in`);
+    assert.match(shown['face.A'].title,/ RD$/,'its conductor and colour on hover');
+    // A conductor with a tracer is its colour with the tracer down its middle.
+    assert.equal(shown['face.E'].fill,'gradient');
+    assert.deepEqual(shown['face.E'].bands,[['0.00','WH'],['0.33','WH'],['0.33','RD'],['0.67','RD'],['0.67','WH'],['1.00','WH']]);
+    assert.equal(shown['face.G'].pin,'neutral');
+    assert.equal(shown['face.G'].fill,'rgba(0, 0, 0, 0)','a pin with nothing on it stays an outline');
+    assert.equal(shown['face.G'].title,undefined);
+    assert.equal(shown['face.H'].pin,'not-connected');
+    assert.notEqual(shown['face.H'].fill,'rgba(0, 0, 0, 0)','a NotConnected() pin is greyed out');
+    assert.equal(shown['face.H'].title,'NotConnected()');
+    assert.equal(shown['face.H'].label,0.38,'its number faded as its row is');
+    assert.equal(shown['face.G'].label,1);
+    // The wire entry shows the same, each conductor where it lands.
+    await page.locator('#picture-faces [data-face$="wire-entry"]').click();await ready(page);
+    shown=await pins();
+    assert.equal(shown['back.A'].red,true);
+    assert.equal(shown['back.H'].pin,'not-connected');
+    assert.equal(shown['back.G'].pin,'neutral');
+  }
+  // Following a pin's node outranks its colour, as it lights any port.
+  await page.locator('#preview-canvas .pin-region[data-port="back.A"]').dispatchEvent('click');await ready(page);
+  const followed=await pins();
+  assert.equal(followed['back.A'].red,false,'a followed pin is lit, not coloured');
+  assert.equal(followed['back.B'].pin,'wired');
+  assert.deepEqual(errors,[]);await page.close();
+});
