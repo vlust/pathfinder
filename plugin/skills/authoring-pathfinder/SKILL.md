@@ -12,16 +12,13 @@ cables and tubes, the terminations, the `Panel`, the policies, what the
 outside reaches and the kind call. It runs in the schematic's scope, so
 every name the schematic binds is a value there.
 
-The reference for one sheet is `examples/explicit-panel`: read its
-`cabinet.star` and `cabinet.layout.star` before you write a sheet, and
-follow them for anything this file does not cover. It is a small cabinet;
-a sheet of more than one job frames each with a `Function` by rule 8, as
-`examples/methalox/vehicle/flight-computer.star` does, and `examples/stand-1`
-shows one module used in two places (`strip.star` as X1 and X2) and a
-harness whose leads the plant lands.
-`examples/relay-cabinet` is closer to a real cabinet, but builds its
-distribution rails in a helper loop, which rule 1 forbids. The other
-examples are explorations; do not copy their style.
+Write a sheet from these rules, the library and the checks, not from an
+example. `pf library find` gives a part's type and the line that loads it
+(finding-parts); the docstrings in `@pf` give each call; `pf check` says
+what the sheet still lacks, at its line, and a finding says what to change.
+`pf` is Pathfinder's command; in its repository, `pathfinder/run`. The
+repository's `examples/` (beside `pathfinder/`, not in it) are explorations
+of the language, named below only where a rule came from; do not copy them.
 
 A sheet is read far more often than it is written: by the person checking the
 cabinet, in a diff, and by the next agent. Write for that reader. Fewer
@@ -72,7 +69,10 @@ trusting. A grouping made to save lines has to be opened and read anyway.
   particular way is stated in the layout sheet (rule 7), and the policy
   wires the rest of its net around it: `HookupWire("W1", f1.p2, x1_p1.p1,
   gauge = mm2(1.5), colour = RD)` feeds the +24 V distribution, and every
-  other wire on that net is derived.
+  other wire on that net is derived. A net that reaches a connector's face,
+  an M12 socket in the enclosure's wall, is wired the same way to the
+  connector's other side; what plugs into the face is a cord the sheet
+  states.
 - What a sheet states always wins over what a rule would choose.
 - Do not bend a policy, and do not make a module, to get one exception.
 
@@ -289,7 +289,7 @@ count is given the feed net once for every block on it. The module does not
 know which of its io are joined, and what joins those blocks in metal, a
 jumper bar, is still a part someone states.
 
-**Why:** split into one module per block, the reference cabinet's top level
+**Why:** split into one module per block, a cabinet's top level
 was "a big blob of a lot of wires" between eight boxes, and every block
 needed its own interface types and boundary nets. The board schematic,
 framed by functions, reads well; framed the same way, so does the cabinet.
@@ -297,14 +297,13 @@ Framed too, its 58 field terminal blocks were most of the sheet: "Let's fold
 the field terminals into a module since it's huge." On the layout: "Layout
 owned per module is not right for me", "I can just create a subassembly to
 reuse it", and of what an assembly shows the outside, "I would want to
-expose components or ports there and not nets." The reference cabinet's
+expose components or ports there and not nets." That cabinet's
 feeder was first one unit on a rail, which put each motor's terminals on the top
 rail beside its contactor, away from the other field terminals. The owner:
 "fitting it into the cabinet is its own layout task, and very rarely
 correlates to the functional blocks. subassemblies only if they heavily
 correlate."
-**From:** the reference cabinet (`pf-reference-cabinet`), 7 Dec 2026, the
-owner's direction; the layout of modules, 7 Dec 2026, issue 61; the feeder
+**From:** the owner's direction for a real cabinet, 7 Dec 2026; the layout of modules, 7 Dec 2026, issue 61; the feeder
 as a plain module, 8 Dec 2026, issue 64.
 
 ### 9. An Ethernet connection is a link and one cord
@@ -357,7 +356,7 @@ earthing, 10 Dec 2026.
 
 ## The shape of the two sheets
 
-As in the reference, top to bottom. The schematic, `<sheet>.star`:
+Top to bottom. The schematic, `<sheet>.star`:
 
 1. A docstring that says what this sheet is. The viewer shows it.
 2. The loads, then the sheet's io.
@@ -403,7 +402,11 @@ nothing about it is a string:
   `Through(q0, OHYS2AJ)` in the door's `Face`, never in a `Row` and never
   at a position: the handle stands where the switch's shaft meets the door,
   and the shaft is the shortest of the handle's `shafts` the door's
-  distance allows. State `shaft = ...` only to pin one on purpose.
+  distance allows. State `shaft = ...` only to pin one on purpose. The
+  door's rows flow round it.
+- A cable gland is placed `Gland(M20_GLAND, cable = w3)` in the face the
+  cable passes, and the build holds the cable's diameter to the gland's
+  clamping range.
 
 **Why:** a workshop needs every part, bought or made, and a drawing that
 shows where each goes; a part that is only a comment is not on the bill
@@ -442,10 +445,10 @@ stands in the P&ID's arrangement.
 
 ## Checking what you wrote
 
-- `pathfinder/run library` lists the types a project can use. Look there
+- `pf library` lists the types a project can use. Look there
   before you define a part.
-- `pathfinder/run check <root sheet>` reports errors and findings.
-- `pathfinder/run render <root sheet> -o out/<name>` builds and writes a
+- `pf check <root sheet>` reports errors and findings.
+- `pf render <root sheet> -o out/<name>` builds and writes a
   PNG of every view of the design and of each assembly in it, and prints
   their paths (`--scope plant/CAB-1` for one cabinet, `--block "24 V
   supply"` for one block). A schematic is one overview fitted whole, and
@@ -462,7 +465,7 @@ stands in the P&ID's arrangement.
     depth. A door part reaching into a plate part with the door closed is
     the `door-clearance` finding.
   Fix what you find, render again, and look again.
-- `pathfinder/run build <root sheet> -o out/<name>`, then send
+- `pf build <root sheet> -o out/<name>`, then send
   `out/<name>/index.html` to the owner.
 
 ## Open, not yet confirmed by the owner
