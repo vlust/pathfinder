@@ -658,7 +658,12 @@ export type DuctUse = { from: [number, number], to: [number, number], width: num
 /**
  * The enclosure an assembly is built in, and its faces.
  */
-export type EnclosureUse = { part: JsonValue, width: number, height: number, depth: number, faces: { [key in string]?: FaceUse }, 
+export type EnclosureUse = { part: JsonValue, 
+/**
+ * The component the enclosure is, where the schematic makes it one:
+ * it is on the bill as that component, not again as mounted.
+ */
+instance?: string, width: number, height: number, depth: number, faces: { [key in string]?: FaceUse }, 
 /**
  * The shafts from switches on the plate to handles on the door.
  */

@@ -2127,7 +2127,9 @@ pub fn mounted(arrangement: &Arrangement) -> Vec<Mounted> {
     // The enclosure itself, the hardware on its faces, a gland or a door
     // handle, and the shafts from switches to their handles.
     if let Some(enclosure) = &arrangement.enclosure {
-        add(&enclosure.part, "enclosure".to_owned(), None);
+        if enclosure.instance.is_none() {
+            add(&enclosure.part, "enclosure".to_owned(), None);
+        }
         let named = |p: &str| p.rsplit_once('/').map_or(p, |(_, n)| n).to_owned();
         for (face, used) in &enclosure.faces {
             for item in &used.items {

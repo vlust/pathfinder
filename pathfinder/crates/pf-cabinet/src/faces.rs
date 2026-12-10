@@ -126,6 +126,11 @@ pub struct ShaftUse {
 #[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct EnclosureUse {
     pub part: Value,
+    /// The component the enclosure is, where the schematic makes it one:
+    /// it is on the bill as that component, not again as mounted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub instance: Option<String>,
     pub width: f64,
     pub height: f64,
     pub depth: f64,
@@ -833,6 +838,8 @@ pub fn enclosure(
     Some(Faces {
         used: EnclosureUse {
             part,
+            instance: (requirement.params.get("instance").and_then(Value::as_str))
+                .map(str::to_owned),
             width,
             height,
             depth,

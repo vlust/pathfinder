@@ -330,6 +330,14 @@ x1 = Earth("X1", p = pe)
     let built = pf_build::derive(evaluated(&earthed, layout).unwrap(), vec![]).unwrap();
     let plate = built.derived.arrangements[0].panel.as_ref().unwrap();
     assert_eq!((plate.width, plate.height), (350.0, 360.0));
+    // The bill has it once, as A1: not again as the enclosure mounted.
+    let bill = pf_build::bom(&built);
+    let enclosures: Vec<_> = (bill.as_array().unwrap().iter())
+        .flat_map(|a| a["items"].as_array().unwrap().iter())
+        .filter(|item| item["part"]["kind"] == "enclosure")
+        .collect();
+    assert_eq!(enclosures.len(), 1, "{enclosures:?}");
+    assert_eq!(enclosures[0]["instances"], serde_json::json!(["plant/A1"]));
 }
 
 #[test]
