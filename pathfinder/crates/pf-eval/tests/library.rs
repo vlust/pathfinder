@@ -1436,3 +1436,55 @@ Component("Q", attributes = {
         "part_of takes a library's component type",
     );
 }
+
+#[test]
+fn a_module_keeps_the_part_a_sheet_chose_where_it_serves_and_says_what_is_needed() {
+    let sheet = |given: &str, current: &str| {
+        format!(
+            r#"
+load("@pf/components.star", "ComponentType")
+load("@pf/ratings.star", "choose", "part_of", "within")
+SMALL = ComponentType("t.SMALL", pins = ["1"], part = Part(kind = "starter", designation = "S-1", setting = (A(1), A(1.6))))
+LARGE = ComponentType("t.LARGE", pins = ["1"], part = Part(kind = "starter", designation = "L-1", setting = (A(1.6), A(2.5))))
+chosen = choose("Q1, the starter", {given}, [SMALL, LARGE], lambda part: within(A({current}), part["setting"]),
+    "a setting range that holds {current} A")
+Component("Q", attributes = {{"chosen": part_of(chosen)["designation"]}})
+"#
+        )
+    };
+    let picked = |given: &str, current: &str| {
+        build(&sheet(given, current))
+            .instance("plant/Q")
+            .unwrap()
+            .attributes["chosen"]
+            .clone()
+    };
+    assert_eq!(picked("None", "1.2"), "S-1");
+    assert_eq!(picked("None", "2"), "L-1");
+    assert_eq!(picked("LARGE", "1.6"), "L-1");
+    fails(
+        &sheet("SMALL", "2"),
+        "Q1, the starter: S-1 was chosen and does not serve: it needs a setting range that holds 2 A",
+    );
+    fails(
+        &sheet("None", "40"),
+        "Q1, the starter: none of S-1, L-1 serves; it needs a setting range that holds 40 A",
+    );
+}
+
+#[test]
+fn a_quantity_a_range_and_a_rating_are_shown_in_words() {
+    let shown = |value: &str| {
+        let sheet = format!(
+            "load(\"@pf/ratings.star\", \"AC\", \"DC\", \"shown\")\nComponent(\"Q\", attributes = {{\"words\": shown({value})}})\n"
+        );
+        build(&sheet).instance("plant/Q").unwrap().attributes["words"].clone()
+    };
+    assert_eq!(shown("A(1.9)"), "1.9 A");
+    assert_eq!(shown("(A(1.6), A(2.5))"), "1.6 to 2.5 A");
+    assert_eq!(shown("DC(voltage = V(24))"), "24 V DC");
+    assert_eq!(
+        shown("AC(category = \"AC-3\", current = A(9), voltage = V(400))"),
+        "9 A 400 V AC AC-3"
+    );
+}

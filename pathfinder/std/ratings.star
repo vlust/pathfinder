@@ -304,6 +304,60 @@ def part_of(component_type):
         fail("%s carries no part: nothing is bought by it" % described.get("name", "the type"))
     return part
 
+def shown(value):
+    """A quantity, a range or a rating in words, as an error or a purpose
+    names it: `1.9 A`, `1.6 to 2.5 A`, `24 V DC`.
+
+    Args:
+      value: a quantity, a (min, max) pair of them, or a rating record.
+
+    Examples:
+
+    ```python
+    fail("K1 needs a coil for " + shown(DC(voltage = V(24))))
+    ```
+    """
+    if type(value) == "dict":
+        words = [shown(value[k]) for k in ["current", "voltage", "power", "apparent_power", "frequency"] if k in value]
+        return " ".join(words + [value[k] for k in ["type", "category"] if k in value])
+    if type(value) in ["tuple", "list"] and len(value) == 2:
+        return "%s to %s %s" % (value[0].value, value[1].value, value[1].unit)
+    return "%s %s" % (value.value, value.unit)
+
+def _named(component_type):
+    described = component_type(None, describe = True)
+    return described.get("aspects", {}).get("part", {}).get("designation") or described.get("name", "the type")
+
+def choose(what, given, types, fits, need):
+    """The type a module makes for one of its parts: `given`, the sheet's
+    choice, where it fits, else the first of `types` that fits; where none
+    does, the build stops and says what the part needs. A described choice
+    always wins over the module's, and is checked as its own are.
+
+    Args:
+      what: the part, as the error names it: `"Q1, the motor protection switch"`.
+      given: the type the sheet chose, or None.
+      types: the module's own candidates, smallest first.
+      fits: a function of a part record, True where the part serves.
+      need: what serving means, in words: `"a setting range that holds 1.9 A"`.
+
+    Examples:
+
+    ```python
+    q1_type = choose("Q1, the motor protection switch", starter, [MS132_1_6, MS132_2_5],
+        lambda part: within(current, part["setting"]), "a setting range that holds %s A" % current.value)
+    ```
+    """
+    if given != None:
+        if not fits(part_of(given)):
+            fail("%s: %s was chosen and does not serve: it needs %s" % (what, _named(given), need))
+        return given
+    chosen = first_fitting(types, fits)
+    if chosen == None:
+        fail("%s: none of %s serves; it needs %s. Choose one that does and pass it" % (
+            what, ", ".join([_named(t) for t in types]), need))
+    return chosen
+
 def first_fitting(types, fits):
     """The first of `types` whose part `fits` says yes to, or None: list
     them smallest first, and the smallest that serves is chosen.
