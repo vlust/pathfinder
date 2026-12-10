@@ -220,16 +220,15 @@ function functionFrame(frame: DrawnFrame): Arrange.Frame {
   };
 }
 
-// A connector's row, from the wire's side: a stub the wire comes in on,
-// its pin number above the stub's end; at that end the mating mark, a pin's
-// rod or a socket's cup around the stub's end; the contact, a small open
-// circle; and the contact's name. Rows stand at the card's pitch, so a
-// connector's wires run as a card's do.
-const CONTACT = {row: 24, rod: 8, cup: 4.5, ring: 3, label: 6};
-// Where the contact's circle stands from the stub's end, past the mark of
-// either gender.
-const contactRing = (stub: number) => stub + CONTACT.rod + 1.5 + CONTACT.ring;
-const contactLabel = (stub: number) => contactRing(stub) + CONTACT.ring + CONTACT.label;
+// A connector's row, from the wire's side: a straight stub the wire comes
+// in on, the contact's name over it, and at its end the contact itself: a
+// pin is a circle, a socket a cup open toward what mates with it. The mate
+// meets the contact at the row's other edge, right at the circle or in the
+// cup. A contact whose gender is not stated is the stub alone. Rows stand
+// at the card's pitch, so a connector's wires run as a card's do.
+const CONTACT = {row: 24, pin: 3.5, cup: 5};
+// How far the contact's mark reaches: the row's mate edge is its end.
+const MARK = 2 * CONTACT.cup;
 // A part is drawn as a connector when it is one: one mating face, and
 // every port it has on the sheet a contact of that face, its mating side
 // or the port behind it that a wire lands on, joined to it by the
@@ -274,10 +273,8 @@ function connectorOf(merged: PF.Index, box: DrawnBox): ConnectorDrawing | null {
       return {pin, label: `${name}-${pin}`, face: socket, ...(joined ? {back: joined.back} : {})};
     })
     .sort((a, b) => a.pin.localeCompare(b.pin, undefined, {numeric: true}));
-  const stub = Math.ceil(Math.max(22, ...contacts.map(one => textWidth(one.pin, "contact-number") + 8)));
-  const width = Math.ceil(
-    contactLabel(stub) + Math.max(0, ...contacts.map(one => textWidth(one.label, "socket-label"))) + 8,
-  );
+  const stub = Math.ceil(Math.max(22, ...contacts.map(one => textWidth(one.label, "contact-number") + 8)));
+  const width = stub + MARK;
   return {contacts, gender: face.gender ?? null, across: contacts.some(one => one.back), stub, width};
 }
 
@@ -1743,26 +1740,23 @@ async function render(ctx: SheetContext, ticket: number) {
       }
     }
     // A connector's rows: each contact read from the side its wire comes
-    // in on, the stub, its pin number over the stub's end, the mark of
-    // its mating end, a pin's rod or a socket's cup, the contact's circle
-    // and its name. A connector that does not state its gender has no
-    // mark: the stub runs on to the contact. The two ports of a contact
-    // are the two halves of its row, the wire's and the mate's, each to
-    // point at and follow on its own.
+    // in on: the stub with the contact's name over it, then the contact, a
+    // pin's circle or a socket's cup, at the edge its mate meets. The two
+    // ports of a contact are the two halves of its row, the wire's and the
+    // mate's, each to point at and follow on its own. A contact with no
+    // port behind it is met only at its face: its mark faces that port.
     function drawConnector(box: DrawnBox, placed: LaidNode, group: SVGGElement) {
-      const {contacts, gender, across, stub} = box.connector!,
+      const {contacts, gender, stub} = box.connector!,
         path = box.instance!.path,
         w = placed.width;
       const at = new Map((placed.ports || []).map(port => [port.id, {x: port.x + 3, y: port.y + 3}]));
       const east = (socket: PF.Socket) => at.get(socket.id)!.x > w / 2;
-      const ring = contactRing(stub),
-        reach = gender ? stub : ring - CONTACT.ring;
+      // Where the stub ends: at the circle's or the cup's near side.
+      const reach = gender === "male" ? w - 2 * CONTACT.pin : gender === "female" ? w - CONTACT.cup : w;
       for (const {pin, label, face, back} of contacts) {
         if (!at.has(face.id) || !shows(face)) continue;
         const y = at.get(face.id)!.y;
-        // The wire comes in on the side of the port it lands on: the one
-        // behind the face, or the face's own where it lands there.
-        const fromEast = back ? east(back) : across ? !east(face) : east(face);
+        const fromEast = back ? east(back) : !east(face);
         const x = (along: number) => round(fromEast ? w - along : along);
         const active = [face, back].some(socket => socket?.nets.some(net => ctx.highlight.nets.has(net)));
         const row = svg("g", {
@@ -1771,12 +1765,10 @@ async function render(ctx: SheetContext, ticket: number) {
           "data-gender": gender || "unstated",
           "data-wire-side": fromEast ? "EAST" : "WEST",
         });
-        // Each port's half of the row, to point at: the wire's from its
-        // edge to the contact, the mate's from the contact on.
         const halves: [PF.Socket, number, number][] = back
           ? [
-              [back, 0, ring],
-              [face, ring, w],
+              [back, 0, stub],
+              [face, stub, w],
             ]
           : [[face, 0, w]];
         for (const [socket, from, to] of halves) {
@@ -1803,36 +1795,34 @@ async function render(ctx: SheetContext, ticket: number) {
         }
         const art = svg("g", {class: `symbol contact-art ${mark("instances", path)} ${active ? "highlight" : ""}`});
         art.appendChild(svg("path", {d: `M${x(0)},${y} H${x(reach)}`, class: "contact-stub"}));
-        if (gender === "male")
-          art.appendChild(svg("path", {d: `M${x(stub)},${y} H${x(stub + CONTACT.rod)}`, class: "contact-pin"}));
-        if (gender === "female")
+        if (gender === "male") {
+          const r = CONTACT.pin,
+            c = w - r;
           art.appendChild(
             svg("path", {
-              d: `M${x(stub)},${y - CONTACT.cup} A${CONTACT.cup},${CONTACT.cup} 0 0 ${fromEast ? 0 : 1} ${x(stub)},${y + CONTACT.cup}`,
+              d: `M${x(c - r)},${y} A${r},${r} 0 1 0 ${x(c + r)},${y} A${r},${r} 0 1 0 ${x(c - r)},${y}`,
+              class: "contact-pin fill-surface",
+            }),
+          );
+        }
+        if (gender === "female") {
+          const r = CONTACT.cup;
+          art.appendChild(
+            svg("path", {
+              d: `M${x(w)},${y - r} A${r},${r} 0 0 ${fromEast ? 1 : 0} ${x(w)},${y + r}`,
               class: "contact-socket",
             }),
           );
-        const r = CONTACT.ring;
-        art.appendChild(
-          svg("path", {
-            d: `M${x(ring - r)},${y} A${r},${r} 0 1 0 ${x(ring + r)},${y} A${r},${r} 0 1 0 ${x(ring - r)},${y}`,
-            class: "contact-point fill-surface",
-          }),
-        );
+        }
         row.append(
           art,
           svg(
             "text",
-            {x: x(stub - 2), y: y - 4, "text-anchor": fromEast ? "start" : "end", class: "contact-number"},
-            pin,
-          ),
-          svg(
-            "text",
             {
-              x: x(contactLabel(stub)),
-              y: y + 3.5,
-              "text-anchor": fromEast ? "end" : "start",
-              class: `socket-label contact-label ${active ? "highlight" : ""}`,
+              x: x(stub - 2),
+              y: y - 4,
+              "text-anchor": fromEast ? "start" : "end",
+              class: `contact-number contact-label ${active ? "highlight" : ""}`,
             },
             label,
           ),

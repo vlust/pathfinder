@@ -543,13 +543,14 @@ test('one port is the same port in the mating face, the wire entry, and the sche
   assert.deepEqual(errors,[]);await page.close();
 });
 
-test('a connector is drawn as its contacts: the wire in on a stub, its pin or socket, the contact and its name',async()=>{
+test('a connector is drawn as its contacts: the wire in on a stub under its name, and the contact, a pin\'s circle or a socket\'s cup',async()=>{
   const {page,errors}=await open('methalox');
   await enter(page,'plant/W-UMB-1');await domain(page,'electrical');
   const design=await designOf(page);
+  const widthOf=path=>page.locator(`#canvas g[data-instance="${path}"] rect.box`).first().evaluate(one=>one.width.baseVal.value);
   // The station's insert X1 has pins, the vehicle's plug P1 sockets.
   for (const [path,gender,name] of [['plant/W-UMB-1/X1','male','X1'],['plant/W-UMB-1/P1','female','P1']]) {
-    const rows=await contacts(page,path);
+    const rows=await contacts(page,path), width=await widthOf(path);
     const mating=design.instances.find(one=>one.path===path).aspects.mating;
     const faces=[...mating.cavities];
     // One row per contact, in the contacts' order, at the card's pitch.
@@ -559,28 +560,30 @@ test('a connector is drawn as its contacts: the wire in on a stub, its pin or so
       const said=JSON.stringify(row);
       assert.equal(row.gender,gender,said);
       assert.equal(row.label,`${name}-${row.pin}`,said);
-      assert.equal(row.number,row.pin,said);
-      // The symbol says which side is which by itself, in no word.
+      // Its name is its one text, and says nothing of sides: the symbol
+      // says which side is which by itself.
+      assert.equal(row.text,row.label,said);
       assert.doesNotMatch(row.text,/face|back/,said);
-      // From the wire's edge: the stub, the mating mark at its end, the
-      // contact's circle, then its name.
+      // The contact is one mark at the stub's end: a pin a circle, a
+      // socket a cup, never both, and no other circle on the row.
       const mark=gender==='male'?row.rod:row.cup;
       assert.equal(gender==='male'?row.cup:row.rod,null,said);
+      assert.equal(row.ring,null,said);
       assert(row.stub.from<1 && Math.abs(row.stub.to-mark.from)<1,said);
-      assert(mark.to<row.ring.from && row.ring.to<row.name.from,said);
-      // A pin is a heavy rod; a socket is a cup open toward the wire,
-      // around the stub's end.
-      if (gender==='female') assert(mark.to-mark.from<6 && Math.abs(mark.y-row.ports[0].y)<.5,said);
-      else assert(mark.to-mark.from>=6,said);
-      // The pin's number stands over the stub's end.
-      assert(row.numbered.y<row.ports[0].y && row.numbered.to<=row.stub.to+.5 && row.numbered.to>row.stub.to-8,said);
+      if (gender==='male') assert(Math.abs(mark.to-mark.from-7)<1.5,said);
+      else assert(Math.abs(mark.to-mark.from-5)<1.5,said);
+      assert(Math.abs(mark.y-row.ports[0].y)<.5,said);
+      // What mates with it meets it at the row's far edge, right at the mark.
+      assert(Math.abs(mark.to-width)<1.5,`${said} ${width}`);
+      // The name stands over the stub.
+      assert(row.name.y<row.ports[0].y && row.name.to<=row.stub.to+.5,said);
     }
   }
-  const rod=await page.locator('#canvas g[data-instance="plant/W-UMB-1/X1"] path.contact-pin').first().evaluate(one=>parseFloat(getComputedStyle(one).strokeWidth));
+  const pin=await page.locator('#canvas g[data-instance="plant/W-UMB-1/X1"] path.contact-pin').first().evaluate(one=>parseFloat(getComputedStyle(one).strokeWidth));
   const stub=await page.locator('#canvas g[data-instance="plant/W-UMB-1/X1"] path.contact-stub').first().evaluate(one=>parseFloat(getComputedStyle(one).strokeWidth));
-  assert(rod>stub*2,`a pin is drawn heavier than its stub: ${rod} and ${stub}`);
+  assert(pin>stub,`a pin's circle is drawn heavier than its stub: ${pin} and ${stub}`);
   // A contact is followed from either half of its row: the wire's half
-  // lights the node behind it, and the circle, its name and both halves.
+  // lights the node behind it, and its name and both halves.
   const [first]=(await contacts(page,'plant/W-UMB-1/P1')).filter(row=>row.ports.length===2);
   await page.locator(`#canvas rect.socket[data-port-id="${first.ports[0].port}"]`).dispatchEvent('click');await ready(page);
   const lit=page.locator('#canvas g[data-instance="plant/W-UMB-1/P1"] g.contact.highlight');
@@ -588,14 +591,15 @@ test('a connector is drawn as its contacts: the wire in on a stub, its pin or so
   assert.match(await lit.locator('.contact-label').getAttribute('class'),/highlight/);
   await page.locator('#canvas g[data-instance="plant/W-UMB-1/X1"]').screenshot({path:join(root,'out/viewer-connector-male.png')});
   await page.locator('#canvas g[data-instance="plant/W-UMB-1/P1"]').screenshot({path:join(root,'out/viewer-connector-female.png')});
-  // A connector that states no gender has no mark: its stub runs on to
-  // the contact.
+  // A connector that states no gender has no mark: its stub runs the
+  // whole row, to where it mates.
   const housing=await open('harness');
   await enter(housing.page,'plant/MATED-PAIR');
+  const width=await housing.page.locator('#canvas g[data-instance="plant/MATED-PAIR/X1"] rect.box').first().evaluate(one=>one.width.baseVal.value);
   for (const row of await contacts(housing.page,'plant/MATED-PAIR/X1')) {
     assert.equal(row.gender,'unstated');
-    assert.equal(row.rod,null);assert.equal(row.cup,null);
-    assert(Math.abs(row.stub.to-row.ring.from)<1,JSON.stringify(row));
+    assert.equal(row.rod,null);assert.equal(row.cup,null);assert.equal(row.ring,null);
+    assert(Math.abs(row.stub.to-width)<1,JSON.stringify(row));
   }
   assert.deepEqual(errors,[]);assert.deepEqual(housing.errors,[]);
   await page.close();await housing.page.close();
