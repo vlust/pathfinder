@@ -1091,17 +1091,20 @@ pub fn arrange(
             // A cord is bought in the lengths it is sold in: the shortest
             // that covers the run, or none.
             let cord = own.and_then(|c| pf_aspects::Cord::of(design, c).ok().flatten());
+            // A conductor the sheet gives no length is cut to its run, and a
+            // cord bought in the shortest length that covers it: either
+            // reaches, by construction.
             match (authored, &cord) {
                 (None, Some(cord)) => match cord.bought(length) {
-                    Some(bought) => report(Outcome::NotApplicable, format!(
-                        "{wire} states no length; {} between {between} is estimated from the layout, and it is bought as {}",
-                        mm(length), mm(bought))),
+                    Some(bought) => report(Outcome::Pass, format!(
+                        "{wire} is bought as {}, the shortest it is sold in that covers its run of {} between {between}",
+                        mm(bought), mm(length))),
                     None => report(Outcome::Fail, format!(
                         "{wire} has {} to cover between {between}, and the longest it is sold in is {}",
                         mm(length), mm(cord.lengths().into_iter().fold(0.0, f64::max)))),
                 },
-                (None, None) => report(Outcome::NotApplicable, format!(
-                    "{wire} states no length; {} between {between} is estimated from the layout", mm(length))),
+                (None, None) => report(Outcome::Pass, format!(
+                    "{wire} is cut to its run, {} between {between} on the layout", mm(length))),
                 (Some(cut), _) if cut + 1e-6 < length => report(Outcome::Fail, format!(
                     "{wire} is {} and has {} to cover between {between}: {} short", mm(cut), mm(length), mm(length - cut))),
                 (Some(cut), _) => report(Outcome::Pass, format!(

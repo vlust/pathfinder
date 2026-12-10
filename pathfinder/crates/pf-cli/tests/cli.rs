@@ -2441,7 +2441,7 @@ fn check_reports_what_it_could_not_conclude_and_never_calls_it_validated() {
         "{text}"
     );
     assert!(
-        text.contains("39 passed, 0 failed, 17 insufficient, 57 not applicable"),
+        text.contains("52 passed, 0 failed, 17 insufficient, 44 not applicable"),
         "{text}"
     );
     assert!(
@@ -3139,7 +3139,7 @@ fn a_cabinet_is_read_against_the_layout_beside_its_sheet() {
     assert_eq!(route.ducts, ["D2"]);
     assert_eq!(
         finding("conductor-length:plant/CAB-IO/connection:W1").outcome,
-        Outcome::NotApplicable
+        Outcome::Pass
     );
     // A wire the sheet states is held to the way it has to go.
     let authored = built(&fixture("cabinet-io-authored/plant.star"), &[]);
@@ -3320,7 +3320,7 @@ fn a_length_nobody_stated_is_derived_from_the_layout_and_says_so() {
     let finding = |id: &str| graph.derived.findings.iter().find(|f| f.id == id).unwrap();
     assert_eq!(
         finding("conductor-length:plant/connection:W1").outcome,
-        Outcome::NotApplicable
+        Outcome::Pass
     );
     // The blocks state a width and no height: how much rail they take is
     // known, and whether they clear each other on the panel is not.

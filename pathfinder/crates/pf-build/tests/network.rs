@@ -87,7 +87,7 @@ Cabinet(name = "CAB", wiring = WiringPolicy(conductor = Wire, default_gauge = mm
         .find(|f| f.id == "conductor-length:plant/CAB/connection:W1")
         .unwrap();
     assert!(
-        measured.message.ends_with("and it is bought as 500 mm"),
+        measured.message.starts_with("W1 is bought as 500 mm, the shortest it is sold in"),
         "{}",
         measured.message
     );

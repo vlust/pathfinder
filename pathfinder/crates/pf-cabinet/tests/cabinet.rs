@@ -361,8 +361,8 @@ fn a_wire_with_no_stated_length_takes_the_one_its_layout_estimates() {
     assert_eq!(
         said(&findings, "conductor-length:plant/CAB/connection:W3"),
         (
-            Outcome::NotApplicable,
-            "W3 states no length; 137 mm between X1.3 and K2 is estimated from the layout".into()
+            Outcome::Pass,
+            "W3 is cut to its run, 137 mm between X1.3 and K2 on the layout".into()
         )
     );
     annotate(&mut design, std::slice::from_ref(&cab));
@@ -398,8 +398,11 @@ fn a_wire_with_no_stated_length_takes_the_one_its_layout_estimates() {
     let (again, findings) = arranged(&design, &file(&|_| {}).unwrap());
     assert_eq!(again.estimates, cab.estimates);
     assert_eq!(
-        said(&findings, "conductor-length:plant/CAB/connection:W3").0,
-        Outcome::NotApplicable
+        said(&findings, "conductor-length:plant/CAB/connection:W3"),
+        (
+            Outcome::Pass,
+            "W3 is cut to its run, 137 mm between X1.3 and K2 on the layout".into()
+        )
     );
     // Move the rail and build again: the old value is forgotten first.
     design.clear_derived(TOOL);
@@ -441,8 +444,8 @@ fn a_cord_takes_the_shortest_length_it_is_sold_in_that_covers_its_run() {
     assert_eq!(
         said(&findings, "conductor-length:plant/CAB/connection:W3"),
         (
-            Outcome::NotApplicable,
-            "W3 states no length; 137 mm between X1.3 and K2 is estimated from the layout, and it is bought as 200 mm"
+            Outcome::Pass,
+            "W3 is bought as 200 mm, the shortest it is sold in that covers its run of 137 mm between X1.3 and K2"
                 .into()
         )
     );
