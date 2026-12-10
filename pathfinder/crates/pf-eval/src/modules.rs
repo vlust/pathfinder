@@ -232,6 +232,48 @@ impl<'v> StarlarkValue<'v> for ModuleValue {
     }
 }
 
+/// Each library type among `args`, by the frozen value it is, and the
+/// name of the type it makes: `abb.OT40F3`. A function that does not
+/// describe itself is left unnamed.
+fn described_types<'v>(
+    values: Vec<Value<'v>>,
+    eval: &mut Evaluator<'v, '_, '_>,
+) -> anyhow::Result<Vec<(starlark::values::FrozenValue, String)>> {
+    fn walk<'v>(value: Value<'v>, out: &mut Vec<Value<'v>>, depth: usize) {
+        if depth > 64 {
+            return;
+        }
+        if value.get_type() == "function" && value.unpack_frozen().is_some() {
+            out.push(value);
+        } else if let Some(list) = ListRef::from_value(value) {
+            list.iter().for_each(|v| walk(v, out, depth + 1));
+        } else if let Some(tuple) = starlark::values::tuple::TupleRef::from_value(value) {
+            tuple.iter().for_each(|v| walk(v, out, depth + 1));
+        } else if let Some(dict) = DictRef::from_value(value) {
+            dict.values().for_each(|v| walk(v, out, depth + 1));
+        }
+    }
+    let mut found = vec![];
+    for value in values {
+        walk(value, &mut found, 0);
+    }
+    let mut named = vec![];
+    for value in found {
+        let described = eval.eval_function(
+            value,
+            &[Value::new_none()],
+            &[("describe", Value::new_bool(true))],
+        );
+        let name = (described.ok())
+            .and_then(|d| DictRef::from_value(d)?.get_str("name"))
+            .and_then(|name| name.unpack_str().map(str::to_owned));
+        if let (Some(frozen), Some(name)) = (value.unpack_frozen(), name) {
+            named.push((frozen, name));
+        }
+    }
+    Ok(named)
+}
+
 #[derive(Debug, Clone, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
 pub(crate) struct ModuleCallable {
     pub path: PathBuf,
@@ -251,6 +293,13 @@ impl<'v> StarlarkValue<'v> for ModuleCallable {
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
         let result = (|| -> anyhow::Result<_> {
+            // The type each library type passed makes, as it describes
+            // itself: read before the store is held.
+            let passed = (args.names_map().map_err(|e| e.into_anyhow())?)
+                .into_iter()
+                .map(|(_, value)| value)
+                .collect();
+            let types = described_types(passed, eval)?;
             let store = globals::store(eval)?;
             store.require_instance()?;
             store.schematic_only(|schematic| {
@@ -294,7 +343,14 @@ impl<'v> StarlarkValue<'v> for ModuleCallable {
                 if key.as_str() == "name" {
                     continue;
                 }
-                let captured = Argument::capture(value, &store.globals, 0)?;
+                let mut captured = Argument::capture(value, &store.globals, 0)
+                    .map_err(|e| anyhow!("{}: {e}", key.as_str()))?;
+                // A library's type passed is recorded as the type it makes.
+                captured.name_types(&|ty| {
+                    (types.iter())
+                        .find(|(value, _)| value.to_value().ptr_eq(ty.to_value()))
+                        .map(|(_, name)| name.clone())
+                });
                 params.insert(key.as_str().to_owned(), captured);
             }
             let at = globals::location(eval);
@@ -323,7 +379,9 @@ impl<'v> StarlarkValue<'v> for ModuleCallable {
                     Ok(value)
                 });
             store.state.borrow_mut().build.end_module();
-            Ok(result?)
+            // A library's module fails at the sheet line that called it.
+            let library = store.label(&self.path).starts_with('@');
+            Ok(result.map_err(|e| if library { e.at_call(&line) } else { e })?)
         })();
         result
             .map(|v| eval.heap().alloc(v))
@@ -376,6 +434,9 @@ fn config_matches(ty: &TypeSpec, value: Value) -> bool {
         TypeSpec::Scalar(name) if name == "str" => value.unpack_str().is_some(),
         TypeSpec::Scalar(name) if name == "Interface" => {
             value.downcast_ref::<InterfaceValue>().is_some()
+        }
+        TypeSpec::Scalar(name) if name == "Type" => {
+            value.get_type() == "function" && value.unpack_frozen().is_some()
         }
         TypeSpec::Scalar(name) if crate::units::named(name).is_some() => {
             let kind = crate::units::named(name).map_or("", |unit| unit.kind);
@@ -431,6 +492,29 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             crate::layout::not_a_sheet(&path)
         );
         Ok(ModuleCallable { path })
+    }
+
+    /// The type of a config parameter that takes an interface, as in
+    /// `ITF = config(Interface)`. It is a type only; calling it is an error.
+    ///
+    /// Examples:
+    ///
+    /// ```python
+    /// ITF = config("ITF", Interface)
+    /// ```
+    /// The type of a config parameter that takes a library's component
+    /// type, as in `switch = config(Type, default = None)`: how a sheet
+    /// gives a module the part it chose, which the module checks and then
+    /// makes. It is a type only; calling it is an error.
+    ///
+    /// Examples:
+    ///
+    /// ```python
+    /// switch = config(Type, default = None)
+    /// q0 = (switch or OT40F3)("Q0", l1 = line.L1, t1 = out.L1)
+    /// ```
+    fn Type() -> anyhow::Result<NoneType> {
+        bail!("Type is a config type, `switch = config(Type, default = None)`: pass a library's type, such as OT40F3")
     }
 
     /// The type of a config parameter that takes an interface, as in
@@ -692,7 +776,9 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     /// or from the command line with `--config CAB-1.n=10`.
     ///
     /// A config is `str`, `int`, `float`, `bool`, `list`, `dict`, a
-    /// quantity type, `Part`, or `Interface`. It is a top-level assignment;
+    /// quantity type, `Interface`, or `Type`, a library's component type a
+    /// sheet chose for the module to make, which the design records by
+    /// the type's name. It is a top-level assignment;
     /// the variable names it unless a name is given. `None` is accepted when
     /// the default or the allowed values permit it.
     ///
@@ -715,6 +801,8 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         #[starlark(require = named)] allowed: Option<Value<'v>>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<Value<'v>> {
+        // A library's type as its default is recorded as the type it makes.
+        let types = described_types(default.into_iter().collect(), eval)?;
         let store = globals::store(eval)?;
         store.schematic_only(|schematic| {
             format!("config is declared in the schematic, {schematic}, and read here by its name")
@@ -733,6 +821,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             .map(Argument::Json)
             .or(supplied);
         let ty = TypeSpec::from_value(ty, &store.globals)?;
+        let supplied_argument = supplied.clone();
         let value = match supplied {
             Some(value) => value.alloc(eval.heap(), &store.globals),
             None => default.ok_or_else(|| anyhow!("missing required config {name:?}"))?,
@@ -755,7 +844,20 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             "config {name:?} expects {}",
             ty.label(store)
         );
-        let owned = Argument::capture(value, &store.globals, 0)?;
+        // What was passed is recorded as the parent named it; a default
+        // as this sheet does.
+        let owned = match supplied_argument {
+            Some(argument) => argument,
+            None => {
+                let mut owned = Argument::capture(value, &store.globals, 0)?;
+                owned.name_types(&|ty| {
+                    (types.iter())
+                        .find(|(value, _)| value.to_value().ptr_eq(ty.to_value()))
+                        .map(|(_, name)| name.clone())
+                });
+                owned
+            }
+        };
         store
             .state
             .borrow_mut()

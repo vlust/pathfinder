@@ -363,9 +363,18 @@ pub fn terminate_locked(
     let takes: Vec<&Port> = (design.ports.iter())
         .filter(|p| landing_of(p).is_some() && !built.contains(p.net.as_str()))
         .collect();
+    // Ports the design already joins without a conductor, such as the
+    // feet of PE blocks on a rail at a stated potential, are one group: a
+    // net whose waiting ports are all in one group is built.
+    let group_of: BTreeMap<String, String> = (pf_aspects::groups(design)?.into_iter())
+        .flat_map(|g| g.ports.into_iter().map(move |p| (p, g.id.clone())))
+        .collect();
+    let joined =
+        |a: &Port, b: &Port| (group_of.get(&a.id)).is_some_and(|g| group_of.get(&b.id) == Some(g));
     let mut unbuilt: BTreeMap<&str, BTreeMap<&str, Vec<&Port>>> = BTreeMap::new();
     for port in &takes {
-        let elsewhere = (takes.iter()).any(|p| p.net == port.net && p.instance != port.instance);
+        let elsewhere = (takes.iter())
+            .any(|p| p.net == port.net && p.instance != port.instance && !joined(p, port));
         let Some(net) = design.nets.iter().find(|n| n.id == port.net) else {
             continue;
         };

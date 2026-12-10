@@ -36,6 +36,22 @@ does not carry.
 
 Each rule has its reason and where it came from.
 
+### 0. A circuit a library's module settles is taken whole
+
+Before choosing the parts of a circuit one by one, look for a module that
+makes it: `pf library find module <words>` (an incoming supply, a 24 V
+supply, a motor or drive feeder, a service socket, an emergency stop).
+`pf library show <Name>` gives its load line and every parameter with its
+doc. The module picks each part by the values you give it (a motor's
+current, a branch's load) and cites the maker's document or the standard
+for each rule. Where you choose a part yourself, pass it, `starter =
+MS132_4_0`: the module checks it as it checks its own, and stops the build
+at your line naming what the part needs.
+
+**Why:** seven cabinet sessions spent 44% of their time choosing parts and
+weighing whole circuits that a module settles once.
+**From:** the control-cabinet modules, 10 Dec 2026.
+
 ### 1. Search before you choose, by what the part must do
 
 Query by kind and rating (`kind = 'contactor'`, a coil of `24 V DC`), by

@@ -243,7 +243,10 @@ fn shown(value: &Value) -> Option<String> {
         Value::Array(items) => {
             let shown: Option<Vec<String>> = items.iter().map(shown).collect();
             let shown = shown?;
-            // Quantities in one unit read as a size: `200 × 140 mm`.
+            // Quantities in one unit: a pair of anything but lengths is a
+            // rating's range, `0.4 to 0.63 A`, as a library writes one, and
+            // more of them its steps, `2, 3, 4 A`; lengths read as a size,
+            // `200 × 140 mm`.
             let units: BTreeSet<&str> = (items.iter())
                 .filter_map(|item| item.get("unit")?.as_str())
                 .collect();
@@ -255,7 +258,12 @@ fn shown(value: &Value) -> Option<String> {
                 items.len() > 1 && values.len() == items.len(),
             ) {
                 let values: Vec<String> = values.into_iter().map(number_text).collect();
-                return Some(format!("{} {}", values.join(" × "), unit_text(unit)));
+                let between = match (values.len(), **unit == "mm") {
+                    (_, true) => " × ",
+                    (2, false) => " to ",
+                    _ => ", ",
+                };
+                return Some(format!("{} {}", values.join(between), unit_text(unit)));
             }
             Some(shown.join(", "))
         }
@@ -887,13 +895,26 @@ pub fn show(libraries: &[Library], name: &str) -> String {
 
 fn whole(entry: &Entry, all: &[Entry]) -> String {
     let defined = entry.defined;
-    let mut text = format!(
-        "{}  load(\"{}/{}\", \"{}\")\n",
-        defined.name, entry.library, entry.file, defined.name
-    );
+    let record = entry.record();
+    // A sheet is made with Module(...); a module a file exports, and every
+    // other type, is loaded by its name.
+    let sheet = record.and_then(|r| r["sheet"].as_str());
+    let usage = match sheet {
+        Some(sheet) if defined.line.is_none() => format!("Module(\"{sheet}\")"),
+        _ => format!(
+            "load(\"{}/{}\", \"{}\")",
+            entry.library, entry.file, defined.name
+        ),
+    };
+    let mut text = format!("{}  {usage}\n", defined.name);
+    let at = entry.at();
     text += &[
-        entry.at(),
-        defined.id.clone().unwrap_or_default(),
+        at.clone(),
+        // A sheet's id is where it is.
+        (defined.id.as_deref())
+            .filter(|id| *id != at)
+            .unwrap_or_default()
+            .to_owned(),
         entry.kind().to_owned(),
         entry.made(),
     ]
@@ -929,7 +950,30 @@ fn whole(entry: &Entry, all: &[Entry]) -> String {
             text += "\n";
         }
     }
-    let record = entry.record();
+    // A module's sheet, where a file exports it, and what the sheet takes.
+    if let (Some(sheet), Some(_)) = (sheet, defined.line) {
+        text += &format!("\nsheet  {sheet}\n");
+    }
+    if let Some(parameters) = record.and_then(|r| r["parameters"].as_array()) {
+        let rows: Vec<Vec<String>> = (parameters.iter())
+            .map(|p| {
+                let text = |key: &str| p[key].as_str().unwrap_or("").to_owned();
+                let when = p["when"]
+                    .as_str()
+                    .map(|w| format!(" if {w}"))
+                    .unwrap_or_default();
+                vec![
+                    text("name"),
+                    format!("{}({}){when}", text("declared"), text("takes")),
+                    text("doc"),
+                ]
+            })
+            .collect();
+        if !rows.is_empty() {
+            text += "\nparameters\n";
+            text += &table(&rows, "  ");
+        }
+    }
     let ty = record.map(|r| &r["type"]).unwrap_or(&Value::Null);
     // The part's values, each on its line.
     if let Some(part) = entry.part() {
@@ -1459,6 +1503,23 @@ mod tests {
         assert_eq!(
             shown(&json!({"value": 1.5, "unit": "mm2"})).unwrap(),
             "1.5 mm²"
+        );
+        assert_eq!(
+            shown(&json!([{"value": 0.4, "unit": "A"}, {"value": 0.63, "unit": "A"}])).unwrap(),
+            "0.4 to 0.63 A"
+        );
+        assert_eq!(
+            shown(&json!([{"value": 0.5, "unit": "mm2"}, {"value": 2.5, "unit": "mm2"}])).unwrap(),
+            "0.5 to 2.5 mm²"
+        );
+        assert_eq!(
+            shown(&json!([{"value": 2, "unit": "A"}, {"value": 3, "unit": "A"}, {"value": 10, "unit": "A"}])).unwrap(),
+            "2, 3, 10 A"
+        );
+        assert_eq!(
+            shown(&json!([{"value": 45, "unit": "mm"}, {"value": 90, "unit": "mm"}, {"value": 78.5, "unit": "mm"}]))
+                .unwrap(),
+            "45 × 90 × 78.5 mm"
         );
     }
 }

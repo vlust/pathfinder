@@ -330,8 +330,10 @@ enum LibraryCommand {
         agent: String,
     },
     /// Check one library: every file reads; list each bought part with no
-    /// datasheet and each value its source does not state. Fails when a
-    /// file cannot be read
+    /// datasheet and each value its source does not state; build each
+    /// sheet in its tests/ and list what its checks found. Fails when a
+    /// file cannot be read, or a test sheet does not build or fails its
+    /// checks
     Check {
         /// The library: its name as the project loads it (`parts`, `@parts`,
         /// `@pf`, `//lib`), or its directory, which its own pathfinder.json

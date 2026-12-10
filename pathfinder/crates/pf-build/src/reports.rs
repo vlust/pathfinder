@@ -513,9 +513,13 @@ pub fn bom(built: &Built) -> serde_json::Value {
 /// type what it was read from. A file that cannot be read fails the check;
 /// a bought part with no datasheet and a value its source does not state
 /// are listed, since each is a fact about the part to settle, not an error.
-/// `which` is a library's name as the project in `project` loads it, or
-/// a library's directory (see [`pf_eval::catalogue::named`]). Returns the
-/// report and whether every file read.
+/// Then each sheet in its `tests/` is built as `pf check` builds it, the
+/// small designs that show a library's modules serve: one that does not
+/// build, or whose checks fail, fails the check, and what its checks could
+/// not conclude is listed. `which` is a library's name as the project in
+/// `project` loads it, or a library's directory (see
+/// [`pf_eval::catalogue::named`]). Returns the report and whether every
+/// file read and every test sheet passed.
 pub fn check_library(
     project: &std::path::Path,
     which: &str,
@@ -571,15 +575,59 @@ pub fn check_library(
             }
         }
     }
+    let (tested, broken) =
+        (test_sheets(&library.root).into_iter()).fold((0, 0), |(tested, broken), sheet| {
+            let label = format!(
+                "{}/{}",
+                library.name,
+                (sheet.strip_prefix(&library.root).unwrap_or(&sheet)).display()
+            );
+            let passed = match crate::load(&sheet, BTreeMap::new(), &[]) {
+                Err(error) => {
+                    text += &format!("{label}: does not build: {error}\n");
+                    false
+                }
+                Ok(built) => {
+                    let found = checks(&built, &[Outcome::Fail, Outcome::Insufficient]);
+                    text += &format!("{label}: {found}");
+                    !built
+                        .derived
+                        .findings
+                        .iter()
+                        .any(|f| f.outcome == Outcome::Fail)
+                }
+            };
+            (tested + 1, broken + usize::from(!passed))
+        });
     text += &format!(
-        "{}: {} files, {types} types, {sheets} with a datasheet, {dated} with the day it was read, {unread} values unread{}\n",
+        "{}: {} files, {types} types, {sheets} with a datasheet, {dated} with the day it was read, {unread} values unread{}{}\n",
         library.name,
         library.files.len(),
         if failed > 0 {
             format!(", {failed} files cannot be read")
         } else {
             String::new()
+        },
+        match (tested, broken) {
+            (0, _) => String::new(),
+            (n, 0) => format!(", {n} test sheets pass"),
+            (n, broken) => format!(", {broken} of {n} test sheets fail"),
         }
     );
-    Ok((text, failed == 0))
+    Ok((text, failed == 0 && broken == 0))
+}
+
+/// The root sheets of a library's `tests/`, sorted: each `.star` there but
+/// a layout sheet, which its schematic brings.
+fn test_sheets(root: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let Ok(entries) = std::fs::read_dir(root.join(pf_eval::catalogue::TESTS)) else {
+        return vec![];
+    };
+    let mut sheets: Vec<_> = (entries.flatten())
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|e| e == "star"))
+        .filter(|path| !path.to_string_lossy().ends_with(".layout.star"))
+        .collect();
+    sheets.sort();
+    sheets
 }

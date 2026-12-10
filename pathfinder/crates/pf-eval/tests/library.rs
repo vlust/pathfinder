@@ -1384,3 +1384,107 @@ TWO = _cable(2)
     assert_eq!(family("ONE"), [generic("_cable", 15)]);
     assert_eq!(family("TWO"), [generic("_cable", 15)]);
 }
+
+#[test]
+fn a_module_picks_a_part_by_its_ratings() {
+    let graph = build(
+        r#"
+load("@pf/components.star", "ComponentType")
+load("@pf/ratings.star", "AC", "DC", "at_least", "first_fitting", "part_of", "rated", "within")
+def _starter(code, low, high):
+    return ComponentType("t." + code, pins = ["1L1", "2T1"],
+        part = Part(kind = "motor-protection-switch", mpn = code, setting = (A(low), A(high)),
+            icu = [AC(current = kA(100), voltage = V(400)), AC(current = kA(10), voltage = V(690))],
+            utilisation = [AC(category = "AC-3", power = kW(0.75), voltage = V(400)),
+                           DC(category = "DC-13", current = A(1), voltage = V(24))]))
+SMALL = _starter("SMALL", 1.0, 1.6)
+LARGE = _starter("LARGE", 1600, 2500)
+MIDDLE = ComponentType("t.MIDDLE", pins = ["1L1", "2T1"],
+    part = Part(kind = "motor-protection-switch", mpn = "MIDDLE", setting = (mA(1600), mA(2500))))
+picked = first_fitting([SMALL, MIDDLE], lambda part: within(A(1.9), part["setting"]))
+Component("Q", attributes = {
+    "picked": part_of(picked)["mpn"],
+    "none": first_fitting([SMALL], lambda part: within(A(1.9), part["setting"])) == None,
+    "mixed": within(A(1.9), (mA(1600), A(2.5))),
+    "icu": len(rated(part_of(SMALL), "icu", voltage = V(400))),
+    "icu_enough": at_least(rated(part_of(SMALL), "icu", voltage = V(400))[0]["current"], A(6000)),
+    "ac3": rated(part_of(SMALL), "utilisation", category = "AC-3", type = "AC")[0]["power"],
+    "dc": len(rated(part_of(SMALL), "utilisation", type = "DC")),
+    "unrated": rated(part_of(MIDDLE), "icu"),
+})
+"#,
+    );
+    let q = &graph.instance("plant/Q").unwrap().attributes;
+    assert_eq!(q["picked"], "MIDDLE");
+    assert_eq!(q["none"], true);
+    assert_eq!(q["mixed"], true);
+    assert_eq!(q["icu"], 1);
+    assert_eq!(q["icu_enough"], true);
+    assert_eq!(q["ac3"], json!({"value": 0.75, "unit": "kW"}));
+    assert_eq!(q["dc"], 1);
+    assert_eq!(q["unrated"], json!([]));
+    let rating =
+        |body: &str| format!("load(\"@pf/ratings.star\", \"AC\", \"part_of\")\nx = {body}\n");
+    let at = fails(
+        &rating("AC(current = V(24))"),
+        "Rating: current takes a current, µA or mA or A or kA; got 24 V",
+    );
+    assert!(at.contains("plant.star:2"), "{at}");
+    fails(&rating("AC(current = (A(2), A(1)))"), "the larger first");
+    fails(
+        &rating("part_of(\"MS132\")"),
+        "part_of takes a library's component type",
+    );
+}
+
+#[test]
+fn a_module_keeps_the_part_a_sheet_chose_where_it_serves_and_says_what_is_needed() {
+    let sheet = |given: &str, current: &str| {
+        format!(
+            r#"
+load("@pf/components.star", "ComponentType")
+load("@pf/ratings.star", "choose", "part_of", "within")
+SMALL = ComponentType("t.SMALL", pins = ["1"], part = Part(kind = "starter", designation = "S-1", setting = (A(1), A(1.6))))
+LARGE = ComponentType("t.LARGE", pins = ["1"], part = Part(kind = "starter", designation = "L-1", setting = (A(1.6), A(2.5))))
+chosen = choose("Q1, the starter", {given}, [SMALL, LARGE], lambda part: within(A({current}), part["setting"]),
+    "a setting range that holds {current} A")
+Component("Q", attributes = {{"chosen": part_of(chosen)["designation"]}})
+"#
+        )
+    };
+    let picked = |given: &str, current: &str| {
+        build(&sheet(given, current))
+            .instance("plant/Q")
+            .unwrap()
+            .attributes["chosen"]
+            .clone()
+    };
+    assert_eq!(picked("None", "1.2"), "S-1");
+    assert_eq!(picked("None", "2"), "L-1");
+    assert_eq!(picked("LARGE", "1.6"), "L-1");
+    fails(
+        &sheet("SMALL", "2"),
+        "Q1, the starter: S-1 was chosen and does not serve: it needs a setting range that holds 2 A",
+    );
+    fails(
+        &sheet("None", "40"),
+        "Q1, the starter: none of S-1, L-1 serves; it needs a setting range that holds 40 A",
+    );
+}
+
+#[test]
+fn a_quantity_a_range_and_a_rating_are_shown_in_words() {
+    let shown = |value: &str| {
+        let sheet = format!(
+            "load(\"@pf/ratings.star\", \"AC\", \"DC\", \"shown\")\nComponent(\"Q\", attributes = {{\"words\": shown({value})}})\n"
+        );
+        build(&sheet).instance("plant/Q").unwrap().attributes["words"].clone()
+    };
+    assert_eq!(shown("A(1.9)"), "1.9 A");
+    assert_eq!(shown("(A(1.6), A(2.5))"), "1.6 to 2.5 A");
+    assert_eq!(shown("DC(voltage = V(24))"), "24 V DC");
+    assert_eq!(
+        shown("AC(category = \"AC-3\", current = A(9), voltage = V(400))"),
+        "9 A 400 V AC AC-3"
+    );
+}
