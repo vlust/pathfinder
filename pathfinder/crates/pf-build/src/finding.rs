@@ -1486,6 +1486,183 @@ fn state(entry: &Entry, name: &str, attribute: &Value) -> &'static str {
     }
 }
 
+/// How a sheet loads a type: a sheet by `Module(...)`, anything else by
+/// its name from its file.
+fn load_line(entry: &Entry) -> String {
+    match (entry.record().and_then(|r| r["sheet"].as_str()), entry.defined.line) {
+        (Some(sheet), None) => format!("Module(\"{sheet}\")"),
+        _ => format!("load(\"{}/{}\", \"{}\")", entry.library, entry.file, entry.defined.name),
+    }
+}
+
+/// One type as a row: what `find --json` lists, and `library_find` gives
+/// an agent.
+fn row(entry: &Entry) -> Value {
+    json!({
+        "name": entry.defined.name,
+        "load": load_line(entry),
+        "type": entry.type_name().or(entry.defined.id.as_deref()),
+        "path": entry.lineage(),
+        "kind": entry.kind(),
+        "maker": entry.field("manufacturer"),
+        "mpn": entry.field("mpn"),
+        "usage": entry.defined.usage,
+        "source": entry.at(),
+        "doc": entry.doc().map(first_line),
+    })
+}
+
+/// The types `query` finds, as [`find`] lists them, best first, one row a
+/// type: those that hold every word; where none does, those that hold
+/// most, each with the words it `lacks`.
+pub fn find_json(libraries: &[Library], query: &Query) -> Value {
+    let words: Vec<String> = query.words.iter().map(|w| normal(w)).collect();
+    let all = entries(libraries);
+    let libraries_at: BTreeMap<&str, usize> = (libraries.iter().enumerate())
+        .map(|(i, l)| (l.name.as_str(), i))
+        .collect();
+    let mut scored: Vec<(&Entry, u32, Vec<&str>)> = (all.iter())
+        .filter(|e| e.wanted(query))
+        .map(|entry| {
+            let (score, lacks) = entry.score(&words);
+            (entry, score, lacks)
+        })
+        .collect();
+    let every = scored.iter().any(|(_, _, lacks)| lacks.is_empty());
+    if every {
+        scored.retain(|(_, _, lacks)| lacks.is_empty());
+        scored.sort_by_key(|(e, score, _)| {
+            (std::cmp::Reverse(*score), libraries_at[e.library], e.file, e.defined.line)
+        });
+        // What holds the words far less closely than the best is left out,
+        // unless all is asked for.
+        let best = scored.first().map_or(0, |(_, score, _)| *score);
+        if !query.all {
+            let close = (scored.iter().enumerate())
+                .take_while(|(i, (_, score, _))| *i < FIRST || score * 2 >= best)
+                .count();
+            scored.truncate(close);
+        }
+    } else {
+        scored.retain(|(_, _, lacks)| lacks.len() < words.len());
+        scored.sort_by_key(|(_, score, lacks)| (lacks.len(), std::cmp::Reverse(*score)));
+        scored.truncate(PARTIAL);
+    }
+    let rows: Vec<Value> = (scored.iter())
+        .map(|(entry, _, lacks)| {
+            let mut row = row(entry);
+            if !lacks.is_empty() {
+                row["lacks"] = json!(lacks);
+            }
+            row
+        })
+        .collect();
+    json!({"every_word": every, "rows": rows})
+}
+
+/// Each type `name` names, whole, as [`show`] prints it: where it stands
+/// and what is under it, its usage, its ports, what a call takes, its
+/// part's values, each attribute and setting with what the type says of
+/// it, its datasheet and where it is defined. Where `name` names none,
+/// what a search for it finds.
+pub fn show_json(libraries: &[Library], name: &str) -> Value {
+    let all = entries(libraries);
+    let wanted = name.to_lowercase();
+    let named: Vec<&Entry> = (all.iter())
+        .filter(|entry| {
+            [
+                Some(entry.defined.name.as_str()),
+                entry.defined.id.as_deref(),
+                entry.field("mpn"),
+                entry.field("designation"),
+            ]
+            .into_iter()
+            .flatten()
+            .any(|n| n.to_lowercase() == wanted)
+        })
+        .collect();
+    if named.is_empty() {
+        let query = Query {
+            words: name.split_whitespace().map(str::to_owned).collect(),
+            ..Query::default()
+        };
+        return json!({"types": [], "search": find_json(libraries, &query)});
+    }
+    let types: Vec<Value> = named.iter().map(|entry| whole_json(entry, &all)).collect();
+    json!({"types": types})
+}
+
+fn whole_json(entry: &Entry, all: &[Entry]) -> Value {
+    let record = entry.record();
+    let ty = record.map(|r| &r["type"]).unwrap_or(&Value::Null);
+    let mut out = row(entry);
+    out["doc"] = json!(entry.doc());
+    out["parent"] = ty["parent"].clone();
+    out["under_it"] = json!(entry.type_name().map(|name| {
+        (all.iter())
+            .filter(|e| e.record().and_then(|r| r.pointer("/type/parent")?.as_str()) == Some(name))
+            .map(|e| e.defined.id.clone().unwrap_or(e.defined.name.clone()))
+            .collect::<Vec<_>>()
+    }));
+    out["made_by"] = json!(entry.defined.made_by);
+    out["example"] = json!(entry.defined.example);
+    out["part"] = json!(entry.part());
+    out["datasheet"] = json!({
+        "link": ty["datasheet"].as_str().or_else(|| entry.field("datasheet")),
+        "read": ty["sourced"]["read"],
+        "unread": ty["sourced"]["unread"],
+    });
+    let order: Vec<&str> = match ty["port_order"].as_array() {
+        Some(order) => order.iter().filter_map(Value::as_str).collect(),
+        None => (ty["ports"].as_object().into_iter().flatten()).map(|(k, _)| k.as_str()).collect(),
+    };
+    out["ports"] = json!(order
+        .iter()
+        .map(|marking| {
+            let port = &ty["ports"][*marking];
+            json!({
+                "marking": marking,
+                "parameter": port["parameter"].as_str().unwrap_or(marking),
+                "domain": port["domain"],
+                "optional": port["optional"] == true,
+                "doc": port["doc"],
+            })
+        })
+        .collect::<Vec<_>>());
+    out["circuits"] = ty["circuits"].clone();
+    out["takes"] = record.map_or(Value::Null, |r| r["takes"].clone());
+    let table = |sort: &str| -> Vec<Value> {
+        (ty["attributes"].as_object().into_iter().flatten())
+            .filter(|(_, a)| a["sort"].as_str().unwrap_or("value") == sort)
+            .map(|(name, attribute)| {
+                let mut said = json!({
+                    "name": name,
+                    "type": attribute["type"],
+                    "required": attribute["required"] == true,
+                    "declared": attribute["declared"],
+                    "default": attribute["default"],
+                    "allowed": attribute["allowed"],
+                    "doc": attribute["doc"],
+                });
+                if sort == "value" {
+                    said["state"] = json!(state(entry, name, attribute));
+                    said["value"] = entry.part().and_then(|p| p.get(name)).cloned().unwrap_or(Value::Null);
+                }
+                said
+            })
+            .collect()
+    };
+    out["attributes"] = json!(table("value"));
+    out["settings"] = json!(table("setting"));
+    if let Some(maker) = record.and_then(|r| r.get("maker")) {
+        out["parameters"] = maker["parameters"].clone();
+    }
+    if let Some(parameters) = record.and_then(|r| r.get("parameters")) {
+        out["parameters"] = parameters.clone();
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

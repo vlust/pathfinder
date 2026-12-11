@@ -24,6 +24,12 @@ sqlite3 -header out/library.sqlite "SELECT ..."   # ask for the parts that fit
 pf library show <NAME|mpn>        # read the one or two candidates whole
 ```
 
+Under `pf mcp` (`.mcp.json`) `find` and `show` are tools too: `library_find` takes
+`words`, `kind`, `maker` and `all` and gives rows of name, load line, path
+in the tree, maker, mpn and usage; `library_show` takes a `name` and gives
+the type whole. They read the project's libraries with no viewer open, and
+answer exactly as `pf library find --json` and `pf library show --json`.
+
 Every type carries its `usage`, written from the type itself: its load line
 and one call passing exactly what it requires, `AF09Z_30_10_30("K1", l1 =
 Net("l1"), ...)`. Paste it, then put the sheet's nets in place of the

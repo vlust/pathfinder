@@ -278,6 +278,11 @@ enum LibraryCommand {
         /// function made under it
         #[arg(long)]
         all: bool,
+        /// Print the rows as JSON: each type's name, load line, usage, path
+        /// in the tree, maker and part number, as `pf mcp`'s library_find
+        /// gives them
+        #[arg(long)]
+        json: bool,
         /// The project's directory; the current one by default
         #[arg(long, default_value = ".")]
         project: PathBuf,
@@ -290,6 +295,9 @@ enum LibraryCommand {
         /// Its name in its file, its type's name, its part number or its
         /// designation
         name: String,
+        /// Print it as JSON, as `pf mcp`'s library_show gives it
+        #[arg(long)]
+        json: bool,
         /// The project's directory; the current one by default
         #[arg(long, default_value = ".")]
         project: PathBuf,
@@ -409,7 +417,9 @@ enum Command {
     Lsp,
     /// Serve the viewer a person has open as MCP tools on stdio, for an
     /// agent: what is on screen, and acting on it (select, follow,
-    /// highlight), relayed through the `pf watch` serving the page
+    /// highlight), relayed through the `pf watch` serving the page; and
+    /// the libraries of the project here, found and shown as `pf library
+    /// find --json` and `show --json` give them
     Mcp {
         /// Address, or bare port, of the `pf watch` server
         #[arg(long, value_name = "ADDR", default_value = "127.0.0.1:8000")]
@@ -841,28 +851,37 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
                     kind,
                     maker,
                     all,
+                    json,
                     project,
                 }),
             ..
-        }) => print!(
-            "{}",
-            pf_build::finding::find(
-                &pf_build::catalogue(&project)?,
-                &pf_build::finding::Query {
-                    words,
-                    kinds: kind,
-                    makers: maker,
-                    all,
-                }
-            )
-        ),
+        }) => {
+            let libraries = pf_build::catalogue(&project)?;
+            let query = pf_build::finding::Query {
+                words,
+                kinds: kind,
+                makers: maker,
+                all,
+            };
+            match json {
+                true => println!("{:#}", pf_build::finding::find_json(&libraries, &query)),
+                false => print!("{}", pf_build::finding::find(&libraries, &query)),
+            }
+        }
         Command::Library(Library {
-            command: Some(LibraryCommand::Show { name, project }),
+            command: Some(LibraryCommand::Show {
+                name,
+                json,
+                project,
+            }),
             ..
-        }) => print!(
-            "{}",
-            pf_build::finding::show(&pf_build::catalogue(&project)?, &name)
-        ),
+        }) => {
+            let libraries = pf_build::catalogue(&project)?;
+            match json {
+                true => println!("{:#}", pf_build::finding::show_json(&libraries, &name)),
+                false => print!("{}", pf_build::finding::show(&libraries, &name)),
+            }
+        }
         Command::Library(Library {
             command: Some(LibraryCommand::Build { project }),
             ..
@@ -928,7 +947,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             }
         }
         Command::Lsp => pf_cli::lsp::serve()?,
-        Command::Mcp { serve: address } => mcp::serve(&serve::address(&address))?,
+        Command::Mcp { serve: address } => mcp::serve(&serve::address(&address), Path::new("."))?,
         Command::Diff { old, new } => {
             let found = pf_build::differences(&design(&old)?, &design(&new)?);
             for difference in &found {
