@@ -188,6 +188,13 @@ pf-split-edge:is([data-hovering],[data-dragging],:focus-visible)::after { conten
 #picture-views,#picture-tabs { display:flex; flex:1; }
 #picture-fit { width:36px; height:auto; border:0; border-left:1px solid var(--line); }
 #picture-fit:disabled { opacity:.45; cursor:default; color:var(--muted); background:transparent; }
+/* The side a part is shown from, its table and its drawing: two small
+   choices between the views and Fit, the one shown on a raised ground,
+   as the toolbar's domains are. */
+#side-choices { flex:none; padding:0 4px; }
+.side-choice { display:inline-flex; align-items:center; height:26px; padding:0 9px; border:0; color:var(--muted); background:transparent; font:500 9.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; white-space:nowrap; }
+.side-choice:hover { color:var(--ink-strong); background:var(--hover); }
+.side-choice[aria-pressed=true],.side-choice[aria-pressed=true]:hover { color:var(--ink-strong); background:var(--selection); }
 #picture-frame { position:relative; flex:1; min-height:0; overflow:hidden; cursor:grab; touch-action:none;
   background:radial-gradient(circle at 1px 1px,var(--grid) 1px,transparent 1.5px) 0 0/16px 16px,var(--paper); }
 #picture-frame.panning { cursor:grabbing; }
@@ -250,6 +257,16 @@ tr.selectable:hover { background:var(--hover); }
 .view-art.fill-surface { fill:var(--paper); }
 .view-art.fill-ink { fill:var(--ink); }
 .pin-region { fill:transparent; stroke:var(--muted); stroke-width:1.1; vector-effect:non-scaling-stroke; cursor:pointer; }
+/* A pin is filled by what is on it: a wired pin with its conductor's
+   insulation colour (--pin, set per pin), keeping the neutral outline so
+   a white or a black one still reads against the sheet, and its number
+   haloed in the sheet's colour so it reads on any fill; a pin the sheet
+   left NotConnected() greyed out, its number faded as its row is. Every
+   other pin stays an outline. Following and selection outrank both. */
+.pin-region.wired { fill:var(--pin); }
+.pin-region.wired + .region-label { fill:var(--ink-strong); stroke:var(--paper); stroke-width:.22em; stroke-linejoin:round; paint-order:stroke; }
+.pin-region.spare { fill:color-mix(in srgb,var(--line) 45%,transparent); stroke:var(--line); }
+.pin-region.spare + .region-label { opacity:.38; }
 /* A port on the node being followed is lit lime: it is the
    active thing. Pointing at one outlines it white. */
 .pin-region:hover { stroke:var(--ink-strong); stroke-width:2; }
@@ -360,6 +377,9 @@ summary { cursor:pointer; }
 #crumbs > span { flex:none; }
 #crumbs .crumb-gap { padding:0 6px; opacity:.6; }
 #crumbs [aria-current=location] { font-weight:600; color:var(--ink-strong); }
+/* A module above the open one is a way up: pointing at it underlines it. */
+#crumbs [data-crumb] { cursor:pointer; }
+#crumbs [data-crumb]:hover { color:var(--ink-strong); text-decoration:underline; text-underline-offset:3px; }
 #view-choices { margin-right:auto; }
 /* A choice from a set is a row of cells, ruled off from each other; the
    chosen one is solid white, and its label is set in weight as well, so
@@ -648,6 +668,13 @@ button.icon.source-add:hover { color:var(--on-fill); background:var(--run-fill);
 .symbol.added path { stroke:var(--added); }
 .symbol.removed path { stroke:var(--removed); stroke-dasharray:6 4; }
 .symbol.changed path { stroke:var(--changed); }
+/* A connector's contact: the stub in the symbol's line, a pin's circle
+   and a socket's cup a little heavier, its name small over the stub. A
+   followed contact is drawn in the strongest ink. */
+.symbol path.contact-pin, .symbol path.contact-socket { stroke-width:1.8; }
+.symbol.contact-art.highlight path { stroke:var(--ink-strong); }
+.contact-number { fill:var(--ink-2); font:9px var(--mono); pointer-events:none; }
+.contact-number.highlight { fill:var(--ink-strong); }
 /* A module drawn open: a frame its parts stand in, quieter than a card. */
 .frame { fill:transparent; stroke:var(--frame); stroke-width:max(1px,var(--hairline)); stroke-dasharray:6 4; cursor:pointer; }
 .frame.selected { stroke:var(--ink-strong); stroke-dasharray:none; }
@@ -757,6 +784,12 @@ g[data-section]:hover .route-fill { stroke:var(--loom-shell); }
 .route-conductor-casing { fill:none; stroke:var(--ink); stroke-width:3.4; stroke-linecap:butt; pointer-events:none; }
 .route-conductor { fill:none; stroke-width:2.2; stroke-linecap:butt; pointer-events:none; }
 .route-hit { fill:transparent; stroke:none; cursor:pointer; }
+.loom-pigtail { cursor:pointer; }
+.loom-pigtail-lead { fill:none; stroke:var(--loom-jacket); stroke-width:3; stroke-linecap:round; }
+.loom-pigtail:hover .loom-pigtail-lead { stroke:var(--loom-shell); }
+.loom-pigtail.selected .loom-pigtail-lead { stroke:var(--ink-strong); }
+.loom-pigtail-hit { fill:transparent; stroke:none; }
+.loom-pigtail-detail { font-size:9px; opacity:.8; }
 .route-label { font:10.5px var(--sans); paint-order:stroke; stroke:var(--sheet); stroke-width:4px; stroke-linejoin:round; cursor:pointer; }
 .route-length { fill:var(--ink); font-weight:600; }
 .route-length.unset { fill:var(--muted); font-weight:400; font-style:italic; }
@@ -933,6 +966,13 @@ g[data-section]:hover .route-fill { stroke:var(--loom-shell); }
 .pad-number { fill:var(--paper); font-family:var(--mono); font-weight:600; text-anchor:middle; dominant-baseline:central; pointer-events:none; }
 .pad-number.in-hole { fill:var(--ink); }
 .pad-number.unread { display:none; }
+#picture[hidden],#picture-edge[hidden] { display:none !important; }
+/* A model's size, dimensioned over its 3D: hairlines, and each length on
+   its line, kept clear of the model by a halo of the ground. */
+#picture-frame #picture-dimensions { left:0; top:0; width:100%; height:100%; pointer-events:none; z-index:0; }
+#picture-dimensions line { stroke:var(--muted); stroke-width:1; }
+#picture-dimensions text { fill:var(--ink); font-size:10px; text-anchor:middle; dominant-baseline:central;
+  paint-order:stroke; stroke:var(--paper); stroke-width:4px; stroke-linejoin:round; }
 #picture-solid { position:absolute; inset:0; width:100%; height:100%; display:block; background:var(--paper); outline:none; touch-action:none; cursor:grab; }
 #picture-solid:active { cursor:grabbing; }
 #picture-solid:focus-visible { box-shadow:inset 0 0 0 2px var(--run); }
@@ -966,6 +1006,16 @@ g[data-section]:hover .route-fill { stroke:var(--loom-shell); }
 .view-controls-toggle.layer-courtyard { --sw:var(--crtyd); } .view-controls-toggle.layer-ratsnest { --sw:var(--warn); }
 .view-controls-toggle.layer-silkscreen { margin-top:4px; box-shadow:0 -1px var(--line); }
 .view-controls-note { margin:0; padding:7px 12px; border-top:1px solid var(--line); color:var(--warn); font:11px var(--mono); letter-spacing:0; }
+/* A module with no layout of its own, seen in its parent's: a card in the
+   sheet's lower corner, clear of what a fitted drawing puts first, says
+   whose layout it is, and opens that one. */
+.view-borrowed { position:absolute; z-index:5; bottom:12px; left:12px; max-width:calc(100% - 24px); margin:0; padding:7px 10px;
+  background:var(--paper); border:1px solid var(--line); box-shadow:0 4px 14px #0004; font:400 11.5px var(--mono); color:var(--muted); }
+.view-borrowed[hidden] { display:none; }
+.view-borrowed strong { font-weight:600; color:var(--ink-strong); }
+.view-borrowed-open { padding:0; border:0; background:none; font:600 11.5px var(--mono); letter-spacing:0; text-transform:none; color:var(--ink-strong);
+  text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
+.view-borrowed-open:hover { color:var(--ink); }
 .view-note { position:absolute; z-index:4; left:50%; top:45%; transform:translate(-50%,-50%); width:min(480px,calc(100% - 48px)); padding:22px 26px;
   background:var(--ticks),var(--paper); border:1px solid var(--line); }
 .view-note h2 { margin:0 0 .7rem; font:600 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--ink-strong); }

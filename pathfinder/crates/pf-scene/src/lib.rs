@@ -106,6 +106,12 @@ pub struct Item {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub instance: Option<String>,
+    /// For a part fitted to that instance, a printed tray or a housing,
+    /// the role it is fitted in: a view of the instance alone can show it
+    /// apart from its host.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub fitted: Option<String>,
     /// The node it is part of, by id: following it follows that node.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -125,6 +131,7 @@ impl Item {
             transform: transform::IDENTITY,
             own: None,
             instance: None,
+            fitted: None,
             node: None,
             layer: None,
         }
@@ -394,6 +401,10 @@ pub fn regions(rings: &[Vec<[f64; 2]>]) -> Vec<Region> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Model {
     pub meshes: Vec<Triangles>,
+    /// Whether the file states any colour. One that states none, an STL
+    /// or a STEP file with no style, is drawn in its part's colour where
+    /// the part states one, and grey where not.
+    pub coloured: bool,
     /// Faces that could not be tessellated, in words. The rest of the model
     /// is there; these are missing from it.
     pub problems: Vec<String>,
@@ -407,7 +418,7 @@ impl Model {
     /// The model as bytes, every number as it is, for a cache to keep:
     /// [`Model::from_bytes`] reads back the same model.
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut out = vec![];
+        let mut out = vec![u8::from(self.coloured)];
         let count = |out: &mut Vec<u8>, n: usize| out.extend((n as u64).to_le_bytes());
         count(&mut out, self.meshes.len());
         for mesh in &self.meshes {
@@ -449,9 +460,15 @@ impl Model {
                     .map(|b| f32::from_le_bytes(*b))
             };
         }
+        let coloured = match take(1)? {
+            [0] => false,
+            [1] => true,
+            _ => return None,
+        };
         let meshes = count!();
         let mut model = Model {
             meshes: Vec::with_capacity(meshes.min(1 << 16)),
+            coloured,
             problems: vec![],
         };
         for _ in 0..meshes {
@@ -569,6 +586,7 @@ pub fn read_stl(bytes: &[u8]) -> Result<Model, String> {
     }
     Ok(Model {
         meshes: vec![mesh],
+        coloured: false,
         problems: vec![],
     })
 }
@@ -633,7 +651,19 @@ pub fn tessellate(step: &[u8]) -> Result<Model, String> {
             None => "the model has no faces".into(),
         });
     }
-    Ok(Model { meshes, problems })
+    Ok(Model {
+        meshes,
+        coloured: states_colour(step),
+        problems,
+    })
+}
+
+/// Whether a STEP file states a colour anywhere: an RGB colour or one of
+/// the standard's named ones. Its faces with no style are tessellated in a
+/// grey of the tessellator's own.
+fn states_colour(step: &[u8]) -> bool {
+    let has = |word: &[u8]| step.windows(word.len()).any(|w| w == word);
+    has(b"COLOUR_RGB") || has(b"PRE_DEFINED_COLOUR")
 }
 
 /// Give every vertex a unit normal. Foxtrot leaves a zero normal where the
@@ -1008,6 +1038,7 @@ mod tests {
         );
         let model = Model {
             meshes: vec![cube, Triangles::new([1.0; 4])],
+            coloured: true,
             problems: vec!["2 of 9 faces could not be tessellated (ü)".into()],
         };
         let bytes = model.to_bytes();

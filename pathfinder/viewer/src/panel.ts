@@ -605,7 +605,7 @@ function render(ctx: Context, ticket: number, capability: Offered<"panel">) {
         const port = traced?.ports.get(id);
         return port && shown.has(port.domain) && PF.within(port.instance, path);
       });
-    const selected = chosen("instances", path);
+    const selected = ctx.selects(path);
     // A part whose type has a solid is drawn as its maker's model seen
     // from the front, in the part's frame: its origin the body's bottom
     // left corner, y up.
@@ -816,7 +816,7 @@ function render(ctx: Context, ticket: number, capability: Offered<"panel">) {
         "data-on-face": item.id,
         class:
           `box panel-part ${tint(item.part || (instance ? PF.aspects(instance).part : undefined))} ${item.nominal ? "unsized" : ""} ` +
-          (instance ? `${ctx.mark("instances", item.id)} ${chosen("instances", item.id) ? "selected" : ""}` : "") +
+          (instance ? `${ctx.mark("instances", item.id)} ${ctx.selects(item.id) ? "selected" : ""}` : "") +
           (lit.has(item.id) ? " highlight" : ""),
       });
       if (instance) activate(rect, () => ctx.pick("instances", item.id));

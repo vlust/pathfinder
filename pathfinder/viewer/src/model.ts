@@ -74,6 +74,9 @@ export interface TypeRecord {
   symbols?: Record<string, JsonValue>;
   representations?: Record<string, JsonValue>;
   construction?: string[];
+  // The ports a conductor lands on, each with what it takes; the viewer
+  // reads only which ports are named.
+  landing?: Record<string, JsonValue>;
 }
 // A stroke of a drawing, and a word it writes. Drawings are JSON a
 // comparison writes back into a build, so they are types and not
@@ -347,7 +350,8 @@ export interface ComponentLead extends Lead {
 // scale, and its sections with what each carries.
 export interface LoomPoint {
   id: string;
-  kind: "placement" | "branch";
+  // A pigtail is where open leads that leave together end, drawn as one.
+  kind: "placement" | "branch" | "pigtail";
   at: [number, number];
   // Where the node is in mm, once the board is drawn out of scale.
   mm?: [number, number];
@@ -355,6 +359,8 @@ export interface LoomPoint {
   label: string | null;
   instance?: string;
   labels: string[];
+  // A pigtail's leads: the conductors whose open ends it stands for.
+  leads?: string[];
 }
 export interface LoomSection {
   id: string;
@@ -1698,7 +1704,21 @@ function componentLeads(idx: Index, path: string): ComponentLead[] {
     if (!leads.has(key)) leads.set(key, {box: path, name: port.name, field: port.name, net: port.net, ports: []});
     leads.get(key)!.ports.push(port.id);
   }
-  return [...leads.values()];
+  // A terminal's clamping points are one node, but each wire lands in its
+  // own: the field wire in one, the cabinet wire or the bus on in another.
+  // Drawn as one place, the wires would meet in a junction outside the
+  // block rather than end where they are clamped. So each port a conductor
+  // lands on is a place of its own, named by it. A free clamping point
+  // beside them is not drawn, as an empty jumper slot is not: nothing is
+  // connected there, and the part's table still lists it.
+  return [...leads.values()].flatMap(lead => {
+    const landed = lead.ports.filter(port => idx.atPort.has(port));
+    if (landed.length < 2) return [lead];
+    return landed.map(port => {
+      const name = idx.ports.get(port)!.name;
+      return {...lead, name, field: name, ports: [port]};
+    });
+  });
 }
 // One sheet of a scope: its children as boxes, and one line per
 // connection between them, labelled with what is built. Where no
@@ -2183,6 +2203,64 @@ function drawnShort(points: Map<string, LoomPoint>, sections: LoomSection[]) {
     point.at = at;
   }
 }
+// Open leads that leave one point together, each as long as the others,
+// are made as one: cut to length, bundled, their far ends left free to land
+// where the sheet above lands them. The board says that once rather than
+// once per end: one run from the point, its length, and a pigtail where the
+// leads end, standing for all of them. The run is named by the sections it
+// stands for, `S1+S2+S3`, and carries what they carry. A lead that ends on
+// a part, or is cut to a length of its own, keeps its own run.
+const PIGTAIL = 3;
+function pigtails(idx: Index, points: Map<string, LoomPoint>, sections: LoomSection[], carried: Map<string, string[]>) {
+  const open = (point: LoomPoint | null) =>
+    !!point && point.kind === "placement" && !!point.instance && idx.connections.has(point.instance);
+  const groups = new Map<string, LoomSection[]>();
+  for (const section of sections) {
+    const [hub, end] = open(section.to) ? [section.from, section.to] : [section.to, section.from];
+    if (!hub || !open(end) || open(hub)) continue;
+    const key = `${hub.id}|${section.length?.value ?? ""}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(section);
+  }
+  for (const group of groups.values()) {
+    if (group.length < PIGTAIL) continue;
+    const first = group[0],
+      hub = open(first.to) ? first.from! : first.to!;
+    const ends = group.map(one => (one.from === hub ? one.to! : one.from!));
+    // Where the leads end: their way from the point, on average, so the
+    // run leaves the way they did.
+    const mean = (axis: 0 | 1) => ends.reduce((sum, one) => sum + one.at[axis], 0) / ends.length;
+    const id = group.map(one => one.id).join("+");
+    const leads = ends.map(one => one.instance!);
+    const pigtail: LoomPoint = {
+      id: `pigtail:${id}`,
+      kind: "pigtail",
+      at: [mean(0), mean(1)],
+      label: `${leads.length} leads · open`,
+      labels: [],
+      leads,
+    };
+    for (const end of ends) points.delete(end.id);
+    points.set(pigtail.id, pigtail);
+    const carries = [...new Set(group.flatMap(one => one.carries))];
+    const merged: LoomSection = {
+      ...first,
+      id,
+      a: hub.id,
+      b: pigtail.id,
+      from: hub,
+      to: pigtail,
+      carries,
+      conductors: group.flatMap(one => one.conductors),
+    };
+    sections.splice(sections.indexOf(first), 1, merged);
+    for (const one of group.slice(1)) sections.splice(sections.indexOf(one), 1);
+    // What each lead or cable was carried in is now the one run.
+    const gone = new Set(group.map(one => one.id));
+    for (const [what, runs] of carried)
+      if (runs.some(run => gone.has(run))) carried.set(what, [...new Set(runs.map(run => (gone.has(run) ? id : run)))]);
+  }
+}
 function loom(idx: Index, scope: string): Loom | null {
   const harness = idx.harnesses.get(scope);
   if (!harness) return null;
@@ -2247,6 +2325,7 @@ function loom(idx: Index, scope: string): Loom | null {
         .filter((one): one is IndexedConductor => !!one),
     };
   });
+  pigtails(idx, points, sections, carried);
   // The conductors inside the assembly, each drawn whole. What no section
   // carries is named rather than left out: a conductor nobody routed is a
   // fact about the design, not an absence in the drawing.
@@ -2610,6 +2689,55 @@ function edgeColour(idx: Index, edge: {connections?: readonly string[]}, scope?:
   if (scope && boardOf(idx, scope)) return {colours: [], label: "Copper on the board", copper: true};
   return {colours: [], label: "Net — nothing built on it", logical: true};
 }
+// Whether the sheet passed a port NotConnected(): free on purpose.
+function notConnected(idx: Index, port: Port): boolean {
+  const free = idx.instances.get(port.instance)?.aspects?.["pf.not_connected"];
+  return Array.isArray(free) && free.includes(port.name);
+}
+// A contact of a part is two of its ports joined inside it, one that a
+// conductor lands on and one that does not: a connector's cavity, its
+// mating side and its wire side, `face.1` and `back.1` or `1` and
+// `1 back`. A terminal block's points all take a conductor, so each is
+// its own pin. Each port's other side, per index.
+const contactSides = new WeakMap<Index, Map<string, string>>();
+function otherSide(idx: Index, port: Port): Port | undefined {
+  let sides = contactSides.get(idx);
+  if (!sides) {
+    sides = new Map();
+    for (const net of idx.design.nets) {
+      const ends = (net.ports || []).map(id => idx.ports.get(id));
+      if (ends.length !== 2 || ends.some(one => !one || one.instance !== net.owner)) continue;
+      const [a, b] = ends as [Port, Port];
+      const landing = typeRecord(idx.design, idx.instances.get(a.instance)?.type)?.landing || {};
+      if (Object.hasOwn(landing, a.name) === Object.hasOwn(landing, b.name)) continue;
+      sides.set(a.id, b.id);
+      sides.set(b.id, a.id);
+    }
+    contactSides.set(idx, sides);
+  }
+  return lookup(idx.ports, sides.get(port.id));
+}
+// What is on a pin, as a part's layout draws it: the conductors landed on
+// it, each with its insulation colour, where one of them has a colour;
+// else NotConnected(), where the sheet says so; else nothing to say. A
+// contact is one pin seen from either side: its mating face shows the
+// conductor landed at its back, and a spare cavity is spare on both. What
+// is built wins over NotConnected(), which a conductor on it contradicts.
+export type OnPin =
+  | {kind: "wired"; conductors: {id: string; colour: WireColour}[]}
+  | {kind: "not-connected"}
+  | {kind: "neutral"};
+function onPin(idx: Index, port: Port): OnPin {
+  const other = otherSide(idx, port);
+  const sides = other ? [port, other] : [port];
+  const ids = new Set(sides.flatMap(side => (idx.atPort.get(side.id) || []).map(({id}) => id)));
+  const conductors = [...ids]
+    .filter(id => idx.conductors.get(id)?.by === "conductor")
+    .map(id => ({id, colour: wireColour(idx.conductors.get(id)?.attributes?.colour)}));
+  if (conductors.some(one => one.colour.colours.length)) return {kind: "wired", conductors};
+  if (sides.some(side => notConnected(idx, side))) return {kind: "not-connected"};
+  return {kind: "neutral"};
+}
 
 export {
   rackSheet,
@@ -2664,6 +2792,8 @@ export {
   presentationSides,
   wireColour,
   edgeColour,
+  notConnected,
+  onPin,
   loom,
   cableOf,
   connectionName,

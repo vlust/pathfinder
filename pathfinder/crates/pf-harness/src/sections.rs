@@ -127,42 +127,8 @@ pub fn solve(
             );
         }
         // Where each node is drawn: the tree from the first section's start,
-        // each run as long as it is.
-        let mut at: BTreeMap<String, [f64; 2]> = BTreeMap::new();
-        let mut seen = BTreeSet::new();
-        if let Some((root, _, _)) = order.first() {
-            at.insert(root.clone(), [0.0, 0.0]);
-            seen.insert(root.clone());
-            let mut stack = vec![(root.clone(), 0.0f64)];
-            while let Some((node, heading)) = stack.pop() {
-                let here = at[&node];
-                let branches: Vec<(String, f64)> = (order.iter())
-                    .filter_map(|(a, b, length)| {
-                        if *a == node {
-                            Some((b.clone(), *length))
-                        } else if *b == node {
-                            Some((a.clone(), *length))
-                        } else {
-                            None
-                        }
-                    })
-                    .filter(|(other, _)| !seen.contains(other))
-                    .collect();
-                // Straight on, then at right angles, alternating sides,
-                // then at the diagonals.
-                const TURNS: [f64; 7] = [0.0, 90.0, -90.0, 45.0, -45.0, 135.0, -135.0];
-                for (k, (other, length)) in branches.into_iter().enumerate() {
-                    let angle = heading + TURNS[k % TURNS.len()].to_radians();
-                    let position = [
-                        here[0] + length * angle.cos(),
-                        here[1] + length * angle.sin(),
-                    ];
-                    seen.insert(other.clone());
-                    at.insert(other.clone(), position);
-                    stack.push((other, angle));
-                }
-            }
-        }
+        // each run as long as it is, laid out as a harness drawing is.
+        let at = arrange(&order);
         // A part no section reaches is drawn below the board, and the
         // sections that do not join the rest, where they start.
         for (id, node) in nodes.iter_mut() {
@@ -199,5 +165,140 @@ pub fn solve(
     })())
 }
 
+/// Where each node of a tree of sections is drawn, from the first
+/// section's start, each section as long as it is: as a harness drawing
+/// lays a bundle out. The branch that carries the most goes straight on as
+/// the trunk; the others leave it to one side, fanned about the right
+/// angle, and the next node that branches off the trunk puts its branches
+/// on the other side, so neighbouring breakouts do not fan into each other.
+/// A single branch goes straight on. Only the directions are
+/// drawn: the drawing lays each section out at its own drawn length.
+fn arrange(order: &[(String, String, f64)]) -> BTreeMap<String, [f64; 2]> {
+    let mut at: BTreeMap<String, [f64; 2]> = BTreeMap::new();
+    let Some((root, _, _)) = order.first() else {
+        return at;
+    };
+    let next = |node: &str, seen: &BTreeSet<String>| -> Vec<(String, f64)> {
+        (order.iter())
+            .filter_map(|(a, b, length)| {
+                if a == node {
+                    Some((b.clone(), *length))
+                } else if b == node {
+                    Some((a.clone(), *length))
+                } else {
+                    None
+                }
+            })
+            .filter(|(other, _)| !seen.contains(other))
+            .collect()
+    };
+    // How many ends hang below a node, coming from `from`.
+    fn ends(order: &[(String, String, f64)], node: &str, from: &str) -> usize {
+        let below: Vec<&str> = (order.iter())
+            .filter_map(|(a, b, _)| {
+                if a == node && b != from {
+                    Some(b.as_str())
+                } else if b == node && a != from {
+                    Some(a.as_str())
+                } else {
+                    None
+                }
+            })
+            .collect();
+        if below.is_empty() {
+            1
+        } else {
+            below.iter().map(|one| ends(order, one, node)).sum()
+        }
+    }
+    let mut seen = BTreeSet::from([root.clone()]);
+    at.insert(root.clone(), [0.0, 0.0]);
+    let mut side = 1.0f64;
+    let mut stack = vec![(root.clone(), 0.0f64)];
+    while let Some((node, heading)) = stack.pop() {
+        let here = at[&node];
+        let branches = next(&node, &seen);
+        let weights: Vec<usize> = (branches.iter())
+            .map(|(other, _)| ends(order, other, &node))
+            .collect();
+        // The trunk: the branch with the most ends below it, if it divides.
+        let trunk = (0..branches.len())
+            .filter(|&k| weights[k] > 1)
+            .max_by_key(|&k| (weights[k], std::cmp::Reverse(k)));
+        let others = branches.len() - usize::from(trunk.is_some());
+        let mut turns = vec![0.0; branches.len()];
+        let mut n = 0;
+        for (k, turn) in turns.iter_mut().enumerate() {
+            if Some(k) == trunk {
+                continue;
+            }
+            // One branch alone goes straight on; the rest leave to one
+            // side, fanned about the right angle.
+            let fanned = trunk.is_some() || others > 1;
+            *turn = if !fanned {
+                0.0
+            } else {
+                let step = if others > 1 {
+                    (120.0 / (others - 1) as f64).min(45.0)
+                } else {
+                    0.0
+                };
+                side * (90.0 + ((others - 1) as f64 / 2.0 - n as f64) * step)
+            };
+            n += 1;
+        }
+        if others > 0 && (trunk.is_some() || others > 1) {
+            side = -side;
+        }
+        for ((other, length), turn) in branches.into_iter().zip(turns) {
+            let angle = heading + turn.to_radians();
+            at.insert(
+                other.clone(),
+                [
+                    here[0] + length * angle.cos(),
+                    here[1] + length * angle.sin(),
+                ],
+            );
+            seen.insert(other.clone());
+            stack.push((other, angle));
+        }
+    }
+    at
+}
+
 /// The name the board records as its source when its sheet's sections made it.
 pub const SOLVED: &str = "Derived by pf-harness from the sections the sheet states";
+
+#[cfg(test)]
+mod tests {
+    use super::arrange;
+
+    fn section(a: &str, b: &str, length: f64) -> (String, String, f64) {
+        (a.into(), b.into(), length)
+    }
+
+    #[test]
+    fn the_trunk_goes_straight_on_and_each_breakout_fans_to_the_other_side() {
+        let mut order = vec![
+            section("P1", "B1", 100.0),
+            section("P2", "B1", 100.0),
+            section("B1", "B2", 800.0),
+            section("B2", "B3", 300.0),
+        ];
+        for k in 0..6 {
+            order.push(section("B2", &format!("L{k}"), 250.0));
+            order.push(section("B3", &format!("M{k}"), 250.0));
+        }
+        let at = arrange(&order);
+        let round = |p: [f64; 2]| [p[0].round(), p[1].round()];
+        // P1, B1, B2 and B3 on one straight line.
+        assert_eq!(round(at["B1"]), [100.0, 0.0]);
+        assert_eq!(round(at["B2"]), [900.0, 0.0]);
+        assert_eq!(round(at["B3"]), [1200.0, 0.0]);
+        // P2 off B1 to one side, B2's leads to the other, B3's to the first.
+        let sign = |p: [f64; 2]| p[1].signum();
+        assert!(at["P2"][1].abs() > 99.0);
+        assert!((0..6).all(|k| sign(at[&format!("L{k}")]) == -sign(at["P2"])));
+        assert!((0..6).all(|k| sign(at[&format!("M{k}")]) == sign(at["P2"])));
+    }
+}

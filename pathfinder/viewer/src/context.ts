@@ -81,6 +81,15 @@ function selectionPath() {
   if (one.kind === "instances") return one.id;
   return owner(merged, one.kind, one.id);
 }
+/** Whether a part a drawing shows is the selection: the part selected,
+ * or a part, however deep, of the module selected. A module picked on the
+ * schematic so lights every part of it a layout places. The open module,
+ * or one above it, is no part of what is drawn and lights nothing. */
+function selects(path: string) {
+  const one = selected.value;
+  if (one.kind !== "instances") return false;
+  return one.id === path || (PF.within(path, one.id) && !PF.within(scope.value, one.id));
+}
 const QUIET = {
   nets: new Set<string>(),
   ports: new Set<string>(),
@@ -152,6 +161,7 @@ export const ctx = {
   assemblyWithLayout,
   projection,
   selectionPath,
+  selects,
   netLabel: (id: string) => PF.netName(indexes.value.merged, id, scope.value),
   snapshotFor: Actions.snapshotFor,
   drawnOpen: (path: string) => PF.drawnOpen(indexes.value.merged, path, opened.value),
@@ -184,5 +194,5 @@ export type Context = typeof ctx;
 export function offered(name: View, path = scope.value) {
   if (name === "source") return PFSource.available(ctx, path);
   if (name === "scene") return PFScene.available(indexes.value.merged, path);
-  return name !== "layout" || PFLayout.capability(ctx, path).provider !== "none";
+  return name !== "layout" || PFLayout.seenIn(ctx, path).chosen.provider !== "none";
 }

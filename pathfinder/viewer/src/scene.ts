@@ -160,10 +160,11 @@ const PRESETS: Record<"top" | "bottom" | "reset", {yaw: number; pitch: number}> 
   reset: {yaw: -Math.PI / 2 - 0.45, pitch: 0.62},
 };
 // A camera that shows the whole scene, from where `preset` looks.
-function fit(bounds: Bounds, aspect: number, preset: {yaw: number; pitch: number} = PRESETS.reset): Camera {
+// `room` stands it further off, by that much, for what is drawn around it.
+function fit(bounds: Bounds, aspect: number, preset: {yaw: number; pitch: number} = PRESETS.reset, room = 1): Camera {
   const {centre, radius} = sphere(bounds);
   const half = Math.min(FOV / 2, Math.atan(Math.tan(FOV / 2) * aspect));
-  return {target: centre, distance: (radius / Math.sin(half)) * 0.86, yaw: preset.yaw, pitch: preset.pitch};
+  return {target: centre, distance: (radius / Math.sin(half)) * 0.86 * room, yaw: preset.yaw, pitch: preset.pitch};
 }
 const PITCH = Math.PI / 2;
 function orbit(state: Camera, dx: number, dy: number): Camera {
@@ -278,6 +279,11 @@ function cssColour(name: string, fallback: Rgb = [0, 0, 0]): Rgb {
     : fallback;
 }
 const mix = (a: Rgb, b: Rgb, t: number) => [0, 1, 2].map(i => a[i] * (1 - t) + b[i] * t) as Rgb;
+// A part's edges: its own colour taken towards the ink of the page, light
+// on a dark ground and dark on a light one, so they read in either theme.
+const lightness = (c: Rgb) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+const edgeOf = (colour: Rgb, ground: Rgb): Rgb =>
+  lightness(ground) < 0.5 ? mix(colour, [1, 1, 1], 0.55) : (colour.map(c => c * 0.3) as Rgb);
 
 // --- The drawing ---------------------------------------------------------
 
@@ -395,9 +401,17 @@ function viewport(
   {
     pick = null,
     hover = null,
+    drawn = null,
+    room = 1,
   }: {
     pick?: ((n: number) => void) | null;
     hover?: ((event: PointerEvent | null, n: number, dragging?: boolean) => void) | null;
+    /** Told each frame drawn: what is shown, where it stands, and the
+     * canvas's size in client pixels, for what is drawn over it. */
+    drawn?: ((frame: Drawn) => void) | null;
+    /** How much further off than its fit the camera stands, for what is
+     * drawn around the model. */
+    room?: number;
   } = {},
 ) {
   let gl: WebGL2RenderingContext | null = null,
@@ -541,7 +555,7 @@ function viewport(
   function cameraOf(): Camera {
     const {key, bounds} = shown!;
     let camera = cameras.get(key);
-    if (!camera) cameras.set(key, (camera = fit(bounds, aspect())));
+    if (!camera) cameras.set(key, (camera = fit(bounds, aspect(), PRESETS.reset, room)));
     return camera;
   }
   function setCamera(next: Camera) {
@@ -638,10 +652,11 @@ function viewport(
       const item = items[n],
         look = styles[n];
       gl.uniformMatrix4fv(uniforms.model, false, item.transform);
-      if (item.kind === "body") {
-        gl.enable(gl.POLYGON_OFFSET_FILL);
-        gl.polygonOffset(2, 2);
-      } else gl.disable(gl.POLYGON_OFFSET_FILL);
+      // Pushed back a little, the body more, so the edges drawn after
+      // them lie on their faces rather than in them.
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      if (item.kind === "body") gl.polygonOffset(2, 2);
+      else gl.polygonOffset(1, 1);
       for (const m of item.meshes) {
         const mesh = meshOf(gpu, scene, m);
         let colour = mesh.colour.slice(0, 3) as Rgb;
@@ -658,32 +673,44 @@ function viewport(
       }
     }
     gl.disable(gl.POLYGON_OFFSET_FILL);
-    // The body's edges as hairlines, so a dark board reads on a dark ground;
-    // then each marked part's, over everything, in the ink of selection.
+    // The body's edges as hairlines, so a dark board reads on a dark ground,
+    // and each part's in a shade of its own colour, so where one solid ends
+    // and the next begins reads as a line drawing does; then each marked
+    // part's, over everything, in the ink of selection.
     gl.uniform1f(uniforms.shade, 0);
-    const lines = (n: number, ink: Rgb) => {
+    const lines = (n: number, ink: (colour: Rgb) => Rgb) => {
       const gl = live();
       const item = items[n];
       gl.uniformMatrix4fv(uniforms.model, false, item.transform);
-      gl.uniform4f(uniforms.colour, ...ink, 1);
       for (const m of item.meshes) {
-        const edges = edgesOf(meshOf(gpu, scene, m));
+        const mesh = meshOf(gpu, scene, m);
+        gl.uniform4f(uniforms.colour, ...ink(mesh.colour.slice(0, 3) as Rgb), 1);
+        const edges = edgesOf(mesh);
         gl.bindVertexArray(edges.vao);
         gl.drawArrays(gl.LINES, 0, edges.count);
       }
     };
     items.forEach((item, n) => {
-      if (item.kind === "body") lines(n, edgeInk);
+      if (item.kind === "body") lines(n, () => edgeInk);
+      else if (item.kind === "part" && !styles[n].lit)
+        lines(n, colour => mix(edgeOf(colour, ground), ground, styles[n].back || 0));
     });
     gl.disable(gl.DEPTH_TEST);
     styles.forEach((look, n) => {
-      if (look.marked) lines(n, selectedInk);
+      if (look.marked) lines(n, () => selectedInk);
     });
     gl.enable(gl.DEPTH_TEST);
     gl.bindVertexArray(null);
     shown.matrix = matrix;
     const canvasData = canvas.dataset;
     canvasData.drawn = String(Number(canvasData.drawn || 0) + 1);
+    drawn?.({
+      bounds: shown.bounds,
+      matrix,
+      eye: camera(view).eye,
+      width: canvas.clientWidth,
+      height: canvas.clientHeight,
+    });
   }
   // The picking pass: each item in the colour of its number, the body and
   // the marking in the colour of nothing, so a part is not picked through
@@ -765,7 +792,7 @@ function viewport(
   // A camera that shows all of what is shown, from where it looks now or
   // from `preset`.
   function fitTo(preset: {yaw: number; pitch: number} | null = null) {
-    if (shown) setCamera(fit(shown.bounds, aspect(), preset || cameraOf()));
+    if (shown) setCamera(fit(shown.bounds, aspect(), preset || cameraOf(), room));
   }
   function zoomBy(factor: number) {
     if (shown) setCamera(zoom(cameraOf(), factor));
@@ -1132,14 +1159,113 @@ function say(event: PointerEvent, n: number) {
 }
 if (typeof document !== "undefined" && stageOf()) mainView();
 
+// --- Dimensions --------------------------------------------------------------
+// A model's size, drawn over it as a drawing dimensions a part: along each
+// of the box's three directions, on the edge of its outline nearest the
+// reader's foot, a line set off from the box with a witness line to each
+// end of that edge, and the length on it in mm. A direction seen end on
+// has no length to read and is left out.
+
+/** A frame drawn: what stands in it, where it is seen from, and the
+ * canvas's size in client pixels. */
+interface Drawn {
+  bounds: Bounds;
+  matrix: readonly number[];
+  eye: Vec3;
+  width: number;
+  height: number;
+}
+/** A point on the canvas, in client pixels from its top left. */
+type Point = [number, number];
+/** One dimension: the line with its two ends, the witness lines from the
+ * box to it, its length, and where its text stands and how it is turned,
+ * in degrees, so it reads from below or from the right. */
+interface Dimension {
+  axis: 0 | 1 | 2;
+  length: number;
+  from: Point;
+  to: Point;
+  witness: [Point, Point][];
+  text: string;
+  at: Point;
+  angle: number;
+}
+// How far a dimension stands off the box, and how far its witness lines
+// run past it, in client pixels; the shortest line still drawn.
+const OFFSET = 18,
+  OVERSHOOT = 4,
+  SHORTEST = 12;
+const lengthText = (mm: number) => `${Number(mm.toFixed(mm < 10 ? 2 : 1))} mm`;
+function measure({bounds, matrix, width, height}: Pick<Drawn, "bounds" | "matrix" | "width" | "height">): Dimension[] {
+  const [lo, hi] = bounds;
+  const corner = (n: number): Vec3 => [n & 1 ? hi[0] : lo[0], n & 2 ? hi[1] : lo[1], n & 4 ? hi[2] : lo[2]];
+  const screen = (p: Vec3): Point | null => {
+    const m = matrix,
+      w = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15];
+    if (w <= 0) return null;
+    const [x, y] = transformPoint(m, p);
+    return [((x + 1) / 2) * width, ((1 - y) / 2) * height];
+  };
+  const corners = [0, 1, 2, 3, 4, 5, 6, 7].map(corner).map(screen);
+  if (corners.some(one => !one)) return [];
+  const seen = corners as Point[];
+  const middle: Point = [seen.reduce((a, p) => a + p[0], 0) / 8, seen.reduce((a, p) => a + p[1], 0) / 8];
+  const out: Dimension[] = [];
+  for (const axis of [0, 1, 2] as const) {
+    const length = hi[axis] - lo[axis];
+    // The four edges along this axis, each by its two corners.
+    const bit = 1 << axis;
+    const edges = [0, 1, 2, 3, 4, 5, 6, 7].filter(n => !(n & bit)).map(n => [seen[n], seen[n | bit]] as [Point, Point]);
+    const mid = ([a, b]: [Point, Point]): Point => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const far = (edge: [Point, Point]) => Math.hypot(mid(edge)[0] - middle[0], mid(edge)[1] - middle[1]);
+    // The outline's two edges are the farthest from the middle; of those,
+    // the lower, and the left where both are as low.
+    const [first, second] = [...edges].sort((a, b) => far(b) - far(a));
+    const lower = (e: [Point, Point]) => mid(e)[1] - mid(e)[0] * 0.01;
+    const edge = lower(first) >= lower(second) ? first : second;
+    const [a, b] = edge,
+      along = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (!(length > 0) || along < SHORTEST) continue;
+    // Set off square to the edge, away from the box.
+    let normal: Point = [-(b[1] - a[1]) / along, (b[0] - a[0]) / along];
+    const m = mid(edge);
+    if (normal[0] * (m[0] - middle[0]) + normal[1] * (m[1] - middle[1]) < 0) normal = [-normal[0], -normal[1]];
+    const off = (p: Point, k: number): Point => [p[0] + normal[0] * k, p[1] + normal[1] * k];
+    const from = off(a, OFFSET),
+      to = off(b, OFFSET);
+    // Text reads left to right, or from the bottom up.
+    let angle = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
+    if (angle > 90) angle -= 180;
+    if (angle <= -90) angle += 180;
+    out.push({
+      axis,
+      length,
+      from,
+      to,
+      witness: [
+        [off(a, 3), off(a, OFFSET + OVERSHOOT)],
+        [off(b, 3), off(b, OFFSET + OVERSHOOT)],
+      ],
+      text: lengthText(length),
+      at: off(m, OFFSET),
+      angle,
+    });
+  }
+  return out;
+}
+
 // What the sidebar's view draws in 3D for an instance: a part, alone, as
-// it stands on its own footprint; or an assembly, the whole of its scene.
-// Null where the build made it no solid.
+// it stands on its own footprint, with what is fitted to it; or an
+// assembly, the whole of its scene. A part drawn as a box has no frame of
+// its own, and then it and what is fitted to it stand as they do in the
+// scene, together. Null where the build made it no solid.
 function ownScene(idx: Pick<PF.Index, "scenes">, path: string): {scene: Scene; items: SceneItem[]} | null {
   for (const scene of idx.scenes?.values() || []) {
     if (scene.assembly === path) return {scene, items: scene.items};
     const items = scene.items.filter(item => item.kind === "part" && item.instance === path);
-    if (items.length) return {scene, items: items.map(item => ({...item, transform: item.own || item.transform}))};
+    if (items.length && items.every(item => item.own))
+      return {scene, items: items.map(item => ({...item, transform: item.own || item.transform}))};
+    if (items.length) return {scene, items};
   }
   return null;
 }
@@ -1147,6 +1273,7 @@ function ownScene(idx: Pick<PF.Index, "scenes">, path: string): {scene: Scene; i
 // A selection or a follow made elsewhere is drawn the next time the view
 // is rendered, which the shell does on every change.
 
+export type {Dimension, Drawn};
 export {
   render,
   available,
@@ -1158,6 +1285,7 @@ export {
   locate,
   viewport,
   ownScene,
+  measure,
   boundsOf,
   decode,
   multiply,

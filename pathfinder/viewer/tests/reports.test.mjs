@@ -8,7 +8,7 @@ import {execFileSync} from 'node:child_process';
 import {createServer} from 'node:http';
 import * as PF from '../src/model.ts';
 import * as PFBom from '../src/bom.ts';
-import {setUp, tearDown, root, pf, source, browser, build, artifact, theme, setTheme, ready, open, enter, view, domain, selectedPath, follow, pick, sidebar, pinout, aboutBlocks, state, identityLines, bom, bomRows, bomGroups, tableRows, faces, searchFor} from './browser.mjs';
+import {setUp, tearDown, root, pf, source, browser, build, artifact, theme, setTheme, ready, open, enter, view, domain, selectedPath, follow, pick, sidebar, pinout, aboutBlocks, state, identityLines, bom, bomRows, bomGroups, tableRows, faces, side, searchFor} from './browser.mjs';
 
 before(setUp);
 after(tearDown);
@@ -24,10 +24,13 @@ test('a view is offered where it shows something, and switching keeps the reader
     assert.equal(await pressed(name),'true');
     assert.equal((await state()).scope,'plant','asking a different question never moves the reader');
   }
-  // A cabinet with no layout has no Layout to offer: the interconnect
-  // drawing is a system's.
+  // A cabinet with no layout of its own is seen in the system's
+  // interconnect drawing, where it stands; the reader stays in the cabinet.
   await enter(page,'plant/CAB-1');
-  assert.equal(await page.locator('button[data-view-choice="layout"]').isDisabled(),true);
+  await view(page,'layout');
+  assert.deepEqual([(await state()).scope,(await state()).borrowed,(await state()).provider],['plant/CAB-1','plant','interconnections']);
+  assert.equal(await page.locator('#canvas g[data-equipment="plant/CAB-1"].selected,#canvas g[data-equipment="plant/CAB-1"] .selected').count()>0,true);
+  await view(page,'schematic');
   // A followed node and the selection survive a domain switch.
   await enter(page,'plant');
   await follow(page,'plant/TT-101:1');
@@ -133,10 +136,11 @@ test('a loom is another drawing of the same harness, not a second set of objects
   assert.match(await page.locator('#report').innerText(),/W5 is cut 900 mm and routed 1100 mm: 200 mm short/);
   await view(page,'layout');
   await page.screenshot({path:join(root,'out/viewer-loom.png'),fullPage:true});
-  // A harness with no formboard is not offered Layout.
+  // A harness with no formboard is seen where the system's drawing runs
+  // it, its run lit.
   await enter(page,'plant/DATA-LINK');
-  assert.equal(await page.locator('#canvas').getAttribute('data-view'),'schematic');
-  assert.equal(await page.locator('button[data-view-choice="layout"]').isDisabled(),true);
+  assert.deepEqual(await page.locator('#canvas').evaluate(c=>[c.dataset.view,c.dataset.scope,c.dataset.borrowed]),['layout','plant/DATA-LINK','plant']);
+  assert(await page.locator('#canvas .run.selected,#canvas [data-run="plant/DATA-LINK"].selected').count()>0,'its run is lit');
   assert.deepEqual(errors,[]);await page.close();
 });
 
@@ -559,25 +563,21 @@ test('the overview names each line by what is built and each port by its part, n
 test('a plug shows what is built at each port: a conductor at its wire entry, a mate at its face',async()=>{
   const {page,errors}=await open('methalox');
   await pick(page,'plant/STATION/W-FLD-1/X1');
-  // Both sides of contact 1 are in the one table, whichever face the
-  // drawing shows: the face row names the contact, the back hangs under it.
-  const rows=await tableRows(page);
-  const face=rows.find(row=>row.port==='plant/STATION/W-FLD-1/X1:face.1');
-  const entry=rows.find(row=>row.port==='plant/STATION/W-FLD-1/X1:back.1');
-  assert.equal(rows.indexOf(entry),rows.indexOf(face)+1);
+  const mark=port=>page.locator(`#tab-panel tr[data-port-id="${port}"] .via-mark`).getAttribute('data-via');
+  // Contact 1 is a row on each side, named by the contact alone.
   // Mating face: mated to the cabinet's receptacle, named from where the
   // two meet, the STATION; what it carries, and the net it is on.
-  assert.deepEqual(face.cells,['1face','PT-301p+1','','CAB-1/X10.1','PT-301.wall.p','']);
+  const face=(await tableRows(page)).find(row=>row.port==='plant/STATION/W-FLD-1/X1:face.1');
+  assert.deepEqual(face.cells,['1','PT-301p+1','','CAB-1/X10.1','PT-301.wall.p','']);
   assert.deepEqual(face.links,['plant/STATION/CAB-1/X10:face.1']);
+  assert.equal(await mark(face.port),'mate');
   // Wire entry: the conductor by its designator and colour, and the junction
-  // box terminal it lands on; its signal is the face's, said once.
-  assert.deepEqual(entry.cells,['└back','','W1/1 BN','SKID-1/JB-1/X1.1.1','PT-301.jb.p','']);
+  // box terminal it lands on; what it carries, as the face does.
+  await side(page,'wire-entry');
+  const entry=(await tableRows(page)).find(row=>row.port==='plant/STATION/W-FLD-1/X1:back.1');
+  assert.deepEqual(entry.cells,['1','PT-301p+1','W1/1 BN','SKID-1/JB-1/X1.1.1','PT-301.jb.p','']);
   assert.deepEqual(entry.links,['plant/STATION/SKID-1/JB-1/X1.1:1']);
-  const mark=port=>page.locator(`#tab-panel tr[data-port-id="${port}"] .via-mark`).getAttribute('data-via');
-  assert.deepEqual([await mark(face.port),await mark(entry.port)],['mate','wire']);
-  // A face chosen in the drawing changes the drawing only.
-  await page.locator('#picture-faces [data-face="phoenix.HEAVYCON.plug.HC-B_10-I-UT-M.wire-entry"]').click();await ready(page);
-  assert.deepEqual(await tableRows(page),rows);
+  assert.equal(await mark(entry.port),'wire');
   assert.deepEqual(errors,[]);await page.close();
 });
 

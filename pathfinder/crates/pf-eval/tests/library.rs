@@ -650,11 +650,9 @@ fn a_connector_is_one_component_with_a_net_per_contact_and_mates_by_wiring() {
     assert_eq!(own[2].id, "plant/X10/net:3");
     assert_eq!(own[2].ports, ["plant/X10:face.3", "plant/X10:back.3"]);
     assert_eq!(net_of(&graph, "plant/K:a"), "plant/net:back.rtd_p");
-    // The symbol was drawn for this instance, so it travels with it.
+    // No drawing travels with it: a connector is drawn as its contacts.
     let shown: Presentation = aspect(x10, "presentation").unwrap().unwrap();
-    assert_eq!(shown.symbol["default"].name, "pf.connector.female.3");
-    assert_eq!(shown.symbol["default"].anchors["back3"], "back.3");
-    assert!(shown.symbol["default"].definition.is_some());
+    assert!(shown.symbol.is_empty(), "{:?}", shown.symbol);
     // No mate() call: two faces on the same nets are a pair.
     let pairs = mates(&graph).unwrap();
     assert_eq!(pairs.len(), 1);

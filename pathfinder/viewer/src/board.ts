@@ -386,6 +386,9 @@ export interface BoardContext {
   readonly merged: Pick<PF.Index, "ports" | "nodes" | "netNode">;
   readonly current: {readonly findings?: readonly Finding[]};
   readonly selected: Selection;
+  /** Whether a part is lit as selected beyond the selection itself: the
+   * open module's, where the board is its parent's layout. */
+  selects?(path: string): boolean;
   readonly highlight: {readonly nets: Iterable<string>; readonly ports: ReadonlySet<string>};
   setLayout(size: {width: number; height: number}): void;
   finish(ticket: number, data?: Record<string, string | undefined>): void;
@@ -784,6 +787,9 @@ function render(ctx: BoardContext, ticket: number, chosen: BoardChoice) {
   const traced = PF.followedNodes(idx, ctx.highlight),
     tracedPorts = ctx.highlight.ports;
   const marked = selectedParts(board, ctx.selected, idx);
+  board.footprints.forEach((footprint, n) => {
+    if (footprint.instance && ctx.selects?.(footprint.instance)) marked.add(n);
+  });
   const selectedPort = ctx.selected.kind === "ports" ? ctx.selected.id : null;
 
   const sheet = svg("g", {class: `board-sheet ${back ? "from-back" : ""}`, "data-board": board.assembly});

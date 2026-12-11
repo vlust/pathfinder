@@ -796,10 +796,11 @@ test('physical endpoint labels resolve through wrappers without replacing circui
   const socket=strip.sockets.find(s=>s.name==='a.fill_out');
   assert.equal(socket.label,'3:a');
   assert.deepEqual(socket.physicalPorts,['plant/CAB-1/X1/3:a']);
-  // The generic connector is one component: its sockets are its physical pins
-  // and they bind its own symbol.
+  // The generic connector is one component: its sockets are its physical
+  // pins. It carries no drawing of its own: the schematic draws a
+  // connector as its contacts.
   const connector=view.boxes.find(b=>b.id==='plant/CAB-1/X10');
-  assert(connector.symbol.drawn,'physical pin names bind the connector symbol');
+  assert(!connector.symbol?.drawn,'a generic connector brings no drawing of its own');
   assert(connector.sockets.some(s=>s.name==='back.3'));
   assert(view.edges.some(e=>e.label==='back.fill_out'),'a wire to a physical pin keeps its net name');
   const ambiguous=structuredClone(design);
@@ -843,6 +844,45 @@ test('a line takes the colour of the conductor it is, and a net nothing builds h
   assert.match(logical.label,/nothing built/);
   assert.equal(PF.connectionLabel(idx,'p/connection:R'),'R · RD','a line is labelled with its designator and colour');
   assert.equal(PF.connectionLabel(idx,'p/connection:M'),'mated');
+});
+
+test('a pin is what is on it: its conductors in their colours, NotConnected(), or nothing; a contact is one pin from either side',()=>{
+  // A plug's cavities, a mating side joined inside it to a wire side that
+  // takes a conductor, and a terminal block whose two points both do.
+  const port=(component,name)=>({id:`${component}:${name}`,instance:component,name,net:`${component}:${name}`,domain:'electrical'});
+  const cavities=['1','2','3','4'];
+  const idx=PF.index(written({instances:[{path:'p',kind:'module'},
+      {path:'p/X',parent:'p',kind:'component',type:'x.Plug',aspects:{'pf.not_connected':['back.3']}},
+      {path:'p/T',parent:'p',kind:'component',type:'x.Block'},
+      {path:'p/B',parent:'p',kind:'component'}],
+    ports:[...cavities.flatMap(n=>[port('p/X',`face.${n}`),port('p/X',`back.${n}`)]),port('p/T','1'),port('p/T','2'),
+      port('p/B','1'),port('p/B','2'),port('p/B','3')],
+    nets:[...cavities.map(n=>({id:`p/X:${n}`,owner:'p/X',domain:'electrical',name:n,ports:[`p/X:face.${n}`,`p/X:back.${n}`]})),
+      {id:'p/T:1-2',owner:'p/T',domain:'electrical',name:'1',ports:['p/T:1','p/T:2']}],
+    types:{'x.Plug':{landing:Object.fromEntries(cavities.map(n=>[`back.${n}`,{conductors:1}]))},
+      'x.Block':{landing:{'1':{conductors:1},'2':{conductors:1}}}},
+    connections:[connection('W1','n1','p/X:back.1','p/B:1',{designator:'W1',attributes:{colour:'RD'}}),
+      connection('W2','n2','p/X:back.2','p/B:2',{designator:'W2',attributes:{colour:'WH'}}),
+      connection('W3','n2','p/X:back.2','p/B:3',{designator:'W3',attributes:{colour:'GN/YE'}}),
+      connection('W4','n4','p/T:1','p/B:1',{designator:'W4',attributes:{colour:'BU'}}),
+      connection('M','n5','p/X:face.4','p/B:2',{by:'mate'})]}));
+  const on=id=>{
+    const one=PF.onPin(idx,idx.ports.get(id));
+    return one.kind==='wired'?one.conductors.map(c=>`${c.id.split(':').pop()} ${c.colour.label}`):one.kind;
+  };
+  assert.deepEqual(on('p/X:back.1'),['W1 RD']);
+  assert.deepEqual(on('p/X:face.1'),['W1 RD'],'the mating face shows the conductor landed at the back of its cavity');
+  assert.deepEqual(on('p/X:face.2'),['W2 WH','W3 GN/YE'],'two conductors on one pin, in the order they land');
+  assert.equal(on('p/X:back.3'),'not-connected');
+  assert.equal(on('p/X:face.3'),'not-connected','a spare cavity is spare from either side');
+  assert.equal(on('p/X:face.4'),'neutral','a mate is no conductor: nothing to colour');
+  assert.deepEqual(on('p/T:1'),['W4 BU']);
+  assert.equal(on('p/T:2'),'neutral','a terminal block\'s points are each their own pin');
+  // A conductor of no stated colour leaves its pin neutral.
+  const plain=PF.index(written({instances:[{path:'p',kind:'module'},{path:'p/T',parent:'p',kind:'component'},{path:'p/B',parent:'p',kind:'component'}],
+    ports:[port('p/T','1'),port('p/B','1')],
+    connections:[connection('W','n','p/T:1','p/B:1')]}));
+  assert.equal(PF.onPin(plain,plain.ports.get('p/T:1')).kind,'neutral');
 });
 
 test('physical views come from the type, in authored order, and report a missing one',()=>{
@@ -935,6 +975,37 @@ test('a loom projects the formboard onto the hardware the schematic already has'
   const drawn=2*12*Math.sqrt(300);
   assert.deepEqual(loom.bounds,{minX:0,maxX:drawn,minY:100,maxY:100});
   assert.deepEqual(loom.points.find(p=>p.id==='p/H/X2').mm,[600,100]);
+});
+
+// Open leads that leave a connector together, each as long as the others,
+// are one run ending in a pigtail on the loom: the formboard does not draw
+// each free end. A lead of another length keeps its own run.
+test('same-length open leads from one point are one run ending in a pigtail',()=>{
+  const ports=[1,2,3,4,5].map(n=>({id:`p/H/X1:${n}`,instance:'p/H/X1',name:String(n),net:`n${n}`,domain:'electrical'}));
+  const leads=[1,2,3,4,5].map(n=>connection(`W${n}`,`n${n}`,`p/H/X1:${n}`,null,
+    {owner:'p/H',designator:`W${n}`,attributes:{colour:'RD'},b:{io:`f${n}`}}));
+  const nodes={X1:{instance:'p/H/X1',at:[0,0]}}, segments={};
+  for (const n of [1,2,3,4,5]) {
+    nodes[`W${n}`]={instance:`p/H/connection:W${n}`,at:[2000,(n-3)*100]};
+    segments[`S${n}`]={from:'X1',to:`W${n}`,length:n===5?500:2000,carries:[`p/H/connection:W${n}`]};
+  }
+  const idx=PF.index(written({instances:[{path:'p',kind:'module'},
+      {path:'p/H',parent:'p',kind:'module',aspects:{assembly:{kind:'harness'}}},
+      {path:'p/H/X1',parent:'p/H',kind:'component'}],
+    ports,nets:[1,2,3,4,5].map(n=>({id:`n${n}`,owner:'p/H',domain:'electrical',name:`n${n}`})),connections:leads,
+    derived:{harnesses:[{assembly:'p/H',nodes,segments,routes:[]}]}}));
+  const loom=PF.loom(idx,'p/H');
+  // Four leads of 2 m are one run to one pigtail; the 0.5 m lead is its own.
+  assert.deepEqual(loom.sections.map(s=>s.id).sort(),['S1+S2+S3+S4','S5']);
+  const pigtail=loom.points.find(p=>p.kind==='pigtail');
+  assert.deepEqual(pigtail.leads,[1,2,3,4].map(n=>`p/H/connection:W${n}`));
+  assert.equal(pigtail.label,'4 leads · open');
+  assert.deepEqual(loom.points.map(p=>p.id).sort(),['p/H/X1','p/H/connection:W5',pigtail.id].sort());
+  const run=loom.sections.find(s=>s.id==='S1+S2+S3+S4');
+  assert.equal(run.to,pigtail);
+  assert.deepEqual(run.length,{value:2000,unit:'mm'});
+  assert.deepEqual(run.carries,[1,2,3,4].map(n=>`p/H/connection:W${n}`));
+  assert.deepEqual(loom.carried.get('p/H/connection:W2'),['S1+S2+S3+S4']);
 });
 
 test('a run carries cables, and a cable finds its route through its conductors',()=>{
@@ -1624,6 +1695,32 @@ test('the 3D camera fits the scene, looks down from the top and turns the board 
   assert.ok(Math.abs(after[0]-.4)<1e-6&&Math.abs(after[1]+.2)<1e-6,'the point under the pointer stays under it');
   // A turn never passes over the top.
   assert.equal(PFScene.orbit(top,0,1000).pitch,Math.PI/2);
+});
+
+test('a model is dimensioned along each direction it is seen across, off its outline, in mm',()=>{
+  const PFScene=PFSceneModule;
+  // A scope, 92 wide, 142 deep and 18.8 tall, seen from the front, above
+  // and to the side, as the view first stands.
+  const bounds=[[0,0,0],[92,142,18.8]], width=360, height=300;
+  const view=PFScene.fitCamera(bounds,width/height);
+  const matrix=PFScene.viewProjection(view,width/height,Math.hypot(92,142,18.8)/2);
+  const dims=PFScene.measure({bounds,matrix,width,height});
+  assert.deepEqual(dims.map(one=>[one.axis,one.text]),[[0,'92 mm'],[1,'142 mm'],[2,'18.8 mm']]);
+  for (const one of dims) {
+    // Text reads from the left or from below, never upside down.
+    assert(one.angle>-90&&one.angle<=90,`${one.text} at ${one.angle}`);
+    // Each line stands off the box, its witness lines reaching it.
+    assert.equal(one.witness.length,2);
+    assert(Math.hypot(one.to[0]-one.from[0],one.to[1]-one.from[1])>=12);
+  }
+  // Seen end on, from straight above, the height has no length to read.
+  const top=PFScene.fitCamera(bounds,width/height,PFScene.PRESETS.top);
+  const above=PFScene.measure({bounds,matrix:PFScene.viewProjection(top,width/height,90),width,height});
+  assert.deepEqual(above.map(one=>one.text),['92 mm','142 mm']);
+  // A short length keeps two decimals.
+  const small=[[0,0,0],[9,9,1.55]];
+  const close=PFScene.viewProjection(PFScene.fitCamera(small,width/height),width/height,6.5);
+  assert.equal(PFScene.measure({bounds:small,matrix:close,width,height}).at(-1)?.text,'1.55 mm');
 });
 
 test('the 3D scene decodes what the build writes, picks by colour, and lights the trace',()=>{
