@@ -371,14 +371,13 @@ pub(crate) struct Reading {
 /// the first: a layout sheet states how its schematic is built, and with
 /// none it states nothing.
 pub(crate) fn orphans(dir: &Path) -> Result<(), EvalError> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
+    let Ok(entries) = crate::cache::list(dir) else {
         return Ok(());
     };
     let mut found: Vec<PathBuf> = entries
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
+        .into_iter()
         .filter(|path| is_layout_sheet(path))
-        .filter(|path| schematic_of(path).is_some_and(|schematic| !schematic.is_file()))
+        .filter(|path| schematic_of(path).is_some_and(|schematic| !crate::cache::is_file(&schematic)))
         .collect();
     found.sort();
     match found.first() {

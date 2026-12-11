@@ -128,7 +128,6 @@ use starlark::{
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
-    fs,
     path::{Component, Path, PathBuf},
 };
 use thiserror::Error;
@@ -163,7 +162,7 @@ impl Diagnostic {
                 .find(|(i, c)| *c == ':' && at[i + 1..].starts_with(|d: char| d.is_ascii_digit()))
                 .map(|(i, _)| i)?;
             let file = absolute(Path::new(&at[..split]));
-            file.is_file()
+            cache::is_file(&file)
                 .then(|| format!("{}{}", roots.label(&file), &at[split..]))
         };
         if let Some(at) = named(&self.at) {
@@ -386,7 +385,7 @@ pub fn library_manifest(path: &Path) -> Option<PathBuf> {
         .parent()?
         .ancestors()
         .map(|parent| parent.join("pathfinder.json"))
-        .find(|candidate| candidate.is_file())
+        .find(|candidate| cache::is_file(candidate))
 }
 
 pub fn library_roots(
@@ -429,7 +428,7 @@ pub fn evaluate_with_options(
     path: &Path,
     options: &EvaluateOptions,
 ) -> Result<Evaluation, EvalError> {
-    let source = fs::read_to_string(path).map_err(|e| {
+    let source = cache::read_to_string(path).map_err(|e| {
         EvalError::new(
             path.display().to_string(),
             format!("cannot read source: {e}"),
@@ -739,6 +738,8 @@ impl ModuleRoots {
             );
             origin.parent().unwrap().join(requested)
         };
+        // Looked for, so that a file made where none was is seen.
+        cache::looked_at(&candidate);
         let resolved = candidate
             .canonicalize()
             .map_err(|e| anyhow!("cannot resolve {requested}: {e}"))?;
@@ -766,7 +767,7 @@ impl ModuleRoots {
     /// [`ModuleRoots::resolve`] reads the name back from any origin.
     pub fn name_file(&self, requested: &str, origin: &Path) -> anyhow::Result<String> {
         let resolved = self.resolve(requested, origin)?;
-        ensure!(resolved.is_file(), "{requested} is not a file");
+        ensure!(cache::is_file(&resolved), "{requested} is not a file");
         let canonical = |root: &Path| root.canonicalize().unwrap_or_else(|_| root.to_owned());
         let relative = |root: &Path| {
             (resolved.strip_prefix(canonical(root)).ok())
@@ -882,7 +883,7 @@ impl Store {
             roots,
             config_overrides: RefCell::new(config),
         };
-        if prelude.is_file() {
+        if cache::is_file(&prelude) {
             let module = store.load_library(&prelude, called_at)?;
             *store.prelude.borrow_mut() = Some(module);
         }
@@ -987,7 +988,7 @@ impl Store {
         Ok(module)
     }
     fn evaluate_library(&self, path: &Path, called_at: &str) -> Result<FrozenModule, EvalError> {
-        let source = fs::read_to_string(path).map_err(|e| {
+        let source = cache::read_to_string(path).map_err(|e| {
             EvalError::new(called_at, format!("cannot read {}: {e}", path.display()))
         })?;
         self.evaluate_library_source(path, source, called_at)
@@ -1067,7 +1068,7 @@ impl Store {
             };
             // A sheet with a layout sheet beside it names it: what nothing
             // builds in a module is said by whether it has one.
-            if layout::layout_sheet_of(path).is_some_and(|p| p.is_file()) {
+            if layout::layout_sheet_of(path).is_some_and(|p| cache::is_file(&p)) {
                 if let Some(stem) = label.strip_suffix(".star") {
                     record["layout"] = format!("{stem}{}", layout::SUFFIX).into();
                 }
@@ -1085,7 +1086,7 @@ impl Store {
             // scope, once the schematic is done: its names are frozen for
             // it, which is what makes them read only there.
             layout::orphans(path.parent().unwrap_or(path))?;
-            let layout = layout::layout_sheet_of(path).filter(|p| p.is_file());
+            let layout = layout::layout_sheet_of(path).filter(|p| cache::is_file(p));
             let bound = layout::bindings(&ast, false);
             let loader = self.loader(&ast, path)?;
             let (mut parts, scope) = Module::with_temp_heap(|module| {
@@ -1165,7 +1166,7 @@ impl Store {
         bound: &BTreeMap<String, String>,
     ) -> Result<(Vec<String>, Vec<String>, BTreeMap<String, modules::Reached>), EvalError> {
         let filename = layout.to_string_lossy();
-        let source = fs::read_to_string(layout)
+        let source = cache::read_to_string(layout)
             .map_err(|e| EvalError::new(filename.as_ref(), format!("cannot read source: {e}")))?;
         let ast = AstModule::parse(&filename, source, &Dialect::Standard)
             .map_err(|e| EvalError::starlark(e, &filename))?;
@@ -1369,9 +1370,8 @@ fn exporting(roots: &ModuleRoots, name: &str) -> Vec<String> {
         let mut files = vec![];
         let mut pending = vec![root.clone()];
         while let Some(dir) = pending.pop() {
-            for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
-                let path = entry.path();
-                if path.is_dir() {
+            for path in cache::list(&dir).into_iter().flatten() {
+                if cache::is_dir(&path) {
                     pending.push(path);
                 } else if path.extension().is_some_and(|e| e == "star") {
                     files.push(path);
@@ -1380,7 +1380,7 @@ fn exporting(roots: &ModuleRoots, name: &str) -> Vec<String> {
         }
         files.sort();
         for file in files {
-            let Ok(source) = fs::read_to_string(&file) else {
+            let Ok(source) = cache::read_to_string(&file) else {
                 continue;
             };
             let Ok(ast) = AstModule::parse(&file.to_string_lossy(), source, &Dialect::Standard)

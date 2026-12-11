@@ -86,7 +86,7 @@ pub fn files(roots: &ModuleRoots, start: &[PathBuf]) -> BTreeMap<String, File> {
     let mut queue: Vec<PathBuf> = start.iter().map(|p| canonical(p)).collect();
     let mut seen: BTreeSet<PathBuf> = queue.iter().cloned().collect();
     while let Some(path) = queue.pop() {
-        let Ok(text) = std::fs::read_to_string(&path) else {
+        let Ok(text) = crate::cache::read_to_string(&path) else {
             continue;
         };
         let names = reader.names(&path, &prelude);
@@ -120,7 +120,7 @@ impl Reader<'_> {
         let path = canonical(path);
         if !self.parsed.contains_key(&path) {
             let label = self.roots.label(&path);
-            let parsed = std::fs::read_to_string(&path)
+            let parsed = crate::cache::read_to_string(&path)
                 .ok()
                 .and_then(|text| AstModule::parse(&label, text, &Dialect::Standard).ok())
                 .map(|ast| {

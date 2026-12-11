@@ -16,7 +16,7 @@
 //! Anything else, a helper with no doc or a table, is not listed.
 use std::path::{Path, PathBuf};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use starlark::docs::{DocItem, DocMember, DocString};
 use starlark::syntax::ast::{AssignTargetP, AstLiteral, Expr, Stmt};
 use starlark::syntax::{AstModule, Dialect};
@@ -33,7 +33,7 @@ use crate::{absolute, docs, library_roots, module_docstring, standard_root};
 use crate::{EvalError, EvaluateOptions, ModuleRoots, Store};
 
 /// What a library type is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, ts_rs::TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ts_rs::TS)]
 #[ts(rename = "LibraryTypeKind")]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
@@ -63,7 +63,7 @@ impl Kind {
 }
 
 /// One type a file defines.
-#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(rename = "LibraryType")]
 pub struct Defined {
     pub name: String,
@@ -109,7 +109,7 @@ pub struct Defined {
 }
 
 /// A function that made library types.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, ts_rs::TS)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ts_rs::TS)]
 #[ts(rename = "LibraryGeneric")]
 pub struct Generic {
     pub name: String,
@@ -123,7 +123,7 @@ pub struct Generic {
 }
 
 /// One file of a library.
-#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(rename = "LibraryFile")]
 pub struct File {
     /// Its path inside the library.
@@ -153,7 +153,7 @@ pub struct File {
 
 /// One library: `@pf`, a named one from `pathfinder.json`, or the
 /// project's own `//lib`.
-#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct Library {
     pub name: String,
     /// Where it is on this machine: what `pf library` prints, and nothing
@@ -165,9 +165,18 @@ pub struct Library {
 
 /// Every library a project in `project` can load from, in the order a
 /// reader looks for them: `@pf`, the named libraries, then `//lib`.
+///
+/// Read once and kept ([`crate::cache`]) with every file the reading
+/// looked at: asked again, the libraries are read back as long as each of
+/// those files holds what it held, and read again from their sources once
+/// any changed, was made or went.
 pub fn libraries(project: &Path) -> Result<Vec<Library>, EvalError> {
     let project = absolute(project);
-    let (store, named) = store(&project)?;
+    kept(b"libraries", &project, || read_libraries(&project))
+}
+
+fn read_libraries(project: &Path) -> Result<Vec<Library>, EvalError> {
+    let (store, named) = store(project)?;
     let mut found = vec![("@pf".to_owned(), standard_root()?)];
     found.extend(
         named
@@ -175,7 +184,7 @@ pub fn libraries(project: &Path) -> Result<Vec<Library>, EvalError> {
             .map(|(name, root)| (format!("@{name}"), root)),
     );
     let own = project.join("lib");
-    if own.is_dir() {
+    if crate::cache::is_dir(&own) {
         found.push(("//lib".to_owned(), own));
     }
     Ok(found
@@ -234,6 +243,12 @@ pub fn siblings(origin: &Path, made_by: &serde_json::Value) -> Result<Vec<Define
 /// `{"libraries": {"pf-library": "."}}` in the library's directory.
 pub fn library(root: &Path) -> Result<Library, EvalError> {
     let root = absolute(root);
+    let mut one = kept(b"library", &root, || read_library(&root).map(|l| vec![l]))?;
+    Ok(one.remove(0))
+}
+
+fn read_library(root: &Path) -> Result<Library, EvalError> {
+    let root = root.to_owned();
     let (store, named) = store(&root)?;
     let same = |path: &Path| path.canonicalize().ok() == root.canonicalize().ok();
     let name = (named.iter())
@@ -263,7 +278,7 @@ pub fn named(project: &Path, which: &str) -> Result<Library, EvalError> {
     }
     let dir = Path::new(which);
     let names: Vec<&str> = loaded.iter().map(|l| l.name.as_str()).collect();
-    if !dir.is_dir() {
+    if !crate::cache::is_dir(dir) {
         return Err(EvalError::new(
             which,
             format!(
@@ -284,6 +299,68 @@ pub fn named(project: &Path, which: &str) -> Result<Library, EvalError> {
             ),
         )
     })
+}
+
+/// Libraries as `read` reads them for the project in `project`, or as a
+/// reading of the same project kept them, while every file that reading
+/// looked at still holds what it held. Kept by the roots a project in
+/// `project` reads from, so a library moved elsewhere, or another
+/// standard library (`PF_STD`), is read anew.
+fn kept(
+    what: &[u8],
+    project: &Path,
+    read: impl FnOnce() -> Result<Vec<Library>, EvalError>,
+) -> Result<Vec<Library>, EvalError> {
+    use crate::cache::{self, Key, Reads};
+    /// What a reading keeps beside its libraries: their roots, and what
+    /// each file exported for usages, which the libraries' JSON leaves out.
+    #[derive(Serialize, Deserialize)]
+    struct Kept {
+        reads: Reads,
+        libraries: Vec<Library>,
+        roots: Vec<PathBuf>,
+        exports: Vec<Vec<Exports>>,
+    }
+    /// A file's choices and the names it exports.
+    type Exports = (Vec<(String, String)>, Vec<String>);
+    let roots = (
+        standard_root()?,
+        library_roots(&project.join("_"), &EvaluateOptions::default())?,
+    );
+    let key = Key::new(&[
+        b"catalogue",
+        what,
+        project.to_string_lossy().as_bytes(),
+        format!("{roots:?}").as_bytes(),
+    ]);
+    if let Some(kept) = (cache::get("catalogue", &key))
+        .and_then(|bytes| serde_json::from_slice::<Kept>(&bytes).ok())
+        .filter(|kept| kept.reads.hold())
+    {
+        let mut libraries = kept.libraries;
+        for ((library, root), exports) in libraries.iter_mut().zip(kept.roots).zip(kept.exports) {
+            library.root = root;
+            for (file, (choices, names)) in library.files.iter_mut().zip(exports) {
+                file.choices = choices;
+                file.names = names;
+            }
+        }
+        return Ok(libraries);
+    }
+    let (libraries, reads) = cache::recording(read);
+    let libraries = libraries?;
+    let kept = Kept {
+        reads,
+        roots: libraries.iter().map(|l| l.root.clone()).collect(),
+        exports: (libraries.iter())
+            .map(|l| (l.files.iter()).map(|f| (f.choices.clone(), f.names.clone())).collect())
+            .collect(),
+        libraries,
+    };
+    if let Ok(bytes) = serde_json::to_vec(&kept) {
+        cache::put("catalogue", &key, &bytes);
+    }
+    Ok(kept.libraries)
 }
 
 /// A store that loads files as a project in `project` would, and the
@@ -345,14 +422,12 @@ fn usages(library: &mut Library) {
             loads.choices.entry(text.clone()).or_insert((label.clone(), name.clone()));
         }
     }
-    let tests: Vec<(String, String)> = (std::fs::read_dir(library.root.join(TESTS)).into_iter())
+    let tests: Vec<(String, String)> = (crate::cache::list(library.root.join(TESTS)).into_iter())
         .flatten()
-        .flatten()
-        .map(|entry| entry.path())
         .filter(|path| path.extension().is_some_and(|e| e == "star"))
         .filter_map(|path| {
             let label = format!("{}/{TESTS}/{}", library.name, path.file_name()?.to_string_lossy());
-            Some((label, std::fs::read_to_string(&path).ok()?))
+            Some((label, crate::cache::read_to_string(&path).ok()?))
         })
         .collect();
     for file in &mut library.files {
@@ -393,15 +468,14 @@ fn files(root: &Path) -> Vec<PathBuf> {
     let mut pending = vec![root.to_owned()];
     let tests = root.join(TESTS);
     while let Some(dir) = pending.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
+        let Ok(entries) = crate::cache::list(&dir) else {
             continue;
         };
-        for entry in entries.flatten() {
-            let path = entry.path();
+        for path in entries {
             if path == tests {
                 continue;
             }
-            if path.is_dir() {
+            if crate::cache::is_dir(&path) {
                 pending.push(path);
             } else if path.extension().is_some_and(|e| e == "star") {
                 found.push(path);
@@ -457,7 +531,7 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
             ..failed(message)
         }
     };
-    let source = match std::fs::read_to_string(path) {
+    let source = match crate::cache::read_to_string(path) {
         Ok(source) => source,
         Err(error) => return failed(error.to_string()),
     };
@@ -659,7 +733,7 @@ impl Defs {
             } else {
                 roots.project_root.join(file)
             };
-            let source = std::fs::read_to_string(&path).ok()?;
+            let source = crate::cache::read_to_string(&path).ok()?;
             AstModule::parse(file, source, &Dialect::Standard).ok()
         });
         assigned_at(ast.as_ref()?, name)
@@ -683,7 +757,7 @@ fn declares(ast: &AstModule) -> bool {
 
 /// A module's sheet as the project names it, and what it takes.
 fn sheet_record(store: &Store, sheet: &Path) -> serde_json::Value {
-    let parameters = (std::fs::read_to_string(sheet).ok())
+    let parameters = (crate::cache::read_to_string(sheet).ok())
         .and_then(|source| AstModule::parse("sheet", source, &Dialect::Standard).ok())
         .map(|ast| parameters(&ast))
         .unwrap_or_default();
@@ -764,7 +838,7 @@ fn assigned_at(ast: &AstModule, name: &str) -> Option<u32> {
 fn classify(value: &OwnedFrozenValue) -> Option<(Kind, Option<String>)> {
     let live = value.value();
     if let Some(module) = live.downcast_ref::<ModuleCallable>() {
-        let doc = std::fs::read_to_string(&module.path)
+        let doc = crate::cache::read_to_string(&module.path)
             .ok()
             .and_then(|source| AstModule::parse("sheet", source, &Dialect::Standard).ok())
             .and_then(|ast| module_docstring(&ast))

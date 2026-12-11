@@ -47,7 +47,7 @@ pub fn assigned(ast: &AstModule) -> BTreeMap<String, String> {
 pub fn ambient() -> Result<DocModule, EvalError> {
     let mut docs = globals().documentation();
     let path = crate::standard_root()?.join(PRELUDE);
-    let source = std::fs::read_to_string(&path)
+    let source = crate::cache::read_to_string(&path)
         .map_err(|e| EvalError::new(path.display().to_string(), e.to_string()))?;
     let ast = AstModule::parse(PRELUDE, source, &Dialect::Standard)
         .map_err(|e| EvalError::new(PRELUDE, e.to_string()))?;

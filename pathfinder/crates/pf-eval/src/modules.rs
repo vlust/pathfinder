@@ -18,7 +18,7 @@ use starlark::{
 };
 use std::{
     collections::BTreeMap,
-    fmt, fs,
+    fmt,
     path::{Path, PathBuf},
 };
 
@@ -354,7 +354,7 @@ impl<'v> StarlarkValue<'v> for ModuleCallable {
                 params.insert(key.as_str().to_owned(), captured);
             }
             let at = globals::location(eval);
-            let source = fs::read_to_string(&self.path)
+            let source = crate::cache::read_to_string(&self.path)
                 .map_err(|e| anyhow!("cannot read {}: {e}", self.path.display()))?;
             let line = globals::sheet_line(eval);
             let path = store.state.borrow_mut().build.begin_module(

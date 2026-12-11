@@ -1397,6 +1397,73 @@ TWO = _cable(2)
 }
 
 #[test]
+fn the_libraries_are_read_again_once_a_file_they_read_changes() {
+    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
+        "pf-kept-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(root.join("parts")).unwrap();
+    std::fs::write(root.join("pathfinder.json"), r#"{"libraries": {"parts": "parts"}}"#).unwrap();
+    let relay = |name: &str, doc: &str| {
+        format!(
+            "load(\"@pf/components.star\", \"ComponentType\"); load(\"@pf/generics.star\", \"RELAY\")\n\
+             {name} = ComponentType(\"acme.{name}\", parent = RELAY, pins = [\"A1\", \"A2\"], doc = {doc:?})\n"
+        )
+    };
+    let listed = || -> Vec<(String, String, Option<String>)> {
+        let libraries = pf_eval::catalogue::libraries(&root).unwrap();
+        let parts = libraries.iter().find(|l| l.name == "@parts").unwrap();
+        assert_eq!(parts.root, root.join("parts"));
+        (parts.files.iter())
+            .flat_map(|f| f.defines.iter().map(move |d| (f.path.clone(), d.name.clone(), d.doc.clone())))
+            .collect()
+    };
+    let one = |file: &str, name: &str, doc: &str| (file.to_owned(), name.to_owned(), Some(doc.to_owned()));
+    std::fs::write(root.join("parts/relays.star"), relay("R1", "A relay.")).unwrap();
+    assert_eq!(listed(), [one("relays.star", "R1", "A relay.")]);
+    // Asked again with nothing changed, the same answer, read back.
+    assert_eq!(listed(), [one("relays.star", "R1", "A relay.")]);
+    // A file edited: its new text.
+    std::fs::write(root.join("parts/relays.star"), relay("R1", "A relay, mended.")).unwrap();
+    assert_eq!(listed(), [one("relays.star", "R1", "A relay, mended.")]);
+    // A file added, in a new folder.
+    std::fs::create_dir_all(root.join("parts/more")).unwrap();
+    std::fs::write(root.join("parts/more/coils.star"), relay("R2", "Another.")).unwrap();
+    assert_eq!(
+        listed(),
+        [one("more/coils.star", "R2", "Another."), one("relays.star", "R1", "A relay, mended.")]
+    );
+    // A file a library file loads, edited: what loads it reads it again.
+    std::fs::write(
+        root.join("parts/relays.star"),
+        "load(\"more/coils.star\", \"R2\")\nR3 = R2\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("parts/more/coils.star"), relay("R2", "Changed.")).unwrap();
+    let docs: Vec<Option<String>> = listed().into_iter().map(|(_, _, doc)| doc).collect();
+    assert_eq!(docs, [Some("Changed.".to_owned()), Some("Changed.".to_owned())]);
+    // A file gone.
+    std::fs::remove_dir_all(root.join("parts/more")).unwrap();
+    let files: Vec<String> = (pf_eval::catalogue::libraries(&root).unwrap().into_iter())
+        .find(|l| l.name == "@parts")
+        .unwrap()
+        .files
+        .into_iter()
+        .map(|f| format!("{} {}", f.path, f.error.is_some()))
+        .collect();
+    assert_eq!(files, ["relays.star true"]);
+    // The manifest names the library elsewhere: read from there.
+    std::fs::create_dir_all(root.join("other")).unwrap();
+    std::fs::write(root.join("other/r.star"), relay("R9", "Elsewhere.")).unwrap();
+    std::fs::write(root.join("pathfinder.json"), r#"{"libraries": {"parts": "other"}}"#).unwrap();
+    let libraries = pf_eval::catalogue::libraries(&root).unwrap();
+    let parts = libraries.iter().find(|l| l.name == "@parts").unwrap();
+    assert_eq!(parts.files[0].defines[0].name, "R9");
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
 fn a_module_picks_a_part_by_its_ratings() {
     let graph = build(
         r#"
