@@ -2430,6 +2430,18 @@ fn the_library_explorer_serves_one_library_and_follows_its_changes() {
         "load(\"@pf/components.star\", \"ComponentType\", \"OnWall\", \"Solid\")\nBox = ComponentType(\"acme.Box\", pins = [\"1\"], solid = Solid(\"solids/box.step\"), mount = OnWall())\n",
     )
     .unwrap();
+    // A live library check generates throwaway sheets here.
+    fs::create_dir_all(library.0.join("out/usages")).unwrap();
+    fs::write(library.0.join("out/usages/u0.star"), "unfinished(").unwrap();
+    // A mounting part keeps its solid in Part, with no component solid.
+    fs::write(
+        library.0.join("stock.star"),
+        r#"load("@pf/components.star", "Solid", "part_with")
+load("@pf/generics.star", "MOUNTING_PLATE")
+Plate = part_with(MOUNTING_PLATE, manufacturer = "Acme", mpn = "P-10", solid = Solid("solids/box.step"))
+"#,
+    )
+    .unwrap();
     let errors = library.0.join("errors.log");
     let _server = Watcher(
         Command::new(env!("CARGO_BIN_EXE_pf"))
@@ -2517,6 +2529,18 @@ fn the_library_explorer_serves_one_library_and_follows_its_changes() {
         .map(|item| &item["kind"])
         .collect();
     assert_eq!(kinds, [&json!("body"), &json!("part")]);
+
+    // Changing the carrier must not change the projected part.
+    let plate = &catalogue["solids"]["stock.star:Plate"];
+    let (_, alone) = get(&format!("/{}", plate["file"].as_str().unwrap()));
+    assert_eq!(alone["scene"]["items"].as_array().unwrap().len(), 1);
+    let front = |solid: &Value| get(&format!("/{}", solid["front"].as_str().unwrap())).1;
+    let projected = front(solid);
+    assert!(projected["front"]["runs"].as_u64().unwrap() > 0);
+    assert_eq!(
+        projected["front"]["bounds"],
+        front(plate)["front"]["bounds"]
+    );
 
     // A kept datasheet is served, and nothing outside datasheets/ is.
     let (head, body) = request(&address, "/datasheets/R-24/source.md");

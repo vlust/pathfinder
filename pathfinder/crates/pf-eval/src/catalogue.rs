@@ -487,12 +487,15 @@ fn files(root: &Path) -> Vec<PathBuf> {
     let mut found = vec![];
     let mut pending = vec![root.to_owned()];
     let tests = root.join(TESTS);
+    // The scratch sheets of a concurrent `pf library check` disappear
+    // while the explorer is reading them. They are never library types.
+    let usages = root.join("out/usages");
     while let Some(dir) = pending.pop() {
         let Ok(entries) = crate::cache::list(&dir) else {
             continue;
         };
         for path in entries {
-            if path == tests {
+            if path == tests || path == usages {
                 continue;
             }
             if crate::cache::is_dir(&path) {

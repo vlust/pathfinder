@@ -47,14 +47,23 @@ pub use html::{
     render_explorer, render_html, render_html_against, viewer_files, viewer_revision, VIEWER_DIR,
 };
 
-/// The scene of one part a type describes, as the library explorer shows
-/// it: the maker's model its `solid` names, `step`, placed in the part's
-/// frame on what its `mount` says carries it, a rail or a plate. `aspects`
-/// are what the type gives each part it makes; `name` names the scene. A
-/// solid or a mount that does not read, or a model that cannot be
-/// tessellated, is an error in words.
-pub fn part_scene(name: &str, aspects: &Value, step: &[u8]) -> Result<pf_scene::Scene, String> {
-    let solid = pf_aspects::Solid::try_from(&aspects["solid"]).map_err(|e| e.to_string())?;
+/// A component's own solid takes precedence over a solid on its part
+/// record, where accessories and mounting hardware keep theirs.
+pub fn part_solid(aspects: &Value) -> &Value {
+    aspects.get("solid").unwrap_or(&aspects["part"]["solid"])
+}
+
+/// The explorer's two views share a model and placing. Project the part
+/// alone before adding its carrier to the 3D scene.
+pub fn part_drawings(
+    name: &str,
+    aspects: &Value,
+    bytes: &[u8],
+) -> Result<(pf_scene::Scene, Option<pf_scene::FrontView>), String> {
+    let solid = pf_aspects::Solid::try_from(part_solid(aspects)).map_err(|e| e.to_string())?;
+    let model = pf_scene::read_model(&solid.file, bytes)?;
+    let detail = pf_scene::Detail::named(&solid.detail).unwrap_or_default();
+    let front = pf_scene::front(&model, &solid.placing(), &detail);
     let mount = match aspects.get("mount") {
         Some(mount) => Some(pf_aspects::Mount::try_from(mount).map_err(|e| e.to_string())?),
         None => None,
@@ -66,13 +75,14 @@ pub fn part_scene(name: &str, aspects: &Value, step: &[u8]) -> Result<pf_scene::
             .flatten()
             .filter(|v| *v > 0.0)
     };
-    pf_cabinet::scene::part(
+    let scene = pf_cabinet::scene::part(
         name,
-        step,
+        model,
         &solid,
         mount,
         [length("width"), length("height")],
-    )
+    );
+    Ok((scene, front))
 }
 pub use reports::{
     bench, bom, cables, check_library, connections, cutlist, label_lists, netlist, summary,
