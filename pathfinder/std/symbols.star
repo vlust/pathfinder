@@ -101,35 +101,6 @@ def tank(wells):
                   {"well%d" % (i + 1): (0, y) for i, y in enumerate(rows)},
     )
 
-def connector(ports, gender):
-    """A mating connector with `ports` rows: face on the left, back on the
-    right.
-
-    Anchors are numbered rather than named after an interface, so one drawing
-    serves every interface of the same size: `face1`, `face2`, … and `back1`,
-    `back2`, …. Bind them to the real ports.
-
-    Args:
-      ports: how many rows.
-      gender: `male` or `female`, which decides how a port is drawn.
-
-    Examples:
-
-    ```python
-    symbol = connector(2, "male")(face1 = "face.p", back1 = "back.p", face2 = "face.n", back2 = "back.n")
-    ```
-    """
-    height = 28 * ports + 32
-    rows = [32 + i * 28 for i in range(ports)]
-    return symbol(
-        "pf.connector.%s.%d" % (gender, ports), size = (328, height),
-        draw = [{"d": "M 104 0 H 224 V %d H 104 Z" % height, "fill": "surface"}] +
-               ["M 0 %d H 328" % y for y in rows] +
-               [{"d": "M 160 %d H 168 V %d H 160 Z" % (y - 3, y + 3), "fill": "ink" if gender == "male" else "surface"} for y in rows],
-        anchors = {"face%d" % (i + 1): (0, y) for i, y in enumerate(rows)} |
-                  {"back%d" % (i + 1): (328, y) for i, y in enumerate(rows)},
-    )
-
 """A crimped sleeve on one conductor; anchors `core` and `lead`."""
 Ferrule = symbol(
     "pf.ferrule", size = (104, 40),
