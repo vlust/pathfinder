@@ -45,7 +45,7 @@ use crate::values::NetValue;
 pub(crate) const CHOSEN: &str = "pf.chosen";
 
 /// The aspect a component's deliberately open ports are recorded under.
-pub(crate) const NOT_CONNECTED: &str = "pf.not_connected";
+pub(crate) const NOT_CONNECTED: &str = pf_aspects::NOT_CONNECTED;
 
 /// The aspect a module records, by io field, the port inside where the
 /// field enters it, when its sheet passes the field into several: the first
@@ -262,6 +262,10 @@ impl Build {
         let parent = self.current().path.clone();
         let path = format!("{parent}/{name}");
         ensure!(
+            !(self.stated.iter()).any(|s| s.by == parent && s.name == name),
+            "{parent} already has a conductor named {name}; a part and a conductor of one sheet are named apart"
+        );
+        ensure!(
             self.paths.insert(path.clone()),
             "{parent} already has an instance named {name}"
         );
@@ -397,8 +401,15 @@ impl Build {
 
     /// Register a library record once. One name is one record: a second
     /// definition has to say the same thing.
-    pub fn declare_type(&mut self, name: &str, record: Value) -> anyhow::Result<()> {
+    ///
+    /// The design keeps the attributes the type declares itself: what its
+    /// parents declare is theirs, and the library's database has the whole
+    /// table (`pf library show`).
+    pub fn declare_type(&mut self, name: &str, mut record: Value) -> anyhow::Result<()> {
         ensure!(!name.trim().is_empty(), "a type needs a name");
+        if let Some(attributes) = record.get_mut("attributes").and_then(Value::as_object_mut) {
+            attributes.retain(|_, field| field.get("declared").is_none_or(|by| by == name));
+        }
         match self.design.types.get(name) {
             Some(existing) if *existing != record => {
                 bail!("type {name:?} is defined twice, with different records")
@@ -478,6 +489,24 @@ impl Build {
             aspects.insert(NOT_CONNECTED.into(), serde_json::json!(open));
         }
 
+        // A link joins two jacks: a cord plugs into each, and a third
+        // would need a second cord on one of them.
+        for (pin, on) in &pins {
+            let PortNet::On(net) = on else { continue };
+            if net.domain != pf_aspects::Domain::Network.as_str() {
+                continue;
+            }
+            let on_it: Vec<String> = (self.design.ports.iter())
+                .filter(|p| p.net == net.id)
+                .map(|p| self.port_name(&p.id))
+                .collect();
+            ensure!(
+                on_it.len() < 2,
+                "{name}: jack {pin} is given link {}, which already joins {}: a link joins two jacks, each with a cord's plug in it; a switch joins several links, one at each of its jacks",
+                self.net_name(&net.id),
+                on_it.join(" and ")
+            );
+        }
         let mut instance = self.child(&name, InstanceKind::Component)?;
         let path = instance.path.clone();
         instance.ty = ty;
@@ -579,6 +608,10 @@ impl Build {
             (self.design.connections.iter())
                 .any(|c| c.id == *id && ((c.a == pf_ir::End::Free) != (c.b == pf_ir::End::Free)))
         };
+        // The cores of exposed cables that leave on a net no io is: they are
+        // the outside's, and a sheet above that lands one is told to make
+        // its net an io.
+        let mut leaving: Vec<String> = vec![];
         let exposed: Vec<(Exposed, String)> = (exposed.iter())
             .map(|(item, at)| match item {
                 Exposed::Cable(path, ids) => {
@@ -592,7 +625,11 @@ impl Build {
                             ),
                         ));
                     }
-                    Ok(with
+                    let (on, off): (Vec<String>, Vec<String>) = with.into_iter().partition(|id| {
+                        (self.design.connections.iter()).any(|c| c.id == *id && on_io(&c.net))
+                    });
+                    leaving.extend(off);
+                    Ok(on
                         .into_iter()
                         .map(|id| (Exposed::Conductor(id), at.clone()))
                         .collect())
@@ -604,6 +641,69 @@ impl Build {
             .flatten()
             .collect();
         let exposed = &exposed[..];
+        // Every part exposed on no io net, said at once at the first's line:
+        // each with the nets its ports are on, and what a sheet writes.
+        let off_io: Vec<(&String, &String)> = (exposed.iter())
+            .filter_map(|(item, at)| match item {
+                Exposed::Part(path) => Some((path, at)),
+                _ => None,
+            })
+            .filter(|(path, _)| {
+                !(self.design.ports.iter()).any(|p| p.instance == **path && on_io(&p.net))
+            })
+            .collect();
+        if let Some((_, at)) = off_io.first() {
+            let net_name = |id: &str| {
+                (self.design.nets.iter())
+                    .find(|n| n.id == id)
+                    .map_or(id.to_owned(), |n| n.name.clone())
+            };
+            let parts: Vec<String> = (off_io.iter())
+                .map(|(path, _)| {
+                    let on: Vec<String> = (self.design.ports.iter())
+                        .filter(|p| p.instance == **path)
+                        .map(|p| format!("{} on {}", p.name, net_name(&p.net)))
+                        .collect();
+                    format!("{} ({})", self.port_name(path), on.join(", "))
+                })
+                .collect();
+            let first = self.port_name(off_io[0].0);
+            // The net the first part's first port is on, as the schematic
+            // names it, is the one to make an io; a net it names no
+            // variable by gets a name the sheet chooses.
+            let onto = (self.design.ports.iter())
+                .find(|p| p.instance == *off_io[0].0)
+                .map(|p| net_name(&p.net))
+                .filter(|n| {
+                    n.starts_with(|c: char| c.is_ascii_alphabetic())
+                        && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                })
+                .map_or_else(
+                    || "`outside = io(Net)`, given to the port the outside lands on".to_owned(),
+                    |n| format!("`{n} = io(Net)` where it says `{n} = Net(...)`"),
+                );
+            let declared = if io.is_empty() {
+                format!("{here} declares no io")
+            } else {
+                let fields: Vec<&str> = io.iter().map(|(f, _)| f.as_str()).collect();
+                format!("{here}'s io are {}", fields.join(", "))
+            };
+            return Err(fail(
+                at,
+                format!(
+                    "{} {} on no io net of {here}, and the outside reaches a module only through its io; \
+                     {declared}. Make the net the outside lands on an io in the schematic, {onto}, one io \
+                     for each connection the outside makes, or leave {first} out of expose(...). A sheet \
+                     checked on its own gets a net for each io it declares, as its parent would pass one",
+                    match &parts[..] {
+                        [one] => one.clone(),
+                        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+                        [] => String::new(),
+                    },
+                    if parts.len() == 1 { "is" } else { "are" },
+                ),
+            ));
+        }
         for (item, at) in exposed {
             match item {
                 Exposed::Cable(..) => unreachable!("read as its conductors above"),
@@ -612,15 +712,6 @@ impl Build {
                         .filter(|p| p.instance == *path && on_io(&p.net))
                         .map(|p| p.id.clone())
                         .collect();
-                    if found.is_empty() {
-                        return Err(fail(
-                            at,
-                            format!(
-                                "{} is on no io net of {here}: expose what the outside lands on or mates with",
-                                self.port_name(path)
-                            ),
-                        ));
-                    }
                     ports.extend(found);
                 }
                 Exposed::Within(path, several) => {
@@ -744,6 +835,23 @@ impl Build {
             self.place_end(&id, None, &To::Io(field))
                 .map_err(|e| fail(&at, e.to_string()))?;
         }
+        // They are exposed all the same: a sheet above reaches them, and is
+        // told where it lands one.
+        conductors.extend(leaving.iter().cloned());
+        for id in &leaving {
+            let key = self
+                .place_end(id, None, &To::Open)
+                .expect("a free end, found above");
+            let (_, end) = key.rsplit_once('#').expect("an end key names its end");
+            let record = self.record_of(id);
+            match (record.aspects)
+                .entry(pf_aspects::LEAVES.to_owned())
+                .or_insert_with(|| serde_json::json!([]))
+            {
+                Value::Array(ends) => ends.push(end.into()),
+                _ => unreachable!("written only here, as a list"),
+            }
+        }
         Ok((ports, conductors))
     }
 }
@@ -776,14 +884,32 @@ impl Build {
             "{shown} is this sheet's own conductor: name the port it lands on as its end"
         );
         let ends = [&record.a, &record.b];
+        // The ends exposed on a net no io of the assembly is: the outside's,
+        // and no sheet above reaches them through an io.
+        let leaves = |end: usize| {
+            (record.aspects.get(pf_aspects::LEAVES))
+                .and_then(Value::as_array)
+                .is_some_and(|ends| ends.iter().any(|e| e.as_str() == Some(side(end))))
+        };
         let end = match which {
             Some(end) => end,
-            None => (ends.iter())
-                .position(|end| matches!(end, pf_ir::End::Io(_)))
+            None => (0..2)
+                .find(|&end| matches!(ends[end], pf_ir::End::Io(_)) || leaves(end))
                 .ok_or_else(|| anyhow::anyhow!("{shown} has no lead that leaves {owner}"))?,
         };
         let field = match ends[end] {
             pf_ir::End::Io(field) => field.clone(),
+            pf_ir::End::Free if leaves(end) => {
+                let inside = self.port_name(&owner);
+                let net = self.net_name(&record.net);
+                bail!(
+                    "{shown}, end {}, leaves {inside} on net {net}, which is no io of {inside}: a sheet above \
+                     reaches an assembly only through its io, and lands a lead only on the net it leaves \
+                     on. Declare {net} an io in {inside}'s schematic, `name = io(Net)`, or of its net \
+                     type, where it says `name = Net(...)`, and pass {inside} the net the port is on",
+                    side(end)
+                )
+            }
             pf_ir::End::Free => bail!(
                 "{shown} end {} is free inside {owner}, and not exposed: its layout sheet exposes it, expose(...), for the sheet above to land it",
                 side(end)
@@ -898,6 +1024,10 @@ impl Build {
             .filter(|owner| *owner != here && pf_ir::within(owner, &here))
             .unwrap_or_else(|| here.clone());
         let id = format!("{owner}/connection:{name}");
+        ensure!(
+            !self.paths.contains(&format!("{here}/{name}")),
+            "{here} already has a part named {name}; a conductor and a part of one sheet are named apart"
+        );
         ensure!(
             self.connection_ids.insert(id.clone())
                 && !(self.stated.iter()).any(|s| s.by == here && s.name == name),
@@ -1239,6 +1369,9 @@ impl Build {
                 self.net_name(y)
             );
         }
+        if spec.by == pf_aspects::CORD {
+            self.plugged(&shown, spec.ty.as_deref(), &chosen)?;
+        }
         let net = chosen.iter().flatten().next().map(|(_, net)| net.clone());
         let (id, shown) = self.state(spec, net)?;
         for (k, end) in ends.into_iter().enumerate() {
@@ -1301,6 +1434,69 @@ impl Build {
             self.place(&item, &To::Port(port), end.ports.len() > 1)?;
         }
         Ok((id, shown))
+    }
+
+    /// Whether a cord goes between the jacks its ends name: one at each
+    /// end, each of its plug's face and taking no other cord, and its
+    /// category carrying what the slower of the two runs.
+    fn plugged(
+        &self,
+        shown: &str,
+        ty: Option<&str>,
+        chosen: &[Option<(String, String)>; 2],
+    ) -> anyhow::Result<()> {
+        let cord = match ty {
+            Some(ty) => pf_aspects::Cord::of_type(&self.design, ty)?,
+            None => None,
+        }
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "{shown} is a cord of no cord type: a cord's type says its plugs, CordType(...)"
+            )
+        })?;
+        let mut jacks = vec![];
+        for (k, end) in chosen.iter().enumerate() {
+            let Some((port, _)) = end else {
+                bail!(
+                    "{shown}'s end {} plugs into no jack: a cord plugs into a jack at each end",
+                    side(k)
+                );
+            };
+            let record = (self.design.ports.iter())
+                .find(|p| p.id == *port)
+                .expect("chosen from the design's ports");
+            let named = self.port_name(port);
+            let ty = (self.design.instances.iter())
+                .find(|i| i.path == record.instance)
+                .and_then(|i| i.ty.clone());
+            let jack = match ty.as_deref() {
+                Some(ty) => pf_aspects::jack(&self.design, ty, &record.name)?,
+                None => None,
+            }
+            .ok_or_else(|| {
+                anyhow::anyhow!("{shown}'s end {} is given {named}, which is no jack: a cord plugs into a jack a type states, Jack(...)", side(k))
+            })?;
+            if let Some(other) = (self.design.connections.iter()).find(|c| {
+                c.by == pf_aspects::CORD
+                    && [&c.a, &c.b].into_iter().any(|end| end.port() == Some(port))
+            }) {
+                bail!(
+                    "{named} already takes {}: a jack takes one cord",
+                    self.shown(&other.id)
+                );
+            }
+            cord.plugs(k, &jack)
+                .map_err(|why| anyhow::anyhow!("{shown} does not plug into {named}: {why}"))?;
+            jacks.push(jack);
+        }
+        cord.carries(&jacks.iter().collect::<Vec<_>>())
+            .map_err(|why| {
+                anyhow::anyhow!(
+                    "{shown} between {} and {}: {why}; take a cord of a category that carries it",
+                    self.port_name(&chosen[0].as_ref().expect("both ends checked").0),
+                    self.port_name(&chosen[1].as_ref().expect("both ends checked").0)
+                )
+            })
     }
 
     /// Keep a termination a layout sheet stated on `ports`: given to a
@@ -1441,14 +1637,17 @@ impl Build {
             }
         }
         // Two leads that meet on a net of this module with no port between
-        // them: one from each of two children, say.
+        // them: one from each of two children, say. A lead of this module's
+        // own conductors leaves it, to where the sheet above lands it: it
+        // meets nothing here, though several share an io net, as the cores
+        // of two sensor cables carry one 0 V out.
         let owned: Vec<String> = (self.design.nets.iter())
             .filter(|n| n.owner == here)
             .map(|n| n.id.clone())
             .collect();
         for net in owned {
             let mut meeting = vec![];
-            for connection in &self.design.connections {
+            for connection in self.design.connections.iter().filter(|c| c.owner != here) {
                 let leaves = |end: &pf_ir::End| match end {
                     pf_ir::End::Io(field) => (self.design.instances.iter())
                         .find(|i| i.path == connection.owner)

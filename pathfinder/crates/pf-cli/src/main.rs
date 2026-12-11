@@ -14,6 +14,7 @@ mod editor;
 mod explore;
 mod mcp;
 mod relay;
+mod render;
 mod requests;
 mod serve;
 mod sessions;
@@ -42,6 +43,37 @@ struct Source {
     /// Attribute values from outside the source, {"source": ..., "values": {PATH: {NAME: VALUE}}}; repeat to add files
     #[arg(long, value_name = "INPUT.JSON")]
     input: Vec<PathBuf>,
+}
+
+#[derive(Args)]
+struct Findings {
+    #[command(flatten)]
+    source: Source,
+    /// List only the findings of this check, `wiring` say; repeat for several
+    #[arg(long, value_name = "CHECK")]
+    check: Vec<String>,
+    /// List only the findings with this outcome; repeat for several
+    #[arg(long, value_enum)]
+    outcome: Vec<OutcomeArg>,
+}
+
+#[derive(Clone, Copy, PartialEq, ValueEnum)]
+enum OutcomeArg {
+    Pass,
+    Fail,
+    Insufficient,
+    NotApplicable,
+}
+
+impl OutcomeArg {
+    fn outcome(self) -> pf_build::Outcome {
+        match self {
+            OutcomeArg::Pass => pf_build::Outcome::Pass,
+            OutcomeArg::Fail => pf_build::Outcome::Fail,
+            OutcomeArg::Insufficient => pf_build::Outcome::Insufficient,
+            OutcomeArg::NotApplicable => pf_build::Outcome::NotApplicable,
+        }
+    }
 }
 
 #[derive(Args)]
@@ -87,6 +119,107 @@ struct Watch {
 }
 
 #[derive(Args)]
+#[command(after_long_help = RENDER_HELP)]
+struct Render {
+    #[command(flatten)]
+    source: Source,
+    /// Output directory of the build
+    #[arg(short, long, default_value = "out")]
+    output: PathBuf,
+    /// Where the PNG files go: <OUTPUT>/render by default
+    #[arg(long, value_name = "DIR")]
+    images: Option<PathBuf>,
+    /// The module or assembly drawn, by instance path, with every assembly
+    /// inside it: `plant/cabinet` for one cabinet of a plant. The design's
+    /// root by default
+    #[arg(long, value_name = "PATH")]
+    scope: Option<String>,
+    /// A view to draw; repeat for more. Every view that applies by default.
+    /// One asked for that nothing in the scope has is an error
+    #[arg(long, value_enum)]
+    view: Vec<RenderView>,
+    /// One block of the schematic to draw, by its name: a function's, or a
+    /// module's whose sheet names none, `--block "24 V supply"`. Every
+    /// block of every sheet in the scope by default. A name no sheet there
+    /// has is an error that lists the blocks there are
+    #[arg(long, value_name = "NAME")]
+    block: Option<String>,
+    /// The size of each picture fitted whole, in pixels
+    #[arg(long, value_name = "WIDTHxHEIGHT", default_value = "1600x1000", value_parser = parse_size)]
+    size: (u32, u32),
+    /// How long the page may take to start, and each picture to draw, in
+    /// seconds
+    #[arg(long, value_name = "SECONDS", default_value_t = 60)]
+    timeout: u64,
+    /// The Chrome or Chromium to draw with. Without it, one on the PATH
+    /// (chromium, google-chrome), in macOS's Applications, or the newest
+    /// Chromium Playwright installed
+    #[arg(long, env = "PF_BROWSER", value_name = "PATH")]
+    browser: Option<PathBuf>,
+}
+
+const RENDER_HELP: &str = "\
+Views, in the light theme, nothing selected:
+  schematic  a module's sheet, once per domain it has. The scope's and each
+             assembly's sheet fitted whole, schematic-electrical.png, is an
+             overview. Each block of every sheet is drawn alone at one scale
+             that reads, as large as the block is, in a folder of the
+             domain's: schematic-electrical/24_V_supply.png. A block is a
+             function's frame, or the whole sheet of a module that names
+             no function; a module's own sheet is drawn below its path.
+  layout     an assembly as laid out: a cabinet's plate with each face of its
+             enclosure beside it, a harness's formboard, a board, a rack
+  3d         an assembly's 3D scene, from two fixed cameras:
+               3d-front.png  square to its front: a cabinet or a rack level
+                             from the door side, its door open to the left and
+                             seen edge-on; a board from straight above
+               3d-iso.png    isometric, from the front right corner raised
+                             35°, so the open door hides none of the plate
+
+Each picture but a block is fitted whole into --size. Each is
+<IMAGES>/<scope path>/<view>.png, for the scope and for every assembly and
+module inside it, e.g. out/render/plant/cabinet/layout.png. The paths written
+are printed one per line, after the build's summary.";
+
+#[derive(Clone, Copy, ValueEnum)]
+enum RenderView {
+    Schematic,
+    Layout,
+    #[value(name = "3d")]
+    Scene,
+}
+
+impl RenderView {
+    /// The view as the viewer names it.
+    fn page_name(self) -> &'static str {
+        match self {
+            RenderView::Schematic => "schematic",
+            RenderView::Layout => "layout",
+            RenderView::Scene => "scene",
+        }
+    }
+}
+
+fn parse_size(raw: &str) -> Result<(u32, u32), String> {
+    let (width, height) = raw
+        .split_once(['x', 'X'])
+        .ok_or("expected WIDTHxHEIGHT, e.g. 1600x1000")?;
+    // Narrower than this, the viewer wraps its toolbar or stacks its
+    // sidebar under the drawing.
+    let side = |one: &str, least: u32| -> Result<u32, String> {
+        let value: u32 = one
+            .trim()
+            .parse()
+            .map_err(|_| format!("{one:?} is not a number of pixels"))?;
+        if !(least..=8000).contains(&value) {
+            return Err(format!("{value} px is outside {least} to 8000"));
+        }
+        Ok(value)
+    };
+    Ok((side(width, 600)?, side(height, 300)?))
+}
+
+#[derive(Args)]
 struct Zen {
     /// Root .star file
     root: PathBuf,
@@ -103,6 +236,7 @@ struct Zen {
 enum DomainArg {
     Electrical,
     Fluidic,
+    Network,
 }
 
 #[derive(Args)]
@@ -121,15 +255,60 @@ struct Library {
 
 #[derive(Subcommand)]
 enum LibraryCommand {
-    /// Print each type of every library the project can load whose names,
-    /// doc, maker, part number, kind or datasheet hold every word
+    /// Print the types of every library the project can load that hold
+    /// every word, best first, one line a type: the types one function
+    /// made together under one line, with the values that tell them apart.
+    /// A word is found in a type's names, part number, the words of the
+    /// types it is under, maker, series, the function that made it, values,
+    /// mating face or doc; `24v` finds `24 V`. When none holds every word,
+    /// those that hold most, with the words each lacks
     Find {
-        /// Words to search for, all of which must match: an MPN, a maker,
-        /// a kind such as terminal
-        #[arg(required = true)]
+        /// Words to search for: an MPN, a maker, a kind, a rating such as 24v
+        #[arg(required_unless_present_any = ["kind", "maker"])]
         words: Vec<String>,
+        /// Only types under the type with this word, `contactor`, or with
+        /// this word in its word, `supply`, or under this type,
+        /// `pf.Contactor3`
+        #[arg(long)]
+        kind: Vec<String>,
+        /// Only parts whose maker's name holds this, `abb`
+        #[arg(long)]
+        maker: Vec<String>,
+        /// Every type that holds the words, however faintly, the types one
+        /// function made under it
+        #[arg(long)]
+        all: bool,
+        /// Print the rows as JSON: each type's name, load line, usage, path
+        /// in the tree, maker and part number, as `pf mcp`'s library_find
+        /// gives them
+        #[arg(long)]
+        json: bool,
         /// The project's directory; the current one by default
         #[arg(long, default_value = ".")]
+        project: PathBuf,
+    },
+    /// Print one type whole: where it is and how a sheet loads it, the
+    /// types it is under and those under it, doc, part values, datasheet
+    /// and what it leaves unread, its ports, what a call takes, attributes,
+    /// landings and how it mates
+    Show {
+        /// Its name in its file, its type's name, its part number or its
+        /// designation
+        name: String,
+        /// Print it as JSON, as `pf mcp`'s library_show gives it
+        #[arg(long)]
+        json: bool,
+        /// The project's directory; the current one by default
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+    },
+    /// Write every type of every library the project can load, evaluated,
+    /// to one SQLite database in the project's out/, and print where it is,
+    /// its tables and a query: choose a part by asking it with sqlite3,
+    /// then `show` the one or two that answer
+    Build {
+        /// The project's directory; the current one by default
+        #[arg(default_value = ".")]
         project: PathBuf,
     },
     /// Serve the explorer of one library, kept current as its files change
@@ -161,12 +340,19 @@ enum LibraryCommand {
         agent: String,
     },
     /// Check one library: every file reads; list each bought part with no
-    /// datasheet and each value its source does not state. Fails when a
-    /// file cannot be read
+    /// datasheet and each value its source does not state; build each
+    /// sheet in its tests/ and list what its checks found. Fails when a
+    /// file cannot be read, or a test sheet does not build or fails its
+    /// checks
     Check {
-        /// The library's directory, which its own pathfinder.json names
+        /// The library: its name as the project loads it (`parts`, `@parts`,
+        /// `@pf`, `//lib`), or its directory, which its own pathfinder.json
+        /// names
         #[arg(default_value = ".")]
-        library: PathBuf,
+        library: String,
+        /// The project's directory; the current one by default
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
     },
     /// Pin a git library of the nearest pathfinder.json to a commit, and
     /// fetch it: the remote's HEAD, or what --rev names
@@ -195,8 +381,9 @@ enum Command {
         #[arg(long, value_enum, default_value = "electrical")]
         domain: DomainArg,
     },
-    /// Print the engineering check findings as JSON
-    Findings(Source),
+    /// Print the engineering check findings as JSON: a count of every
+    /// finding by check and outcome, then the findings asked for
+    Findings(Findings),
     /// Print a JSON bill of materials grouped by nearest assembly
     Bom(Source),
     /// Print physical electrical connection endpoints and conductor assignments
@@ -217,16 +404,22 @@ enum Command {
     /// `pcb layout`; with --check, write nothing and fail on any file that
     /// is missing, differs or is left over
     Zen(Zen),
+    /// Build, then write PNG pictures of the design's views: its schematics,
+    /// each assembly's layout and its 3D scene, drawn by a headless Chrome
+    Render(Render),
     /// Rebuild on .star changes and serve the viewer live (Ctrl-C to stop)
     Watch(Watch),
-    /// Print what a project can use: each library, its files, and the types
-    /// each file defines with their kind and the first line of their doc
+    /// Print what a project can use: each library, and per kind of part or
+    /// type how many it has and who makes them; `find` searches them and
+    /// `show` reads one
     Library(Library),
     /// Serve the language server on stdio, for editor navigation and hover
     Lsp,
     /// Serve the viewer a person has open as MCP tools on stdio, for an
     /// agent: what is on screen, and acting on it (select, follow,
-    /// highlight), relayed through the `pf watch` serving the page
+    /// highlight), relayed through the `pf watch` serving the page; and
+    /// the libraries of the project here, found and shown as `pf library
+    /// find --json` and `show --json` give them
     Mcp {
         /// Address, or bare port, of the `pf watch` server
         #[arg(long, value_name = "ADDR", default_value = "127.0.0.1:8000")]
@@ -252,7 +445,17 @@ fn parse_config(raw: &str) -> Result<(String, serde_json::Value), String> {
 }
 
 fn load(source: &Source) -> Result<Built, Box<dyn Error>> {
-    let built = pf_build::load(&source.root, config(source)?, &source.input)?;
+    load_for(source, pf_build::Wanted::Everything)
+}
+
+/// A build for a report of the design and its findings, which reads no
+/// scene and no source text.
+fn report(source: &Source) -> Result<Built, Box<dyn Error>> {
+    load_for(source, pf_build::Wanted::Findings)
+}
+
+fn load_for(source: &Source, wanted: pf_build::Wanted) -> Result<Built, Box<dyn Error>> {
+    let built = pf_build::load_for(&source.root, config(source)?, &source.input, wanted)?;
     for diagnostic in &built.derived.diagnostics {
         eprintln!(
             "{:?} {}: {}",
@@ -312,8 +515,15 @@ fn build_against(build: &Build, previous: Option<&Built>) -> Result<Built, Box<d
     if previous.is_some_and(|old| old.design.root != built.design.root) {
         return Err("comparison requires designs with the same root instance".into());
     }
-    let json = serde_json::to_string_pretty(&built)? + "\n";
-    let html = pf_build::render_html_against(&built, previous)?;
+    let json = {
+        let _span = pf_eval::timing::span("design.json");
+        serde_json::to_string_pretty(&built)? + "\n"
+    };
+    let html = {
+        let _span = pf_eval::timing::span("index.html");
+        pf_build::render_html_against(&built, previous)?
+    };
+    let _span = pf_eval::timing::span("write");
     fs::create_dir_all(&build.output)?;
     // Rename complete files so HTTP polling never reads a partial JSON write.
     publish(&build.output.join("index.html"), &html)?;
@@ -328,6 +538,35 @@ fn build_against(build: &Build, previous: Option<&Built>) -> Result<Built, Box<d
     print!("{}", pf_build::summary(&built, previous));
     println!("viewer: {}", build.output.join("index.html").display());
     Ok(built)
+}
+
+/// Build, then draw the pictures `args` asks for and print their paths.
+fn draw(args: Render) -> Result<(), Box<dyn Error>> {
+    let images = args
+        .images
+        .clone()
+        .unwrap_or_else(|| args.output.join("render"));
+    let views: Vec<&str> = args.view.iter().map(|one| one.page_name()).collect();
+    let build = Build {
+        source: args.source,
+        output: args.output,
+        against: None,
+    };
+    build_against(&build, None)?;
+    let written = render::render(&render::Request {
+        page: &build.output.join("index.html"),
+        images: &images,
+        scope: args.scope.as_deref(),
+        views: &views,
+        block: args.block.as_deref(),
+        size: args.size,
+        timeout: std::time::Duration::from_secs(args.timeout),
+        browser: args.browser.as_deref(),
+    })?;
+    for file in written {
+        println!("{}", file.display());
+    }
+    Ok(())
 }
 
 /// Published separately from the last good graph so a failed source build can
@@ -362,6 +601,43 @@ fn publish(path: &Path, contents: &str) -> std::io::Result<()> {
 /// it was built from. Later builds keep those names and values and report
 /// every difference the rule makes, so a change to a rule or a sheet is a
 /// finding and a diff, never a silent change on the shop floor.
+/// The findings of a build, counted first: by check, how many of each
+/// outcome, over every finding, so what is left to fix shows before any of
+/// it; then the findings of the checks and outcomes asked for, or all.
+fn findings(args: &Findings) -> Result<String, Box<dyn Error>> {
+    let built = report(&args.source)?;
+    let all = &built.derived.findings;
+    let mut summary: BTreeMap<&str, BTreeMap<pf_build::Outcome, usize>> = BTreeMap::new();
+    for finding in all {
+        *(summary.entry(&finding.check).or_default())
+            .entry(finding.outcome)
+            .or_default() += 1;
+    }
+    if let Some(unknown) = (args.check.iter()).find(|c| !summary.contains_key(c.as_str())) {
+        let checks: Vec<&str> = summary.keys().copied().collect();
+        return Err(format!(
+            "no finding is of check {unknown}; this design's checks are {}",
+            checks.join(", ")
+        )
+        .into());
+    }
+    let outcomes: Vec<pf_build::Outcome> = args.outcome.iter().map(|o| o.outcome()).collect();
+    let listed: Vec<&pf_build::Finding> = (all.iter())
+        .filter(|f| args.check.is_empty() || args.check.contains(&f.check))
+        .filter(|f| outcomes.is_empty() || outcomes.contains(&f.outcome))
+        .collect();
+    // A struct, so the count is written before the findings.
+    #[derive(serde::Serialize)]
+    struct Listed<'a> {
+        summary: BTreeMap<&'a str, BTreeMap<pf_build::Outcome, usize>>,
+        findings: Vec<&'a pf_build::Finding>,
+    }
+    Ok(serde_json::to_string_pretty(&Listed {
+        summary,
+        findings: listed,
+    })?)
+}
+
 fn lock(source: &Source) -> Result<(), Box<dyn Error>> {
     let written = pf_build::locks(&source.root, config(source)?)?;
     if written.is_empty() {
@@ -405,7 +681,7 @@ fn zen(args: &Zen) -> Result<ExitCode, Box<dyn Error>> {
     // A footprint is named as `load()` names a file, from the root sheet.
     let roots = pf_eval::ModuleRoots {
         project_root: args.root.parent().unwrap_or(Path::new(".")).to_owned(),
-        std_root: pf_eval::standard_root(),
+        std_root: pf_eval::standard_root()?,
         libraries: pf_eval::library_roots(&args.root, &options)?,
     };
     let read = |label: &str| -> Result<String, String> {
@@ -526,48 +802,47 @@ fn left_over(dir: &Path, files: &pf_board::zen::Files) -> Result<Vec<PathBuf>, B
 fn run() -> Result<ExitCode, Box<dyn Error>> {
     match Cli::parse().command {
         Command::Build(args) => build(&args)?,
-        Command::Check(source) => print!("{}", pf_build::verdict(&load(&source)?)),
+        Command::Check(source) => print!("{}", pf_build::verdict(&report(&source)?)),
         Command::Netlist { source, domain } => {
-            let built = load(&source)?;
+            let built = report(&source)?;
             let domain = match domain {
                 DomainArg::Electrical => Domain::Electrical,
                 DomainArg::Fluidic => Domain::Fluidic,
+                DomainArg::Network => Domain::Network,
             };
             println!(
                 "{}",
                 serde_json::to_string_pretty(&pf_build::netlist(&built, domain.as_str()))?
             );
         }
-        Command::Findings(source) => println!(
-            "{}",
-            serde_json::to_string_pretty(&load(&source)?.derived.findings)?
-        ),
+        Command::Findings(args) => println!("{}", findings(&args)?),
         Command::Bom(source) => println!(
             "{}",
-            serde_json::to_string_pretty(&pf_build::bom(&load(&source)?))?
+            serde_json::to_string_pretty(&pf_build::bom(&report(&source)?))?
         ),
         Command::Connections(source) => println!(
             "{}",
-            serde_json::to_string_pretty(&pf_build::connections(&load(&source)?))?
+            serde_json::to_string_pretty(&pf_build::connections(&report(&source)?))?
         ),
         Command::Terminations(source) => println!(
             "{}",
-            serde_json::to_string_pretty(&pf_build::termination_tables(&load(&source)?))?
+            serde_json::to_string_pretty(&pf_build::termination_tables(&report(&source)?))?
         ),
         Command::Labels(source) => println!(
             "{}",
-            serde_json::to_string_pretty(&pf_build::label_lists(&load(&source)?))?
+            serde_json::to_string_pretty(&pf_build::label_lists(&report(&source)?))?
         ),
         Command::Cutlist(source) => println!(
             "{}",
-            serde_json::to_string_pretty(&pf_build::cutlist(&load(&source)?))?
+            serde_json::to_string_pretty(&pf_build::cutlist(&report(&source)?))?
         ),
         Command::Cables(source) => println!(
             "{}",
-            serde_json::to_string_pretty(&pf_build::cables(&load(&source)?))?
+            serde_json::to_string_pretty(&pf_build::cables(&report(&source)?))?
         ),
         Command::Lock(source) => lock(&source)?,
         Command::Zen(args) => return zen(&args),
+        Command::Render(args) => draw(args)?,
         Command::Watch(args) => watch::watch(&args)?,
         Command::Library(Library {
             command: None,
@@ -580,13 +855,74 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
                     serde_json::to_string_pretty(&pf_build::catalogue(&project)?)?
                 );
             } else {
-                print!("{}", pf_build::library(&project)?)
+                print!(
+                    "{}",
+                    pf_build::finding::overview(&pf_build::catalogue(&project)?)
+                )
             }
         }
         Command::Library(Library {
-            command: Some(LibraryCommand::Find { words, project }),
+            command:
+                Some(LibraryCommand::Find {
+                    words,
+                    kind,
+                    maker,
+                    all,
+                    json,
+                    project,
+                }),
             ..
-        }) => print!("{}", pf_build::find(&project, &words)?),
+        }) => {
+            let libraries = pf_build::catalogue(&project)?;
+            let query = pf_build::finding::Query {
+                words,
+                kinds: kind,
+                makers: maker,
+                all,
+            };
+            match json {
+                true => println!("{:#}", pf_build::finding::find_json(&libraries, &query)),
+                false => print!("{}", pf_build::finding::find(&libraries, &query)),
+            }
+        }
+        Command::Library(Library {
+            command:
+                Some(LibraryCommand::Show {
+                    name,
+                    json,
+                    project,
+                }),
+            ..
+        }) => {
+            let libraries = pf_build::catalogue(&project)?;
+            match json {
+                true => println!("{:#}", pf_build::finding::show_json(&libraries, &name)),
+                false => print!("{}", pf_build::finding::show(&libraries, &name)),
+            }
+        }
+        Command::Library(Library {
+            command: Some(LibraryCommand::Build { project }),
+            ..
+        }) => {
+            let path = pf_build::database::path(&project);
+            let written = pf_build::database::write(&pf_build::catalogue(&project)?, &path)?;
+            let path = path.canonicalize().unwrap_or(path);
+            println!("wrote {}: {} types", path.display(), written.types);
+            for unreadable in &written.unreadable {
+                println!("not read, its types are missing: {unreadable}");
+            }
+            let ask = |query: &str| query.replace("?1", "'pf.TerminalBlock'");
+            println!(
+                "\nAsk it with sqlite3; built again, it holds the libraries as they are then.\n\n{}\n\
+                 sqlite3 -header {} \"\n{}\"\n\nEvery part under a generic, and what they state of each of its \
+                 attributes:\n\n{}\n\n{}",
+                pf_build::database::SCHEMA,
+                path.display(),
+                pf_build::database::EXAMPLE,
+                ask(pf_build::database::UNDER),
+                ask(pf_build::database::STATED),
+            );
+        }
         Command::Library(Library {
             command:
                 Some(LibraryCommand::Serve {
@@ -604,10 +940,10 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             sessions::Sessions { t3, agent },
         )?,
         Command::Library(Library {
-            command: Some(LibraryCommand::Check { library }),
+            command: Some(LibraryCommand::Check { library, project }),
             ..
         }) => {
-            let (report, read) = pf_build::check_library(&library)?;
+            let (report, read) = pf_build::check_library(&project, &library)?;
             print!("{report}");
             if !read {
                 return Ok(ExitCode::FAILURE);
@@ -629,7 +965,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             }
         }
         Command::Lsp => pf_cli::lsp::serve()?,
-        Command::Mcp { serve: address } => mcp::serve(&serve::address(&address))?,
+        Command::Mcp { serve: address } => mcp::serve(&serve::address(&address), Path::new("."))?,
         Command::Diff { old, new } => {
             let found = pf_build::differences(&design(&old)?, &design(&new)?);
             for difference in &found {
@@ -649,7 +985,15 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
 }
 
 fn main() -> ExitCode {
-    match run() {
+    let ran = {
+        let _span = pf_eval::timing::span("pf");
+        run()
+    };
+    // Where the time went, after what the command said.
+    if let Some(report) = pf_eval::timing::report() {
+        eprint!("{report}");
+    }
+    match ran {
         Ok(code) => code,
         Err(error) => {
             eprintln!("error: {error}");

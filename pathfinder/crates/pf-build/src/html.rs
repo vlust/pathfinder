@@ -174,12 +174,28 @@ pub fn render_html(design: &Built) -> Result<String, serde_json::Error> {
 }
 
 fn inline_json(value: &impl serde::Serialize) -> Result<String, serde_json::Error> {
-    Ok(serde_json::to_string(value)?
-        .replace('&', "\\u0026")
-        .replace('<', "\\u003c")
-        .replace('>', "\\u003e")
-        .replace('\u{2028}', "\\u2028")
-        .replace('\u{2029}', "\\u2029"))
+    let json = serde_json::to_string(value)?;
+    // In one pass over the bytes, copying only up to what is escaped: a
+    // build's page is tens of megabytes, its meshes base64 that holds none
+    // of these. U+2028 and U+2029 are E2 80 A8 and E2 80 A9.
+    let bytes = json.as_bytes();
+    let mut out = String::with_capacity(json.len());
+    let mut from = 0;
+    for (at, byte) in bytes.iter().enumerate() {
+        let (escape, len) = match byte {
+            b'&' => ("\\u0026", 1),
+            b'<' => ("\\u003c", 1),
+            b'>' => ("\\u003e", 1),
+            0xE2 if bytes[at..].starts_with(&[0xE2, 0x80, 0xA8]) => ("\\u2028", 3),
+            0xE2 if bytes[at..].starts_with(&[0xE2, 0x80, 0xA9]) => ("\\u2029", 3),
+            _ => continue,
+        };
+        out.push_str(&json[from..at]);
+        out.push_str(escape);
+        from = at + len;
+    }
+    out.push_str(&json[from..]);
+    Ok(out)
 }
 
 /// A build as the page holds it: all of `design.json` but the text of the
@@ -271,7 +287,21 @@ pub fn render_explorer() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{base64, ICON};
+    use super::{base64, inline_json, ICON};
+
+    #[test]
+    fn json_in_a_script_cannot_close_it_or_end_a_line() {
+        let text = "</script>&<b>\u{2028}\u{2029}–—\u{2027}ok";
+        // Each written as JSON writes it, escaped: the same text read back.
+        let inlined = inline_json(&text).unwrap();
+        assert_eq!(
+            inlined,
+            // U+2027 and the dashes share the first byte of U+2028 and
+            // stay as they are.
+            "\"\\u003c/script\\u003e\\u0026\\u003cb\\u003e\\u2028\\u2029–—\u{2027}ok\""
+        );
+        assert_eq!(serde_json::from_str::<String>(&inlined).unwrap(), text);
+    }
 
     #[test]
     fn the_site_serves_the_same_mark_as_the_viewer() {

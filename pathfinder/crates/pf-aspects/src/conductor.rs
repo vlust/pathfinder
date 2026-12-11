@@ -13,9 +13,9 @@ use serde::Serialize;
 
 use crate::AspectError;
 
-/// What a connection is built by when it is cut and laid: an electrical
-/// conductor or a pipe.
-pub const BUILT: [&str; 2] = ["conductor", "pipe"];
+/// What a connection is built by when it is laid: an electrical conductor
+/// or a pipe, cut to length, or a network cord, bought in one.
+pub const BUILT: [&str; 3] = ["conductor", "pipe", crate::network::CORD];
 
 /// One end of a conductor: where it is, and what it lands on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
@@ -73,6 +73,16 @@ impl Conductor {
         self.ends().into_iter().find(|end| end.name == name)
     }
 }
+
+/// The aspect a connection records the ends a sheet leaves free on purpose
+/// under, by end name; the evaluator writes it.
+pub const NOT_CONNECTED: &str = "pf.not_connected";
+
+/// The aspect a connection records the ends that leave its assembly on a
+/// net no io of it is under, by end name: a field cable's far ends,
+/// `expose(w)`. They are the outside's, and nothing is said of them where
+/// the cable is built; the evaluator writes it.
+pub const LEAVES: &str = "pf.leaves";
 
 fn end(
     connection: &Connection,

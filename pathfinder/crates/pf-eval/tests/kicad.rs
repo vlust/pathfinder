@@ -13,7 +13,7 @@ fn hardware(file: &str) -> PathBuf {
 }
 
 fn std_symbol(file: &str) -> PathBuf {
-    standard_root().join("symbols").join(file)
+    standard_root().unwrap().join("symbols").join(file)
 }
 
 fn symbol(path: &Path, name: Option<&str>) -> Symbol {

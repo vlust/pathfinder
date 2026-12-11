@@ -8,7 +8,9 @@ cable too, foil or braid around the others, with no colour of its own; its
 drain lies against it for the whole length, so landing the drain is landing
 the screen, and the cable has one screen end per side.
 """
-load("@pf/components.star", "ConductorType", "Attribute", "datasheet_fields")
+load("@pf/components.star", "ConductorType", "Part", "Setting", "datasheet_fields", "declaration", "part_is",
+     "part_of", "part_with")
+load("@pf/generics.star", "CABLE", "CONDUCTOR", "MARKER")
 load("@pf/colours.star", _colour = "colour")
 load("@pf/text.star", "clean")
 load("@pf/domains.star", "words")
@@ -51,23 +53,20 @@ def Conductor(colour, gauge, insulation = None, stranding = None):
     return {"colour": checked, "gauge": gauge} | ({"insulation": insulation} if insulation != None else {}) | (
         {"stranding": stranding} if stranding != None else {})
 
-def _single(type_name, conductor, part, datasheet, doc):
-    """One conductor and nothing else: a connection type, with its colour and
-    gauge fixed by the product."""
-    fixed = {"colour": Attribute(str, default = conductor["colour"], allowed = [conductor["colour"]]),
-             "gauge": Attribute(awg if conductor["gauge"].unit == "AWG" else mm2,
-                                default = conductor["gauge"], allowed = [conductor["gauge"]])}
-    for key in ["insulation", "stranding"]:
-        if key in conductor:
-            fixed[key] = Attribute(mm if key == "insulation" else str,
-                default = conductor[key], allowed = [conductor[key]])
-    Constructor = ConductorType(type_name,
-        attributes = {"length": Attribute(mm)} | fixed,
-        part = part, datasheet = datasheet, doc = doc)
+def _single(type_name, conductor, parent, values, datasheet, doc):
+    """One conductor and nothing else: a connection type under `CONDUCTOR`,
+    its colour and gauge fixed by the product's part."""
+    fixed = {key: conductor[key] for key in ["colour", "gauge", "insulation", "stranding"] if key in conductor}
+    Constructor = ConductorType(type_name, parent = parent,
+        settings = {"length": Setting(mm, doc = "the length it is cut to")},
+        part = Part(**(values | fixed)), datasheet = datasheet, doc = doc)
 
-    def instantiate(name, *ends, length = None, tag = None, describe = False):
+    def instantiate(name, *ends, length = None, tag = None, describe = False, **given):
         if describe:
             return Constructor(name, describe = True)
+        if given:
+            fail("%s: unknown parameter%s %s; it takes its name and the two ports it joins, in that order, then length and tag" % (
+                type_name, "s" if len(given) > 1 else "", ", ".join(sorted(given))))
         layout_only("%s is a conductor" % name, ", between the ports it joins; a schematic passes the net it carries")
         # A wire whose length the sheet does not state takes the one its
         # harness's route derives.
@@ -85,7 +84,17 @@ def _end_name(id):
     letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789"
     return type(id) == "string" and bool(id) and all([c in letters for c in id.elems()])
 
-def cable(name, conductors, length, ends = {}, record = None, part = {}, purpose = None, tag = None):
+def _cable_part(what, part):
+    """A cable's part: a cable type's or a record of one under `CABLE`, or
+    a plain cable's."""
+    if part == None:
+        return part_with(CABLE)
+    part = part_of(part, what + ": part")
+    if not part_is(part, CABLE):
+        fail("%s: part takes a cable's, one under CABLE of @pf/generics.star; got a %s" % (what, part["kind"]))
+    return part
+
+def cable(name, conductors, length, ends = {}, record = None, part = None, purpose = None, tag = None):
     """One cable: the part, and one connection per conductor, each naming
     the cable. The value it returns gives each conductor's two ends by side:
     `w.a1` is conductor 1's end on side A, `w.b1` its end on side B, and
@@ -106,7 +115,8 @@ def cable(name, conductors, length, ends = {}, record = None, part = {}, purpose
       ends: conductor id to the ports its two ends land on, `(a, b)`,
         either None where that end is free.
       record: the cable's type record, with a `name`.
-      part: the cable's part record, beside `kind = "cable"`.
+      part: the cable's part record, as a cable type's under `CABLE`; a
+        plain cable's when it is left out.
       purpose: what the cable is, shown under its name.
       tag: the cable's tag on drawings.
 
@@ -133,11 +143,11 @@ def cable(name, conductors, length, ends = {}, record = None, part = {}, purpose
                          ({"length": length} if length != None else {}))
     return Component(name, ports = {}, type = record, conductors = made,
         attributes = ({"length": length} if length != None else {}) | ({"tag": tag} if tag != None else {}),
-        aspects = {"part": {"kind": "cable"} | part} |
+        aspects = {"part": _cable_part(name, part)} |
                   {"presentation": {"kind": "cable"} | ({"purpose": purpose} if purpose != None else {})})
 
-def CableType(type_name, conductors, pairs = {}, screens = {}, jacket = "", part = {}, datasheet = None, doc = None,
-              diameter = None, moulded = False):
+def CableType(type_name, conductors, pairs = {}, screens = {}, jacket = "", parent = None, part = None, datasheet = None,
+              doc = None, diameter = None, moulded = False):
     """Define a cable product: its conductors, how they are twisted and
     screened.
 
@@ -164,7 +174,11 @@ def CableType(type_name, conductors, pairs = {}, screens = {}, jacket = "", part
       screens: screen id to `{"encloses": [...], "layers": ["foil", "braid"],
         "drain": id, "drain_gauge": awg(24)}`.
       jacket: the jacket material.
-      part: the cable's part record.
+      parent: the type it is one of: `CABLE` of `@pf/generics.star` when
+        it is left out, or a library's type under it; for a product of one
+        conductor, which is a conductor, `CONDUCTOR` or one under it.
+      part: its part's values, `Part(manufacturer = ..., mpn = ...)`,
+        closed by its parent's attributes as a component type's are.
       datasheet: an http(s) link to the product's page, or `Datasheet(...)`.
       doc: what the product is.
       diameter: its outside diameter, `mm(...)`, as its datasheet states
@@ -181,6 +195,7 @@ def CableType(type_name, conductors, pairs = {}, screens = {}, jacket = "", part
     w1 = Belden9842("W1", length = mm(2500), a1 = x1.p1, b1 = x5.p1, a2 = x2.p1, b2 = x5.p2)
     ```
     """
+    made = made_by()
     if not conductors:
         fail("a cable needs at least one {built}".format(built = _BUILT))
     pair_for = {}
@@ -223,32 +238,47 @@ def CableType(type_name, conductors, pairs = {}, screens = {}, jacket = "", part
     if type(moulded) != "bool":
         fail(type_name + ": moulded is True for a cordset bought made, else False")
     spec = {"conductors": conductors, "pairs": pairs, "screens": screens, "jacket": jacket}
-    part = dict(part) | ({"diameter": diameter} if diameter != None else {}) | ({"moulded": True} if moulded else {})
     sources = datasheet_fields(type_name, datasheet)
-    stated = {"type": type_name, "spec": spec} | part | \
-             ({"datasheet": sources["datasheet"]} if sources else {}) | \
-             ({"doc": clean(doc)} if clean(doc) != None else {})
+    if part != None and (type(part) != "dict" or part.get("pf") != "part"):
+        fail(type_name + ": part takes Part(...), the cable's values")
+    values = part["values"] if part != None else {}
     if len(records) == 1 and not screens:
-        return _single(type_name, list(conductors.values())[0], {"spec": spec} | part, datasheet, doc)
+        return _single(type_name, list(conductors.values())[0], parent if parent != None else CONDUCTOR,
+                       values | {"spec": spec}, datasheet, doc)
+    parent = parent if parent != None else CABLE
+    if "cable" not in declaration(parent, type_name + ": parent")["kinds"]:
+        fail("%s: a cable's parent is CABLE of @pf/generics.star or a type under it" % type_name)
+    stated = part_with(parent, type = type_name, spec = spec,
+        **(values | ({"diameter": diameter} if diameter != None else {}) | ({"moulded": True} if moulded else {}) |
+           ({"datasheet": sources["datasheet"]} if sources else {}) |
+           ({"doc": clean(doc)} if clean(doc) != None else {})))
 
     if not all([_end_name(id) for id in records]):
         fail("cable {built} ids are letters, digits and underscores, so each end is a sheet's name".format(built = _BUILT))
-    record = {"name": type_name, "by": "conductor"} | ({"doc": clean(doc)} if clean(doc) != None else {}) | sources
+    # The function it was made by goes with its record: a build names a
+    # type the same function makes that serves where this one does not, a
+    # longer lead.
+    record = {"name": type_name, "by": "conductor", "parent": declaration(parent)["name"],
+              "lineage": declaration(parent)["lineage"] + [type_name]} | \
+             ({"doc": clean(doc)} if clean(doc) != None else {}) | sources | ({"made_by": made} if made else {})
 
     def instantiate(name, length = None, tag = None, describe = False, **given):
         # A type can be described without being instantiated: the library
         # listing reads what it makes.
         if describe:
-            return {"kind": "cable", "aspects": {"part": stated}, "type": record}
+            return {"name": type_name, "makes": "cable", "aspects": {"part": stated}, "type": record} | \
+                   ({"made_by": made} if made else {})
         layout_only("%s is a cable" % name, ", between the ports its conductors join; a schematic passes the nets they carry")
         if length != None and (not hasattr(length, "unit") or length.unit != "mm" or length.value <= 0):
             fail(type_name + ": length must be positive mm, or left out for the harness to derive")
         # Each end is given the port it lands on.
         ends = {}
+        unknown = [key for key in given if key[:1] not in ["a", "b"] or key[1:] not in records]
+        if unknown:
+            fail("%s: unknown parameter%s %s; it takes each conductor's end by side, %s on side A and %s on side B; and length and tag" % (
+                type_name, "s" if len(unknown) > 1 else "", ", ".join(unknown),
+                ", ".join(["a" + id for id in records]), ", ".join(["b" + id for id in records])))
         for key, value in given.items():
-            if key[:1] not in ["a", "b"] or key[1:] not in records:
-                fail("%s: unknown parameter %s; expected length, tag, %s" % (type_name, key,
-                    ", ".join(["%s%s" % (side, id) for side in ["a", "b"] for id in records])))
             id = key[1:]
             a, b = ends.get(id, (None, None))
             ends[id] = (value, b) if key[0] == "a" else (a, value)
@@ -312,8 +342,8 @@ def Section(a, b, length, cover = None):
     layout_only("Section(...) says how the harness is built")
     if not hasattr(length, "unit") or length.unit != "mm" or length.value <= 0:
         fail("a Section's length is a positive mm(...)")
-    if cover != None and (type(cover) != "dict" or "kind" not in cover):
-        fail("a Section's cover is a library's part, such as a braided sleeve")
+    if cover != None:
+        cover = part_of(cover, "a Section's cover")
     aspect("pf.sections", {"a": _section_end(a, "end a"), "b": _section_end(b, "end b"),
         "length": {"value": length.value, "unit": "mm"}} | ({"cover": cover} if cover != None else {}),
         append = True)
@@ -333,13 +363,16 @@ def Labels(conductor = None, cable = None):
     Examples:
 
     ```python
-    Labels(conductor = TMS_SCE_1_8, cable = TMS_SCE_1_4)
+    Labels(conductor = MARKER_S, cable = MARKER_M)
     ```
     """
     layout_only("Labels(...) says how the harness is built")
+    markers = {}
     for label, part in [("conductor", conductor), ("cable", cable)]:
-        if part != None and (type(part) != "dict" or "kind" not in part):
-            fail("Labels %s takes a marker part from a library, such as TMS_SCE_1_8" % label)
-    if conductor == None and cable == None:
+        if part != None:
+            markers[label] = part_of(part, "Labels " + label)
+            if not part_is(markers[label], MARKER):
+                fail("Labels %s takes a marker's type, one under MARKER of @pf/generics.star; got a %s" % (label, markers[label]["kind"]))
+    if not markers:
         fail("Labels names a marker for conductor ends, for cable ends, or both")
-    aspect("pf.labels", {key: value for key, value in [("conductor", conductor), ("cable", cable)] if value != None})
+    aspect("pf.labels", markers)

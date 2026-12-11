@@ -9,9 +9,9 @@ get wrong in a sheet: a size, a fill, an anchor outside its own drawing.
 load("@pf/text.star", "clean")
 
 """The lenses a part or a module may have a symbol for: `default`, then
-`overview`, `electrical` and `fluidic`.
+`overview`, `electrical`, `fluidic` and `network`.
 """
-VIEWS = ["default", "overview", "electrical", "fluidic"]
+VIEWS = ["default", "overview", "electrical", "fluidic", "network"]
 _FILLS = ["none", "surface", "ink"]
 _KINDS = {"schematic": "Schematic", "mating-face": "Mating face",
           "wire-entry": "Wire entry", "footprint": "Footprint"}

@@ -1,14 +1,14 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use pf_aspects::{conductors, resolve, terminations, Outcome};
+use pf_aspects::{conductors, resolve, terminations, Finding, Outcome};
 use pf_ir::Design;
 use pf_wiring::{realize, terminate};
 
 /// A clamp that takes one conductor: bare if solid, a ferrule if fine, two
 /// in a twin ferrule, in that order. A wire of either stranding.
 const PARTS: &str = r#"
-load("@pf/components.star", "Attribute", "ComponentType", "ConductorType", "Pin")
+load("@pf/components.star", "Attribute", "ComponentType", "ConductorType", "Pin"); load("@pf/generics.star", "CONDUCTOR", "FEED_THROUGH_TERMINAL_BLOCK")
 load("@pf/specs.star", "Form", "Landing", "UNLIMITED")
 load("@pf/wiring.star", "Star", "WiringPolicy")
 load("@pf/colours.star", "WH")
@@ -21,19 +21,19 @@ point = Landing(gauge = [(mm2(0.25), mm2(4))], insulation = UNLIMITED, forms = [
     Form(SINGLE, stranding = "fine"),
     Form(TWIN, gauge = [(mm2(0.5), mm2(1))]),
 ])
-Block = ComponentType("t.Block", pins = {"p1": "1", "p2": "2"},
-    nets = [["1", "2"]], part = Part(kind = "through-terminal-block"),
+Block = ComponentType("t.Block", parent = FEED_THROUGH_TERMINAL_BLOCK, pins = {"p1": "1", "p2": "2"},
+    nets = [["1", "2"]],
     landing = {"p1": point, "p2": point})
 Card = ComponentType("t.Card", pins = ["a", "b"],
     landing = {"a": point, "b": point})
-Wire = ConductorType("t.Wire", part = {"kind": "conductor"}, attributes = {
+Wire = ConductorType("t.Wire", parent = CONDUCTOR, attributes = {
     "colour": Attribute(str, default = "WH"), "gauge": Attribute(mm2, default = mm2(0.5)),
     "stranding": Attribute(str, default = "fine")})
-SolidWire = ConductorType("t.SolidWire", part = {"kind": "conductor"}, attributes = {
+SolidWire = ConductorType("t.SolidWire", parent = CONDUCTOR, attributes = {
     "colour": Attribute(str, default = "WH"), "gauge": Attribute(mm2, default = mm2(0.5)),
     "stranding": Attribute(str, default = "solid")})
-Policy = WiringPolicy(conductor = Wire, gauge = mm2(0.5), default_colour = WH)
-Solid = WiringPolicy(conductor = SolidWire, gauge = mm2(0.5), default_colour = WH)
+Policy = WiringPolicy(conductor = Wire, default_gauge = mm2(0.5), default_colour = WH)
+Solid = WiringPolicy(conductor = SolidWire, default_gauge = mm2(0.5), default_colour = WH)
 "#;
 
 /// What every sheet of a project here loads: the parts above, and what a
@@ -195,7 +195,7 @@ Cabinet(name = "CAB", wiring = Policy)
     assert_eq!(
         w1.aspects["terminations"]["a"],
         serde_json::json!({"at": "plant/X1:1", "form": "ferrule", "module": "plant",
-            "origin": "authored", "parts": [{"kind": "ferrule", "gauge": {"value": 0.5, "unit": "mm2"},
+            "origin": "authored", "parts": [{"kind": "ferrule", "kinds": ["part", "wiring", "termination", "ferrule"], "gauge": {"value": 0.5, "unit": "mm2"},
             "length": {"value": 8, "unit": "mm"}, "spec": "0.5 mm2"}]})
     );
     // Bare on purpose stands where the policy would have chosen a ferrule.
@@ -295,6 +295,189 @@ fn a_twin_ferrule_at_a_port_takes_the_two_conductors_derived_there_and_counts_ot
         assert!(found.message.ends_with(count), "{}", found.message);
         assert_eq!(found.outcome, Outcome::Fail);
     }
+}
+
+#[test]
+fn a_point_short_of_conductors_says_what_would_take_them() {
+    // K2 sits between K1 and K3 on a chain and has one point on the net:
+    // its point takes two in a twin ferrule, so the finding says to state
+    // one there.
+    let chain = "s = Net(\"s\")\nk1 = Card(\"K1\", a = s)\nk2 = Card(\"K2\", a = s)\nk3 = Card(\"K3\", a = s)\n";
+    let mut design = sheets(chain, "Cabinet(name = \"CAB\", wiring = Policy)\n");
+    let (_, findings) = finish(&mut design);
+    assert!(
+        findings.iter().any(|f| f.message
+            == "s joins K1, K2 and K3 by 2 conductors, a chain in that order: 2 ends land on K2, \
+                which has 1 free point: 1 short; K2:a takes 2 conductors as twin-ferrule: state a \
+                twin-ferrule there in the layout sheet for 1 more point"),
+        "{findings:?}"
+    );
+    // Stated, it does.
+    let mut design = sheets(
+        chain,
+        "TWIN(k2.a)\nCabinet(name = \"CAB\", wiring = Policy)\n",
+    );
+    let (_, findings) = finish(&mut design);
+    assert!(findings.is_empty(), "{findings:?}");
+
+    // A point that takes one ferrule refuses a twin, and says what it takes
+    // and what would take the two.
+    let one = "One = ComponentType(\"t.One\", pins = [\"a\"], landing = {\"a\": Landing(forms = [Form(SINGLE)])})\n\
+               s = Net(\"s\")\nk1 = One(\"K1\", a = s)\nk2 = One(\"K2\", a = s)\nk3 = One(\"K3\", a = s)\n";
+    let mut design = sheets(
+        one,
+        "TWIN(k2.a)\nCabinet(name = \"CAB\", wiring = Policy)\n",
+    );
+    let (_, findings) = finish(&mut design);
+    assert!(
+        findings.iter().any(|f| f.message
+            == "plant/K2:a takes no twin-ferrule of 2 ends: it takes ferrule. 2 conductors there need 2 \
+                points: a block with more clamps on its net, or one joined to it by a jumper"),
+        "{findings:?}"
+    );
+    // And unstated, the chain is short a point, and nothing there takes two.
+    let mut design = sheets(one, "Cabinet(name = \"CAB\", wiring = Policy)\n");
+    let (_, findings) = finish(&mut design);
+    assert!(
+        findings.iter().any(|f| f.message
+            == "s joins K1, K2 and K3 by 2 conductors, a chain in that order: 2 ends land on K2, \
+                which has 1 free point: 1 short; a block on s with 3 clamps or more is the star's hub, \
+                and lands one conductor on each"),
+        "{findings:?}"
+    );
+}
+
+#[test]
+fn a_ferrule_hint_is_only_given_where_stating_it_lands_two() {
+    // K3's box clamp takes one fine end in a ferrule, or two, each in a
+    // ferrule of its own, as a Finder relay's does. K3 is in the middle of
+    // the chain: the finding says to state a ferrule there, and stated, it
+    // takes the two, each finished on its own, and nothing is said.
+    let relay = |two: &str| {
+        format!(
+            "box = Landing(gauge = [(mm2(0.25), mm2(4))], forms = [\
+             Form(Bare, stranding = \"solid\"), Form(SINGLE, stranding = \"fine\"), \
+             Form(Bare, stranding = \"solid\", conductors = 2), \
+             Form(SINGLE, stranding = \"fine\", conductors = 2, gauge = [{two}])])\n\
+             Relay = ComponentType(\"t.Relay\", pins = [\"L1\"], landing = {{\"L1\": box}})\n\
+             s = Net(\"F3-L1\")\nCard(\"K1\", a = s)\nk3 = Relay(\"K3\", L1 = s)\nCard(\"K4\", a = s)\n"
+        )
+    };
+    let fits = relay("(mm2(0.5), mm2(1.5))");
+    let mut design = sheets(&fits, "Cabinet(name = \"CAB\", wiring = Policy)\n");
+    let (_, findings) = finish(&mut design);
+    let said: Vec<&str> = (findings.iter())
+        .filter(|f| f.check == "wiring")
+        .map(|f| f.message.as_str())
+        .collect();
+    assert_eq!(
+        said,
+        ["F3-L1 joins K1, K3 and K4 by 2 conductors, a chain in that order: 2 ends land on K3, \
+          which has 1 free point: 1 short; K3:L1 takes 2 conductors as ferrule: state a ferrule there in the layout sheet for \
+          1 more point"]
+    );
+    let mut design = sheets(
+        &fits,
+        "SINGLE(k3.L1)\nCabinet(name = \"CAB\", wiring = Policy)\n",
+    );
+    let (all, findings) = finish(&mut design);
+    assert!(findings.is_empty(), "{findings:?}");
+    let here = at(&all, "plant/K3:L1");
+    assert_eq!(here.len(), 2, "{all:?}");
+    assert!(here
+        .iter()
+        .all(|t| t.form == "ferrule" && t.ends.len() == 1));
+    // Where two ferrules in the clamp are for smaller conductors than the
+    // policy's, stating one would not pass, so the finding does not say to.
+    let mut design = sheets(
+        &relay("(mm2(0.14), mm2(0.34))"),
+        "Cabinet(name = \"CAB\", wiring = Policy)\n",
+    );
+    let (_, findings) = finish(&mut design);
+    let said = (findings.iter())
+        .find(|f| f.check == "wiring")
+        .unwrap_or_else(|| panic!("{findings:?}"));
+    assert_eq!(
+        said.message,
+        "F3-L1 joins K1, K3 and K4 by 2 conductors, a chain in that order: 2 ends land on K3, which \
+         has 1 free point: 1 short; a block on F3-L1 with 3 clamps or more is the star's hub, and \
+         lands one conductor on each"
+    );
+}
+
+#[test]
+fn a_clamp_that_takes_two_conductors_is_given_two_each_finished_on_its_own() {
+    // K2's clamp takes two conductors, as its datasheet states: the policy
+    // lands two there, each in a ferrule of its own, and nothing needs
+    // stating.
+    let two = "two = Landing(conductors = 2, forms = [Form(SINGLE, stranding = \"fine\"), \
+               Form(SINGLE, stranding = \"fine\", conductors = 2)])\n\
+               Two = ComponentType(\"t.Two\", pins = [\"a\"], landing = {\"a\": two})\n\
+               s = Net(\"s\")\nk1 = Two(\"K1\", a = s)\nk2 = Two(\"K2\", a = s)\nk3 = Two(\"K3\", a = s)\n";
+    let mut design = sheets(two, "Cabinet(name = \"CAB\", wiring = Policy)\n");
+    let (all, findings) = finish(&mut design);
+    assert!(findings.is_empty(), "{findings:?}");
+    let here = at(&all, "plant/K2:a");
+    assert_eq!(here.len(), 2, "{all:?}");
+    assert!(here
+        .iter()
+        .all(|t| t.form == "ferrule" && t.ends.len() == 1));
+}
+
+#[test]
+fn every_net_short_of_points_is_said_at_once_with_all_that_takes_its_conductors() {
+    // Three nets short of points, each said as a whole: the ends the star
+    // lands on its hub, the points the hub has, and twins on the hub's
+    // points for the rest. c has X4 as well, a block with points to spare:
+    // the star lands on X3 and on X4 once each, and feeds nothing from X4.
+    let schematic = "a = Net(\"a\")\nx1 = Block(\"X1\", p1 = a, p2 = a)\n\
+        Card(\"K1\", a = a)\nCard(\"K2\", a = a)\nCard(\"K3\", a = a)\nCard(\"K4\", a = a)\n\
+        b = Net(\"b\")\nx2 = Block(\"X2\", p1 = b, p2 = b)\n\
+        Card(\"L1\", a = b)\nCard(\"L2\", a = b)\nCard(\"L3\", a = b)\n\
+        c = Net(\"c\")\nx3 = Block(\"X3\", p1 = c, p2 = c)\nx4 = Block(\"X4\", p1 = c, p2 = c)\n\
+        Card(\"M1\", a = c)\nCard(\"M2\", a = c)\nCard(\"M3\", a = c)\n";
+    let cabinet = "Cabinet(name = \"CAB\", wiring = Policy)\n";
+    // A build says each once: not again as a net that is not built, or
+    // that nothing builds.
+    let plant = project(
+        PARTS,
+        &[("plant.star", schematic), ("plant.layout.star", cabinet)],
+    );
+    let built = pf_build::load(&plant, Default::default(), &[]).unwrap();
+    let checks: Vec<&str> = (built.derived.findings.iter())
+        .filter(|f| f.outcome != Outcome::Pass && f.outcome != Outcome::NotApplicable)
+        // The blocks are the generic's, not chosen; that is said apart.
+        .filter(|f| f.check != "chosen")
+        .map(|f| f.check.as_str())
+        .collect();
+    assert_eq!(checks, ["wiring"; 3], "{:?}", built.derived.findings);
+    let mut design = sheets(schematic, cabinet);
+    let (_, findings) = finish(&mut design);
+    let said: Vec<&str> = (findings.iter())
+        .filter(|f| f.check == "wiring")
+        .map(|f| f.message.as_str())
+        .collect();
+    assert_eq!(
+        said,
+        [
+            "a joins X1, K1, K2, K3 and K4 by 4 conductors, a star from X1: 4 ends land on X1, which \
+             has 2 free points: 2 short; X1:1 and X1:2 each take 2 conductors as twin-ferrule: state a \
+             twin-ferrule on each in the layout sheet for 2 more points",
+            "b joins X2, L1, L2 and L3 by 3 conductors, a star from X2: 3 ends land on X2, which has 2 \
+             free points: 1 short; X2:1 takes 2 conductors as twin-ferrule: state a twin-ferrule there \
+             in the layout sheet for 1 more point",
+            "c joins X3, M1, M2, M3 and X4 by 4 conductors, a star from X3: 4 ends land on X3, which \
+             has 2 free points: 2 short; X3:1 and X3:2 each take 2 conductors as twin-ferrule: state a \
+             twin-ferrule on each in the layout sheet for 2 more points",
+        ]
+    );
+    // One round of what they say, and everything is wired.
+    let mut design = sheets(
+        schematic,
+        &format!("TWIN(x1.p1)\nTWIN(x1.p2)\nTWIN(x2.p1)\nTWIN(x3.p1)\nTWIN(x3.p2)\n{cabinet}"),
+    );
+    let (_, findings) = finish(&mut design);
+    assert!(findings.is_empty(), "{findings:?}");
 }
 
 #[test]
@@ -414,8 +597,8 @@ b = Net("b")
 x1 = Plug("X1", a = a, b = b)
 x2 = Plug("X2", a = a, b = b)
 "#,
-        r#"
-Thin = ConductorType("t.Thin", part = {"kind": "conductor"}, attributes = {
+        r#"load("@pf/generics.star", "CONDUCTOR")
+Thin = ConductorType("t.Thin", parent = CONDUCTOR, attributes = {
     "gauge": Attribute(awg, default = awg(24)), "stranding": Attribute(str, default = "fine")})
 Wire("W1", x1.a, x2.a)
 Thin("W2", x1.b, x2.b)
@@ -451,10 +634,50 @@ Thin("W2", x1.b, x2.b)
 }
 
 #[test]
+fn a_stranded_conductor_takes_the_form_for_stranded_and_no_form_for_fine() {
+    // A spring clamp whose datasheet gives solid, stranded and fine-stranded
+    // their own rows: stranded goes in bare, fine in a ferrule.
+    let schematic = r#"
+clamp = Landing(gauge = [(mm2(0.25), mm2(4))], forms = [
+    Form(Bare, stranding = "solid"),
+    Form(Bare, stranding = "stranded"),
+    Form(SINGLE, stranding = "fine"),
+])
+Clamp = ComponentType("t.Clamp", pins = ["a", "b"], landing = {"a": clamp, "b": clamp})
+a = Net("a")
+b = Net("b")
+x1 = Clamp("X1", a = a, b = b)
+k1 = Card("K1", a = a)
+x2 = Clamp("X2", a = b)
+"#;
+    let mut design = sheets(
+        schematic,
+        "Wire(\"W1\", x1.a, k1.a, stranding = \"stranded\")\n\
+         Wire(\"W2\", x1.b, x2.a)\n",
+    );
+    let (all, findings) = finish(&mut design);
+    let on = |port: &str| {
+        let found = at(&all, port);
+        found.first().map(|t| (t.form.as_str(), spec(t)))
+    };
+    assert_eq!(on("plant/X1:a"), Some(("bare", "-")));
+    assert_eq!(on("plant/X1:b"), Some(("ferrule", "0.5 mm2")));
+    // A card's clamp states a ferrule for fine-stranded and nothing for
+    // stranded: the stranded end is not finished as if it were fine.
+    assert_eq!(on("plant/K1:a"), None);
+    let messages: Vec<&str> = findings.iter().map(|f| f.message.as_str()).collect();
+    assert_eq!(
+        messages,
+        ["plant/connection:W1#b lands on plant/K1:a and is not finished: the port takes \
+          bare, solid; ferrule, fine; 2 ends in one twin-ferrule, 0.5–1 mm2, and none of it is for 1 stranded end of 0.5 mm2"]
+    );
+}
+
+#[test]
 fn a_contact_the_connector_brings_goes_on_every_end_and_on_the_connectors_bill() {
     let mut design = sheets(
-        r#"
-CONTACT = Crimp(Part(kind = "contact", mpn = "C-1"), gauge = [mm2(0.5)])
+        r#"load("@pf/generics.star", "CONTACT"); load("@pf/components.star", "part_with")
+CONTACT = Crimp(part_with(CONTACT, mpn = "C-1"), gauge = [mm2(0.5)])
 Housing = ComponentType("t.Housing", pins = ["c1", "c2"],
     landing = {"c1": Landing(contact = CONTACT), "c2": Landing(contact = CONTACT)})
 a = Net("a")
@@ -501,9 +724,40 @@ fn a_port_that_takes_a_conductor_and_that_no_conductor_reaches_is_a_finding() {
     assert_eq!(
         unbuilt,
         [
-            "plant/K1:a takes a conductor and is on plant/net:n, and no conductor lands on that net: nothing builds it",
-            "plant/K2:a takes a conductor and is on plant/net:n, and no conductor lands on that net: nothing builds it",
+            "nothing builds net n of plant: 2 ports take a conductor there, and none lands; plant is in \
+             no assembly: a layout sheet beside its sheet states the conductors that build them, or \
+             makes it one, Cabinet(...), whose wiring policy derives them",
         ]
+    );
+    // Many nets are one finding, which names a few and counts the rest, and
+    // its subjects are every port that waits.
+    let many: String = (1..=6)
+        .map(|i| {
+            format!("n{i} = Net(\"n{i}\")\nCard(\"A{i}\", a = n{i})\nCard(\"B{i}\", a = n{i})\n")
+        })
+        .collect();
+    let mut design = sheets(&many, "");
+    let (_, findings) = finish(&mut design);
+    let unbuilt: Vec<&Finding> = (findings.iter())
+        .filter(|f| f.id.ends_with("#unbuilt"))
+        .collect();
+    assert_eq!(unbuilt.len(), 1, "{unbuilt:?}");
+    assert!(
+        unbuilt[0]
+            .message
+            .starts_with("nothing builds 6 nets, n1, n2, n3 and 3 more, of plant: 12 ports take"),
+        "{}",
+        unbuilt[0].message
+    );
+    assert_eq!(unbuilt[0].subjects.len(), 12);
+    // An assembly with no policy says its layout sheet states none.
+    let mut design = sheets(body, "Cabinet(name = \"CAB\")\n");
+    let (_, findings) = finish(&mut design);
+    assert!(
+        findings.iter().any(|f| f.message.ends_with(
+            "plant's layout sheet states no conductor on them, and has no wiring policy to derive one"
+        )),
+        "{findings:?}"
     );
     // In a cabinet the wiring policy derives the conductor first.
     let mut design = sheets(body, "Cabinet(name = \"CAB\", wiring = Policy)\n");
@@ -513,6 +767,49 @@ fn a_port_that_takes_a_conductor_and_that_no_conductor_reaches_is_a_finding() {
         "{findings:?}"
     );
     assert_eq!(all.len(), 2);
+}
+
+#[test]
+fn a_module_with_no_layout_sheet_says_so_once_and_what_that_sheet_states() {
+    let unbuilt = |design: &mut Design| -> Vec<String> {
+        let (_, findings) = finish(design);
+        (findings.iter())
+            .filter(|f| f.id.ends_with("#unbuilt"))
+            .map(|f| f.message.clone())
+            .collect()
+    };
+    // A schematic checked before its layout sheet is written.
+    let body =
+        "a = Net(\"a\")\nb = Net(\"b\")\nCard(\"K1\", a = a, b = b)\nCard(\"K2\", a = a, b = b)\n";
+    let mut design = evaluate(&project(PARTS, &[("plant.star", body)]));
+    assert_eq!(
+        unbuilt(&mut design),
+        [
+            "nothing builds nets a and b of plant: 4 ports take a conductor there, and none lands; plant \
+             has no layout sheet: plant.layout.star beside plant.star states the conductors that build \
+             them, the Panel that places its parts and the kind call, Cabinet(...), whose wiring policy \
+             derives the rest"
+        ]
+    );
+    // A cabinet in a system, before its own layout sheet: the cabinet's
+    // nets are its own sheet's to build, not the system's.
+    let mut design = evaluate(&project(
+        PARTS,
+        &[
+            ("cabinet.star", body),
+            ("plant.star", "Module('cabinet.star')(name = 'CAB')\n"),
+            ("plant.layout.star", "System(name = 'PLANT')\n"),
+        ],
+    ));
+    assert_eq!(
+        unbuilt(&mut design),
+        [
+            "nothing builds nets a and b of CAB: 4 ports take a conductor there, and none lands; CAB has \
+             no layout sheet: cabinet.layout.star beside cabinet.star states the conductors that build \
+             them, the Panel that places its parts and the kind call, Cabinet(...), whose wiring policy \
+             derives the rest"
+        ]
+    );
 }
 
 #[test]

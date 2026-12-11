@@ -12,9 +12,10 @@ stacks, and `pf-cabinet` derives every millimetre.
     rear  U22      Q0, the mains inlet
 """
 load("@pf/colours.star", "BK", "BU", "GNYE", "RD", "WH")
-load("@pf/layout.star", "Gap", "LayoutPolicy", "Rail", "Row")
-load("@pf/rack.star", "Duct", "Elevation", "Stack", "U", "Unit")
-load("@pf/wiring.star", "Star", "TERMINAL_BLOCKS", "WiringPolicy")
+load("@pf/layout.star", "Duct", "Gap", "LayoutPolicy", "Rail", "Row")
+load("@pf/rack.star", "Elevation", "Stack", "U", "Unit")
+load("@pf/wiring.star", "Star", "WiringPolicy")
+load("@pf/generics.star", "TERMINAL_BLOCK")
 load("@hardware/cables.star", "HookupWire")
 load("@hardware/phoenix.star", "CD_40X60_CUS", "CLIPFIX_35")
 load("//hardware.star", "DIN_PANEL_4U", "RACK_24U_600", "SHELF_1U")
@@ -29,10 +30,10 @@ Layout = LayoutPolicy(end = CLIPFIX_35, gap = mm(10), margin = mm(30))
 # the elevation gives, and stranded ends get a ferrule.
 Wiring = WiringPolicy(
     conductor = HookupWire,
-    gauge = mm2(0.75),
+    default_gauge = mm2(0.75),
     colour = {Dc24: RD, Dc0: BU, Pe: GNYE, AcL: BK, AcN: BU},
     default_colour = WH,
-    strategy = Star(hub = TERMINAL_BLOCKS))
+    strategy = Star(hub = TERMINAL_BLOCK))
 
 # --- Stated wires ----------------------------------------------------------------
 # The fuse feeds the +24 V distribution with one heavier wire.
@@ -56,6 +57,7 @@ Elevation(RACK_24U_600,
                 Row(g1, ends = None),
                 Row(f1),
                 Row(x1_p1, x1_p2, x1_m1, x1_m2),
+                potential = mains.PE,
             )),
         Unit(U(12), SHELF_1U, Stack(h1, m1, m2), Gap(mm(20)), Stack(m3, m4)),
     ],

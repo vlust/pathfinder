@@ -496,7 +496,7 @@ fn state_conductor<'v>(
         Some(value) => value
             .downcast_ref::<NetType>()
             .map(|ty| ty.domain.clone())
-            .ok_or_else(|| anyhow!("{shown}: domain is a net type, Net or Line"))?,
+            .ok_or_else(|| anyhow!("{shown}: domain is a net type, Net, Line or Link"))?,
         None => Domain::Electrical.as_str().into(),
     };
     let cable = cable_path(cable, &name, eval)?;
@@ -530,8 +530,8 @@ fn state_conductor<'v>(
 pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     /// The nets of one domain, as a type and as a constructor.
     ///
-    /// `net("electrical")` is the type std calls `Net` and `net("fluidic")`
-    /// the one it calls `Line`: it declares an io, an interface field or a
+    /// `net("electrical")` is the type std calls `Net`, `net("fluidic")`
+    /// the one it calls `Line` and `net("network")` the one it calls `Link`: it declares an io, an interface field or a
     /// port, and calling it makes a net. A net assigned to a top-level
     /// variable takes its name; one made inside a function or a loop is
     /// given a name. A list of parts, `Net(["X1.N5", "1"])`, is joined with
@@ -540,9 +540,9 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     ///
     /// # Arguments
     ///
-    /// * `domain`: a net type of the domain, `Net` or `Line`, as a sheet
-    ///   writes it; std's prelude, which defines those two, names the domain,
-    ///   `"electrical"` or `"fluidic"`.
+    /// * `domain`: a net type of the domain, `Net`, `Line` or `Link`, as a
+    ///   sheet writes it; std's prelude, which defines those three, names the
+    ///   domain, `"electrical"`, `"fluidic"` or `"network"`.
     /// * `name`: makes one net with this name instead of returning the type.
     /// * `netclass`: what the type's nets carry, one word such as `"dc24v"`;
     ///   `class` is a Starlark keyword.
@@ -564,7 +564,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             (Some(ty), _) => ty.domain.clone(),
             (None, Some(word)) => word.to_owned(),
             _ => bail!(
-                "net takes the net type of its domain, Net or Line; got {}",
+                "net takes the net type of its domain, Net, Line or Link; got {}",
                 domain.get_type()
             ),
         };
@@ -630,7 +630,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
                     .downcast_ref::<NetType>()
                     .map(|ty| ty.domain.clone())
                     .ok_or_else(|| {
-                        anyhow!("NotConnected takes a net type such as Net or Line, a conductor's end, or nothing")
+                        anyhow!("NotConnected takes a net type such as Net, Line or Link, a conductor's end, or nothing")
                     })
             })
             .transpose()?;
@@ -957,8 +957,8 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     /// * `name`: its name in this module; a composed name is a list of parts.
     /// * `a`: the port its end a lands on, or a termination stated on one.
     /// * `b`: the port its end b lands on, on the same net as end a's.
-    /// * `by`: what builds it: `conductor` or `pipe`.
-    /// * `domain`: its net type, `Net` or `Line`.
+    /// * `by`: what builds it: `conductor`, `pipe` or `cord`.
+    /// * `domain`: its net type, `Net`, `Line` or `Link`.
     /// * `designator`: what is printed on it, when that is not its name.
     /// * `type`: the library type's name, or a record with a `name`.
     /// * `cable`: the cable it is one of several in, by its name in this
@@ -1050,8 +1050,8 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         };
         for part in &parts {
             ensure!(
-                part.get("kind").is_some_and(serde_json::Value::is_string),
-                "a termination part is a part record with a kind, such as Part(kind = \"ferrule\", ...)"
+                part.get("kinds").is_some_and(serde_json::Value::is_array),
+                "a termination part is a part of a type in the tree: a library's type, or part_with(FERRULE, ...) of @pf/generics.star"
             );
         }
         let mut sizes = vec![];
@@ -1122,6 +1122,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         if let Some(call) = match name {
             "presentation" => Some("Presentation"),
             "functions" => Some("Function"),
+            "pf.bonds" => Some("Bond"),
             "device" => Some("Channel"),
             _ => None,
         } {
@@ -1138,7 +1139,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         let built = matches!(
             (name, check),
             (
-                "assembly" | "wiring" | "layout" | "pf.labels" | "pf.sections",
+                "assembly" | "wiring" | "pf.wired" | "layout" | "pf.labels" | "pf.sections",
                 _
             ) | ("requirements", Some("panel" | "enclosure"))
         );
@@ -1260,6 +1261,52 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     fn domain_words<'v>(heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
         let table: serde_json::Value = serde_json::from_str(pf_aspects::table_json())?;
         Ok(crate::interfaces::alloc_json(&table, heap, false))
+    }
+
+    /// The functions a type's definer was called through, outermost first:
+    /// each one's name and the file its body is in, leaving out those whose
+    /// body is the standard library's, a type's constructor or `makes`. A
+    /// library type made by a helper, `_af(9, "11", ...)`, was made by
+    /// `_af`, and the types one helper makes are listed together; a helper
+    /// that calls another, `_hd` calling `_terminal`, makes a group within
+    /// that one's. Empty for a type
+    /// stated at a file's top level. `ComponentType`, `ConductorType`,
+    /// `CableType` and `CordType` read it, so a library writes nothing for it;
+    /// a sheet never needs it.
+    ///
+    /// Examples:
+    ///
+    /// ```python
+    /// made_by()  # [{"name": "_af", "file": "@parts/abb.star"}]
+    /// ```
+    fn made_by<'v>(eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let store = store(eval)?;
+        let std_root = canonical(&store.roots.std_root);
+        let stack = eval.call_stack();
+        let mut chain = vec![];
+        // A frame's location is where its function was called from, so a
+        // function's body is in the file the next frame was called from.
+        for (frame, next) in stack.frames.iter().zip(stack.frames.iter().skip(1)) {
+            let Some(body) = next.location.as_ref() else {
+                break;
+            };
+            // Std's own frames, a type's constructor or `makes`, which
+            // calls the function a library wraps, made nothing of a
+            // library's.
+            let file = std::path::Path::new(body.filename());
+            if canonical(file).starts_with(&std_root) {
+                continue;
+            }
+            chain.push(serde_json::json!({
+                "name": frame.name,
+                "file": store.roots.label(&absolute(file)),
+            }));
+        }
+        Ok(crate::interfaces::alloc_json(
+            &serde_json::Value::Array(chain),
+            eval.heap(),
+            false,
+        ))
     }
 
     /// Report `message` and carry on: the design still builds, and the

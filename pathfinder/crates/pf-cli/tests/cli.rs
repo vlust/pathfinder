@@ -110,6 +110,61 @@ fn connected(built: &Built, a: &str, b: &str) -> bool {
         .any(|n| n.ports.iter().any(|p| p == a) && n.ports.iter().any(|p| p == b))
 }
 
+/// A copy of an example in `dir`, which reads the project's libraries from
+/// where they are.
+fn copy_of(example_name: &str, dir: &Path) -> PathBuf {
+    fn copy(from: &Path, to: &Path) {
+        fs::create_dir_all(to).unwrap();
+        for entry in fs::read_dir(from).unwrap() {
+            let path = entry.unwrap().path();
+            let target = to.join(path.file_name().unwrap());
+            if path.is_dir() {
+                copy(&path, &target);
+            } else {
+                fs::copy(&path, &target).unwrap();
+            }
+        }
+    }
+    let copy_dir = dir.join(example_name);
+    copy(&example(example_name), &copy_dir);
+    let root = example("..").canonicalize().unwrap();
+    let mut manifest: Value =
+        serde_json::from_str(&fs::read_to_string(root.join("pathfinder.json")).unwrap()).unwrap();
+    for (_, library) in manifest["libraries"].as_object_mut().unwrap() {
+        *library = json!(root.join(library.as_str().unwrap()));
+    }
+    fs::write(copy_dir.join("pathfinder.json"), manifest.to_string()).unwrap();
+    copy_dir
+}
+
+#[test]
+fn a_build_says_which_checks_failed_so_0_errors_is_never_read_as_a_pass() {
+    // The reference cabinet on a plate too narrow for its top rail.
+    let out = Output::new();
+    let project = copy_of("explicit-panel", &out.0);
+    let layout = project.join("cabinet.layout.star");
+    let sheet = fs::read_to_string(&layout).unwrap();
+    let plate = "plate = (mm(400), mm(600))";
+    assert!(sheet.contains(plate));
+    fs::write(&layout, sheet.replace(plate, "plate = (mm(300), mm(600))")).unwrap();
+    let result = build(&project.join("plant.star"), &out.0.join("out"), &[]);
+    assert!(
+        result.status.success(),
+        "a design whose checks fail still builds"
+    );
+    let text = String::from_utf8(result.stdout).unwrap();
+    assert!(text.contains("0 errors\nchecks failed: "), "{text}");
+    assert!(
+        text.contains(
+            "what rail R1 holds ends 220.7 mm along it, with R1.6, and the rail is 200 mm long"
+        ),
+        "{text}"
+    );
+    // What could not conclude is counted, and `pf check` lists it.
+    assert!(!text.contains("Insufficient"), "{text}");
+    assert!(text.contains("pf check lists the "), "{text}");
+}
+
 #[test]
 fn stand_build_writes_matching_json_and_self_contained_html() {
     let out = Output::new();
@@ -358,6 +413,19 @@ fn stand_probe_count_expands_hardware_and_preserves_existing_connections() {
     assert!(connected(&before, "plant/PT-101:process", "plant/FV-201:b"));
     assert!(!connected(&before, "plant/TT-101:well", "plant/FV-201:b"));
     assert_eq!(after, built(&stand(), &[("n_probes", json!(2))]));
+}
+
+#[test]
+fn a_finding_about_many_ports_names_two_and_counts_the_rest() {
+    let result = cli(&["check"], &stand());
+    let text = String::from_utf8(result.stdout).unwrap();
+    let line = (text.lines())
+        .find(|l| l.contains("nothing builds 8 nets"))
+        .unwrap_or_else(|| panic!("{text}"));
+    assert!(
+        line.starts_with("  Insufficient plant/CAB-1/X1/3:a plant/CAB-1/X10:back.3 and 14 more — "),
+        "{line}"
+    );
 }
 
 #[test]
@@ -1499,7 +1567,7 @@ fn watch_rebuilds_when_a_shared_library_changes() {
     .unwrap();
     let library = project.0.join("shared/parts.star");
     let definition = |kind: &str| {
-        format!("load(\"@pf/components.star\", \"ComponentType\")\nDevice = ComponentType(\"Device\", part = Part(kind = \"{kind}\"))")
+        format!("load(\"@pf/components.star\", \"ComponentType\")\nload(\"@pf/generics.star\", \"PART\")\nDevice = ComponentType(\"Device\", parent = PART, part = Part(designation = \"{kind}\"))")
     };
     fs::write(&library, definition("first")).unwrap();
     let source = project.0.join("assembly/plant.star");
@@ -1528,7 +1596,7 @@ fn watch_rebuilds_when_a_shared_library_changes() {
                     instance
                         .aspects
                         .get("part")
-                        .is_some_and(|part| part["kind"] == kind)
+                        .is_some_and(|part| part["designation"] == kind)
                 })
             })
     };
@@ -1563,7 +1631,7 @@ fn a_library_from_another_repository_is_pinned_to_a_commit() {
         String::from_utf8(out.stdout).unwrap().trim().to_owned()
     };
     let definition = |kind: &str| {
-        format!("load(\"@pf/components.star\", \"ComponentType\")\nDevice = ComponentType(\"Device\", part = Part(kind = \"{kind}\"))")
+        format!("load(\"@pf/components.star\", \"ComponentType\")\nload(\"@pf/generics.star\", \"PART\")\nDevice = ComponentType(\"Device\", parent = PART, part = Part(designation = \"{kind}\"))")
     };
     let commit = |kind: &str| {
         fs::write(repo.join("lib/parts.star"), definition(kind)).unwrap();
@@ -1665,6 +1733,76 @@ fn a_library_from_another_repository_is_pinned_to_a_commit() {
 }
 
 #[test]
+fn a_project_checks_a_library_it_loads_by_its_name() {
+    let out = Output::new();
+    let (project, library) = (out.0.join("project"), out.0.join("parts"));
+    fs::create_dir_all(&project).unwrap();
+    fs::create_dir_all(&library).unwrap();
+    fs::write(
+        library.join("pathfinder.json"),
+        r#"{"libraries": {"parts": "."}}"#,
+    )
+    .unwrap();
+    fs::write(
+        library.join("fuses.star"),
+        "load(\"@pf/components.star\", \"ComponentType\")\n\
+         Fuse = ComponentType(\"acme.Fuse\", pins = [\"1\", \"2\"], doc = \"A fuse.\")\n",
+    )
+    .unwrap();
+    fs::write(
+        project.join("pathfinder.json"),
+        r#"{"libraries": {"parts": "../parts"}}"#,
+    )
+    .unwrap();
+    let pf = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_pf"))
+            .args(args)
+            .current_dir(&project)
+            .output()
+            .unwrap()
+    };
+    for name in ["parts", "@parts"] {
+        let result = pf(&["library", "check", name]);
+        let text = String::from_utf8(result.stdout).unwrap();
+        assert!(result.status.success(), "{text}");
+        assert!(text.contains("1 types"), "{text}");
+    }
+    // The project's own directory is no library; what it loads is listed.
+    let result = pf(&["library", "check"]);
+    assert!(!result.status.success());
+    let said = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        said.contains(
+            "no pathfinder.json names this directory as a library: a library names itself \
+             in its own, {\"libraries\": {\"<name>\": \".\"}}; the project here loads @pf, \
+             @parts: name one, as `pf library check @parts`"
+        ),
+        "{said}"
+    );
+    let result = pf(&["library", "check", "valves"]);
+    assert!(!result.status.success());
+    let said = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        said.contains(
+            "loads no library by that name, and it is no directory: it loads @pf, @parts"
+        ),
+        "{said}"
+    );
+    // From elsewhere, --project says whose libraries.
+    let result = Command::new(env!("CARGO_BIN_EXE_pf"))
+        .args(["library", "check", "parts", "--project"])
+        .arg(&project)
+        .current_dir(&out.0)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[test]
 fn a_library_says_what_each_part_was_read_from_and_what_it_does_not_state() {
     let library = Output::new();
     fs::create_dir_all(&library.0).unwrap();
@@ -1675,14 +1813,14 @@ fn a_library_says_what_each_part_was_read_from_and_what_it_does_not_state() {
     .unwrap();
     fs::write(
         library.0.join("relays.star"),
-        r#"load("@pf/components.star", "ComponentType", "Datasheet")
-Relay = ComponentType("acme.Relay", pins = {"a1": "A1", "a2": "A2"},
-    part = Part(kind = "relay", manufacturer = "Acme", mpn = "R-24"),
+        r#"load("@pf/components.star", "ComponentType", "Datasheet"); load("@pf/generics.star", "FUSE", "RELAY")
+Relay = ComponentType("acme.Relay", parent = RELAY, pins = {"a1": "A1", "a2": "A2"},
+    part = Part(manufacturer = "Acme", mpn = "R-24"),
     datasheet = Datasheet("https://example.com/r-24", read = "2026-11-14",
         unread = {"height": "the page gives none"}),
     doc = "A relay.")
-Fuse = ComponentType("acme.Fuse", pins = ["1", "2"],
-    part = Part(kind = "fuse", manufacturer = "Acme", mpn = "F-3"), doc = "A fuse.")
+Fuse = ComponentType("acme.Fuse", parent = FUSE, pins = ["1", "2"],
+    part = Part(manufacturer = "Acme", mpn = "F-3"), doc = "A fuse.")
 "#,
     )
     .unwrap();
@@ -1714,10 +1852,30 @@ Fuse = ComponentType("acme.Fuse", pins = ["1", "2"],
     // Search reads makers and part numbers, every word at once.
     let text = String::from_utf8(pf(&["library", "find", "acme", "r-24"]).stdout).unwrap();
     assert!(
-        text.starts_with("@parts/relays.star:2  Relay  component  Acme R-24  A relay."),
+        text.starts_with("@parts/relays.star:2  Relay  relay  Acme R-24  A relay."),
         "{text}"
     );
     assert!(!text.contains("Fuse"), "{text}");
+    // Where no type holds every word, those that hold most of them are
+    // listed, each with the words it lacks.
+    let text = String::from_utf8(pf(&["library", "find", "r-24", "24vdc"]).stdout).unwrap();
+    assert_eq!(
+        text,
+        "no type holds every word; 1 holds some of them:\n\
+         @parts/relays.star:2  Relay  relay  Acme R-24  A relay.  (lacks 24vdc)\n"
+    );
+    // Those that lack fewest come first.
+    let text =
+        String::from_utf8(pf(&["library", "find", "acme", "relay", "24vdc"]).stdout).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    assert!(lines[0].starts_with("no type holds every word; "), "{text}");
+    assert!(lines[1].ends_with("(lacks 24vdc)"), "{text}");
+    assert!(lines[3].ends_with(", 24vdc)"), "{text}");
+    let text = String::from_utf8(pf(&["library", "find", "xyzzy"]).stdout).unwrap();
+    assert_eq!(
+        text,
+        "no type of the libraries this project loads holds \"xyzzy\"\n"
+    );
 
     // The catalogue carries the record: link, day, and what was not read.
     let json: Value = serde_json::from_slice(&pf(&["library", "--json"]).stdout).unwrap();
@@ -1743,6 +1901,61 @@ Fuse = ComponentType("acme.Fuse", pins = ["1", "2"],
         json!({"read": "2026-11-14", "unread": {"height": "the page gives none"}})
     );
 
+    // A file that does not load says the line of it that stopped it, even
+    // where what refused it is the standard library or a helper of the file.
+    fs::write(
+        library.0.join("bad.star"),
+        r#"load("@pf/components.star", "ComponentType")
+def _make(mpn, doc):
+    return ComponentType("acme." + mpn, pins = {"u": "T1/U"}, doc = doc)
+U = _make("U", "a")
+"#,
+    )
+    .unwrap();
+    fs::write(
+        library.0.join("twice.star"),
+        r#"load("@pf/components.star", "ComponentType")
+def _make(mpn, doc):
+    return ComponentType("acme." + mpn, pins = {"p": "1"}, doc = doc)
+
+D = _make("D", "x", doc = "y")
+"#,
+    )
+    .unwrap();
+    fs::write(
+        library.0.join("earth.star"),
+        r#"load("@pf/components.star", "ComponentType")
+Drive = ComponentType("acme.Drive",
+    pins = {"pe": "PE", "motor_pe": "PE"}, doc = "A drive.")
+"#,
+    )
+    .unwrap();
+    let out = pf(&["library", "check"]);
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(!out.status.success(), "{text}");
+    assert!(
+        text.contains(
+            "@parts/bad.star:3: cannot be read: fail: a pin's marking cannot hold /, which a port's name \
+             keeps for its path: write \"T1/U\" as \"T1-U\", and keep the printed text in its doc, \
+             Pin(\"T1-U\", doc = \"marked T1/U\")\n"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains("@parts/twice.star:5: cannot be read: Argument `doc` occurs more than once"),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "@parts/earth.star:2: cannot be read: fail: acme.Drive: pins pe and motor_pe are both marked \"PE\""
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("std/components.star"), "{text}");
+    for file in ["bad.star", "twice.star", "earth.star"] {
+        fs::remove_file(library.0.join(file)).unwrap();
+    }
+
     // A day that is no day is refused where it is written, and the file fails the check.
     let source = fs::read_to_string(library.0.join("relays.star")).unwrap();
     fs::write(
@@ -1760,6 +1973,418 @@ Fuse = ComponentType("acme.Fuse", pins = ["1", "2"],
 }
 
 #[test]
+fn a_project_builds_a_database_of_every_part_its_libraries_hold_as_evaluated() {
+    let library = Output::new();
+    fs::create_dir_all(&library.0).unwrap();
+    fs::write(
+        library.0.join("pathfinder.json"),
+        r#"{"libraries": {"parts": "."}}"#,
+    )
+    .unwrap();
+    // Two blocks of one family, their clamping point stated once for
+    // both, in AWG and in mm2; a resistor in kilohms.
+    fs::write(
+        library.0.join("blocks.star"),
+        r#"load("@pf/components.star", "ComponentType", "Datasheet"); load("@pf/generics.star", "RESISTOR", "TERMINAL_BLOCK")
+load("@pf/specs.star", "Form", "Landing")
+load("@pf/terminations.star", "Bare")
+
+_POINT = Landing(gauge = [(awg(24), awg(12))],
+    forms = [Form(Bare, stranding = "solid"), Form(Bare, stranding = "fine", gauge = [(mm2(0.5), mm2(2.5))])])
+
+def _block(mpn, width):
+    return ComponentType("acme.B" + mpn, parent = TERMINAL_BLOCK, pins = {"a": "1", "b": "2"},
+        part = Part(manufacturer = "Acme", mpn = mpn, width = mm(width)),
+        datasheet = Datasheet("https://example.com/" + mpn, read = "2026-12-01",
+            unread = {"depth": "the page gives none"}),
+        landing = {"a": _POINT, "b": _POINT},
+        doc = "A terminal block.")
+
+B5 = _block("B-5", 5.2)
+B8 = _block("B-8", 8.2)
+R1 = ComponentType("acme.R1", parent = RESISTOR, pins = ["1", "2"],
+    part = Part(manufacturer = "Acme", mpn = "R-1", value = kohm(14.7)),
+    doc = "A resistor.")
+
+load("@pf/components.star", "makes")
+def block_of(width):
+    """A block `width` mm wide.
+
+    Args:
+      width: how wide, in mm.
+
+    Examples:
+
+    ```python
+    block_of(6)("X1", a = Net("l1"), b = Net("l2"))
+    ```
+    """
+    return _block("B-%d" % width, width)
+block_of = makes(TERMINAL_BLOCK, block_of)
+"#,
+    )
+    .unwrap();
+    fs::write(library.0.join("bad.star"), "X = undefined_name\n").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_pf"))
+        .args(["library", "build"])
+        .current_dir(&library.0)
+        .output()
+        .unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        out.status.success(),
+        "{text}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // It says where it is, what it holds and how it is asked.
+    let path = library.0.join("out/library.sqlite");
+    assert!(
+        text.starts_with(&format!(
+            "wrote {}: ",
+            path.canonicalize().unwrap().display()
+        )),
+        "{text}"
+    );
+    assert!(
+        text.contains("not read, its types are missing: @parts/bad.star:1: "),
+        "{text}"
+    );
+    assert!(text.contains("CREATE TABLE sizes ("), "{text}");
+    assert!(text.contains("sqlite3 -header "), "{text}");
+
+    let db = rusqlite::Connection::open(&path).unwrap();
+    let rows = |sql: &str| -> Vec<Vec<String>> {
+        let mut statement = db.prepare(sql).unwrap();
+        let columns = statement.column_count();
+        statement
+            .query_map([], |row| {
+                (0..columns)
+                    .map(|i| {
+                        Ok(match row.get_ref(i)? {
+                            rusqlite::types::ValueRef::Null => "null".to_owned(),
+                            rusqlite::types::ValueRef::Integer(n) => n.to_string(),
+                            rusqlite::types::ValueRef::Real(x) => x.to_string(),
+                            rusqlite::types::ValueRef::Text(t) => {
+                                String::from_utf8_lossy(t).into_owned()
+                            }
+                            rusqlite::types::ValueRef::Blob(_) => "blob".to_owned(),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    let rows = |sql: &str| -> Vec<String> { rows(sql).iter().map(|r| r.join("|")).collect() };
+    // A type is found by what the helper made of it, and loaded as it says.
+    assert_eq!(
+        rows(
+            "SELECT name, load, kind, maker, made_by, source, datasheet \
+             FROM types WHERE json_extract(part, '$.width.value') > 6"
+        ),
+        [
+            "B8|load(\"@parts/blocks.star\", \"B8\")|terminal-block|Acme|_block|@parts/blocks.star:17|https://example.com/B-8"
+        ]
+    );
+    // A quantity is in the unit of its kind, with what was written.
+    assert_eq!(
+        rows(
+            "SELECT json_extract(part, '$.value.value'), json_extract(part, '$.value.unit'), \
+             json_extract(part, '$.value.stated') FROM types WHERE name = 'R1'"
+        ),
+        ["14700|Ω|14.7 kΩ"]
+    );
+    // What each pin takes, the shared landing read for both, AWG as mm2.
+    assert_eq!(
+        rows(
+            "SELECT p.port, p.pin, p.conductors FROM ports p JOIN types t ON t.id = p.type \
+             WHERE t.name = 'B5'"
+        ),
+        ["a|1|1", "b|2|1"]
+    );
+    assert_eq!(
+        rows(
+            "SELECT termination, stranding, conductors, min, max, stated FROM sizes s \
+             JOIN types t ON t.id = s.type WHERE t.name = 'B5' AND pin = '1'"
+        ),
+        [
+            "null|null|1|0.2|4|24 to 12 AWG",
+            "bare|solid|1|0.2|4|24 to 12 AWG",
+            "bare|fine|1|0.5|2.5|0.5 to 2.5 mm2",
+        ]
+    );
+    // A block that takes 2.5 mm2 fine-stranded, narrowest first.
+    assert_eq!(
+        rows(
+            "SELECT DISTINCT t.name FROM types t JOIN sizes s ON s.type = t.id \
+             WHERE s.stranding = 'fine' AND 2.5 BETWEEN s.min AND s.max \
+             ORDER BY json_extract(t.part, '$.width.value')"
+        ),
+        ["B5", "B8"]
+    );
+    assert_eq!(
+        rows("SELECT value, why FROM unread u JOIN types t ON t.id = u.type WHERE t.name = 'B5'"),
+        ["depth|the page gives none"]
+    );
+    // Every part under a generic, by the path of types it is under.
+    assert_eq!(
+        rows(
+            "SELECT t.name FROM types g JOIN types t ON t.path LIKE g.path || '/%' \
+             WHERE g.type = 'pf.TerminalBlock' AND t.mpn IS NOT NULL ORDER BY t.name"
+        ),
+        ["B5", "B8"]
+    );
+    // What a part states of each value its types declare, and who declares it.
+    assert_eq!(
+        rows(
+            "SELECT a.attribute, a.declared, a.state FROM attributes a JOIN types t ON t.id = a.type \
+             WHERE t.name = 'B5' AND a.sort = 'value' AND a.state != 'open' ORDER BY a.attribute"
+        ),
+        [
+            "depth|pf.Part|unread",
+            "manufacturer|pf.Part|fixed",
+            "mpn|pf.Part|fixed",
+            "width|pf.Part|fixed"
+        ]
+    );
+    // A function that makes types stands under the type its types are
+    // under, with each parameter and, as its usage, the call its docstring
+    // gives.
+    assert_eq!(
+        rows("SELECT name, what, parent, kind, usage FROM types WHERE what = 'function' AND source LIKE '@parts/%'"),
+        ["block_of|function|pf.TerminalBlock|terminal-block|load(\"@parts/blocks.star\", \"block_of\")\n\
+          block_of(6)(\"X1\", a = Net(\"l1\"), b = Net(\"l2\"))"]
+    );
+    assert_eq!(
+        rows(
+            "SELECT p.parameter, p.doc FROM parameters p JOIN types t ON t.id = p.type \
+             WHERE t.name = 'block_of'"
+        ),
+        ["width|how wide, in mm."]
+    );
+    assert_eq!(
+        rows(&pf_build::database::UNDER.replace("?1", "'pf.TerminalBlock'"))
+            .iter()
+            .map(|r| r.split('|').nth(1).unwrap().to_owned())
+            .collect::<Vec<_>>(),
+        ["acme.BB-5", "acme.BB-8", "block_of"]
+    );
+    // `show` and `find` list it under that type, with the lines to paste.
+    let pf = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_pf"))
+            .args(args)
+            .current_dir(&library.0)
+            .output()
+            .unwrap();
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let text = pf(&["library", "show", "pf.TerminalBlock"]);
+    assert!(
+        text.lines()
+            .any(|l| l.starts_with("under it ") && l.contains("block_of(...)")),
+        "{text}"
+    );
+    let text = pf(&["library", "show", "block_of"]);
+    assert!(
+        text.starts_with("block_of  load(\"@parts/blocks.star\", \"block_of\")\n"),
+        "{text}"
+    );
+    for line in [
+        "under  pf.Part > pf.TerminalBlock",
+        "block_of(6)(\"X1\", a = Net(\"l1\"), b = Net(\"l2\"))",
+        "width  how wide, in mm.",
+    ] {
+        assert!(text.lines().any(|l| l.trim() == line), "{line:?} in {text}");
+    }
+    let text = pf(&[
+        "library",
+        "find",
+        "--kind",
+        "pf.TerminalBlock",
+        "--maker",
+        "acme",
+    ]);
+    assert!(text.contains("_block"), "{text}");
+    let text = pf(&["library", "find", "--kind", "pf.TerminalBlock", "block"]);
+    assert!(text.contains("  block_of  terminal-block  "), "{text}");
+    assert_eq!(
+        rows("SELECT library, file, line FROM unreadable"),
+        ["@parts|bad.star|1"]
+    );
+}
+
+#[test]
+fn a_search_ranks_parts_groups_each_family_and_reads_one_type_whole() {
+    let library = Output::new();
+    fs::create_dir_all(&library.0).unwrap();
+    fs::write(
+        library.0.join("pathfinder.json"),
+        r#"{"libraries": {"parts": "."}}"#,
+    )
+    .unwrap();
+    fs::write(
+        library.0.join("contactors.star"),
+        r#"load("@pf/components.star", "ComponentType", "Datasheet"); load("@pf/generics.star", "CONTACTOR", "END_COVER", "POWER_SUPPLY"); load("@pf/components.star", "part_with")
+load("@pf/specs.star", "Form", "Landing")
+load("@pf/terminations.star", "Bare"); load("@pf/ratings.star", "AC", "DC")
+
+def _k(size, coil, current):
+    code = "K%d-%s" % (size, coil.replace(" ", ""))
+    supply = DC(voltage = V(24)) if coil == "24 V DC" else AC(voltage = V(230))
+    return ComponentType("acme." + code, parent = CONTACTOR,
+        pins = {"A1": "A1", "A2": "A2", "l1": "1", "t1": "2"},
+        part = Part(manufacturer = "Acme", mpn = code, series = "K",
+            coil = [supply], rated_current = A(current), width = mm(45)),
+        datasheet = Datasheet("https://example.com/k", read = "2026-12-01",
+            unread = {"depth": "the page gives none"}),
+        landing = {"1": Landing(strip = (mm(8), mm(8)),
+            forms = [Form(Bare, stranding = "solid", gauge = [(mm2(1), mm2(4))])])},
+        doc = "Contactor, three poles, %d A at AC-3, %s coil." % (current, coil))
+
+K18_230 = _k(18, "230 V AC", 18)
+K9_24 = _k(9, "24 V DC", 9)
+K18_24 = _k(18, "24 V DC", 18)
+K9_230 = _k(9, "230 V AC", 9)
+C1 = ComponentType("other.C1", parent = CONTACTOR, pins = ["1", "2"],
+    part = Part(manufacturer = "Other", mpn = "C1"),
+    doc = "A contactor of another maker.")
+PSU = ComponentType("acme.PSU", parent = POWER_SUPPLY, pins = {"p": "+", "m": "-"},
+    part = Part(manufacturer = "Acme", mpn = "P-24", output = [DC(voltage = V(24), current = A(5))]),
+    doc = "Power supply, 24 V DC, 5 A.")
+COVER = part_with(END_COVER, manufacturer = "Acme", mpn = "EC-1")
+
+def contactor_symbol():
+    """How a contactor is drawn."""
+    return None
+"#,
+    )
+    .unwrap();
+    let pf = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_pf"))
+            .args(args)
+            .current_dir(&library.0)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let squeezed = |line: &str| line.split_whitespace().collect::<Vec<_>>().join(" ");
+
+    // A family made by one helper is one block: the helper, where it is,
+    // what its types share, and a line a type with the values that tell
+    // them apart, in the order of those values; what the helper's types
+    // do not differ in is no column.
+    // The types of the tree it is under come first, the most general
+    // first: a sheet places them where no part is chosen yet.
+    let text = pf(&["library", "find", "contactor"]);
+    let lines: Vec<String> = text.lines().map(squeezed).collect();
+    assert!(lines[0].starts_with("@pf/generics.star:"), "{text}");
+    assert!(lines[0].contains(" CONTACTOR contactor "), "{text}");
+    let at = (lines.iter())
+        .position(|l| {
+            l == "@parts/contactors.star:5 _k contactor Acme K 4 types Contactor, three poles"
+        })
+        .unwrap_or_else(|| panic!("{text}"));
+    let lines = &lines[at..];
+    // A coil's voltage tells them apart, not the kind of current beside it.
+    assert_eq!(lines[1], "rated_current coil.1.voltage", "{text}");
+    assert_eq!(
+        lines[2..6],
+        [
+            "K9_24 K9-24VDC 9 A 24 V",
+            "K9_230 K9-230VAC 9 A 230 V",
+            "K18_24 K18-24VDC 18 A 24 V",
+            "K18_230 K18-230VAC 18 A 230 V",
+        ],
+        "{text}"
+    );
+    // A part of the kind sought before a function named for it.
+    assert!(
+        lines[6].starts_with("@parts/contactors.star:22 C1 contactor Other C1"),
+        "{text}"
+    );
+    let all = pf(&["library", "find", "contactor", "--all"]);
+    assert!(all.contains("contactor_symbol  function"), "{all}");
+
+    // A number and its unit are one word; a word may be in any value.
+    let text = pf(&["library", "find", "24v"]);
+    assert!(text.contains("PSU  power-supply"), "{text}");
+    assert!(text.contains("2 of 4 types"), "{text}");
+    assert!(!text.contains("K9_230"), "{text}");
+
+    // By kind, a word of one, and by maker, with no words at all.
+    let text = pf(&["library", "find", "--kind", "contactor", "--maker", "other"]);
+    assert_eq!(
+        text,
+        "@parts/contactors.star:22  C1  contactor  Other C1  A contactor of another maker.\n"
+    );
+    // A word of a kind finds it, and the generics under that word.
+    let text = pf(&["library", "find", "--kind", "supply"]);
+    assert!(
+        text.lines()
+            .any(|l| l.starts_with("@parts/contactors.star:25  PSU  power-supply")),
+        "{text}"
+    );
+    assert!(text.contains("PowerSupply1P  power-supply"), "{text}");
+    assert!(!text.contains("  contactor  "), "{text}");
+    // A part, `Part(...)`, is found by its kind and maker like a type.
+    let text = pf(&["library", "find", "cover", "acme"]);
+    assert_eq!(
+        text,
+        "@parts/contactors.star:28  COVER  end-cover  Acme EC-1  (no doc)\n"
+    );
+
+    // One type whole: how a sheet loads it, its family, doc, values,
+    // datasheet and what it leaves unread, its pins by parameter, and
+    // what its terminals take.
+    let text = pf(&["library", "show", "K9-24VDC"]);
+    let lines: Vec<String> = text.lines().map(squeezed).collect();
+    assert_eq!(
+        lines[..4],
+        [
+            "K9_24 load(\"@parts/contactors.star\", \"K9_24\")",
+            "K9_24(\"K1\", A1 = Net(\"A1\"), A2 = Net(\"A2\"), l1 = Net(\"l1\"), t1 = Net(\"t1\"))",
+            "@parts/contactors.star:19 acme.K9-24VDC contactor Acme K9-24VDC",
+            "made by _k @parts/contactors.star:5 with K18_230, K18_24, K9_230",
+        ],
+        "{text}"
+    );
+    for line in [
+        "Contactor, three poles, 9 A at AC-3, 24 V DC coil.",
+        "coil 24 V DC",
+        "width 45 mm",
+        "datasheet https://example.com/k read 2026-12-01",
+        "depth the page gives none",
+        "pins (4)",
+        "A1 A1",
+        "l1 1",
+        "1 solid bare 1 to 4 mm²; strip 8 mm",
+    ] {
+        assert!(lines.iter().any(|l| l == line), "{line:?} in {text}");
+    }
+    // A name no type has: what a search for it finds.
+    let text = pf(&["library", "show", "K9"]);
+    assert!(
+        text.starts_with("no type is named K9; a search for it finds:\n"),
+        "{text}"
+    );
+    assert!(text.contains("K9_24"), "{text}");
+
+    // A search with no words and no kind or maker is refused.
+    let out = Command::new(env!("CARGO_BIN_EXE_pf"))
+        .args(["library", "find"])
+        .current_dir(&library.0)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+}
+
+#[test]
 fn the_library_explorer_serves_one_library_and_follows_its_changes() {
     let library = Output::new();
     fs::create_dir_all(library.0.join("datasheets/R-24")).unwrap();
@@ -1771,7 +2396,7 @@ fn the_library_explorer_serves_one_library_and_follows_its_changes() {
     fs::write(library.0.join("datasheets/R-24/source.md"), "# R-24\n").unwrap();
     let relay = |unread: &str| {
         format!(
-            "load(\"@pf/components.star\", \"ComponentType\", \"Datasheet\")\nRelay = ComponentType(\"acme.Relay\", pins = [\"A1\", \"A2\"],\n    part = Part(kind = \"relay\", manufacturer = \"Acme\", mpn = \"R-24\"),\n    datasheet = Datasheet(\"https://example.com/r-24\", read = \"2026-11-14\", unread = {{{unread}}}))\n"
+            "load(\"@pf/components.star\", \"ComponentType\", \"Datasheet\")\nload(\"@pf/generics.star\", \"RELAY\")\nRelay = ComponentType(\"acme.Relay\", parent = RELAY, pins = [\"A1\", \"A2\"],\n    part = Part(manufacturer = \"Acme\", mpn = \"R-24\"),\n    datasheet = Datasheet(\"https://example.com/r-24\", read = \"2026-11-14\", unread = {{{unread}}}))\n"
         )
     };
     fs::write(library.0.join("relays.star"), relay("")).unwrap();
@@ -2063,7 +2688,7 @@ fn check_reports_what_it_could_not_conclude_and_never_calls_it_validated() {
         "{text}"
     );
     assert!(
-        text.contains("39 passed, 0 failed, 17 insufficient, 57 not applicable"),
+        text.contains("52 passed, 0 failed, 27 insufficient, 44 not applicable"),
         "{text}"
     );
     assert!(
@@ -2077,7 +2702,7 @@ fn check_reports_what_it_could_not_conclude_and_never_calls_it_validated() {
     let reviewed = cli(&["check"], &example("validation-review/plant.star"));
     let text = String::from_utf8(reviewed.stdout).unwrap();
     assert!(
-        text.contains("checks failed: 1 passed, 1 failed, 1 insufficient, 11 not applicable"),
+        text.contains("checks failed: 1 passed, 1 failed, 4 insufficient, 11 not applicable"),
         "{text}"
     );
     assert!(
@@ -2102,7 +2727,8 @@ fn check_reports_what_it_could_not_conclude_and_never_calls_it_validated() {
         "{text}"
     );
     let findings = cli(&["findings"], &source);
-    let rows: Value = serde_json::from_slice(&findings.stdout).unwrap();
+    let rows: Value =
+        serde_json::from_slice::<Value>(&findings.stdout).unwrap()["findings"].clone();
     // The three stated requirements come first, the schematic's before its
     // layout sheet's; what the cabinet's layout concluded follows them.
     // The limit on cable length and the isolation of two nodes are
@@ -2143,7 +2769,8 @@ fn source_and_saved_design_rebuild_the_same_findings() {
     );
     let expected = cli(&["findings"], &source);
     assert!(expected.status.success());
-    let expected: Value = serde_json::from_slice(&expected.stdout).unwrap();
+    let expected: Value =
+        serde_json::from_slice::<Value>(&expected.stdout).unwrap()["findings"].clone();
     assert_eq!(
         read(&out.0.join("design.json"))["derived"]["findings"],
         expected
@@ -2161,8 +2788,51 @@ fn source_and_saved_design_rebuild_the_same_findings() {
         "{}",
         String::from_utf8_lossy(&actual.stderr)
     );
-    let actual: Value = serde_json::from_slice(&actual.stdout).unwrap();
+    let actual: Value =
+        serde_json::from_slice::<Value>(&actual.stdout).unwrap()["findings"].clone();
     assert_eq!(actual, expected);
+}
+
+#[test]
+fn findings_are_counted_by_check_and_outcome_before_those_asked_for() {
+    let source = example("explicit-panel/plant.star");
+    let all: Value = serde_json::from_slice(&cli(&["findings"], &source).stdout).unwrap();
+    // The count comes first, over every finding, by check and outcome.
+    let text = String::from_utf8(cli(&["findings"], &source).stdout).unwrap();
+    assert!(text.trim_start().starts_with("{\n  \"summary\""), "{text}");
+    let summary = all["summary"].as_object().unwrap();
+    let counted: u64 = (summary.values())
+        .flat_map(|outcomes| outcomes.as_object().unwrap().values())
+        .map(|n| n.as_u64().unwrap())
+        .sum();
+    assert_eq!(counted as usize, all["findings"].as_array().unwrap().len());
+    assert_eq!(all["summary"]["rail-fill"], json!({"pass": 3}));
+    // Asked for one check and one outcome, it lists only those, and still
+    // counts them all.
+    let asked = cli(
+        &["findings", "--check", "fit", "--outcome", "pass"],
+        &source,
+    );
+    let asked: Value = serde_json::from_slice(&asked.stdout).unwrap();
+    assert_eq!(asked["summary"], all["summary"]);
+    let listed = asked["findings"].as_array().unwrap();
+    assert_eq!(
+        listed.len() as u64,
+        all["summary"]["fit"]["pass"].as_u64().unwrap()
+    );
+    assert!(listed
+        .iter()
+        .all(|f| f["check"] == "fit" && f["outcome"] == "pass"));
+    // A check the design has no finding of names the ones it has.
+    let unknown = cli(&["findings", "--check", "wirng"], &source);
+    assert!(!unknown.status.success());
+    let said = String::from_utf8_lossy(&unknown.stderr);
+    assert!(
+        said.contains(
+            "no finding is of check wirng; this design's checks are bond, chosen, conductor-length, fit,"
+        ),
+        "{said}"
+    );
 }
 
 #[test]
@@ -2563,7 +3233,7 @@ fn a_harness_is_routed_on_the_formboard_beside_its_sheet() {
     assert_eq!(fit("4").message, "no contact is stated for cavity 4");
     let text = String::from_utf8(cli(&["check"], &source).stdout).unwrap();
     assert!(
-        text.contains("checks failed: 13 passed, 3 failed, 109 insufficient"),
+        text.contains("checks failed: 13 passed, 3 failed, 127 insufficient"),
         "{text}"
     );
     assert!(
@@ -2628,7 +3298,7 @@ fn a_harness_is_routed_on_the_formboard_beside_its_sheet() {
         String::from_utf8_lossy(&again.stderr)
     );
     assert_eq!(
-        serde_json::from_slice::<Value>(&again.stdout).unwrap(),
+        serde_json::from_slice::<Value>(&again.stdout).unwrap()["findings"],
         serde_json::to_value(&graph.derived.findings).unwrap()
     );
 }
@@ -2716,7 +3386,7 @@ fn a_cabinet_is_read_against_the_layout_beside_its_sheet() {
     assert_eq!(route.ducts, ["D2"]);
     assert_eq!(
         finding("conductor-length:plant/CAB-IO/connection:W1").outcome,
-        Outcome::NotApplicable
+        Outcome::Pass
     );
     // A wire the sheet states is held to the way it has to go.
     let authored = built(&fixture("cabinet-io-authored/plant.star"), &[]);
@@ -2858,9 +3528,10 @@ fn a_length_nobody_stated_is_derived_from_the_layout_and_says_so() {
     let project = Output::new();
     fs::create_dir_all(&project.0).unwrap();
     let root = project.0.join("plant.star");
-    fs::write(&root, "load(\"@pf/components.star\", \"ConductorType\", \"ComponentType\", \"Attribute\")\n\
-        Block = ComponentType(\"t.Block\", pins = [\"p\"], part = Part(kind = \"block\", width = mm(10)), landing = {\"p\": {\"conductors\": 1}})\n\
-        Wire = ConductorType(\"t.Wire\", attributes = {\"length\": Attribute(mm)}, part = Part(kind = \"wire\"))\n\
+    fs::write(&root, "load(\"@pf/components.star\", \"ConductorType\", \"ComponentType\", \"Setting\")\n\
+        load(\"@pf/generics.star\", \"CONDUCTOR\", \"TERMINAL_BLOCK\")\n\
+        Block = ComponentType(\"t.Block\", parent = TERMINAL_BLOCK, pins = [\"p\"], part = Part(width = mm(10)), landing = {\"p\": {\"conductors\": 1}})\n\
+        Wire = ConductorType(\"t.Wire\", parent = CONDUCTOR, settings = {\"length\": Setting(mm)})\n\
         w1 = Net(\"W1\")\na = Block(\"A\", p = w1)\nb = Block(\"B\", p = w1)\n").unwrap();
     fs::write(
         project.0.join("plant.layout.star"),
@@ -2897,7 +3568,7 @@ fn a_length_nobody_stated_is_derived_from_the_layout_and_says_so() {
     let finding = |id: &str| graph.derived.findings.iter().find(|f| f.id == id).unwrap();
     assert_eq!(
         finding("conductor-length:plant/connection:W1").outcome,
-        Outcome::NotApplicable
+        Outcome::Pass
     );
     // The blocks state a width and no height: how much rail they take is
     // known, and whether they clear each other on the panel is not.
@@ -3038,7 +3709,7 @@ fn a_cabinet_with_no_layout_file_is_laid_out_from_the_panel_its_sheet_states() {
 }
 
 #[test]
-fn pf_library_prints_each_library_as_a_tree_and_shows_what_has_no_doc() {
+fn pf_library_says_what_each_library_has_by_kind_and_who_makes_it() {
     let project = example("relay-cabinet");
     let output = Command::new(env!("CARGO_BIN_EXE_pf"))
         .arg("library")
@@ -3051,30 +3722,28 @@ fn pf_library_prints_each_library_as_a_tree_and_shows_what_has_no_doc() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    // @pf, @hardware and the project's own lib/, in that order, as trees.
+    // @pf, @hardware and the project's own lib/, in that order.
     let at = |name: &str| {
         text.find(&format!("{name}  "))
             .unwrap_or_else(|| panic!("{name}"))
     };
     assert!(at("@pf") < at("@hardware") && at("@hardware") < at("//lib"));
-    assert!(text.contains("├── beckhoff.star") && text.contains("└── wago.star"));
-    // Each type with its kind and the first line of its doc.
-    let line = |name: &str| {
-        text.lines()
-            .find(|l| l.split_whitespace().next() == Some(name) || l.contains(&format!(" {name} ")))
-            .unwrap_or_else(|| panic!("{name} is listed"))
-            .to_owned()
+    // Per kind, a line: a part's own kind, else what the type is, with how
+    // many and who makes them.
+    let hardware = &text[at("@hardware")..at("//lib")];
+    let line = |kind: &str| {
+        (hardware.lines())
+            .find(|l| l.split_whitespace().next() == Some(kind))
+            .unwrap_or_else(|| panic!("{kind} is listed in {hardware}"))
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
     };
-    assert!(
-        line("EK1100").contains("component") && line("EK1100").contains("EtherCAT Bus Coupler")
-    );
-    assert!(line("HookupWire").contains("conductor"));
-    assert!(line("Belden9842").contains("cable"));
-    assert!(line("TerminalStrip").contains("module"));
-    assert!(line("Ac230").contains("interface"));
-    assert!(line("FERRULE_05").contains("termination") && line("FERRULE_05").contains("0.5 mm2"));
-    // A type without a doc line says so.
-    assert!(line("Ac230").ends_with("(no doc)"));
+    assert_eq!(line("bus-coupler"), "bus-coupler 1 Beckhoff");
+    assert!(line("interface").starts_with("interface "), "{text}");
+    assert!(line("termination").starts_with("termination "), "{text}");
+    // A line a kind, not a line a type.
+    assert!(!text.contains("EK1100"), "{text}");
 }
 
 #[test]
@@ -3121,9 +3790,11 @@ fn explicit_panel_is_wired_on_the_nets_its_sheet_states() {
     // The policy finishes its net around it and derives the rest, numbered
     // after it: the three where the mains enters land on the strip block the
     // sheet passes each mains field into first, so the outside conductor
-    // lands there and the policy wires onward to the supply. On a bridged
+    // lands there and the policy wires onward through the filter to the
+    // supply, and earths both from the PE block's two clamps. On a bridged
     // rail each wire takes the nearest free clamp, since the sheet puts
-    // every block on its net.
+    // every block on its net. The PE rail joins X0.PE and X0.PE2, so PE
+    // lands on either; 0 V and PE each reach their side of X1.B, the bond.
     let mut wires: Vec<(String, String, String, String, f64)> = (graph.design.connections.iter())
         .filter(|c| {
             c.origin
@@ -3143,22 +3814,29 @@ fn explicit_panel_is_wired_on_the_nets_its_sheet_states() {
         })
         .collect();
     wires.sort_by(|x, y| x.0.cmp(&y.0));
+    // Mains and earth are sized by their class, G1's unfused +24 V by the
+    // sheet's `Wired`, and the rest is the policy's default.
     let expected: Vec<(String, String, String, String, f64)> = [
-        ("W10", "X2.2:2", "K2:1", "WH"),
-        ("W11", "X2.4:2", "K2:5", "WH"),
-        ("W12", "X0.L:1", "G1:L", "BK"),
-        ("W13", "X0.N:1", "G1:N", "BU"),
-        ("W14", "X0.PE:1", "G1:PE", "GNYE"),
-        ("W2", "F1:1", "G1:+", "RD"),
-        ("W3", "X1.P3:1", "K1:Up +24 V", "RD"),
-        ("W4", "X1.P3:2", "K1:Us +24 V", "RD"),
-        ("W5", "X1.P1:2", "X2.1:2", "RD"),
-        ("W6", "X1.P2:1", "X2.3:2", "RD"),
-        ("W7", "X1.M1:1", "G1:-", "BU"),
-        ("W8", "X1.M3:1", "K1:Up 0 V", "BU"),
-        ("W9", "X1.M3:2", "K1:Us 0 V", "BU"),
+        ("W10", "X1.M2:2", "X1.B:1", "BU", 0.75),
+        ("W11", "X2.2:2", "K2:1", "WH", 0.75),
+        ("W12", "X2.4:2", "K2:5", "WH", 0.75),
+        ("W13", "G1:L", "Z1:L'", "BK", 1.5),
+        ("W14", "G1:N", "Z1:N'", "BU", 1.5),
+        ("W15", "X0.L:1", "Z1:L", "BK", 1.5),
+        ("W16", "X0.N:1", "Z1:N", "BU", 1.5),
+        ("W17", "X0.PE2:1", "G1:PE", "GNYE", 1.5),
+        ("W18", "X0.PE2:2", "X1.B:2", "GNYE", 1.5),
+        ("W19", "X0.PE:1", "Z1:PE", "GNYE", 1.5),
+        ("W2", "F1:1", "G1:+", "RD", 1.5),
+        ("W3", "X1.P3:1", "K1:Up +24 V", "RD", 0.75),
+        ("W4", "X1.P3:2", "K1:Us +24 V", "RD", 0.75),
+        ("W5", "X1.P1:2", "X2.1:2", "RD", 0.75),
+        ("W6", "X1.P2:1", "X2.3:2", "RD", 0.75),
+        ("W7", "X1.M2:1", "G1:-", "BU", 0.75),
+        ("W8", "X1.M3:1", "K1:Up 0 V", "BU", 0.75),
+        ("W9", "X1.M3:2", "K1:Us 0 V", "BU", 0.75),
     ]
-    .map(|(n, a, b, c)| (n.into(), a.into(), b.into(), c.into(), 0.75))
+    .map(|(n, a, b, c, g)| (n.into(), a.into(), b.into(), c.into(), g))
     .to_vec();
     assert_eq!(wires, expected);
     // Nothing in the cabinet is left open.
@@ -3269,4 +3947,419 @@ fn a_contact_the_housing_brings_is_on_its_bill_once_per_wired_cavity() {
             "plant/MATED-PAIR/X1:back.3"
         ]
     );
+}
+
+/// `pf render` with the Chrome `PF_BROWSER` names, or None where it names
+/// none: a picture needs a browser, as the viewer's browser suites do.
+fn render(source: &Path, args: &[&str]) -> Option<std::process::Output> {
+    let Some(browser) = std::env::var_os("PF_BROWSER") else {
+        eprintln!("skipped: set PF_BROWSER to a Chrome to render");
+        return None;
+    };
+    Some(
+        Command::new(env!("CARGO_BIN_EXE_pf"))
+            .arg("render")
+            .arg(source)
+            .args(args)
+            .env("PF_BROWSER", browser)
+            .output()
+            .unwrap(),
+    )
+}
+
+#[test]
+fn render_draws_each_view_of_the_scope_and_every_assembly_in_it() {
+    let out = Output::new();
+    let images = out.0.join("pictures");
+    let source = example("explicit-panel/plant.star");
+    let args = [
+        "-o",
+        out.0.to_str().unwrap(),
+        "--images",
+        images.to_str().unwrap(),
+        "--size",
+        "800x600",
+    ];
+    let Some(output) = render(&source, &args) else {
+        return;
+    };
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    // The build's summary, then each picture's path, a scope's together.
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let written: Vec<&str> = stdout.lines().filter(|l| l.ends_with(".png")).collect();
+    // Neither sheet names a function, so each is one block of its own,
+    // drawn whole at the scale that reads beside its overview.
+    let expected = [
+        "plant/schematic-electrical.png",
+        "plant/schematic-electrical/plant.png",
+        "plant/schematic-network.png",
+        "plant/schematic-network/plant.png",
+        "plant/layout.png",
+        "plant/CAB-EX/schematic-electrical.png",
+        "plant/CAB-EX/schematic-electrical/CAB-EX.png",
+        "plant/CAB-EX/schematic-network.png",
+        "plant/CAB-EX/schematic-network/CAB-EX.png",
+        "plant/CAB-EX/layout.png",
+        "plant/CAB-EX/3d-front.png",
+        "plant/CAB-EX/3d-iso.png",
+    ];
+    assert_eq!(
+        written,
+        expected
+            .iter()
+            .map(|one| images.join(one).display().to_string())
+            .collect::<Vec<_>>()
+    );
+    for one in expected {
+        let png = fs::read(images.join(one)).unwrap();
+        assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n", "{one} is a PNG");
+        // A blank 800 by 600 picture compresses to about 2 kB; each of these
+        // draws something. A block is as large as it is drawn, the network
+        // sheet's one box smaller than that.
+        let block = one.contains("/schematic-electrical/") || one.contains("/schematic-network/");
+        if !block {
+            assert_eq!(png_size(&png), (800, 600), "{one} is as large as asked");
+        }
+        let least = if block { 3_000 } else { 6_000 };
+        assert!(png.len() > least, "{one} is {} bytes", png.len());
+    }
+}
+
+/// A PNG's width and height, from its header.
+fn png_size(png: &[u8]) -> (u32, u32) {
+    let side = |at: usize| u32::from_be_bytes(png[at..at + 4].try_into().unwrap());
+    (side(16), side(20))
+}
+
+#[test]
+fn render_draws_each_block_of_a_schematic_alone_at_one_scale() {
+    let out = Output::new();
+    let images = out.0.join("pictures");
+    let source = example("rack-19/plant.star");
+    let dir = out.0.to_str().unwrap();
+    let pictures = images.to_str().unwrap();
+    let args = [
+        "-o",
+        dir,
+        "--images",
+        pictures,
+        "--view",
+        "schematic",
+        "--size",
+        "800x600",
+    ];
+    let Some(output) = render(&source, &args) else {
+        return;
+    };
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let written: Vec<&str> = stdout.lines().filter(|l| l.ends_with(".png")).collect();
+    // The rack's sheet names three functions: one picture each, called by
+    // the function, beside the sheet's overview.
+    let expected = [
+        "plant/schematic-electrical.png",
+        "plant/schematic-electrical/plant.png",
+        "plant/RACK-19/schematic-electrical.png",
+        "plant/RACK-19/schematic-electrical/Mains_in.png",
+        "plant/RACK-19/schematic-electrical/24_V_supply.png",
+        "plant/RACK-19/schematic-electrical/Scopes.png",
+    ];
+    assert_eq!(
+        written,
+        expected
+            .iter()
+            .map(|one| images.join(one).display().to_string())
+            .collect::<Vec<_>>()
+    );
+    let size = |one: &str| png_size(&fs::read(images.join(one)).unwrap());
+    assert_eq!(size("plant/RACK-19/schematic-electrical.png"), (800, 600));
+    let blocks = &expected[3..];
+    let sizes: Vec<(u32, u32)> = blocks.iter().map(|one| size(one)).collect();
+    // Each block is as large as it is drawn, not fitted into the picture
+    // asked for; the supply's four terminals, its supply and its fuse are
+    // wider than the overview gives the whole rack.
+    assert!(sizes.windows(2).all(|two| two[0] != two[1]), "{sizes:?}");
+    assert!(sizes[1].0 > 800, "{sizes:?}");
+    // One block alone, with another size asked for: the block is drawn at
+    // the same scale, so its picture is the same size, and nothing else
+    // is drawn.
+    let again = out.0.join("again");
+    let args = [
+        "-o",
+        dir,
+        "--images",
+        again.to_str().unwrap(),
+        "--size",
+        "1400x900",
+        "--block",
+        "24 v supply",
+    ];
+    let output = render(&source, &args).unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let written: Vec<&str> = stdout.lines().filter(|l| l.ends_with(".png")).collect();
+    let block = "plant/RACK-19/schematic-electrical/24_V_supply.png";
+    assert_eq!(written, [again.join(block).display().to_string()]);
+    assert_eq!(png_size(&fs::read(again.join(block)).unwrap()), sizes[1]);
+    // Every shot of a sheet is cut from the one drawing of it: drawn after
+    // the overview and the mains block or alone, the block is the same
+    // picture.
+    assert!(
+        fs::read(again.join(block)).unwrap() == fs::read(images.join(block)).unwrap(),
+        "the block is drawn as it was among the others"
+    );
+    // A block no sheet has is an error that lists those there are.
+    let args = ["-o", dir, "--scope", "plant/RACK-19", "--block", "Supply"];
+    let output = render(&source, &args).unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("No sheet in plant/RACK-19 has a block called Supply")
+            && stderr.contains(
+                "Mains in (plant/RACK-19), 24 V supply (plant/RACK-19), Scopes (plant/RACK-19)"
+            ),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn render_says_which_scopes_there_are_and_why_a_view_does_not_apply() {
+    let out = Output::new();
+    let source = example("explicit-panel/plant.star");
+    let dir = out.0.to_str().unwrap();
+    let Some(output) = render(&source, &["-o", dir, "--scope", "plant/CAB"]) else {
+        return;
+    };
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("plant/CAB is not an instance of this design")
+            && stderr.contains("plant/CAB-EX"),
+        "{stderr}"
+    );
+    let output = render(
+        &source,
+        &["-o", dir, "--scope", "plant/ZS-1", "--view", "3d"],
+    )
+    .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("3D applies to nothing in plant/ZS-1: The build made no 3D scene of this"),
+        "{stderr}"
+    );
+    assert!(!out.0.join("render").exists(), "nothing is drawn");
+}
+
+/// A `pf` copied out of its checkout loads the `@pf` it was built with:
+/// from its own copy, unpacked into the cache, never from the `std/` it was
+/// built from, which may since have moved on or gone.
+#[test]
+fn a_copied_binary_loads_the_standard_library_it_carries() {
+    let out = Output::new();
+    let (bin, cache, project) = (out.0.join("bin"), out.0.join("cache"), out.0.join("p"));
+    fs::create_dir_all(&bin).unwrap();
+    fs::create_dir_all(&project).unwrap();
+    // Beside the build, so a hard link stands in for the copy and the
+    // binary is not written again into a small temporary directory.
+    let elsewhere = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("pf-copied-{}", std::process::id()));
+    let _ = fs::remove_file(&elsewhere);
+    fs::hard_link(env!("CARGO_BIN_EXE_pf"), &elsewhere)
+        .or_else(|_| fs::copy(env!("CARGO_BIN_EXE_pf"), &elsewhere).map(|_| ()))
+        .unwrap();
+    fs::write(
+        project.join("plant.star"),
+        "\"\"\"A board with one resistor.\"\"\"\n\
+         load(\"@pf/board.star\", \"Resistor\")\n\
+         a = Net()\nb = Net()\n\
+         r1 = Resistor(\"R1\", value = kohm(10), p1 = a, p2 = b)\n",
+    )
+    .unwrap();
+    let pf = |args: &[&str]| {
+        Command::new(&elsewhere)
+            .args(args)
+            .current_dir(&project)
+            .env("PF_CACHE", &cache)
+            .env_remove("PF_STD")
+            .output()
+            .unwrap()
+    };
+    let checked = pf(&["check", "plant.star"]);
+    let shown = pf(&["library", "show", "Resistor"]);
+    let listed = pf(&["library"]);
+    let _ = fs::remove_file(&elsewhere);
+    assert!(
+        checked.status.success(),
+        "{}",
+        String::from_utf8_lossy(&checked.stderr)
+    );
+    // `@pf` is the unpacked copy, and a file of it is named as a sheet
+    // loads it, whatever directory it was read from.
+    let listed = String::from_utf8(listed.stdout).unwrap();
+    let root = listed
+        .lines()
+        .find_map(|line| line.strip_prefix("@pf "))
+        .and_then(|line| line.split_whitespace().next())
+        .unwrap_or_else(|| panic!("{listed}"));
+    let cache = cache.canonicalize().unwrap();
+    assert!(Path::new(root).starts_with(cache.join("std")), "{listed}");
+    assert!(Path::new(root).join("prelude.star").is_file());
+    let shown = String::from_utf8(shown.stdout).unwrap();
+    assert!(shown.contains("@pf/board.star:"), "{shown}");
+    assert!(!shown.contains(&*cache.to_string_lossy()), "{shown}");
+}
+
+/// `PF_STD` names a standard library to read in place of the one `pf`
+/// carries, such as the checkout's while it is being changed, and `pf
+/// watch` rebuilds when a file of it changes. Naming nothing is refused.
+#[test]
+fn pf_std_reads_and_watches_another_standard_library() {
+    let out = Output::new();
+    let std_dir = out.0.join("std");
+    fn copy(from: &Path, to: &Path) {
+        fs::create_dir_all(to).unwrap();
+        for entry in fs::read_dir(from).unwrap() {
+            let path = entry.unwrap().path();
+            let target = to.join(path.file_name().unwrap());
+            if path.is_dir() {
+                copy(&path, &target);
+            } else {
+                fs::copy(&path, &target).unwrap();
+            }
+        }
+    }
+    copy(
+        &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../std"),
+        &std_dir,
+    );
+    let added = std_dir.join("added.star");
+    let definition = |kind: &str| {
+        format!("load(\"@pf/components.star\", \"ComponentType\")\nload(\"@pf/generics.star\", \"PART\")\nDevice = ComponentType(\"Device\", parent = PART, part = Part(designation = \"{kind}\"))")
+    };
+    fs::write(&added, definition("first")).unwrap();
+    let source = out.0.join("plant.star");
+    fs::write(
+        &source,
+        "load(\"@pf/added.star\", \"Device\")\nDevice(\"D\")",
+    )
+    .unwrap();
+
+    let nothing = Command::new(env!("CARGO_BIN_EXE_pf"))
+        .args(["check"])
+        .arg(&source)
+        .env("PF_STD", out.0.join("nowhere"))
+        .output()
+        .unwrap();
+    assert!(!nothing.status.success());
+    let stderr = String::from_utf8(nothing.stderr).unwrap();
+    assert!(
+        stderr.contains("PF_STD=") && stderr.contains("not a directory"),
+        "{stderr}"
+    );
+
+    let output = out.0.join("out");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_pf"))
+        .arg("watch")
+        .arg(&source)
+        .arg("-o")
+        .arg(&output)
+        .arg("--no-serve")
+        .env("PF_STD", &std_dir)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let matches = |kind: &str| {
+        fs::read(output.join("design.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Design>(&bytes).ok())
+            .is_some_and(|graph| {
+                graph.instances.iter().any(|instance| {
+                    instance
+                        .aspects
+                        .get("part")
+                        .is_some_and(|part| part["designation"] == kind)
+                })
+            })
+    };
+    let result = std::panic::catch_unwind(|| {
+        wait_until(|| matches("first"));
+        fs::write(&added, definition("second")).unwrap();
+        wait_until(|| matches("second"));
+    });
+    let _ = child.kill();
+    let _ = child.wait();
+    if let Err(error) = result {
+        std::panic::resume_unwind(error);
+    }
+}
+
+/// A second run reads back what the first worked out: a model's front view
+/// and the libraries, each kept by what it was made from. `PF_TIMES` shows
+/// which steps ran, so the test holds the second run to reading back.
+#[test]
+fn a_second_run_reads_back_the_views_and_libraries_the_first_worked_out() {
+    let project = Output::new();
+    let (root, cache) = (project.0.join("design"), project.0.join("cache"));
+    fs::create_dir_all(&root).unwrap();
+    fs::copy(fixture("step/2002-1204_HI.stp"), root.join("2002-1204.stp")).unwrap();
+    fs::write(
+        root.join("cabinet.star"),
+        r#"load("@pf/components.star", "ComponentType", "OnRail", "Solid"); load("@pf/generics.star", "FEED_THROUGH_TERMINAL_BLOCK")
+Block = ComponentType("t.Block", parent = FEED_THROUGH_TERMINAL_BLOCK, pins = {"p": ["1", "2"]}, nets = [["1", "2"]],
+    part = Part(width = mm(5.2), height = mm(48.45)),
+    solid = Solid("2002-1204.stp", right = (0, 0, 1), up = (1, 0, 0), origin = (mm(-28.55), mm(0), mm(0))),
+    mount = OnRail(mm(24)))
+feed = Net("FEED")
+Block("X1", p = feed)
+Block("X2", p = feed)
+"#,
+    )
+    .unwrap();
+    let times = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_pf"))
+            .args(args)
+            .env("PF_CACHE", &cache)
+            .env("PF_TIMES", "1")
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8(out.stdout).unwrap();
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        // Each step by name, with how many times it ran.
+        let steps: std::collections::BTreeMap<String, usize> = (stderr.lines())
+            .filter_map(|line| line.split_once(" ms  "))
+            .map(|(_, step)| match step.trim().split_once("  (") {
+                Some((name, runs)) => (
+                    name.to_owned(),
+                    runs.split(' ').next().unwrap().parse().unwrap(),
+                ),
+                None => (step.trim().to_owned(), 1),
+            })
+            .collect();
+        (stdout, steps, stderr)
+    };
+    let check = ["check", "cabinet.star"];
+    let (first, ran, report) = times(&check);
+    assert_eq!(ran.get("front view"), Some(&1), "{report}");
+    assert_eq!(ran.get("model read"), Some(&1), "{report}");
+    let (second, ran, report) = times(&check);
+    assert_eq!(second, first, "the same answer");
+    assert_eq!(ran.get("front view"), Some(&0), "{report}");
+    assert_eq!(ran.get("model read"), None, "{report}");
+
+    let find = ["library", "find", "terminal"];
+    let (first, ran, report) = times(&find);
+    assert_eq!(ran.get("libraries read"), Some(&1), "{report}");
+    let (second, ran, report) = times(&find);
+    assert_eq!(second, first, "the same answer");
+    assert_eq!(ran.get("libraries read"), None, "{report}");
+    assert_eq!(ran.get("libraries read back"), Some(&1), "{report}");
 }

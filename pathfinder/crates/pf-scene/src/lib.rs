@@ -414,6 +414,91 @@ impl Model {
     pub fn triangles(&self) -> usize {
         self.meshes.iter().map(Triangles::count).sum()
     }
+
+    /// The model as bytes, every number as it is, for a cache to keep:
+    /// [`Model::from_bytes`] reads back the same model.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut out = vec![u8::from(self.coloured)];
+        let count = |out: &mut Vec<u8>, n: usize| out.extend((n as u64).to_le_bytes());
+        count(&mut out, self.meshes.len());
+        for mesh in &self.meshes {
+            out.extend(mesh.color.iter().flat_map(|v| v.to_le_bytes()));
+            for points in [&mesh.positions, &mesh.normals] {
+                count(&mut out, points.len());
+                out.extend(points.iter().flatten().flat_map(|v| v.to_le_bytes()));
+            }
+            count(&mut out, mesh.indices.len());
+            out.extend(mesh.indices.iter().flat_map(|v| v.to_le_bytes()));
+        }
+        count(&mut out, self.problems.len());
+        for problem in &self.problems {
+            count(&mut out, problem.len());
+            out.extend(problem.as_bytes());
+        }
+        out
+    }
+
+    /// The model [`Model::to_bytes`] wrote; none for bytes it did not write.
+    pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        let mut at: usize = 0;
+        let mut take = |n: usize| -> Option<&[u8]> {
+            let taken = bytes.get(at..at.checked_add(n)?)?;
+            at += n;
+            Some(taken)
+        };
+        fn word<const N: usize>(b: &[u8]) -> [u8; N] {
+            b.try_into().expect("taken by its size")
+        }
+        macro_rules! count {
+            () => {
+                usize::try_from(u64::from_le_bytes(word(take(8)?))).ok()?
+            };
+        }
+        macro_rules! floats {
+            ($n:expr) => {
+                (take(4usize.checked_mul($n)?)?.as_chunks::<4>().0.iter())
+                    .map(|b| f32::from_le_bytes(*b))
+            };
+        }
+        let coloured = match take(1)? {
+            [0] => false,
+            [1] => true,
+            _ => return None,
+        };
+        let meshes = count!();
+        let mut model = Model {
+            meshes: Vec::with_capacity(meshes.min(1 << 16)),
+            coloured,
+            problems: vec![],
+        };
+        for _ in 0..meshes {
+            let color: Vec<f32> = floats!(4).collect();
+            let mut points = || -> Option<Vec<[f32; 3]>> {
+                let n = count!();
+                let flat: Vec<f32> = floats!(n.checked_mul(3)?).collect();
+                Some(flat.as_chunks::<3>().0.to_vec())
+            };
+            let positions = points()?;
+            let normals = points()?;
+            let n = count!();
+            let indices = (take(4usize.checked_mul(n)?)?.as_chunks::<4>().0.iter())
+                .map(|b| u32::from_le_bytes(*b))
+                .collect();
+            model.meshes.push(Triangles {
+                color: [color[0], color[1], color[2], color[3]],
+                positions,
+                normals,
+                indices,
+            });
+        }
+        for _ in 0..count!() {
+            let n = count!();
+            model
+                .problems
+                .push(String::from_utf8(take(n)?.to_vec()).ok()?);
+        }
+        (at == bytes.len()).then_some(model)
+    }
 }
 
 /// The scene of one STEP model alone, in its own frame: an item that is a
@@ -938,5 +1023,28 @@ mod tests {
     fn a_file_that_is_no_step_is_an_error_in_words() {
         let error = tessellate(b"not a step file").unwrap_err();
         assert!(!error.is_empty());
+    }
+
+    #[test]
+    fn a_model_reads_back_from_its_bytes_as_it_was() {
+        let mut cube = Triangles::new([0.25, 0.5, 0.75, 1.0]);
+        cube.extrude(
+            &Region {
+                outer: square([0.1, 0.2], 1.3),
+                holes: vec![],
+            },
+            -0.5,
+            f64::from(f32::MAX),
+        );
+        let model = Model {
+            meshes: vec![cube, Triangles::new([1.0; 4])],
+            coloured: true,
+            problems: vec!["2 of 9 faces could not be tessellated (ü)".into()],
+        };
+        let bytes = model.to_bytes();
+        assert_eq!(Model::from_bytes(&bytes), Some(model));
+        // Cut short or run on, the bytes are no model.
+        assert_eq!(Model::from_bytes(&bytes[..bytes.len() - 1]), None);
+        assert_eq!(Model::from_bytes(&[bytes.as_slice(), &[0]].concat()), None);
     }
 }

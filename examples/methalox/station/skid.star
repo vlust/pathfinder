@@ -11,9 +11,10 @@ transmitters' cordsets end.
 The EtherCAT box A1 drives each valve's solenoid on a bought cordset, an
 M12 plug moulded onto 5 m of cable whose free end lands in the valve's
 terminal box, and the status tower on a cordset moulded at both ends. The
-box's type states its M8 EtherCAT sockets X40 and X41 and its 7/8" power
-connectors X60 and X61; neither connection is drawn, because the library
-has no cordset for either and nothing models a data link yet (issue 49).
+box's type states its M8 EtherCAT jacks X40 and X41 and its 7/8" power
+connectors X60 and X61. EtherCAT comes in on X40, from the cabinet's wall;
+the power connectors are not drawn, because the library has no cordset
+for them.
 
 The lines, the cordsets and that the skid is one are skid.layout.star.
 """
@@ -32,6 +33,8 @@ JunctionBox = Module("junction.star")
 field = io(Loop420)
 field2 = io(Loop420)
 fill = io(Fill)
+# EtherCAT in, from the cabinet.
+ethercat = io(Link)
 
 Presentation(kind = "fuelling skid")
 
@@ -97,7 +100,7 @@ w312_s = SAC_3P_50_PUR_M12FS_SOCKET("W312.S", face1 = pt302.p, face3 = pt302.n,
 # --- EtherCAT box ----------------------------------------------------------------------
 # Output 1 on socket X01 drives FV-301, output 2 on X02 FV-302; X03 feeds the
 # status tower, pin for pin.
-a1 = EP2028_0032("A1", out1 = fv301_box, out2 = fv302_box, x011 = x01_up, x021 = x02_up,
+a1 = EP2028_0032("A1", x40 = ethercat, out1 = fv301_box, out2 = fv302_box, x011 = x01_up, x021 = x02_up,
     x031 = tower_box_1, x032 = tower_box_2, x033 = tower_box_3, x034 = tower_box_4, x035 = tower_box_5,
     purpose = "valves and status tower")
 # Pin 1 of each plug, the box's +24 V, is cut back at the valve, so its

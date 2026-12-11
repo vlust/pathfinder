@@ -1,6 +1,7 @@
 """How the station's cabinets are built where their sheets do not say."""
 load("@pf/layout.star", "LayoutPolicy")
-load("@pf/wiring.star", "Star", "TERMINAL_BLOCKS", "WiringPolicy")
+load("@pf/wiring.star", "Star", "WiringPolicy")
+load("@pf/generics.star", "TERMINAL_BLOCK")
 load("@pf/colours.star", "BK", "BU", "GNYE", "RD", "WH")
 load("@hardware/cables.star", "HookupWire")
 load("@hardware/phoenix.star", "CD_40X60_CUS", "CLIPFIX_35", "NS_35_7_5_PERF")
@@ -19,7 +20,7 @@ Layout = LayoutPolicy(
 # A wire takes the colour of its net's class; a stranded end gets a ferrule.
 Wiring = WiringPolicy(
     conductor = HookupWire,
-    gauge = mm2(0.75),
+    default_gauge = mm2(0.75),
     colour = {Dc24: RD, Dc0: BU, Pe: GNYE, AcL: BK, AcN: BU},
     default_colour = WH,
-    strategy = Star(hub = TERMINAL_BLOCKS))
+    strategy = Star(hub = TERMINAL_BLOCK))

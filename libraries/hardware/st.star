@@ -7,19 +7,20 @@ pin, which function it uses.
 """
 load("@pf/board.star", "Footprint", "KicadSymbol")
 load("@pf/components.star", "ComponentType")
+load("@pf/generics.star", "IC")
 
 # Source: STM32G031x4/x6/x8 datasheet, DS12992 Rev 4, June 2025.
 _STM32G031 = "https://www.st.com/resource/en/datasheet/stm32g031k8.pdf"
 
 """STM32G031K8T7: Arm Cortex-M0+, 64 KB flash, 8 KB RAM, LQFP-32, -40 °C to 105 °C."""
-STM32G031K8T7 = ComponentType("st.STM32G031K8T7",
+STM32G031K8T7 = ComponentType("st.STM32G031K8T7", parent = IC,
     pins = {"pb9": "1", "pc14": "2", "pc15": "3", "vdd": "4", "vss": "5", "nrst": "6",
             "pa0": "7", "pa1": "8", "pa2": "9", "pa3": "10", "pa4": "11", "pa5": "12",
             "pa6": "13", "pa7": "14", "pb0": "15", "pb1": "16", "pb2": "17", "pa8": "18",
             "pa9": "19", "pc6": "20", "pa10": "21", "pa11": "22", "pa12": "23", "pa13": "24",
             "pa14": "25", "pa15": "26", "pb3": "27", "pb4": "28", "pb5": "29", "pb6": "30",
             "pb7": "31", "pb8": "32"},
-    part = Part(kind = "microcontroller", manufacturer = "STMicroelectronics", mpn = "STM32G031K8T7",
+    part = Part(manufacturer = "STMicroelectronics", mpn = "STM32G031K8T7",
         package = "LQFP-32 7x7 mm", datasheet = _STM32G031),
     footprint = Footprint("@hardware/footprints/LQFP-32_7x7mm_P0.8mm.kicad_mod"),
     symbol = KicadSymbol("@hardware/symbols/STM32G031K8Tx.kicad_sym"),

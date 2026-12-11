@@ -18,19 +18,20 @@ load("@pf/symbols.star", "LoopSource", "Transmitter")
 load("@hardware/interfaces.star", "Loop420")
 load("@hardware/d38999.star", "A_9_35", "CLASS_Y", "EYELET_PINS", "HERMETIC", "KEY_N", "device_face")
 load("@hardware/m12.star", "m12_face", "m12_symbol")
+load("@pf/generics.star", "SENSOR")
 
 _DATASHEET = "https://www.instrumart.com/assets/druck-unik5000f-oxygen-pressure-sensor-datasheet.pdf"
 _FACE_L = device_face(HERMETIC, A_9_35, EYELET_PINS, KEY_N, cls = CLASS_Y)
 
 """UNIK5000F PTX, connector L, electronics 2: a 4 to 20 mA two-wire
 transmitter with a D38999/25YA35XN receptacle."""
-UNIK5000F_PTX_L = ComponentType("druck.UNIK5000F-PTX-L-2",
+UNIK5000F_PTX_L = ComponentType("druck.UNIK5000F-PTX-L-2", parent = SENSOR,
     pins = _FACE_L["pins"] | {"loop": Signal(Loop420, p = "face.1", n = "face.2",
         doc = "the 4 to 20 mA loop: pin 1 +ve supply, pin 2 -ve supply")},
     ports = ["process"],
     mating = _FACE_L["mating"], representations = _FACE_L["representations"],
     symbol = {"fluidic": Transmitter, "electrical": LoopSource},
-    part = Part(kind = "pressure-transmitter", manufacturer = "Druck", series = "UNIK5000F",
+    part = Part(manufacturer = "Druck", series = "UNIK5000F", measures = "pressure",
         variant = "PTX", connector = _FACE_L["connector"], electronics = "4 to 20 mA 2-wire",
         datasheet = _DATASHEET),
     datasheet = _DATASHEET,
@@ -44,14 +45,14 @@ _FACE_G = m12_face("A", 4, "male", "receptacle")
 
 """UNIK5000F PTX, connector G, electronics 2: a 4 to 20 mA two-wire
 transmitter with an M12 x 1 4-pin male connector."""
-UNIK5000F_PTX_G = ComponentType("druck.UNIK5000F-PTX-G-2",
+UNIK5000F_PTX_G = ComponentType("druck.UNIK5000F-PTX-G-2", parent = SENSOR,
     pins = _FACE_G["pins"] | {"loop": Signal(Loop420, p = "face.1", n = "face.3",
         doc = "the 4 to 20 mA loop: pin 1 +ve supply, pin 3 -ve supply")},
     ports = ["process"],
     mating = _FACE_G["mating"], representations = _FACE_G["representations"],
     # The electrical side is its M12: what the loop is, its pins say.
     symbol = {"fluidic": Transmitter, "electrical": m12_symbol([_FACE_G], wired = False, side = "right")},
-    part = Part(kind = "pressure-transmitter", manufacturer = "Druck", series = "UNIK5000F",
+    part = Part(manufacturer = "Druck", series = "UNIK5000F", measures = "pressure",
         variant = "PTX", connector = "M12 x 1 4-pin male", electronics = "4 to 20 mA 2-wire",
         datasheet = _DATASHEET),
     datasheet = _DATASHEET,

@@ -10,7 +10,6 @@
 import {effect} from "@preact/signals";
 import * as Actions from "./actions.ts";
 import * as Controls from "./controls.ts";
-import * as PF from "./model.ts";
 import * as S from "./state.ts";
 
 /** A page of history: where the reader was and what they had there. */
@@ -41,8 +40,7 @@ function scopeOf(hash: string): string | null {
   return enterable(path) ? path : null;
 }
 function enterable(path: string) {
-  const one = S.indexes.value.merged.instances.get(path);
-  return !!one && (path === S.build.value.design.root || !PF.fromLibrary(one));
+  return S.indexes.value.merged.instances.has(path);
 }
 
 /** While a page of history is being returned to, nothing is written. */

@@ -56,7 +56,7 @@
 //!
 //! A path is resolved like this: `parts/Probe.star` from the directory of
 //! the file that names it; `//lib/x.star` from the root sheet's directory;
-//! `@pf/x.star` from this checkout's `std/`; `@name/x.star` from the library
+//! `@pf/x.star` from the standard library the binary carries ([`standard`]); `@name/x.star` from the library
 //! of that name in the nearest `pathfinder.json` above the root sheet,
 //! `{"libraries": {"hardware": "libraries/hardware"}}`, relative to the
 //! manifest, or a commit of a git repository that is fetched once into a
@@ -92,6 +92,7 @@
 //! module's type is its sheet's path from the project root, or `@pf/...`.
 
 mod build;
+pub mod cache;
 pub mod catalogue;
 pub mod docs;
 mod globals;
@@ -101,8 +102,13 @@ pub mod layout;
 mod modules;
 pub mod navigation;
 pub mod sources;
+pub mod standard;
 mod terminations;
+pub mod timing;
 mod units;
+mod usage;
+pub use units::base_unit;
+pub use usage::{ends as usage_ends, makes_spans};
 mod values;
 
 use anyhow::{anyhow, ensure};
@@ -123,7 +129,6 @@ use starlark::{
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
-    fs,
     path::{Component, Path, PathBuf},
 };
 use thiserror::Error;
@@ -158,8 +163,7 @@ impl Diagnostic {
                 .find(|(i, c)| *c == ':' && at[i + 1..].starts_with(|d: char| d.is_ascii_digit()))
                 .map(|(i, _)| i)?;
             let file = absolute(Path::new(&at[..split]));
-            file.is_file()
-                .then(|| format!("{}{}", roots.label(&file), &at[split..]))
+            cache::is_file(&file).then(|| format!("{}{}", roots.label(&file), &at[split..]))
         };
         if let Some(at) = named(&self.at) {
             self.at = at;
@@ -174,6 +178,30 @@ impl Diagnostic {
                     format!("{}{raised}{at})", &self.message[..start])
                 };
             }
+        }
+    }
+
+    /// Where a name the sheet uses and never binds is said to be not found,
+    /// and a library the project loads exports it, say which `load` line
+    /// brings it in: `Fitted` is in `@pf/components.star`, which a sheet
+    /// loads it from like any other file.
+    fn name_loads(&mut self, roots: &ModuleRoots) {
+        let Some(name) = (self.message.strip_prefix("Variable `"))
+            .and_then(|rest| rest.split_once("` not found"))
+            .map(|(name, _)| name.to_owned())
+        else {
+            return;
+        };
+        let lines = exporting(roots, &name)
+            .into_iter()
+            .map(|label| format!("load(\"{label}\", \"{name}\")"))
+            .collect::<Vec<_>>();
+        // A guess at a near name is no help where the name is exported.
+        if !lines.is_empty() {
+            self.message = format!(
+                "Variable `{name}` not found; {} brings it in",
+                lines.join(" or ")
+            );
         }
     }
 }
@@ -192,6 +220,18 @@ impl EvalError {
                 message: message.into(),
             },
         }
+    }
+    /// A failure inside a library's module, reported where the sheet
+    /// called it: a module checks what it was given, so its `fail` is the
+    /// caller's to read at their own line. The module's line it failed at
+    /// stays in the message, in place of a helper's it called there.
+    fn at_call(self, call: &str) -> Self {
+        let Diagnostic { at, message, .. } = self.diagnostic;
+        let message = match message.rfind(" (raised at ") {
+            Some(start) if message.ends_with(')') => message[..start].to_owned(),
+            _ => message,
+        };
+        Self::new(call, format!("{message} (raised at {at})"))
     }
     fn starlark(error: starlark::Error, filename: &str) -> Self {
         if let starlark::ErrorKind::Other(inner) | starlark::ErrorKind::Native(inner) = error.kind()
@@ -333,9 +373,10 @@ fn absolute(path: &Path) -> PathBuf {
     }
     result
 }
-/// The bundled standard-library directory, also watched by CLI callers.
-pub fn standard_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../std")
+/// The directory `@pf/` names: the standard library this binary carries,
+/// unpacked, or the one `PF_STD` names ([`standard`]).
+pub fn standard_root() -> Result<PathBuf, EvalError> {
+    standard::root()
 }
 
 /// The nearest project manifest, shared by sibling examples in a repository.
@@ -344,7 +385,7 @@ pub fn library_manifest(path: &Path) -> Option<PathBuf> {
         .parent()?
         .ancestors()
         .map(|parent| parent.join("pathfinder.json"))
-        .find(|candidate| candidate.is_file())
+        .find(|candidate| cache::is_file(candidate))
 }
 
 pub fn library_roots(
@@ -387,7 +428,7 @@ pub fn evaluate_with_options(
     path: &Path,
     options: &EvaluateOptions,
 ) -> Result<Evaluation, EvalError> {
-    let source = fs::read_to_string(path).map_err(|e| {
+    let source = cache::read_to_string(path).map_err(|e| {
         EvalError::new(
             path.display().to_string(),
             format!("cannot read source: {e}"),
@@ -421,7 +462,10 @@ pub fn library_values(
                 .as_deref()
                 .unwrap_or_else(|| origin.parent().unwrap_or(&origin)),
         ),
-        std_root: absolute(&options.std_root.clone().unwrap_or_else(standard_root)),
+        std_root: absolute(&match &options.std_root {
+            Some(root) => root.clone(),
+            None => standard_root()?,
+        }),
         libraries: library_roots(&origin, options)?,
     };
     let build =
@@ -451,6 +495,21 @@ pub fn library_values(
                 format!("{module} has no {name:?}; it has {}", names.join(", ")),
             )
         })?;
+        // A part's type is its part record, as a sheet's `part_of` reads
+        // it: the rail or duct a layout file names.
+        let value = if value.value().get_type() == "function" {
+            let source = format!(
+                "load(\"@pf/components.star\", \"part_of\")\nload({module:?}, _named = {name:?})\n\
+                 part = part_of(_named, {reference:?})\n"
+            );
+            let snippet = store.roots.project_root.join("_pf_library_value.star");
+            store
+                .evaluate_library_source(&snippet, source, reference)?
+                .get("part")
+                .map_err(|_| EvalError::new(reference, format!("{name} is no part's type")))?
+        } else {
+            value
+        };
         let json = globals::metadata(value.value(), 0, false)
             .map_err(|e| EvalError::new(reference, format!("{name} is not data: {e}")))?;
         values.insert(reference.clone(), json);
@@ -476,7 +535,10 @@ fn run(filename: &str, source: &str, options: &EvaluateOptions) -> Result<Evalua
             .as_deref()
             .unwrap_or_else(|| path.parent().unwrap()),
     );
-    let std_root = absolute(&options.std_root.clone().unwrap_or_else(standard_root));
+    let std_root = absolute(&match &options.std_root {
+        Some(root) => root.clone(),
+        None => standard_root()?,
+    });
     let label = path
         .strip_prefix(&project_root)
         .unwrap_or(&path)
@@ -512,6 +574,7 @@ fn run(filename: &str, source: &str, options: &EvaluateOptions) -> Result<Evalua
         }
         Err(mut error) => {
             error.diagnostic.name_files(&names);
+            error.diagnostic.name_loads(&names);
             Err(error)
         }
     }
@@ -632,7 +695,7 @@ impl ModuleRoots {
         let path = absolute(path);
         Ok(Self {
             project_root: path.parent().unwrap_or(&path).to_owned(),
-            std_root: absolute(&standard_root()),
+            std_root: standard_root()?,
             libraries: library_roots(&path, &EvaluateOptions::default())?,
         })
     }
@@ -675,6 +738,8 @@ impl ModuleRoots {
             );
             origin.parent().unwrap().join(requested)
         };
+        // Looked for, so that a file made where none was is seen.
+        cache::looked_at(&candidate);
         let resolved = candidate
             .canonicalize()
             .map_err(|e| anyhow!("cannot resolve {requested}: {e}"))?;
@@ -702,7 +767,7 @@ impl ModuleRoots {
     /// [`ModuleRoots::resolve`] reads the name back from any origin.
     pub fn name_file(&self, requested: &str, origin: &Path) -> anyhow::Result<String> {
         let resolved = self.resolve(requested, origin)?;
-        ensure!(resolved.is_file(), "{requested} is not a file");
+        ensure!(cache::is_file(&resolved), "{requested} is not a file");
         let canonical = |root: &Path| root.canonicalize().unwrap_or_else(|_| root.to_owned());
         let relative = |root: &Path| {
             (resolved.strip_prefix(canonical(root)).ok())
@@ -779,7 +844,7 @@ pub fn ambient_names() -> Result<Vec<String>, EvalError> {
 impl Store {
     /// A store with only the prelude loaded, to ask what names it gives.
     fn for_names() -> Result<Self, EvalError> {
-        let std_root = absolute(&standard_root());
+        let std_root = standard_root()?;
         let build =
             Build::new("names", "names").map_err(|e| EvalError::new("names", e.to_string()))?;
         let roots = ModuleRoots {
@@ -818,7 +883,7 @@ impl Store {
             roots,
             config_overrides: RefCell::new(config),
         };
-        if prelude.is_file() {
+        if cache::is_file(&prelude) {
             let module = store.load_library(&prelude, called_at)?;
             *store.prelude.borrow_mut() = Some(module);
         }
@@ -895,6 +960,23 @@ impl Store {
             }
         }
     }
+    /// Keep every loaded file's heap alive for as long as `module`'s: a
+    /// library's type passed to a module instance is a value of one.
+    fn keep_loaded(&self, module: &Module) {
+        let passes = self
+            .contexts
+            .borrow()
+            .last()
+            .is_some_and(|context| context.args.values().any(interfaces::Argument::defines));
+        if passes {
+            for loaded in self.loaded.borrow().values() {
+                module.frozen_heap().add_reference(loaded.frozen_heap());
+            }
+            if let Some(prelude) = self.prelude.borrow().as_ref() {
+                module.frozen_heap().add_reference(prelude.frozen_heap());
+            }
+        }
+    }
     fn load_library(&self, path: &Path, called_at: &str) -> Result<FrozenModule, EvalError> {
         if let Some(module) = self.loaded.borrow().get(path) {
             return Ok(module.clone());
@@ -906,7 +988,7 @@ impl Store {
         Ok(module)
     }
     fn evaluate_library(&self, path: &Path, called_at: &str) -> Result<FrozenModule, EvalError> {
-        let source = fs::read_to_string(path).map_err(|e| {
+        let source = cache::read_to_string(path).map_err(|e| {
             EvalError::new(called_at, format!("cannot read {}: {e}", path.display()))
         })?;
         self.evaluate_library_source(path, source, called_at)
@@ -980,10 +1062,17 @@ impl Store {
         let result = (|| {
             // A module instance's type is the file it was made from, and the
             // record of that type is what the file says about itself.
-            let record = match module_docstring(&ast) {
+            let mut record = match module_docstring(&ast) {
                 Some(doc) => serde_json::json!({ "doc": doc }),
                 None => serde_json::json!({}),
             };
+            // A sheet with a layout sheet beside it names it: what nothing
+            // builds in a module is said by whether it has one.
+            if layout::layout_sheet_of(path).is_some_and(|p| cache::is_file(&p)) {
+                if let Some(stem) = label.strip_suffix(".star") {
+                    record["layout"] = format!("{stem}{}", layout::SUFFIX).into();
+                }
+            }
             {
                 let mut state = self.state.borrow_mut();
                 state.build.current_mut().ty = Some(label.clone());
@@ -997,11 +1086,12 @@ impl Store {
             // scope, once the schematic is done: its names are frozen for
             // it, which is what makes them read only there.
             layout::orphans(path.parent().unwrap_or(path))?;
-            let layout = layout::layout_sheet_of(path).filter(|p| p.is_file());
+            let layout = layout::layout_sheet_of(path).filter(|p| cache::is_file(p));
             let bound = layout::bindings(&ast, false);
             let loader = self.loader(&ast, path)?;
             let (mut parts, scope) = Module::with_temp_heap(|module| {
                 self.start(&module);
+                self.keep_loaded(&module);
                 {
                     let mut eval = Evaluator::new(&module);
                     eval.extra = Some(self);
@@ -1076,7 +1166,7 @@ impl Store {
         bound: &BTreeMap<String, String>,
     ) -> Result<(Vec<String>, Vec<String>, BTreeMap<String, modules::Reached>), EvalError> {
         let filename = layout.to_string_lossy();
-        let source = fs::read_to_string(layout)
+        let source = cache::read_to_string(layout)
             .map_err(|e| EvalError::new(filename.as_ref(), format!("cannot read source: {e}")))?;
         let ast = AstModule::parse(&filename, source, &Dialect::Standard)
             .map_err(|e| EvalError::starlark(e, &filename))?;
@@ -1260,4 +1350,66 @@ impl Store {
             written,
         })
     }
+}
+
+/// The files of the libraries a project loads that bind `name` at their top
+/// level, publicly, each as a `load()` names it: `@pf/...` first, then each
+/// named library, then the project's own `//lib`. A file is parsed, not
+/// evaluated, so a library that does not load still answers.
+fn exporting(roots: &ModuleRoots, name: &str) -> Vec<String> {
+    if name.starts_with('_') {
+        return vec![];
+    }
+    let mut found = vec![];
+    let mut libraries = vec![(roots.std_root.clone(), "@pf".to_owned())];
+    libraries.extend(
+        (roots.libraries.iter()).map(|(library, root)| (root.clone(), format!("@{library}"))),
+    );
+    libraries.push((roots.project_root.join("lib"), "//lib".to_owned()));
+    for (root, label) in libraries {
+        let mut files = vec![];
+        let mut pending = vec![root.clone()];
+        while let Some(dir) = pending.pop() {
+            for path in cache::list(&dir).into_iter().flatten() {
+                if cache::is_dir(&path) {
+                    pending.push(path);
+                } else if path.extension().is_some_and(|e| e == "star") {
+                    files.push(path);
+                }
+            }
+        }
+        files.sort();
+        for file in files {
+            let Ok(source) = cache::read_to_string(&file) else {
+                continue;
+            };
+            let Ok(ast) = AstModule::parse(&file.to_string_lossy(), source, &Dialect::Standard)
+            else {
+                continue;
+            };
+            if binds(&ast, name) {
+                let relative = file.strip_prefix(&root).unwrap_or(&file);
+                found.push(format!("{label}/{}", relative.display()));
+            }
+        }
+    }
+    found
+}
+
+/// Whether a file binds `name` at its top level, by assignment or `def`.
+fn binds(ast: &AstModule, name: &str) -> bool {
+    let Stmt::Statements(stmts) = &ast.statement().node else {
+        return false;
+    };
+    stmts.iter().any(|stmt| match &stmt.node {
+        Stmt::Assign(assign) => {
+            let mut found = false;
+            assign
+                .lhs
+                .visit_lvalue(|ident| found |= ident.ident == name);
+            found
+        }
+        Stmt::Def(def) => def.name.ident == name,
+        _ => false,
+    })
 }

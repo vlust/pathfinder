@@ -24,8 +24,9 @@ because the types carry the manufacturer's own table. X1.F1 is a fuse block
 whose two points are separate. X1.J, a jumper bar, is what makes X1.N1 to
 X1.N5 one 0 V rail, so it is in the drawing and on the bill.
 
-Not said here: the EtherCAT topology (an RJ45 port is not one node), and
-the strip's end plates and marking strips, which are not selected.
+Not said here: where the EtherCAT comes from, since its master is outside
+this plant, so the coupler's RJ45 in is left open; and the strip's end
+plates and marking strips, which are not selected.
 """
 load("//lib/interfaces.star", "Dc24V", "DigitalIn24V")
 load("@hardware/interfaces.star", "Rtd2Wire", "Loop420", "DigitalOut24V")

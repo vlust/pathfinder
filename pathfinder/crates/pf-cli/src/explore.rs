@@ -60,11 +60,9 @@ pub fn serve(
     fs::create_dir_all(&output)?;
     fs::write(output.join("index.html"), pf_build::render_explorer())?;
     let mut version = 0u64;
-    publish(&root, &output, version)?;
+    let name = publish(&root, &output, version)?.unwrap_or_else(|| "the library".to_owned());
     // The editor finds a file as a sheet in the library's directory would.
     let editor = Editor::find(editor, &root.join("_"), &output);
-    let name = pf_eval::catalogue::library(&root)
-        .map_or_else(|_| "the library".to_owned(), |library| library.name);
     let local = serve::Local {
         comments: None,
         editor,
@@ -131,9 +129,11 @@ fn datasheets(root: &Path) -> BTreeMap<String, Vec<String>> {
 
 /// Write what the page reads for the library as it is now; the status last,
 /// so a page that sees the new version finds the files it names written.
-fn publish(root: &Path, output: &Path, version: u64) -> Result<(), Box<dyn Error>> {
+fn publish(root: &Path, output: &Path, version: u64) -> Result<Option<String>, Box<dyn Error>> {
+    let mut name = None;
     let status = match pf_eval::catalogue::library(root) {
         Ok(library) => {
+            name = Some(library.name.clone());
             let mut kept = std::collections::BTreeSet::new();
             let page = json!({
                 "name": library.name,
@@ -153,7 +153,8 @@ fn publish(root: &Path, output: &Path, version: u64) -> Result<(), Box<dyn Error
             "error": format!("{}: {}", error.diagnostic.at, error.diagnostic.message),
         }),
     };
-    write(&output.join("library-status.json"), &status)
+    write(&output.join("library-status.json"), &status)?;
+    Ok(name)
 }
 
 /// Every file of the library, and every file a name in one leads to, as

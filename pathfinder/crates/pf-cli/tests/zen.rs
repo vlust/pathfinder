@@ -74,7 +74,7 @@ fn package(sheet: &Path) -> (Evaluation, String, Result<Files, pf_board::zen::Ze
     let options = pf_eval::EvaluateOptions::default();
     let roots = pf_eval::ModuleRoots {
         project_root: sheet.parent().unwrap().to_owned(),
-        std_root: pf_eval::standard_root(),
+        std_root: pf_eval::standard_root().unwrap(),
         libraries: pf_eval::library_roots(sheet, &options).unwrap(),
     };
     let read = |label: &str| -> Result<String, String> {
@@ -451,9 +451,12 @@ fn a_part_drawn_with_a_kicad_symbol_passes_zener_the_same_file() {
     // pin_defs still put each pin on its pad.
     assert!(root.contains("\"re_n\": \"2\""), "{root}");
     // Two files of one name are two symbols the directory cannot hold.
-    let resistor =
-        fs::read_to_string(pf_eval::standard_root().join("symbols/Device/R_Small.kicad_sym"))
-            .unwrap();
+    let resistor = fs::read_to_string(
+        pf_eval::standard_root()
+            .unwrap()
+            .join("symbols/Device/R_Small.kicad_sym"),
+    )
+    .unwrap();
     scratch.write("symbols/R_Small.kicad_sym", &resistor);
     let two = format!(
         "{GENERICS}load(\"@pf/board.star\", \"KicadSymbol\")\n\

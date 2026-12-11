@@ -434,13 +434,27 @@ function render(ctx: Context, ticket: number, capability: Offered<"panel">) {
     canvas.appendChild(group);
   }
 
+  // A rail whose rail-fill finding failed holds more than its length.
+  const overfull = new Set(
+    merged.findings.filter(finding => finding.check === "rail-fill" && finding.outcome === "fail").map(f => f.id),
+  );
+  // Where what a rail holds ends along it: its last part's or item's end.
+  const railEnd = (id: string) =>
+    Math.max(
+      0,
+      ...placed.filter(([, one]) => one.rail === id).map(([, one]) => (one.offset || 0) + (one.width || 0)),
+      ...items.filter(item => item.rail === id).map(item => item.offset + (item.width || 0)),
+    );
+
   // Rails, with the slots of a perforated profile along their centre.
   for (const [id, rail] of rails) {
     const half = rail.profile / 2;
+    const fails = overfull.has(`rail-fill:${arranged.assembly}#${id}`);
     const group = svg("g", {
       "data-rail": id,
       class: `panel-rail-group ${chosen("mounting", `rail:${id}`) ? "selected" : ""}`,
     });
+    if (fails) group.setAttribute("data-outcome", "fail");
     const seen = seenOf(fieldsOf(rail.part || null).solid);
     const rect = svg("rect", {
       x: X(rail.at[0]),
@@ -468,7 +482,26 @@ function render(ctx: Context, ticket: number, capability: Offered<"panel">) {
         `${id} · ${mmText(rail.length)}${rail.used != null ? ` · ${mmText(rail.used)} used` : ""}`,
       ),
     );
-    group.appendChild(svg("title", {}, `Rail ${id}\n${partName(rail.part)}\n${mmText(rail.length)} cut`));
+    // What it holds beyond its end, where the rail would have to go on.
+    const over = fails ? railEnd(id) - rail.length : 0;
+    if (over > 0)
+      group.appendChild(
+        svg("rect", {
+          x: X(rail.at[0] + rail.length),
+          y: Y(rail.at[1] - half),
+          width: over * SCALE,
+          height: rail.profile * SCALE,
+          class: "panel-rail-overflow",
+        }),
+      );
+    group.appendChild(
+      svg(
+        "title",
+        {},
+        `Rail ${id}\n${partName(rail.part)}\n${mmText(rail.length)} cut` +
+          (over > 0 ? `\nholds ${mmText(over)} more than its length` : ""),
+      ),
+    );
     activate(rect, mounting(`rail:${id}`, `Rail ${id}`, {kind: "rail", id, ...rail}));
     rect.setAttribute("aria-label", `Rail ${id}`);
     canvas.appendChild(group);
