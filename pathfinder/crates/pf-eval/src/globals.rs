@@ -1022,8 +1022,8 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     /// Examples:
     ///
     /// ```python
-    /// SLEEVE = Termination("solder", parts = [Part(kind = "sleeve")])
-    /// x = Component("X1", ports = {"1": SLEEVE(w1)})
+    /// SOLDERED = Termination("solder", parts = [part_with(SPLICE, mpn = "S01-01-R")])
+    /// x = Component("X1", ports = {"1": SOLDERED(w1)})
     /// ```
     fn Termination<'v>(
         form: &str,
