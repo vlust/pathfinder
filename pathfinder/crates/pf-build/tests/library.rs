@@ -111,3 +111,40 @@ fn a_librarys_module_is_shown_with_how_it_is_made_and_what_it_takes() {
     );
     assert!(squeezed(&exported).contains(parameters), "{exported}");
 }
+
+#[test]
+fn a_modules_layout_sheet_is_read_with_its_sheet_and_not_as_a_file_of_its_own() {
+    // The layout sheet names the sheet's x1, as every layout sheet does: on
+    // its own it is no file that reads.
+    let library = Library::new(&[
+        ("pathfinder.json", r#"{"libraries": {"lib": "."}}"#),
+        (
+            "parts.star",
+            "load('@pf/components.star', 'ComponentType')\n\
+             BLOCK = ComponentType('lib.BLOCK', pins = {'p1': '1', 'p2': '2'}, doc = 'A block.')\n",
+        ),
+        (
+            "modules/strip.star",
+            "\"\"\"A strip of one block.\"\"\"\nload('@lib/parts.star', 'BLOCK')\n\
+             a = io(Net)\nx1 = BLOCK('X1', p1 = a, p2 = a)\n",
+        ),
+        (
+            "modules/strip.layout.star",
+            "\"\"\"How the strip is built.\"\"\"\nexpose(Strip(x1))\n",
+        ),
+    ]);
+    let root = library.0.to_string_lossy().into_owned();
+    let (report, passed) = pf_build::check_library(&library.0, &root).unwrap();
+    assert!(passed, "{report}");
+    assert!(!report.contains("cannot be read"), "{report}");
+    assert!(report.contains("2 files, 1 types"), "{report}");
+    // A layout sheet with no sheet beside it is still read, and says so.
+    fs::write(
+        library.0.join("modules/orphan.layout.star"),
+        "\"\"\"Nothing beside it.\"\"\"\nexpose(Strip(x1))\n",
+    )
+    .unwrap();
+    let (report, passed) = pf_build::check_library(&library.0, &root).unwrap();
+    assert!(!passed, "{report}");
+    assert!(report.contains("orphan.layout.star"), "{report}");
+}

@@ -479,7 +479,10 @@ fn usages(library: &mut Library) {
 /// them out.
 pub const TESTS: &str = "tests";
 
-/// Every `.star` file under `root`, sorted, but its tests.
+/// Every `.star` file under `root`, sorted, but its tests and the layout
+/// sheets beside a module's sheet: a layout sheet names its sheet's parts
+/// and is read with it, never alone. One with no sheet beside it is read,
+/// and fails where it names what nothing gives it.
 fn files(root: &Path) -> Vec<PathBuf> {
     let mut found = vec![];
     let mut pending = vec![root.to_owned()];
@@ -494,7 +497,10 @@ fn files(root: &Path) -> Vec<PathBuf> {
             }
             if crate::cache::is_dir(&path) {
                 pending.push(path);
-            } else if path.extension().is_some_and(|e| e == "star") {
+            } else if path.extension().is_some_and(|e| e == "star")
+                && !(crate::layout::schematic_of(&path))
+                    .is_some_and(|sheet| crate::cache::is_file(&sheet))
+            {
                 found.push(path);
             }
         }
