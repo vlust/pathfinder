@@ -128,6 +128,17 @@ x1_p2 = PT_2_5("X1.P2", p = fused, purpose = "+24 V distribution")
 x2_1 = PT_2_5("X2.1", p1 = in1.feed, p2 = fused, purpose = "switch 1 feed")
 ```
 
+Ports a part's type joins by mounting, its `construction` (a bus
+terminal's power contacts, a pin busbar's pins, a gland plate's stud), go
+on the net they carry like any other, beside the ports conductors land on:
+`pc_24v = p24` on the coupler and every terminal after it, where the
+supply's +24 V is `p24` too. Mounting joins them where their parts stand
+side by side on one rail, the part's own nets join them to its wired pins,
+and the policy derives conductors only for what is still apart. Never
+invent a net for them. Where mounting cannot join them (a part with no
+port on the net stands between), the finding names both and what stands
+there: stand them side by side, or a conductor joins them.
+
 **Why:** the policy realises the net the sheet states and never adds a port
 to it. In a schematic tool, a part whose pins are one node still needs each
 of them stated as connected or not; a parameter over several ports is how a
@@ -218,7 +229,12 @@ Tube("L-001", gn2.port, hv.a, length = mm(1500), pn = bar(250))
   end is finished: a wiring policy steers which conductors are derived and
   nothing else.
 - Nothing forces a level: a net with no conductor is left to the crate, and
-  the crate says what it could not derive.
+  the crate says what it could not derive. A net short of landing points is
+  one finding for the whole net, in the first pass: the ends its
+  conductors land, the free points it has, and how many more it needs;
+  that many more anywhere on the net settles it. Where it hints a
+  termination (`K3:L1 takes 2 conductors as ferrule`), stating it lands
+  two; a block more names how much rail it takes.
 
 **Why:** "I don't want to be able to even try connecting components in a
 layout file." A conductor "is a net with conductor attributes", and "a

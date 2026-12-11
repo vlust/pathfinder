@@ -43,6 +43,14 @@ def Star(hub = TERMINAL_BLOCK):
     """Build a net as a star: one conductor from a hub to every other group of
     points on it.
 
+    Where the hub has fewer free points than the groups it feeds, the
+    groups it has no point for are fed from groups with a point to spare:
+    a net is wired once it has a free point for every end its conductors
+    land, and one in every group. A net short of that is a finding that
+    says, for the net as a whole, how many ends its conductors land, how
+    many points it has, and how many more it needs; that many more on any
+    of its groups settles it.
+
     Args:
       hub: the type a hub is chosen under, `TERMINAL_BLOCK` from
         `@pf/generics.star`, which takes every part under it, feed-through,
@@ -61,7 +69,9 @@ def Star(hub = TERMINAL_BLOCK):
     return {"kind": "star", "hub": word_of(hub)}
 
 def Chain():
-    """Build a net as a chain, from group to group in path order.
+    """Build a net as a chain, from group to group in path order. Where a
+    group in the middle has one free point, its neighbours are fed from a
+    group with a point to spare, as a star's are.
 
     Examples:
 

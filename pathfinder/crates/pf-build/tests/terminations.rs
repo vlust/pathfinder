@@ -307,8 +307,9 @@ fn a_point_short_of_conductors_says_what_would_take_them() {
     let (_, findings) = finish(&mut design);
     assert!(
         findings.iter().any(|f| f.message
-            == "s needs 2 conductors at K2, which has 1 free point: 1 short; K2:a takes 2 conductors \
-                as twin-ferrule: state a twin-ferrule there in the layout sheet for 1 more point"),
+            == "s joins K1, K2 and K3 by 2 conductors, 4 ends, and has 3 free points for them: 1 \
+                short; K2:a takes 2 conductors as twin-ferrule: state a twin-ferrule there in the \
+                layout sheet for 1 more point"),
         "{findings:?}"
     );
     // Stated, it does.
@@ -339,10 +340,66 @@ fn a_point_short_of_conductors_says_what_would_take_them() {
     let (_, findings) = finish(&mut design);
     assert!(
         findings.iter().any(|f| f.message
-            == "s needs 2 conductors at K2, which has 1 free point: 1 short; none of its points takes \
-                two conductors in one termination, so another point on s takes the rest: a block with \
-                more clamps, or another block joined to K2 by a jumper and put on s"),
+            == "s joins K1, K2 and K3 by 2 conductors, 4 ends, and has 3 free points for them: 1 \
+                short; for 1 more point on s: a block on s with 3 clamps or more, which is one more to \
+                join and takes two of them"),
         "{findings:?}"
+    );
+}
+
+#[test]
+fn a_ferrule_hint_is_only_given_where_stating_it_lands_two() {
+    // K3's box clamp takes one fine end in a ferrule, or two, each in a
+    // ferrule of its own, as a Finder relay's does. K3 is in the middle of
+    // the chain: the finding says to state a ferrule there, and stated, it
+    // takes the two, each finished on its own, and nothing is said.
+    let relay = |two: &str| {
+        format!(
+            "box = Landing(gauge = [(mm2(0.25), mm2(4))], forms = [\
+             Form(Bare, stranding = \"solid\"), Form(SINGLE, stranding = \"fine\"), \
+             Form(Bare, stranding = \"solid\", conductors = 2), \
+             Form(SINGLE, stranding = \"fine\", conductors = 2, gauge = [{two}])])\n\
+             Relay = ComponentType(\"t.Relay\", pins = [\"L1\"], landing = {{\"L1\": box}})\n\
+             s = Net(\"F3-L1\")\nCard(\"K1\", a = s)\nk3 = Relay(\"K3\", L1 = s)\nCard(\"K4\", a = s)\n"
+        )
+    };
+    let fits = relay("(mm2(0.5), mm2(1.5))");
+    let mut design = sheets(&fits, "Cabinet(name = \"CAB\", wiring = Policy)\n");
+    let (_, findings) = finish(&mut design);
+    let said: Vec<&str> = (findings.iter())
+        .filter(|f| f.check == "wiring")
+        .map(|f| f.message.as_str())
+        .collect();
+    assert_eq!(
+        said,
+        ["F3-L1 joins K1, K3 and K4 by 2 conductors, 4 ends, and has 3 free points for them: 1 \
+          short; K3:L1 takes 2 conductors as ferrule: state a ferrule there in the layout sheet for \
+          1 more point"]
+    );
+    let mut design = sheets(
+        &fits,
+        "SINGLE(k3.L1)\nCabinet(name = \"CAB\", wiring = Policy)\n",
+    );
+    let (all, findings) = finish(&mut design);
+    assert!(findings.is_empty(), "{findings:?}");
+    let here = at(&all, "plant/K3:L1");
+    assert_eq!(here.len(), 2, "{all:?}");
+    assert!(here.iter().all(|t| t.form == "ferrule" && t.ends.len() == 1));
+    // Where two ferrules in the clamp are for smaller conductors than the
+    // policy's, stating one would not pass, so the finding does not say to.
+    let mut design = sheets(
+        &relay("(mm2(0.14), mm2(0.34))"),
+        "Cabinet(name = \"CAB\", wiring = Policy)\n",
+    );
+    let (_, findings) = finish(&mut design);
+    let said = (findings.iter())
+        .find(|f| f.check == "wiring")
+        .unwrap_or_else(|| panic!("{findings:?}"));
+    assert_eq!(
+        said.message,
+        "F3-L1 joins K1, K3 and K4 by 2 conductors, 4 ends, and has 3 free points for them: 1 short; \
+         K1:a takes 2 conductors as twin-ferrule: state a twin-ferrule there in the layout sheet for \
+         1 more point"
     );
 }
 
@@ -367,8 +424,10 @@ fn a_clamp_that_takes_two_conductors_is_given_two_each_finished_on_its_own() {
 
 #[test]
 fn every_net_short_of_points_is_said_at_once_with_all_that_takes_its_conductors() {
-    // Three hubs short of points: twins cover a and b; c is short one more,
-    // which X4, a block with a point to spare, can take from a stated wire.
+    // Three nets short of points, each said as a whole: the ends its
+    // conductors land, the points it has, and twins on the hub's points
+    // for the rest. c has X4 as well, a block with a point to spare, which
+    // the policy feeds the rest from once the hub is full.
     let schematic = "a = Net(\"a\")\nx1 = Block(\"X1\", p1 = a, p2 = a)\n\
         Card(\"K1\", a = a)\nCard(\"K2\", a = a)\nCard(\"K3\", a = a)\nCard(\"K4\", a = a)\n\
         b = Net(\"b\")\nx2 = Block(\"X2\", p1 = b, p2 = b)\n\
@@ -399,24 +458,22 @@ fn every_net_short_of_points_is_said_at_once_with_all_that_takes_its_conductors(
     assert_eq!(
         said,
         [
-            "a needs 4 conductors at X1, which has 2 free points: 2 short; X1:1 and X1:2 each take 2 \
-             conductors as twin-ferrule: state a twin-ferrule on each in the layout sheet for 2 more points",
-            "b needs 3 conductors at X2, which has 2 free points: 1 short; X2:1 takes 2 conductors as \
-             twin-ferrule: state a twin-ferrule there in the layout sheet for 1 more point",
-            "c needs 5 conductors at X3, which has 2 free points: 3 short; X3:1 and X3:2 each take 2 \
-             conductors as twin-ferrule: state a twin-ferrule on each in the layout sheet for 2 more \
-             points; that leaves \
-             1 short, for another point on c: a block with more clamps, or another block joined to X3 \
-             by a jumper and put on c, or a conductor the layout sheet states from X4 to another part \
-             on c, which then feeds it instead of X3",
+            "a joins X1, K1, K2, K3 and K4 by 4 conductors, 8 ends, and has 6 free points for them: 2 \
+             short; X1:1 and X1:2 each take 2 conductors as twin-ferrule: state a twin-ferrule on each \
+             in the layout sheet for 2 more points",
+            "b joins X2, L1, L2 and L3 by 3 conductors, 6 ends, and has 5 free points for them: 1 \
+             short; X2:1 takes 2 conductors as twin-ferrule: state a twin-ferrule there in the layout \
+             sheet for 1 more point",
+            "c joins X3, M1, M2, M3, M4 and X4 by 5 conductors, 10 ends, and has 8 free points for \
+             them: 2 short; X3:1 and X3:2 each take 2 conductors as twin-ferrule: state a twin-ferrule \
+             on each in the layout sheet for 2 more points",
         ]
     );
     // One round of what they say, and everything is wired.
     let mut design = sheets(
         schematic,
         &format!(
-            "TWIN(x1.p1)\nTWIN(x1.p2)\nTWIN(x2.p1)\nTWIN(x3.p1)\nTWIN(x3.p2)\n\
-             Wire(\"W9\", x4.p2, m4.a)\n{cabinet}"
+            "TWIN(x1.p1)\nTWIN(x1.p2)\nTWIN(x2.p1)\nTWIN(x3.p1)\nTWIN(x3.p2)\n{cabinet}"
         ),
     );
     let (_, findings) = finish(&mut design);

@@ -152,10 +152,102 @@ pub fn classes(design: &Design, nodes: &[Node]) -> (BTreeMap<String, String>, Ve
     (carried, findings)
 }
 
-/// Groups: ports joined through a part's own net, through a module net
-/// that only construction ports sit on, or through a rail at a stated
-/// potential, by the feet of the parts on it. Named by their smallest port;
-/// a port joined to nothing is a group of one.
+/// The ports mounting joins on each module net, by net id, as runs: each
+/// run is ports that touch, so mounting joins them.
+///
+/// Mounting joins the mounted ports of a net among themselves, whatever
+/// else is on it: a clamp a conductor lands on shares the net, and its own
+/// part joins it to a mounted port where its type says so. Two parts on a
+/// rail touch side by side, so their mounted ports on one net join only
+/// while no part stands between them that has none on it: the power
+/// contacts of a terminal block run from one end of a segment to the other.
+/// A part not on a rail, a bridge, a pin busbar, a gland plate, is fitted
+/// into what it joins, and joins every mounted port on its net, and so does
+/// a part every port of which is mounted, a jumper bar, wherever it is
+/// placed; so does every part of a sheet whose layout places nothing on a
+/// rail. A net that only mounted ports are on, one the sheet gave them of
+/// their own, is one run as it always was: what stands between them is the
+/// sheet's to know. A net with fewer than two mounted ports has no run.
+fn runs<'d>(design: &'d Design, mounted: impl Fn(&pf_ir::Port) -> bool) -> BTreeMap<&'d str, Vec<Run<'d>>> {
+    let parts = components(design);
+    // Where each part stands: its rail and its place along it, among the
+    // things placed on it.
+    let rails = crate::rails(design);
+    let mut stands: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
+    for (r, rail) in rails.iter().enumerate() {
+        for (i, placed) in rail.parts.iter().enumerate() {
+            for part in parts.keys() {
+                if pf_ir::within(part, placed) {
+                    stands.entry(part).or_insert((r, i));
+                }
+            }
+        }
+    }
+    let mut on: BTreeMap<&str, Vec<&pf_ir::Port>> = BTreeMap::new();
+    // Nets a port that is not mounted is on, and parts with such a port.
+    let mut wired: BTreeSet<&str> = BTreeSet::new();
+    let mut loose: BTreeSet<&str> = BTreeSet::new();
+    for port in &design.ports {
+        if mounted(port) {
+            on.entry(port.net.as_str()).or_default().push(port);
+        } else {
+            wired.insert(port.net.as_str());
+            loose.insert(port.instance.as_str());
+        }
+    }
+    let owned_by_part: BTreeSet<&str> = (design.nets.iter())
+        .filter(|n| parts.contains_key(n.owner.as_str()))
+        .map(|n| n.id.as_str())
+        .collect();
+    let mut out = BTreeMap::new();
+    for (net, ports) in on {
+        if ports.len() < 2 || owned_by_part.contains(net) {
+            continue;
+        }
+        let fitted = (ports.iter()).any(|p| {
+            !stands.contains_key(p.instance.as_str()) || !loose.contains(p.instance.as_str())
+        });
+        if fitted || !wired.contains(net) {
+            out.insert(net, vec![Run { ports, rail: None }]);
+            continue;
+        }
+        let mut sorted = ports;
+        sorted.sort_by_key(|p| (stands[p.instance.as_str()], p.id.clone()));
+        let mut runs: Vec<Run> = vec![];
+        let mut last: Option<(usize, usize)> = None;
+        for port in sorted {
+            let (r, i) = stands[port.instance.as_str()];
+            let touches = last.is_some_and(|(lr, li)| lr == r && i <= li + 1);
+            match runs.last_mut() {
+                Some(run) if touches => {
+                    run.ports.push(port);
+                    if let Some(rail) = &mut run.rail {
+                        rail.2 = i;
+                    }
+                }
+                _ => runs.push(Run {
+                    ports: vec![port],
+                    rail: Some((r, i, i)),
+                }),
+            }
+            last = Some((r, i));
+        }
+        out.insert(net, runs);
+    }
+    out
+}
+
+/// Ports mounting joins, side by side: where they stand, as the rail and
+/// the first and last place along it, for a run on a rail.
+struct Run<'d> {
+    ports: Vec<&'d pf_ir::Port>,
+    rail: Option<(usize, usize, usize)>,
+}
+
+/// Groups: ports joined through a part's own net, through mounting (the
+/// mounted ports of a module net that touch, see [`runs`]), or through a
+/// rail at a stated potential, by the feet of the parts on it. Named by
+/// their smallest port; a port joined to nothing is a group of one.
 pub fn groups(design: &Design) -> Result<Vec<Group>, AspectError> {
     let joining = joining(design)?;
     let parts = components(design);
@@ -171,23 +263,15 @@ pub fn groups(design: &Design) -> Result<Vec<Group>, AspectError> {
         .map(|(i, port)| (port.id.as_str(), i))
         .collect();
     let mut sets = Sets::new(ports.len());
-    let mut on: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
-    for (i, port) in ports.iter().enumerate() {
-        on.entry(port.net.as_str()).or_default().push(i);
-    }
-    for net in &design.nets {
-        let joined: Vec<usize> = match parts.get(net.owner.as_str()) {
-            Some(_) => net.ports.iter().map(|p| at[p.as_str()]).collect(),
-            None => {
-                let here = on.get(net.id.as_str()).cloned().unwrap_or_default();
-                if here.len() < 2 || !here.iter().all(|&i| construction(ports[i])) {
-                    continue;
-                }
-                here
-            }
-        };
+    for net in design.nets.iter().filter(|n| parts.contains_key(n.owner.as_str())) {
+        let joined: Vec<usize> = net.ports.iter().map(|p| at[p.as_str()]).collect();
         for pair in joined.windows(2) {
             sets.join(pair[0], pair[1]);
+        }
+    }
+    for run in runs(design, construction).values().flatten() {
+        for pair in run.ports.windows(2) {
+            sets.join(at[pair[0].id.as_str()], at[pair[1].id.as_str()]);
         }
     }
     // A rail at a stated potential joins the feet of every part on it; a
@@ -229,181 +313,58 @@ fn and(names: &[String]) -> String {
     }
 }
 
-/// The same, as a choice: `bridge or rail`.
-fn joined_or(names: &[String]) -> String {
-    match names {
-        [] => String::new(),
-        [one] => one.clone(),
-        [rest @ .., last] => format!("{} or {last}", rest.join(", ")),
-    }
-}
-
-/// Why a net that would be joined by mounting is not, in words, or none.
-///
-/// Mounting joins the ports of a module net only while every port on it is
-/// one joined by mounting (a rail foot, a power contact), as [`groups`]
-/// says. A port on it that is not, a clamp given the rail's net, keeps the
-/// mounting from joining any of them, and the net then needs conductors
-/// that nothing derives. This names that port, and says where its own part
-/// already joins it to the net through a mounted port. A net with fewer
-/// than two mounted ports, or none that is not, has no such cause.
+/// Why the ports mounting joins on a net are not all one, in words, or
+/// none: they stand in two or more runs (see [`runs`]), apart on one rail
+/// or on two. Each run is named by its parts, and what stands between
+/// two runs on one rail is named, so the sheet sees which contacts do not
+/// touch and why.
 pub fn unmounted(design: &Design, net: &str) -> Result<Option<String>, AspectError> {
     let joining = joining(design)?;
     let parts = components(design);
-    if parts.contains_key(
-        (design.nets.iter())
-            .find(|n| n.id == net)
-            .map_or("", |n| n.owner.as_str()),
-    ) {
-        return Ok(None);
-    }
     let mounted = |port: &pf_ir::Port| {
         (parts.get(port.instance.as_str()).copied().flatten())
             .and_then(|ty| joining.get(ty))
             .is_some_and(|j| j.construction.contains(&port.name))
     };
-    let (on, loose): (Vec<&pf_ir::Port>, Vec<&pf_ir::Port>) = (design.ports.iter())
-        .filter(|p| p.net == net)
-        .partition(|p| mounted(p));
-    if on.len() < 2 || loose.is_empty() {
+    let mut all = runs(design, mounted);
+    let Some(runs) = all.remove(net).filter(|runs| runs.len() > 1) else {
         return Ok(None);
-    }
-    let name = |port: &pf_ir::Port| {
-        let part = port
-            .instance
-            .rsplit_once('/')
-            .map_or(port.instance.as_str(), |(_, n)| n);
-        format!("{part}:{}", port.name)
     };
+    let rails = crate::rails(design);
+    let short = |path: &str| path.rsplit_once('/').map_or(path, |(_, n)| n).to_owned();
     let net_name = (design.nets.iter())
         .find(|n| n.id == net)
         .map_or(net, |n| n.name.as_str());
-    let listed = |ports: &[&pf_ir::Port]| match ports {
-        [one] => name(one),
-        [first, rest @ ..] => format!("{} and {} more", name(first), rest.len()),
-        [] => String::new(),
-    };
-    // A loose port its own part joins to a mounted port on this net.
-    let already: Vec<(String, String)> = (loose.iter())
-        .filter_map(|port| {
-            let through = (design.nets.iter())
-                .filter(|own| own.owner == port.instance && own.ports.contains(&port.id))
-                .flat_map(|own| own.ports.iter())
-                .find_map(|id| on.iter().find(|p| p.id == *id))?;
-            Some((name(port), name(through)))
-        })
-        .collect();
-    // What the sheet calls each mounted port: its parameter, else its
-    // marking, on the part's name.
-    let parameter = |port: &pf_ir::Port| -> String {
-        let part = port
-            .instance
-            .rsplit_once('/')
-            .map_or(port.instance.as_str(), |(_, n)| n);
-        let given = (parts.get(port.instance.as_str()).copied().flatten())
-            .and_then(|ty| design.types.get(ty))
-            .and_then(|record| record.get("ports")?.get(&port.name)?.get("parameter"))
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or(port.name.as_str())
-            .to_owned();
-        format!("{part}.{given}")
-    };
-    let mut given: Vec<String> = on.iter().map(|p| parameter(p)).collect();
-    given.dedup();
-    let param = given[0].rsplit_once('.').map_or("", |(_, p)| p).to_owned();
-    let lands = if loose.len() == 1 {
-        "a conductor lands on"
-    } else {
-        "conductors land on"
-    };
-    let mut cause = format!(
-        "mounting joins {} by their contacts, side by side, only on a net nothing else is on, and \
-         {net_name} also has {}, which {lands}",
-        listed(&on),
-        listed(&loose),
-    );
-    // A part whose own metal joins a point on this net to ports it mounts
-    // by, a PE block's foot, joins the mounted ports' own net back to this
-    // one. Where the sheet already gave one of those a net, that is the
-    // net to give them.
-    let mut feet: Vec<&pf_ir::Port> = vec![];
-    for port in &loose {
-        let found = (design.nets.iter())
-            .filter(|own| own.owner == port.instance && own.ports.contains(&port.id))
-            .flat_map(|own| own.ports.iter())
-            .filter_map(|id| design.ports.iter().find(|p| p.id == *id))
-            .filter(|p| p.net != net && mounted(p));
-        for foot in found {
-            if !feet.iter().any(|f| f.id == foot.id) {
-                feet.push(foot);
-            }
+    // Each pair of runs side by side in rail order: what stands between
+    // them on one rail, or the two rails.
+    let mut why: Vec<String> = vec![];
+    for k in 1..runs.len() {
+        let (Some((ra, _, last)), Some((rb, first, _))) = (runs[k - 1].rail, runs[k].rail) else {
+            continue;
+        };
+        let left = short(&runs[k - 1].ports.last().unwrap().instance);
+        let right = short(&runs[k].ports[0].instance);
+        if ra == rb {
+            let between: Vec<String> = (rails[ra].parts[last + 1..first].iter())
+                .map(|p| short(p))
+                .collect();
+            why.push(format!(
+                "{} {} between {left} and {right} with no port on {net_name}",
+                and(&between),
+                if between.len() == 1 { "stands" } else { "stand" },
+            ));
+        } else {
+            why.push(format!(
+                "{left} is on {} and {right} on {}",
+                rails[ra].named(),
+                rails[rb].named()
+            ));
         }
     }
-    let named_net = |foot: &pf_ir::Port| {
-        let part = foot
-            .instance
-            .rsplit_once('/')
-            .map_or(foot.instance.as_str(), |(_, n)| n);
-        (design.nets.iter())
-            .find(|n| n.id == foot.net)
-            .filter(|n| n.name != format!("{part}.{}", foot.name))
-            .map(|n| n.name.clone())
-    };
-    let part_of = |foot: &pf_ir::Port| {
-        let named = parameter(foot);
-        named
-            .rsplit_once('.')
-            .map_or(named.clone(), |(p, _)| p.to_owned())
-    };
-    match feet.iter().find_map(|foot| Some((foot, named_net(foot)?))) {
-        Some((foot, rail)) => {
-            cause += &format!(
-                ": put {} on {rail}, the net {} is on, which {}'s own metal joins to {net_name}",
-                and(&given),
-                parameter(foot),
-                part_of(foot),
-            );
-        }
-        None => {
-            cause += &format!(
-                ": put {} on another net, or give {} a net of their own, `rail = Net()` and \
-                 `{param} = rail`",
-                listed(&loose),
-                and(&given)
-            );
-            if let Some(first) = feet.first() {
-                let ports: Vec<String> = (feet.iter())
-                    .filter(|f| f.instance == first.instance)
-                    .map(|f| {
-                        parameter(f)
-                            .rsplit_once('.')
-                            .map_or(String::new(), |(_, p)| p.to_owned())
-                    })
-                    .collect();
-                cause += &format!(
-                    ", and give it to {}'s {} as well, which its own metal joins to {net_name}",
-                    part_of(first),
-                    joined_or(&ports)
-                );
-            }
-        }
-    }
-    match &already[..] {
-        [] => {}
-        [(port, through)] => {
-            cause +=
-                &format!("; its own part joins {port} to {net_name} already, through {through}")
-        }
-        _ => {
-            cause += &format!(
-                "; their own parts join {} to {net_name} already",
-                already
-                    .iter()
-                    .map(|(port, _)| port.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            )
-        }
-    }
-    Ok(Some(cause))
+    Ok(Some(format!(
+        "mounting joins the ports of a net only where their parts stand side by side: {}; stand them \
+         side by side on one rail, or a {} joins them",
+        why.join(", and "),
+        crate::words("electrical").built(),
+    )))
 }

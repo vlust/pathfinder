@@ -57,18 +57,13 @@ fn choose(landing: &Landing, group: &[&Conductor]) -> Result<(String, Vec<Value>
         .cloned()
         .unwrap_or(Value::Null);
     let size: Option<pf_aspects::Quantity> = serde_json::from_value(gauge).ok();
-    let takes = |form: &pf_aspects::Form| {
-        let count = form.conductors.unwrap_or(1) as usize;
-        count == group.len()
-            && (form.stranding.as_deref()).is_none_or(|s| strands.iter().all(|t| *t == Some(s)))
-            && (form.gauge.is_empty()
-                || size
-                    .as_ref()
-                    .is_some_and(|q| form.gauge.iter().any(|g| g.accepts(q))))
-    };
-    let taking: Vec<&pf_aspects::Form> = landing.forms.iter().filter(|f| takes(f)).collect();
+    // A group's ends are of one stranding when they all state the same.
+    let strand = strands[0].filter(|s| strands.iter().all(|t| *t == Some(s)));
+    let taking: Vec<&pf_aspects::Form> = (landing.forms.iter())
+        .filter(|f| f.takes(group.len(), strand, size.as_ref()))
+        .collect();
     for form in &taking {
-        if let Some(offer) = form.terminations.iter().find(|o| o.fits(size.as_ref())) {
+        if let Some(offer) = form.offer(size.as_ref()) {
             return Ok((form.termination.clone(), offer.parts.clone()));
         }
     }

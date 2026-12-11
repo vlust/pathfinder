@@ -1489,13 +1489,6 @@ pub fn plate(
     // on the other side of those joins are placed, so its place is theirs:
     // the layout never states it and never has to.
     {
-        let mut on_net: HashMap<&str, Vec<&str>> = HashMap::new();
-        for port in &design.ports {
-            on_net
-                .entry(port.net.as_str())
-                .or_default()
-                .push(port.instance.as_str());
-        }
         let construction = |instance: &Instance| -> Option<BTreeSet<String>> {
             let record = design.types.get(instance.ty.as_ref()?)?;
             let pins = record.get("construction")?.as_array()?;
@@ -1505,6 +1498,21 @@ pub fn plate(
                     .collect(),
             )
         };
+        // The parts a mounted port touches: those with a mounted port on
+        // its net. A clamp a conductor lands on shares the net, and holds
+        // nothing fitted.
+        let mut on_net: HashMap<&str, Vec<&str>> = HashMap::new();
+        for port in &design.ports {
+            let mounted = (index.instance(&port.instance))
+                .and_then(construction)
+                .is_some_and(|pins| pins.contains(&port.name));
+            if mounted {
+                on_net
+                    .entry(port.net.as_str())
+                    .or_default()
+                    .push(port.instance.as_str());
+            }
+        }
         let mut fitted = vec![];
         for instance in (design.instances.iter())
             .filter(|i| i.kind == InstanceKind::Component && owner(&index, &i.path) == Some(path))

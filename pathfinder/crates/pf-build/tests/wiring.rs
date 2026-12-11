@@ -8,7 +8,7 @@ use pf_wiring::{realize, restore, TOOL};
 /// A library of two parts and a conductor: a two-point terminal block, a
 /// card with two points, and a wire; and a cabinet that wires by `strategy`.
 const PARTS: &str = r#"
-load("@pf/components.star", "Attribute", "ComponentType", "ConductorType", "Pin"); load("@pf/generics.star", "CONDUCTOR", "FEED_THROUGH_TERMINAL_BLOCK")
+load("@pf/components.star", "Attribute", "ComponentType", "ConductorType", "Part", "Pin"); load("@pf/generics.star", "CONDUCTOR", "FEED_THROUGH_TERMINAL_BLOCK")
 load("@pf/specs.star", "Landing", "Mating", "UNLIMITED")
 load("@pf/wiring.star", "Chain", "Star", "WiringPolicy")
 load("@pf/colours.star", "RD", "WH")
@@ -43,13 +43,15 @@ fn evaluated(schematic: &str, layout: &str, strategy: &str) -> Result<Design, St
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(root.join("parts.star"), format!("{PARTS}{RAIL}")).unwrap();
     let parts =
-        "load('parts.star', 'Block', 'Card', 'Wire', 'Dc24', 'Bus', 'Bridge', 'Ground', 'Socket')\n";
+        "load('parts.star', 'Block', 'Card', 'Wire', 'Dc24', 'Bus', 'Bridge', 'Ground', 'Socket', \
+         'Coupler', 'Slice', 'Breaker', 'Busbar', 'Box', 'Gland')\n";
     std::fs::write(root.join("plant.star"), format!("{parts}{schematic}")).unwrap();
     std::fs::write(
         root.join("plant.layout.star"),
         format!(
             "load('parts.star', 'Wire', 'Dc24')\n\
-             load('@pf/wiring.star', 'Chain', 'Star', 'Wired', 'WiringPolicy')\nload('@pf/colours.star', 'BU', 'RD', 'WH')\n\
+             load('@pf/wiring.star', 'Chain', 'Star', 'Wired', 'WiringPolicy')\nload('@pf/colours.star', 'BU', 'RD', 'WH'); \
+             load('@pf/layout.star', 'Panel', 'Rail', 'Row')\n\
              Policy = WiringPolicy(conductor = Wire, default_gauge = mm2(0.75), colour = {{Dc24: RD}}, \
              default_colour = WH, strategy = {strategy})\n{layout}"
         ),
@@ -177,8 +179,9 @@ Card("K3", a = s)
         "Chain()",
     );
     let findings = realize(&mut design).unwrap();
-    // K2 is in the middle of the chain and needs two ends, on a card with
-    // one free point on this net: nothing is wired, and the finding says so.
+    // Two conductors land four ends, and the three cards have a point each:
+    // nothing is wired, and the finding says so, and where a point keeps
+    // the chain: K2, in its middle.
     let [finding] = &findings[..] else {
         panic!("{findings:?}")
     };
@@ -186,9 +189,9 @@ Card("K3", a = s)
     assert_eq!(finding.outcome, Outcome::Fail);
     assert_eq!(
         finding.message,
-        "s needs 2 conductors at K2, which has 1 free point: 1 short; none of its points takes two \
-         conductors in one termination, so another point on s takes the rest: a block with more \
-         clamps, or another block joined to K2 by a jumper and put on s"
+        "s joins K1, K2 and K3 by 2 conductors, 4 ends, and has 3 free points for them: 1 short; \
+         for 1 more point on s: a block with more clamps, or another block joined to K2 by a jumper \
+         and put on s"
     );
     assert!(wires(&design).is_empty());
 
@@ -384,16 +387,98 @@ const RAIL: &str = r#"load("@pf/generics.star", "FEED_THROUGH_TERMINAL_BLOCK", "
 Bus = ComponentType("t.Bus", parent = FEED_THROUGH_TERMINAL_BLOCK, pins = {"p1": "1", "p2": "2",
     "p": ["1", "2"], "bridge": Pin("bridge", optional = True)},
     nets = [["1", "2", "bridge"]], construction = ["bridge"],
-    landing = {"p1": point, "p2": point})
+    landing = {"p1": point, "p2": point}, part = Part(width = mm(5.2)))
 Bridge = ComponentType("t.Bridge", parent = JUMPER, pins = ["a", "b"], nets = [["a", "b"]],
     construction = ["a", "b"])
 Ground = ComponentType("t.Ground", parent = PE_TERMINAL_BLOCK, pins = {"p1": "1", "p2": "2",
     "foot": Pin("foot", optional = True)}, nets = [["1", "2", "foot"]], construction = ["foot"],
     landing = {"p1": point, "p2": point})
+Coupler = ComponentType("t.Coupler", pins = {"up": "Up", "c24": "+24 V contact"},
+    nets = [["Up", "+24 V contact"]], construction = ["+24 V contact"], landing = {"up": point})
+Slice = ComponentType("t.Slice", pins = {"c24": "+24 V contact", "in1": "1"},
+    construction = ["+24 V contact"], landing = {"in1": point})
+Breaker = ComponentType("t.Breaker", pins = {"l": "L", "bus": "bus"}, nets = [["L", "bus"]],
+    construction = ["bus"], landing = {"l": point})
+Busbar = ComponentType("t.Busbar", pins = {"p1": "1", "p2": "2"}, construction = ["1", "2"])
+Box = ComponentType("t.Box", pins = {"body": "PE body", "gland": "PE gland plate"},
+    nets = [["PE body", "PE gland plate"]], construction = ["PE gland plate"], landing = {"body": point})
+Gland = ComponentType("t.Gland", pins = ["pe"], construction = ["pe"])
 Socket = ComponentType("t.Socket", parent = PANEL_CONNECTOR, pins = {"face1": "face.1", "back1": "back.1"},
     nets = [["face.1", "back.1"]], mating = Mating(face = ["face.1"], family = "t", role = "receptacle",
     cavities = ["1"]), landing = {"back1": point})
 "#;
+
+#[test]
+fn a_net_short_of_points_is_said_whole_and_the_points_it_names_settle_it() {
+    // Four cards fed from X1, whose two clamps are the hub's only points:
+    // four conductors land eight ends, and the net has six points. The
+    // finding says so once, for the net, and what another block like X1
+    // takes on the rail.
+    let schematic = r#"
+l1 = Dc24("L1")
+x1 = Bus("X1", p = l1)
+Card("K1", a = l1)
+Card("K2", a = l1)
+Card("K3", a = l1)
+Card("K4", a = l1)
+"#;
+    let mut design = sheet(schematic, CABINET, "Star()");
+    let findings = realize(&mut design).unwrap();
+    let [finding] = &findings[..] else {
+        panic!("{findings:?}")
+    };
+    assert_eq!(
+        finding.message,
+        "L1 joins X1, K1, K2, K3 and K4 by 4 conductors, 8 ends, and has 6 free points for them: 2 \
+         short; for 2 more points on L1: a block with more clamps, or another block joined to X1 by \
+         a jumper and put on L1; another block like X1 gives 2 points on L1 and takes 5.2 mm of \
+         rail"
+    );
+    // A block on its own is one more to join, and takes two of its two
+    // points: the net is as short as before, and says so in the same words.
+    let mut design = sheet(
+        &format!("{schematic}Bus(\"X2\", p = l1)\n"),
+        CABINET,
+        "Star()",
+    );
+    let findings = realize(&mut design).unwrap();
+    assert!(
+        findings[0].message.starts_with(
+            "L1 joins X1, K1, K2, K3, K4 and X2 by 5 conductors, 10 ends, and has 8 free points for \
+             them: 2 short"
+        ),
+        "{findings:?}"
+    );
+    // Joined to X1 by a jumper, its two points are the hub's, and the net
+    // is wired as a star from it.
+    let mut design = sheet(
+        &format!("{schematic}x2 = Bus(\"X2\", p = l1)\nBridge(\"B1\", a = x1.bridge, b = x2.bridge)\n"),
+        CABINET,
+        "Star()",
+    );
+    assert!(realize(&mut design).unwrap().is_empty());
+    assert_eq!(wires(&design).len(), 4);
+    // Where the hub has too few points and another group has some to
+    // spare, the rest is fed from there: points anywhere on the net count.
+    // X2 and X3, jumpered, are the hub with four points for five groups;
+    // X1 has one to spare.
+    let mut design = sheet(
+        &format!(
+            "{schematic}x2 = Bus(\"X2\", p = l1)\nx3 = Bus(\"X3\", p = l1)\n\
+             Bridge(\"B1\", a = x2.bridge, b = x3.bridge)\n"
+        ),
+        CABINET,
+        "Star()",
+    );
+    let findings = realize(&mut design).unwrap();
+    assert!(findings.is_empty(), "{findings:?}");
+    let spans = spans(&design);
+    assert_eq!(spans.len(), 5);
+    for port in ["plant/X1:1", "plant/X1:2", "plant/X2:1", "plant/X2:2", "plant/X3:1", "plant/X3:2"] {
+        let landed = spans.iter().filter(|(a, b)| a == port || b == port).count();
+        assert_eq!(landed, 1, "{port} in {spans:?}");
+    }
+}
 
 #[test]
 fn a_bridged_block_left_off_the_net_gets_no_conductor_and_is_named() {
@@ -446,95 +531,143 @@ Card("K3", a = rail)
     assert_eq!(nets(&design), sheet_nets);
 }
 
-#[test]
-fn a_point_on_the_net_mounting_joins_is_named_as_why_it_is_not_joined() {
-    // Two ground blocks earthed by their feet on one rail. X2's second
-    // clamp is given the rail's net as well, and a net with a clamp on it
-    // is no longer joined by mounting: both nets say why.
-    let mut design = sheet(
-        r#"
-pe = Net("PE")
-rail = Net("RAIL")
-Ground("X1", p1 = pe, foot = rail)
-Ground("X2", p1 = pe, p2 = rail, foot = rail)
-Card("K1", a = pe)
-"#,
-        CABINET,
-        "Star()",
-    );
-    let cause = "mounting joins X1:foot and 1 more by their contacts, side by side, only on a net \
-                 nothing else is on, and RAIL also has X2:2, which a conductor lands on: put X2:2 on \
-                 another net, or give X1.foot and X2.foot a net of their own, `rail = Net()` and \
-                 `foot = rail`; its own part joins X2:2 to RAIL already, through X2:foot";
-    let wiring = realize(&mut design).unwrap();
-    assert!(
-        wiring.iter().any(|f| f.id == "wiring:plant/net:RAIL"
-            && f.message == format!("RAIL is not wired; {cause}")),
-        "{wiring:?}"
-    );
-    let conductors = pf_aspects::conductors(&design).unwrap();
-    let open = pf_checks::open(&design, &conductors).unwrap();
-    let said = |net: &str| {
-        (open.iter())
-            .find(|f| f.subjects == [net])
-            .map(|f| f.message.clone())
-            .unwrap_or_else(|| panic!("{open:?}"))
-    };
-    assert_eq!(
-        said("plant/net:RAIL"),
-        format!("RAIL is not built in plant: X1 and X2 are not joined; {cause}")
-    );
-    // Given only to the feet, the rail joins them, and nothing is open.
-    let mut design = sheet(
-        r#"
-pe = Net("PE")
-rail = Net("RAIL")
-Ground("X1", p1 = pe, foot = rail)
-Ground("X2", p1 = pe, foot = rail)
-Card("K1", a = pe)
-"#,
-        CABINET,
-        "Star()",
-    );
-    assert!(realize(&mut design).unwrap().is_empty());
-    let conductors = pf_aspects::conductors(&design).unwrap();
-    assert!(pf_checks::open(&design, &conductors).unwrap().is_empty());
+/// The derived conductors, both ends, without their colour.
+fn spans(design: &Design) -> Vec<(String, String)> {
+    wires(design).into_iter().map(|(a, b, _)| (a, b)).collect()
+}
+
+/// What `pf_checks::open` says about a design.
+fn opened(design: &Design) -> Vec<pf_aspects::Finding> {
+    let conductors = pf_aspects::conductors(design).unwrap();
+    pf_checks::open(design, &conductors).unwrap()
 }
 
 #[test]
-fn contacts_mounting_joins_on_the_net_conductors_land_on_are_told_the_net_a_foot_is_on() {
-    // K1 and K2 earth by contacts that touch side by side, as a power
-    // contact's PE does; given PE itself, which X1's clamp is on as well,
-    // mounting does not join them, and the finding names the net to give
-    // them: the one X1's foot is on, which its own metal joins to PE.
+fn power_contacts_on_the_net_conductors_land_on_are_joined_by_mounting() {
+    // A coupler and two terminals: their +24 V contacts touch side by
+    // side, and the coupler's own metal joins its Up clamp to its contact.
+    // The sheet gives the contacts the +24 V net itself, which a supply
+    // block and a card's clamp are on as well: one potential. Mounting
+    // joins the contacts, the coupler joins them to Up, and the policy
+    // wires only what is still apart: the card and Up, from the block.
     let schematic = r#"
-load("@pf/components.star", "ComponentType")
-Contact = ComponentType("t.Contact", pins = ["pe"], construction = ["pe"])
-pe = Net("PE")
-rail = Net("PE-RAIL")
-Ground("X1", p1 = pe, foot = rail)
-Contact("K1", pe = pe)
-Contact("K2", pe = pe)
-Card("K3", a = pe)
+p24 = Dc24("+24V IO")
+Block("X1", p1 = p24, p2 = p24)
+Card("K1", a = p24)
+a10 = Coupler("A10", up = p24, c24 = p24)
+a11 = Slice("A11", c24 = p24)
+a12 = Slice("A12", c24 = p24)
 "#;
+    let expected = [
+        ("plant/X1:1".to_owned(), "plant/A10:Up".to_owned()),
+        ("plant/X1:2".to_owned(), "plant/K1:a".to_owned()),
+    ];
     let mut design = sheet(schematic, CABINET, "Star()");
-    let wiring = realize(&mut design).unwrap();
-    let pe = (wiring.iter())
-        .find(|f| f.id == "wiring:plant/net:PE")
-        .unwrap_or_else(|| panic!("{wiring:?}"));
-    assert_eq!(
-        pe.message,
-        "PE is not wired; mounting joins K1:pe and 1 more by their contacts, side by side, only on a \
-         net nothing else is on, and PE also has K3:a and 1 more, which conductors land on: put K1.pe \
-         and K2.pe on PE-RAIL, the net X1.foot is on, which X1's own metal joins to PE"
-    );
-    // Given that net, they are joined, and PE is wired.
+    assert!(realize(&mut design).unwrap().is_empty());
+    assert_eq!(spans(&design), expected);
+    assert!(opened(&design).is_empty(), "{:?}", opened(&design));
+    // On a rail, side by side, the same.
     let mut design = sheet(
-        &schematic.replace("pe = pe)", "pe = rail)"),
+        schematic,
+        &format!("Panel(Rail(Row(a10, a11, a12)))\n{CABINET}"),
+        "Star()",
+    );
+    assert!(realize(&mut design).unwrap().is_empty());
+    assert_eq!(spans(&design), expected);
+    assert!(opened(&design).is_empty(), "{:?}", opened(&design));
+    // Given a net of their own, the contacts are wired exactly as before.
+    let mut design = sheet(
+        &schematic.replace("c24 = p24", "c24 = rail") .replace(
+            "p24 = Dc24(\"+24V IO\")",
+            "p24 = Dc24(\"+24V IO\")\nrail = Net(\"PC +24V\")",
+        ),
         CABINET,
         "Star()",
     );
     assert!(realize(&mut design).unwrap().is_empty());
+    assert_eq!(spans(&design), expected);
+    assert!(opened(&design).is_empty(), "{:?}", opened(&design));
+}
+
+#[test]
+fn contacts_that_do_not_stand_side_by_side_are_named_with_what_stands_between() {
+    // K9 stands between A10 and A11 on the rail and has no contact on the
+    // net, so A11 and A12 touch each other and not A10. Nothing of theirs
+    // takes a conductor: the net is not wired, and both findings say which
+    // contacts are apart and why, beside what the net needs.
+    let mut design = sheet(
+        r#"
+p24 = Dc24("+24V IO")
+Block("X1", p1 = p24, p2 = p24)
+a10 = Coupler("A10", up = p24, c24 = p24)
+k9 = Card("K9")
+a11 = Slice("A11", c24 = p24)
+a12 = Slice("A12", c24 = p24)
+"#,
+        &format!("Panel(Rail(Row(a10, k9, a11, a12)))\n{CABINET}"),
+        "Star()",
+    );
+    let cause = "mounting joins the ports of a net only where their parts stand side by side: K9 \
+                 stands between A10 and A11 with no port on +24V IO; stand them side by side on one \
+                 rail, or a conductor joins them";
+    let wiring = realize(&mut design).unwrap();
+    let said = (wiring.iter())
+        .find(|f| f.id == "wiring:plant/net:+24V IO")
+        .unwrap_or_else(|| panic!("{wiring:?}"));
+    assert_eq!(
+        said.message,
+        format!(
+            "+24V IO joins X1, A10 and (A11, A12) by 2 conductors, 4 ends, and has 3 free points for \
+             them: 1 short; (A11, A12) has no port on +24V IO that takes a conductor, and needs one; \
+             {cause}"
+        )
+    );
+    let open = opened(&design);
+    assert_eq!(
+        (open.iter())
+            .find(|f| f.subjects == ["plant/net:+24V IO"])
+            .unwrap_or_else(|| panic!("{open:?}"))
+            .message,
+        format!("+24V IO is not built in plant: A10, (A11, A12) and X1 are not joined; {cause}")
+    );
+}
+
+#[test]
+fn a_pin_busbar_and_a_gland_plate_join_by_mounting_on_a_wired_net() {
+    // A pin busbar is fitted into the breakers it feeds, not stood on the
+    // rail, so it joins every breaker's bus port on its net, whatever
+    // stands between them; the feed lands on one breaker's clamp.
+    let mut design = sheet(
+        r#"
+l1 = Net("L1")
+Card("K1", a = l1)
+f1 = Breaker("F1", l = l1, bus = l1)
+k9 = Card("K9")
+f2 = Breaker("F2", l = l1, bus = l1)
+Busbar("B1", p1 = l1, p2 = l1)
+"#,
+        &format!("Panel(Rail(Row(f1, k9, f2)))\n{CABINET}"),
+        "Star()",
+    );
+    assert!(realize(&mut design).unwrap().is_empty());
+    assert_eq!(spans(&design), [("plant/F1:L".to_owned(), "plant/K1:a".to_owned())]);
+    assert!(opened(&design).is_empty(), "{:?}", opened(&design));
+    // A gland plate is joined to the body it is bolted into, and a gland's
+    // earth to the plate it is fitted in: all on PE, which the body's stud
+    // and a card's clamp are on, and one conductor joins the card.
+    let mut design = sheet(
+        r#"
+pe = Net("PE")
+Card("K1", a = pe)
+Box("A1", body = pe, gland = pe)
+Gland("G1", pe = pe)
+"#,
+        CABINET,
+        "Star()",
+    );
+    assert!(realize(&mut design).unwrap().is_empty());
+    assert_eq!(spans(&design), [("plant/A1:PE body".to_owned(), "plant/K1:a".to_owned())]);
+    assert!(opened(&design).is_empty(), "{:?}", opened(&design));
 }
 
 #[test]

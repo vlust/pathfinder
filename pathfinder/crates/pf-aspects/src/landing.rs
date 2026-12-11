@@ -178,6 +178,29 @@ pub struct Form {
     pub terminations: Vec<Offer>,
 }
 
+impl Form {
+    /// Whether this form takes `ends` conductor ends of `stranding` and
+    /// `size` in one landing: as many as it puts there, of the stranding it
+    /// names, at a size it lists. A conductor that states no stranding is
+    /// taken by a form that names none.
+    pub fn takes(&self, ends: usize, stranding: Option<&str>, size: Option<&Quantity>) -> bool {
+        self.conductors.unwrap_or(1) as usize == ends
+            && (self.stranding.as_deref()).is_none_or(|s| stranding == Some(s))
+            && (self.gauge.is_empty() || size.is_some_and(|q| self.gauge.iter().any(|g| g.accepts(q))))
+    }
+
+    /// The first of its termination types for a conductor of `size`.
+    pub fn offer(&self, size: Option<&Quantity>) -> Option<&Offer> {
+        self.terminations.iter().find(|o| o.fits(size))
+    }
+
+    /// Whether `ends` ends of `stranding` and `size` are finished this way:
+    /// it takes them, and one of its termination types fits.
+    pub fn finishes(&self, ends: usize, stranding: Option<&str>, size: Option<&Quantity>) -> bool {
+        self.takes(ends, stranding, size) && self.offer(size).is_some()
+    }
+}
+
 /// The contact a connector brings to a cavity: a termination type, put on
 /// every end that lands there and billed with the connector.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]

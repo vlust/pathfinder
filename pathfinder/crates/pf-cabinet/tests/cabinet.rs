@@ -633,7 +633,14 @@ fn a_part_mounted_into_placed_parts_is_where_they_are() {
     design
         .types
         .insert("test.Bridge".into(), json!({"construction": ["1", "2"]}));
+    // Each block's shaft is joined by mounting as well; K1's clamp shares
+    // j1, as a feed would, and holds no bridge.
+    design
+        .types
+        .insert("test.Shafted".into(), json!({"construction": ["j"]}));
     for (block, on) in [("X1.1", "j1"), ("X1.2", "j2")] {
+        let instance = design.instances.iter_mut().find(|i| i.path == format!("{CAB}/{block}"));
+        instance.unwrap().ty = Some("test.Shafted".into());
         design.ports.push(pf_ir::Port {
             id: format!("{CAB}/{block}:j"),
             instance: format!("{CAB}/{block}"),
@@ -642,6 +649,13 @@ fn a_part_mounted_into_placed_parts_is_where_they_are() {
             net: format!("{CAB}/net:{on}"),
         });
     }
+    design.ports.push(pf_ir::Port {
+        id: format!("{CAB}/K1:feed"),
+        instance: format!("{CAB}/K1"),
+        name: "feed".into(),
+        domain: "electrical".into(),
+        net: format!("{CAB}/net:j1"),
+    });
     let (cab, findings) = arranged(&design, &file(&|_| {}).unwrap());
     let bridge = &cab.placed["plant/CAB/BR"];
     assert_eq!(bridge.on, ["plant/CAB/X1.1", "plant/CAB/X1.2"]);

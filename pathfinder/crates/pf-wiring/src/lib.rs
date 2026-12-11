@@ -270,6 +270,81 @@ pub(crate) fn policies(design: &Design) -> Result<BTreeMap<String, Policy>, Wiri
 }
 
 /// Names in a sentence: `X1`, `X1 and X2`, `X1, X2 and X3`.
+/// The conductor a policy lands on one net, as the termination pass reads
+/// it: its size and its stranding.
+struct Finish {
+    size: Option<pf_aspects::Quantity>,
+    stranding: Option<String>,
+}
+
+impl Finish {
+    /// The policy's conductor on a net the layout sheet gives `wired`, of
+    /// `class`: its size as the plan gives it, its stranding as its type
+    /// defaults it.
+    fn of(policy: &Policy, wired: Option<&pf_aspects::Wired>, class: Option<&Option<String>>) -> Self {
+        let class = class.cloned().flatten();
+        let size = (wired.and_then(|w| w.gauge.clone()))
+            .or_else(|| {
+                (class.as_deref().and_then(|c| policy.gauge.get(c)))
+                    .or(policy.default_gauge.as_ref())
+                    .cloned()
+            })
+            .and_then(|v| serde_json::from_value(v).ok());
+        let stranding = (policy.conductor.ty.get("attributes"))
+            .and_then(|a| a.get("stranding"))
+            .and_then(|s| s.get("default"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        Self { size, stranding }
+    }
+
+    /// Whether `ends` of it in one `form` land on a port with `landing`,
+    /// as the termination pass finishes them: a form of the landing takes
+    /// that many, and one of its termination types fits. A landing with no
+    /// form leaves that to the sheet, and a port with no landing takes none.
+    fn finished(&self, landing: Option<&pf_aspects::Landing>, form: &str, ends: usize) -> bool {
+        let Some(landing) = landing else { return false };
+        landing.forms.is_empty()
+            || (landing.forms.iter()).any(|f| {
+                f.termination == form && f.finishes(ends, self.stranding.as_deref(), self.size.as_ref())
+            })
+    }
+}
+
+/// A tree over `caps.len()` groups that lands no more wires on a group than
+/// its free points, `caps`, every group at least one: as near the shape
+/// `wanted` gives each as the points allow, the rest from the hub first,
+/// then in port order. The caller has checked that the points suffice: as
+/// many as the tree's ends, and one in every group.
+fn tree(caps: &[usize], wanted: &[usize], hub: Option<usize>) -> Vec<(usize, usize)> {
+    let n = caps.len();
+    let order: Vec<usize> = hub.into_iter().chain((0..n).filter(|&k| Some(k) != hub)).collect();
+    let mut degree: Vec<usize> = (0..n).map(|k| wanted[k].min(caps[k]).max(1)).collect();
+    let mut missing = (2 * (n - 1)).saturating_sub(degree.iter().sum());
+    for &k in &order {
+        let more = (caps[k] - degree[k]).min(missing);
+        degree[k] += more;
+        missing -= more;
+    }
+    let mut pairs = vec![];
+    while pairs.len() + 2 < n {
+        let Some(u) = order.iter().copied().find(|&k| degree[k] >= 2) else {
+            break;
+        };
+        let Some(v) = (0..n).find(|&k| k != u && degree[k] == 1) else {
+            break;
+        };
+        pairs.push((u, v));
+        degree[u] -= 1;
+        degree[v] -= 1;
+    }
+    let last: Vec<usize> = order.iter().copied().filter(|&k| degree[k] == 1).collect();
+    if let [a, b] = last[..] {
+        pairs.push((a, b));
+    }
+    pairs
+}
+
 fn and(names: &[String]) -> String {
     joined(names, "and")
 }
@@ -398,23 +473,41 @@ pub fn realize_locked(
             .and_then(|table| table.get(&port.name))
             .map_or(0, |landing| landing.conductors)
     };
-    // A port where a sheet stated a termination on the net that takes
-    // several ends, a twin ferrule: it takes that many conductors.
-    let mut stated: BTreeMap<String, usize> = BTreeMap::new();
+    // The termination a sheet states at a port alone, and how many ends one
+    // of it takes: two for a twin ferrule.
+    let mut stated: BTreeMap<String, (String, usize)> = BTreeMap::new();
     for instance in &design.instances {
         if let Some(list) = aspect::<pf_aspects::Terminations>(instance, "terminations")? {
             for entry in list.0 {
-                if let Some(n) = entry.conductors {
-                    stated.insert(entry.at, n);
-                }
+                stated.insert(entry.at, (entry.form, entry.conductors.unwrap_or(1)));
             }
         }
     }
+    let landing_of = |port: &Port| {
+        (index.instance(&port.instance))
+            .and_then(|i| i.ty.as_deref())
+            .and_then(|ty| tables.get(ty))
+            .and_then(|table| table.get(&port.name))
+    };
     // How many conductors the policy lands on a port: as many separate ones
-    // as its landing takes, each finished on its own, or what a termination
-    // stated there takes.
-    let points_at = |id: &str, port: &Port| -> usize {
-        (stated.get(id).copied().unwrap_or(1)).max(takes(port) as usize)
+    // as its landing takes, each finished on its own; or, where a sheet
+    // states a termination there, as many as the port takes so finished,
+    // read as the termination pass reads it: one twin ferrule of two ends,
+    // or two ferrules in one clamp where a form puts two there, of the
+    // stranding and size the policy's conductor on the net has.
+    let points_at = |id: &str, port: &Port, conductor: &Finish| -> usize {
+        let separate = (takes(port) as usize).max(1);
+        let Some((form, n)) = stated.get(id) else {
+            return separate;
+        };
+        let several = (landing_of(port).into_iter())
+            .flat_map(|landing| landing.forms.iter())
+            .filter(|f| f.termination == *form)
+            .map(|f| f.conductors.unwrap_or(1) as usize)
+            .filter(|&k| conductor.finished(landing_of(port), form, k))
+            .max()
+            .unwrap_or(1);
+        separate.max(*n).max(several)
     };
     // The conductors sheets state on each net: each joins the groups its
     // ends are in.
@@ -661,6 +754,9 @@ pub fn realize_locked(
             continue;
         }
         let order: Vec<usize> = sets.iter().map(|set| set[0]).collect();
+        // The conductor the policy lands on this net: its size, as the plan
+        // gives it, and its stranding, as its type defaults it.
+        let conductor = Finish::of(policy, given.get(&net.id), class_of.get(net.id.as_str()));
         // The free points of each group, in port order: its ports on this net
         // that take a conductor and have none yet. A port of the group on no
         // net is not one: only a sheet puts a port on a net.
@@ -677,7 +773,7 @@ pub fn realize_locked(
                 .flat_map(|id| {
                     let port = design.ports.iter().find(|p| p.id == **id).unwrap();
                     let landed = arriving.get(id).map_or(0, Vec::len);
-                    let points = points_at(id, port);
+                    let points = points_at(id, port, &conductor);
                     std::iter::repeat_n(id.clone(), points.saturating_sub(landed))
                 })
                 .collect()
@@ -685,7 +781,8 @@ pub fn realize_locked(
         let points: Vec<Vec<String>> = (sets.iter())
             .map(|set| set.iter().flat_map(|&g| free(g)).collect())
             .collect();
-        // A net mounting would join but for a port on it says so.
+        // Where mounting joins less of the net than the sheet put on it, the
+        // net says why.
         let cause = pf_aspects::unmounted(design, &net.id)?
             .map(|cause| format!("; {cause}"))
             .unwrap_or_default();
@@ -710,163 +807,6 @@ pub fn realize_locked(
             }
             parts
         };
-        // What a set of groups short of points is told: how many
-        // conductors it needs and how many points it has, and everything
-        // that takes the rest. A point whose landing takes several ends in
-        // one termination takes more once one is stated there, each such
-        // point until the shortfall is met; what is still short needs more
-        // points, from a part or from a conductor the sheet states between
-        // two of the parts the set feeds, where one of them has a point to
-        // spare.
-        let short_of = |set: &[usize], need: usize, have: usize, spare: &[String]| -> String {
-            let words = pf_aspects::words(&net.domain);
-            let built = words.built();
-            let count =
-                |n: usize, noun: &str| format!("{n} {noun}{}", if n == 1 { "" } else { "s" });
-            let parts = parts_of(set);
-            let at = and(&parts);
-            let short = need - have;
-            let landable = (set.iter().flat_map(|&g| &groups[g].ports))
-                .filter(|id| here.contains(id.as_str()))
-                .filter_map(|id| design.ports.iter().find(|p| p.id == *id))
-                .any(|port| takes(port) > 0);
-            if !landable {
-                return format!(
-                    "{} needs {} at {at}, and none of {} ports on {} takes one",
-                    net.name,
-                    count(need, built),
-                    if parts.len() == 1 { "its" } else { "their" },
-                    net.name
-                );
-            }
-            let mut text = format!(
-                "{} needs {} at {at}, which {} {}: {short} short",
-                net.name,
-                count(need, built),
-                if parts.len() == 1 { "has" } else { "have" },
-                count(have, "free point"),
-            );
-            let mut left = short;
-            let mut several: Vec<(String, String, usize)> = vec![];
-            for id in set.iter().flat_map(|&g| &groups[g].ports) {
-                if left == 0 {
-                    break;
-                }
-                let Some(port) = design.ports.iter().find(|p| p.id == *id) else {
-                    continue;
-                };
-                if !here.contains(id.as_str()) || takes(port) == 0 {
-                    continue;
-                }
-                let now = points_at(id, port);
-                let Some(table) = (index.instance(&port.instance))
-                    .and_then(|i| i.ty.as_deref())
-                    .and_then(|ty| tables.get(ty))
-                    .and_then(|table| table.get(&port.name))
-                else {
-                    continue;
-                };
-                // A termination a sheet states first: two bare ends in one
-                // clamp are what the clamp takes, not a part.
-                let form = (table.forms.iter())
-                    .filter(|f| f.conductors.unwrap_or(1) as usize > now)
-                    .min_by_key(|f| f.termination == "bare");
-                if let Some(form) = form {
-                    let n = form.conductors.unwrap_or(1) as usize;
-                    several.push((relative(id), form.termination.clone(), n));
-                    left = left.saturating_sub(n - now);
-                }
-            }
-            if !several.is_empty() {
-                let ports: Vec<String> = several.iter().map(|(p, _, _)| p.clone()).collect();
-                let alike = several
-                    .iter()
-                    .all(|(_, f, n)| (f, n) == (&several[0].1, &several[0].2));
-                let takes = if alike && several.len() > 1 {
-                    format!(
-                        "{} each take {} conductors as {}",
-                        and(&ports),
-                        several[0].2,
-                        several[0].1
-                    )
-                } else {
-                    let each: Vec<String> = (several.iter())
-                        .map(|(p, f, n)| format!("{p} takes {n} conductors as {f}"))
-                        .collect();
-                    and(&each)
-                };
-                // What to state: the termination of that form at the port,
-                // which then takes that many.
-                let forms: Vec<String> = several.iter().map(|(_, f, _)| f.clone()).collect();
-                let mut named = forms.clone();
-                named.dedup();
-                text += &format!(
-                    "; {takes}: state {} {} in the layout sheet for {} more point{}",
-                    if named.len() == 1 {
-                        format!("a {}", named[0])
-                    } else {
-                        "its termination".to_owned()
-                    },
-                    if several.len() == 1 {
-                        "there"
-                    } else {
-                        "on each"
-                    },
-                    short - left,
-                    if short - left == 1 { "" } else { "s" },
-                );
-            }
-            if left > 0 {
-                let other = if spare.is_empty() {
-                    String::new()
-                } else {
-                    format!(
-                        ", or a {built} the layout sheet states from {} to another part on {}, which then feeds it instead of {at}",
-                        or(spare),
-                        net.name
-                    )
-                };
-                let lead = if several.is_empty() {
-                    format!(
-                        "none of its points takes two {built}s in one termination, so {} on {} {} the rest",
-                        if left == 1 { "another point".to_owned() } else { format!("{left} more points") },
-                        net.name,
-                        if left == 1 { "takes" } else { "take" },
-                    )
-                } else {
-                    format!(
-                        "that leaves {left} short, for {} on {}",
-                        if left == 1 {
-                            "another point"
-                        } else {
-                            "more points"
-                        },
-                        net.name
-                    )
-                };
-                // A jumper joins a block to a block: the hub's own, where a
-                // star names them.
-                let blocks: Vec<String> = (parts.iter())
-                    .filter(|part| match &policy.strategy {
-                        Strategy::Star { hub } => kinds
-                            .get(format!("{module}/{part}").as_str())
-                            .is_some_and(|part| part.is(hub)),
-                        Strategy::Chain => true,
-                    })
-                    .cloned()
-                    .collect();
-                let jumpered = if blocks.is_empty() {
-                    at.clone()
-                } else {
-                    or(&blocks)
-                };
-                text += &format!(
-                    "; {lead}: a block with more clamps, or another block joined to {jumpered} by a jumper and put on {}{other}",
-                    net.name
-                );
-            }
-            text
-        };
         let hub = match &policy.strategy {
             Strategy::Star { hub } => (0..order.len())
                 .filter(|&k| {
@@ -880,55 +820,242 @@ pub fn realize_locked(
                 .max_by_key(|&k| (points[k].len(), std::cmp::Reverse(k))),
             Strategy::Chain => None,
         };
-        // Which group each wire runs between.
-        let pairs: Vec<(usize, usize)> = match hub {
-            Some(h) => (0..order.len())
-                .filter(|&k| k != h)
-                .map(|k| (h, k))
-                .collect(),
-            None => (1..order.len()).map(|k| (k - 1, k)).collect(),
+        // Which group each wire runs between: a star from the hub, or a
+        // chain in port order. Where a group has fewer free points than
+        // that shape lands on it, the wires take a tree that lands no more
+        // on any group than it has points for, the hub's first: a net is
+        // wired once it has as many points as its conductors have ends,
+        // and every group has one.
+        let n = order.len();
+        let shaped: Vec<(usize, usize)> = match hub {
+            Some(h) => (0..n).filter(|&k| k != h).map(|k| (h, k)).collect(),
+            None => (1..n).map(|k| (k - 1, k)).collect(),
         };
-        let mut needs = vec![0usize; order.len()];
-        for (a, b) in &pairs {
-            needs[*a] += 1;
-            needs[*b] += 1;
+        let mut wanted = vec![0usize; n];
+        for (a, b) in &shaped {
+            wanted[*a] += 1;
+            wanted[*b] += 1;
         }
-        // Every group short of points, each said in full: how many it needs
-        // and has, and everything that would take the rest, so one round
-        // of changes to the sheets wires it.
-        let short: Vec<String> = (0..order.len())
-            .filter(|&k| points[k].len() < needs[k])
-            .map(|k| {
-                // The parts the hub feeds that have a point to spare.
-                let spare: Vec<String> = match hub {
-                    Some(h) if h == k => (0..order.len())
-                        .filter(|&o| o != k && points[o].len() > needs[o])
-                        .flat_map(|o| parts_of(&sets[o]).into_iter().take(1))
-                        .collect(),
-                    _ => vec![],
-                };
-                short_of(&sets[k], needs[k], points[k].len(), &spare)
-            })
-            .collect();
-        if !short.is_empty() {
-            // Where mounting would join the net but for a point on it, that
-            // is what to change first: once it joins, the points it needs
-            // are others.
-            let said = if cause.is_empty() {
-                short.join("; ")
-            } else {
-                format!("{} is not wired{cause}", net.name)
+        let caps: Vec<usize> = points.iter().map(Vec::len).collect();
+        let landed = 2 * (n - 1);
+        let have: usize = caps.iter().sum();
+        let pairs: Vec<(usize, usize)> = if (0..n).all(|k| caps[k] >= wanted[k]) {
+            shaped
+        } else if caps.iter().all(|&c| c > 0) && have >= landed {
+            tree(&caps, &wanted, hub)
+        } else {
+            // What the net needs as a whole: every group one point at
+            // least, and as many points as its conductors have ends.
+            let words = pf_aspects::words(&net.domain);
+            let built = words.built();
+            let count =
+                |k: usize, noun: &str| format!("{k} {noun}{}", if k == 1 { "" } else { "s" });
+            let shown = |k: usize| -> String {
+                match &parts_of(&sets[k])[..] {
+                    [one] => one.clone(),
+                    several => format!("({})", several.join(", ")),
+                }
             };
+            let landable = |k: usize| {
+                (sets[k].iter().flat_map(|&g| &groups[g].ports))
+                    .filter(|id| here.contains(id.as_str()))
+                    .filter_map(|id| design.ports.iter().find(|p| p.id == *id))
+                    .any(|port| takes(port) > 0)
+            };
+            let empty: Vec<usize> = (0..n).filter(|&k| caps[k] == 0).collect();
+            let short = landed.saturating_sub(have).max(empty.len());
+            // The hub first, where a star has one.
+            let all: Vec<String> = (hub.into_iter())
+                .chain((0..n).filter(|&k| Some(k) != hub))
+                .map(shown)
+                .collect();
+            let mut text = format!(
+                "{} joins {} by {}, {landed} ends, and has {} for them: {short} short",
+                net.name,
+                and(&all),
+                count(n - 1, built),
+                count(have, "free point"),
+            );
+            let (closed, full): (Vec<usize>, Vec<usize>) =
+                empty.iter().partition(|&&k| !landable(k));
+            if !full.is_empty() {
+                let named: Vec<String> = full.iter().map(|&k| shown(k)).collect();
+                text += &format!(
+                    "; {} {} no free point, and {} one",
+                    and(&named),
+                    if named.len() == 1 { "has" } else { "have" },
+                    if named.len() == 1 { "needs" } else { "each needs" },
+                );
+            }
+            if !closed.is_empty() {
+                let named: Vec<String> = closed.iter().map(|&k| shown(k)).collect();
+                text += &format!(
+                    "; {} {} no port on {} that takes a {built}, and {} one",
+                    and(&named),
+                    if named.len() == 1 { "has" } else { "have" },
+                    net.name,
+                    if named.len() == 1 { "needs" } else { "each needs" },
+                );
+            }
+            // More points where the sheet states how ends are finished: a
+            // port whose landing takes several ends in one form, of the
+            // conductor this net is wired with, takes that many once the
+            // form is stated there. The groups with none come first.
+            // A group with no port that takes one gets none from more
+            // points elsewhere: the rest of the shortfall does.
+            let mut left = short.saturating_sub(closed.len());
+            let addable = left;
+            let mut several: Vec<(String, String, usize)> = vec![];
+            let mut seen: BTreeSet<&str> = BTreeSet::new();
+            // The groups with no free point first, then those the shape
+            // lands more on than they have points for, the hub of a star,
+            // then the rest: points there keep the shape.
+            let mut first: Vec<usize> = full.clone();
+            let deficit: Vec<usize> = (0..n)
+                .filter(|&k| caps[k] < wanted[k] && !first.contains(&k))
+                .collect();
+            first.extend(deficit);
+            first.extend((0..n).filter(|k| !first.contains(k)).collect::<Vec<_>>());
+            for &k in &first {
+                for id in sets[k].iter().flat_map(|&g| &groups[g].ports) {
+                    if left == 0 || !seen.insert(id.as_str()) {
+                        continue;
+                    }
+                    let Some(port) = design.ports.iter().find(|p| p.id == *id) else {
+                        continue;
+                    };
+                    if !here.contains(id.as_str()) || takes(port) == 0 {
+                        continue;
+                    }
+                    let now = points_at(id, port, &conductor);
+                    let Some(landing) = landing_of(port) else {
+                        continue;
+                    };
+                    // Two bare ends in one clamp are what the clamp takes,
+                    // not a part: a form with parts first.
+                    let form = (landing.forms.iter())
+                        .filter(|f| f.conductors.unwrap_or(1) as usize > now)
+                        .filter(|f| {
+                            conductor.finished(Some(landing), &f.termination, f.conductors.unwrap_or(1) as usize)
+                        })
+                        .min_by_key(|f| f.termination == "bare");
+                    if let Some(form) = form {
+                        let more = form.conductors.unwrap_or(1) as usize;
+                        several.push((relative(id), form.termination.clone(), more));
+                        left = left.saturating_sub(more - now);
+                    }
+                }
+            }
+            if !several.is_empty() {
+                let ports: Vec<String> = several.iter().map(|(p, _, _)| p.clone()).collect();
+                let alike = several
+                    .iter()
+                    .all(|(_, f, n)| (f, n) == (&several[0].1, &several[0].2));
+                let takes = if alike && several.len() > 1 {
+                    format!(
+                        "{} each take {} {built}s as {}",
+                        and(&ports),
+                        several[0].2,
+                        several[0].1
+                    )
+                } else {
+                    let each: Vec<String> = (several.iter())
+                        .map(|(p, f, n)| format!("{p} takes {n} {built}s as {f}"))
+                        .collect();
+                    and(&each)
+                };
+                let mut named: Vec<String> = several.iter().map(|(_, f, _)| f.clone()).collect();
+                named.dedup();
+                text += &format!(
+                    "; {takes}: state {} {} in the layout sheet for {} more point{}",
+                    if named.len() == 1 {
+                        format!("a {}", named[0])
+                    } else {
+                        "its termination".to_owned()
+                    },
+                    if several.len() == 1 { "there" } else { "on each" },
+                    addable - left,
+                    if addable - left == 1 { "" } else { "s" },
+                );
+            }
+            if left > 0 {
+                let lead = if several.is_empty() {
+                    format!("for {} on {}", count(left, "more point"), net.name)
+                } else {
+                    format!("that leaves {left} short, for more points on {}", net.name)
+                };
+                // A jumper joins a block to a block: the hub's own, where a
+                // star names them.
+                // A star's blocks; a chain's parts that it lands more on
+                // than they have points for.
+                let blocks: Vec<String> = match &policy.strategy {
+                    Strategy::Star { hub } => (0..n)
+                        .flat_map(|k| parts_of(&sets[k]))
+                        .filter(|part| {
+                            kinds
+                                .get(format!("{module}/{part}").as_str())
+                                .is_some_and(|part| part.is(hub))
+                        })
+                        .collect(),
+                    Strategy::Chain => (0..n)
+                        .filter(|&k| caps[k] < wanted[k])
+                        .flat_map(|k| parts_of(&sets[k]))
+                        .collect(),
+                };
+                text += &if blocks.is_empty() {
+                    format!(
+                        "; {lead}: a block on {} with {} clamps or more, which is one more to join and \
+                         takes two of them",
+                        net.name,
+                        left + 2
+                    )
+                } else {
+                    format!(
+                        "; {lead}: a block with more clamps, or another block joined to {} by a jumper \
+                         and put on {}",
+                        or(&blocks),
+                        net.name
+                    )
+                };
+                // What another block like the hub's takes on its rail.
+                if let Some(block) = blocks.first() {
+                    let path = format!("{module}/{block}");
+                    let clamps = (design.ports.iter())
+                        .filter(|p| p.instance == path && p.net == net.id && takes(p) > 0)
+                        .count();
+                    let width = (kinds.get(path.as_str()))
+                        .and_then(|part| part.0.get("width"))
+                        .and_then(|w| serde_json::from_value::<pf_aspects::Quantity>(w.clone()).ok());
+                    if let (Some(width), true) = (width, clamps > 0) {
+                        let blocks = left.div_ceil(clamps);
+                        text += &format!(
+                            "; another block like {block} gives {} on {} and takes {} of rail",
+                            count(clamps, "point"),
+                            net.name,
+                            pf_aspects::Size::Size(width.clone()),
+                        );
+                        if blocks > 1 {
+                            text += &format!(
+                                ", so the {blocks} it needs take {}",
+                                pf_aspects::Size::Size(pf_aspects::Quantity {
+                                    value: width.value * blocks as f64,
+                                    unit: width.unit.clone(),
+                                })
+                            );
+                        }
+                    }
+                }
+            }
             findings.push(Finding::new(
                 &index,
                 "wiring",
                 &net.id,
                 Outcome::Fail,
                 vec![net.id.clone()],
-                said,
+                format!("{text}{cause}"),
             ));
             continue;
-        }
+        };
         // Each wire takes the pair of remaining points it can: named points
         // first, then the nearest by layout distance where the assembly has
         // a measured layout, then port order.
