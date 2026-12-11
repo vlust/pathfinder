@@ -1,6 +1,6 @@
 {
   "name": "pathfinder",
-  "description": "Pathfinder's skills: writing a sheet, laying out a board, finding a part in a library and adding one from its datasheet.",
+  "description": "Pathfinder's skills: writing a sheet, laying out a cabinet, laying out a board, finding a part in a library and adding one from its datasheet.",
   "author": { "name": "Viktor Lust" },
   "homepage": "https://github.com/vlust/pathfinder",
   "repository": "https://github.com/vlust/pathfinder",
