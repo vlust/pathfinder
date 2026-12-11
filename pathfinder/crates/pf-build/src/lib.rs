@@ -1159,7 +1159,9 @@ pub fn catalogue(project: &Path) -> Result<Vec<pf_eval::catalogue::Library>, pf_
 /// The wiring every assembly with a policy was given, by the lock file
 /// beside the sheet it was built from. One lock per sheet: every instance
 /// of it is wired by the same rule from the same points, so the first one
-/// speaks for all.
+/// speaks for all. A sheet of a library the design loads (`@lib/...`) is
+/// the library's, not the design's: no lock is written into it, and what
+/// its policy derives is derived again on every build.
 pub fn locks(
     root: &Path,
     config: BTreeMap<String, Value>,
@@ -1179,7 +1181,10 @@ pub fn locks(
     let built = build(evaluated.design, evaluated.diagnostics, files)?;
     let mut written = BTreeMap::new();
     for module in (built.design.instances.iter()).filter(|i| i.aspects.contains_key("realized")) {
-        let Some(sheet) = module.ty.as_ref().and_then(|ty| sheets.get(ty)) else {
+        let Some(sheet) = (module.ty.as_ref())
+            .filter(|ty| !ty.starts_with('@'))
+            .and_then(|ty| sheets.get(ty))
+        else {
             continue;
         };
         let name = lock_name(&sheet.file_name().unwrap_or_default().to_string_lossy());
