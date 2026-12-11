@@ -974,9 +974,9 @@ def Solid(file, right = (1, 0, 0), up = (0, 1, 0), origin = (mm(0), mm(0), mm(0)
     ```python
     # The model stands on its height axis, x, its width along z, and puts
     # its origin on the rail's centre line, 36.2 mm above its bottom.
-    INPUTS = ComponentType("acme.INPUTS8",
+    INPUTS = ComponentType("acme.INPUTS8", parent = IO_MODULE,
         pins = {...},
-        part = Part(kind = IO_MODULE, signal = "digital", direction = "input", channels = 8, width = mm(12), height = mm(100)),
+        part = Part(signal = "digital", direction = "input", channels = 8, width = mm(12), height = mm(100)),
         solid = Solid("solids/inputs8.stp", right = (0, 0, 1), up = (1, 0, 0),
                       origin = (mm(-36.2), mm(0), mm(0))),
         mount = OnRail(mm(36.2)))
@@ -1011,9 +1011,9 @@ def Made(source, process):
     Examples:
 
     ```python
-    DIN_CLIP = Part(kind = BRACKET, width = mm(12), height = mm(40), depth = mm(10),
+    DIN_CLIP = ComponentType("acme.DIN_CLIP", parent = BRACKET, part = Part(width = mm(12), height = mm(40), depth = mm(10),
         made = Made("//mechanical/din-clip.scad", process = "3D print, PETG"),
-        solid = Solid("//mechanical/din-clip.stl"))
+        solid = Solid("//mechanical/din-clip.stl")))
     ```
     """
     if type(process) != "string" or not process.strip():
@@ -1171,10 +1171,10 @@ def Shaft(at, axis = (0, 0, 1), size = None, overlap = None):
     Examples:
 
     ```python
-    SWITCH_25A = ComponentType("acme.SWITCH_25A", ...,
-        part = Part(kind = SWITCH_DISCONNECTOR, ...,
+    SWITCH_25A = ComponentType("acme.SWITCH_25A", parent = SWITCH_DISCONNECTOR, ...,
+        part = Part(...,
             shaft = Shaft(at = (mm(17.5), mm(34), mm(56.15)), size = mm(6))))
-    HANDLE = Part(kind = DOOR_HANDLE, ..., width = mm(65), height = mm(65),
+    HANDLE = part_with(DOOR_HANDLE, ..., width = mm(65), height = mm(65),
         shaft = Shaft(at = (mm(32.5), mm(32.5)), size = mm(6), overlap = (mm(31), mm(48))),
         shafts = [SHAFT_120, SHAFT_160, SHAFT_250])
     ```
