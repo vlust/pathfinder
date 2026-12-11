@@ -22,7 +22,7 @@
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
@@ -189,42 +189,39 @@ fn entries(dir: &Path) -> io::Result<Vec<PathBuf>> {
         .collect()
 }
 
-/// The recordings open now, each by its number: every look at the disk
-/// is noted in each.
-static RECORDING: Mutex<Vec<(u64, Reads)>> = Mutex::new(Vec::new());
-
-fn open() -> std::sync::MutexGuard<'static, Vec<(u64, Reads)>> {
-    RECORDING.lock().unwrap_or_else(|e| e.into_inner())
+thread_local! {
+    /// The recordings open on this thread, innermost last: every look at
+    /// the disk is noted in each. The evaluator looks at the disk on the
+    /// thread it runs on alone (see the tests), so a recording holds what
+    /// its computation read, no more and no less, however many threads
+    /// evaluate at once.
+    static RECORDING: std::cell::RefCell<Vec<Reads>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 fn note(path: &Path, seen: Seen) {
-    let mut open = open();
-    if open.is_empty() {
-        return;
-    }
-    let tag = match seen {
-        Seen::Bytes(_) => "bytes",
-        Seen::Is(_) => "is",
-        Seen::Listing(_) => "listing",
-    };
-    let entry = format!("{tag} {}", path.display());
-    for (_, reads) in open.iter_mut() {
-        reads.0.insert(entry.clone(), seen.clone());
-    }
+    RECORDING.with_borrow_mut(|open| {
+        if open.is_empty() {
+            return;
+        }
+        let tag = match seen {
+            Seen::Bytes(_) => "bytes",
+            Seen::Is(_) => "is",
+            Seen::Listing(_) => "listing",
+        };
+        let entry = format!("{tag} {}", path.display());
+        for reads in open.iter_mut() {
+            reads.0.insert(entry.clone(), seen.clone());
+        }
+    })
 }
 
 /// Run `compute`, and note every file it reads, every path it looks for
-/// and every directory it lists through this module. A look from another
-/// thread meanwhile is noted too: a recording may hold more than its
-/// computation read, which costs a needless recomputation, never less.
+/// and every directory it lists through this module.
 pub fn recording<T>(compute: impl FnOnce() -> T) -> (T, Reads) {
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let number = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    open().push((number, Reads::default()));
+    RECORDING.with_borrow_mut(|open| open.push(Reads::default()));
     let result = compute();
-    let mut open = open();
-    let at = (open.iter().position(|(n, _)| *n == number)).expect("opened above");
-    (result, open.remove(at).1)
+    let reads = RECORDING.with_borrow_mut(|open| open.pop()).expect("opened above");
+    (result, reads)
 }
 
 /// Read a file's bytes, noted where a recording is open.
@@ -294,15 +291,7 @@ mod tests {
             assert!(!is_file(dir.join("b.star")));
             list(&dir).unwrap();
         });
-        // A recording takes every look any thread takes while it is open,
-        // so another test's reads may stand in it as well: never too few.
-        for seen in [
-            format!("bytes {}", file.display()),
-            format!("is {}", dir.join("b.star").display()),
-            format!("listing {}", dir.display()),
-        ] {
-            assert!(reads.0.contains_key(&seen), "{seen} is noted");
-        }
+        assert_eq!(reads.len(), 3);
         assert!(reads.hold());
         // The same bytes written again change nothing.
         std::fs::write(&file, "A = 1\n").unwrap();
@@ -319,9 +308,9 @@ mod tests {
     }
 
     /// Every look the evaluator takes at a project's files goes through
-    /// this module, or a result kept with its reads could miss a change.
-    /// Only the standard library's unpacking and the git checkouts in the
-    /// cache look at the disk themselves.
+    /// this module, on the thread it runs on, or a result kept with its
+    /// reads could miss a change. Only the standard library's unpacking
+    /// and the git checkouts in the cache look at the disk themselves.
     #[test]
     fn the_evaluator_reads_files_only_through_the_cache() {
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -334,6 +323,10 @@ mod tests {
             ".exists()",
             "File::open",
             "fs::metadata(",
+            // A recording is the thread's: no other may read for it.
+            "thread::spawn",
+            "thread::scope",
+            "par_iter",
         ];
         let mut found = vec![];
         for path in entries(&src).unwrap() {
