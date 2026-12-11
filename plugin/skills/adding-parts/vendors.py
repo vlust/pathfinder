@@ -7,6 +7,7 @@ rule in SKILL.md instead, said there to be untested. Run it as
     python3 -I vendors.py phoenix 3209510
     python3 -I vendors.py beckhoff EL2904
     python3 -I vendors.py abb 1SFC132012C0201
+    python3 -I vendors.py wago 787-1664
 
 `datasheet.py` loads this file too: `get` is its one way onto the web, and
 `resolve` turns a link a vendor wraps (ABB's library viewer) into the file.
@@ -138,7 +139,8 @@ def beckhoff(mpn):
     EL2904, 7 Dec 2026, and on EL2502, 9 Dec 2026.
     """
     page, _, body = get("https://www.beckhoff.com/" + urllib.parse.quote(mpn.lower()))
-    if "/products/" not in page:
+    # The short link can redirect to a German page, depending on locale.
+    if not re.search(r"/(?:products|produkte)/", urllib.parse.urlsplit(page).path):
         raise Refused("Beckhoff has no product page for %r (%s)" % (mpn, page))
     documents = []
     for link in _links(page, body).links:
@@ -162,11 +164,16 @@ def main():
     sub = parser.add_subparsers(dest="vendor", required=True)
     sub.add_parser("phoenix", help="an item number's product page").add_argument("item")
     sub.add_parser("beckhoff", help="an order code's product page and documents").add_argument("mpn")
+    sub.add_parser("wago", help="an item number’s data sheet and STEP links").add_argument("item")
     sub.add_parser("abb", help="a document id's library link and its PDF").add_argument("document")
     args = parser.parse_args()
     try:
         if args.vendor == "phoenix":
             print(phoenix(args.item))
+        elif args.vendor == "wago":
+            item = urllib.parse.quote(args.item, safe="")
+            print(f"https://wago.priintcloud.com/datasheets/{item}/en")
+            print(f"https://www.wscaduniverse.com/data/Wago/Step/{item}.stp")
         elif args.vendor == "beckhoff":
             page, documents = beckhoff(args.mpn)
             print(page)

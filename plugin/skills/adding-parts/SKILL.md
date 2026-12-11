@@ -184,6 +184,21 @@ and a part's ports read the same in every library.
 
 ### 8. Check it, then show it
 
+For a maker's STEP or STL, run `pf library model <file> --svg /tmp/views.svg`
+before writing a type. It reports the raw XYZ bounds in mm and shows the
+six sides with their right and up axes. Use `--json` for the same bounds
+and any tessellation problems in a script. Check the mating or mounting
+plane against the drawing. A screw, latch or rail clip can project past
+the nominal housing, so its bounding box alone cannot set the origin.
+
+In the explorer's Layout view, a full-size Front or Connection level
+with matching part dimensions can switch between Overlay, Model and Face.
+Read the cursor in mm from the top left for `terminal_face(at = ...)`.
+Check terminal centres against the openings and pin order against the
+datasheet. The footer filters `no 3D` and `no layout` show gaps among
+numbered components and parts. A model projection alone has no pin map.
+
+
 `pf library check <library>` must read every file, and its list of unread
 values must hold exactly what you meant to leave unread. Then start
 `pf library serve <library>` and tell the reader the part's name, so they
@@ -229,7 +244,8 @@ found (#35) and could not be run again here.
   404. The product page and infosys.beckhoff.com answer a script too. The
   TwinSAFE manuals pass the web-fetch agent's 10 MB limit; `datasheet.py`
   takes 200 MB.
-- **WAGO.** WAGO's own data sheet of an item is
+- **WAGO.** `vendors.py wago <item>` prints both candidate links.
+  WAGO's own data sheet of an item is
   wago.priintcloud.com/datasheets/<item>/en, a PDF a script fetches; its
   model, as WAGO made it, is www.wscaduniverse.com/data/Wago/Step/<item>.stp
   (both tested 9 Dec 2026, on 2006-1207). The product pages on wago.com
