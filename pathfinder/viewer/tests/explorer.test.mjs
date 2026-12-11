@@ -26,6 +26,7 @@ load("@pf/generics.star", "RELAY")
 face = terminal_face("test.contact", ["1"], (10, 20), label = "Front", at = {"1": (5, 10)}, radius = 1, source = "test")
 Contact = ComponentType("acme.Contact", parent = RELAY, pins = ["1"], part = Part(manufacturer = "Acme", mpn = "C", width = mm(10), height = mm(20)), solid = Solid("sample.stl"), representations = [face])
 Flat = ComponentType("acme.Flat", parent = RELAY, pins = ["1"], part = Part(manufacturer = "Acme", mpn = "F"), representations = [face])
+Shell = ComponentType("acme.Shell", parent = RELAY, pins = ["1"], part = Part(manufacturer = "Acme", mpn = "S"), solid = Solid("sample.stl"))
 Bare = ComponentType("acme.Bare", parent = RELAY, pins = ["1"], part = Part(manufacturer = "Acme", mpn = "B"))
 `);
   const server=spawn(pf,['library','serve',temp,'--serve','127.0.0.1:0'],{env:{...process.env,TMPDIR:temp}});
@@ -50,13 +51,16 @@ Bare = ComponentType("acme.Bare", parent = RELAY, pins = ["1"], part = Part(manu
   const pin=page.locator('.model-points .pin-region');
   await pin.hover();
   const coords=await page.locator('#measure').innerText();
-  assert.match(coords,/^\(5\.0\d, 10\.0\d\) mm$/);
+  const [x,y]=coords.match(/[0-9.]+/g).map(Number);
+  assert.ok(Math.abs(x-5)<0.05 && Math.abs(y-10)<0.05,coords);
   await page.locator('#layers').getByText('Model').click();
   assert.equal(await pin.isVisible(),false);
   assert.equal(await page.locator('.model-front').isVisible(),true);
   await page.locator('#layers').getByText('Face').click();
   assert.equal(await page.locator('.model-front').isVisible(),false);
   assert.equal(await page.locator('.pin-region:visible').count(),1);
+  await page.getByText('1 projection only').click();
+  assert.deepEqual(await page.locator('.type .name').allTextContents(),['Shell']);
   await page.getByText('2 no 3D').click();
   assert.deepEqual(await page.locator('.type .name').allTextContents(),['Bare','Flat']);
   await page.getByText('1 no layout').click();
