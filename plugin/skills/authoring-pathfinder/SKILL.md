@@ -229,12 +229,15 @@ Tube("L-001", gn2.port, hv.a, length = mm(1500), pn = bar(250))
   end is finished: a wiring policy steers which conductors are derived and
   nothing else.
 - Nothing forces a level: a net with no conductor is left to the crate, and
-  the crate says what it could not derive. A net short of landing points is
-  one finding for the whole net, in the first pass: the ends its
-  conductors land, the free points it has, and how many more it needs;
-  that many more anywhere on the net settles it. Where it hints a
-  termination (`K3:L1 takes 2 conductors as ferrule`), stating it lands
-  two; a block more names how much rail it takes.
+  the crate says what it could not derive. A strategy is built as stated:
+  a star feeds every group from its hub and never one group from another,
+  a chain runs group to group in path order. A net whose shape lands more
+  ends on a group than it has free points is one finding for the whole
+  net, in the first pass: for the hub, and for every other group short,
+  the ends that land there, the free points it has and how many more it
+  needs; that many more there settles it. Where it hints a termination
+  (`K3:L1 takes 2 conductors as ferrule`), stating it lands two; a block
+  more names how much rail it takes.
 
 **Why:** "I don't want to be able to even try connecting components in a
 layout file." A conductor "is a net with conductor attributes", and "a

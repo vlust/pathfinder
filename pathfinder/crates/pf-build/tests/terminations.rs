@@ -307,9 +307,9 @@ fn a_point_short_of_conductors_says_what_would_take_them() {
     let (_, findings) = finish(&mut design);
     assert!(
         findings.iter().any(|f| f.message
-            == "s joins K1, K2 and K3 by 2 conductors, 4 ends, and has 3 free points for them: 1 \
-                short; K2:a takes 2 conductors as twin-ferrule: state a twin-ferrule there in the \
-                layout sheet for 1 more point"),
+            == "s joins K1, K2 and K3 by 2 conductors, a chain in that order: 2 ends land on K2, \
+                which has 1 free point: 1 short; K2:a takes 2 conductors as twin-ferrule: state a \
+                twin-ferrule there in the layout sheet for 1 more point"),
         "{findings:?}"
     );
     // Stated, it does.
@@ -340,9 +340,9 @@ fn a_point_short_of_conductors_says_what_would_take_them() {
     let (_, findings) = finish(&mut design);
     assert!(
         findings.iter().any(|f| f.message
-            == "s joins K1, K2 and K3 by 2 conductors, 4 ends, and has 3 free points for them: 1 \
-                short; for 1 more point on s: a block on s with 3 clamps or more, which is one more to \
-                join and takes two of them"),
+            == "s joins K1, K2 and K3 by 2 conductors, a chain in that order: 2 ends land on K2, \
+                which has 1 free point: 1 short; a block on s with 3 clamps or more is the star's hub, \
+                and lands one conductor on each"),
         "{findings:?}"
     );
 }
@@ -372,8 +372,8 @@ fn a_ferrule_hint_is_only_given_where_stating_it_lands_two() {
         .collect();
     assert_eq!(
         said,
-        ["F3-L1 joins K1, K3 and K4 by 2 conductors, 4 ends, and has 3 free points for them: 1 \
-          short; K3:L1 takes 2 conductors as ferrule: state a ferrule there in the layout sheet for \
+        ["F3-L1 joins K1, K3 and K4 by 2 conductors, a chain in that order: 2 ends land on K3, \
+          which has 1 free point: 1 short; K3:L1 takes 2 conductors as ferrule: state a ferrule there in the layout sheet for \
           1 more point"]
     );
     let mut design = sheets(
@@ -397,9 +397,9 @@ fn a_ferrule_hint_is_only_given_where_stating_it_lands_two() {
         .unwrap_or_else(|| panic!("{findings:?}"));
     assert_eq!(
         said.message,
-        "F3-L1 joins K1, K3 and K4 by 2 conductors, 4 ends, and has 3 free points for them: 1 short; \
-         K1:a takes 2 conductors as twin-ferrule: state a twin-ferrule there in the layout sheet for \
-         1 more point"
+        "F3-L1 joins K1, K3 and K4 by 2 conductors, a chain in that order: 2 ends land on K3, which \
+         has 1 free point: 1 short; a block on F3-L1 with 3 clamps or more is the star's hub, and \
+         lands one conductor on each"
     );
 }
 
@@ -424,16 +424,16 @@ fn a_clamp_that_takes_two_conductors_is_given_two_each_finished_on_its_own() {
 
 #[test]
 fn every_net_short_of_points_is_said_at_once_with_all_that_takes_its_conductors() {
-    // Three nets short of points, each said as a whole: the ends its
-    // conductors land, the points it has, and twins on the hub's points
-    // for the rest. c has X4 as well, a block with a point to spare, which
-    // the policy feeds the rest from once the hub is full.
+    // Three nets short of points, each said as a whole: the ends the star
+    // lands on its hub, the points the hub has, and twins on the hub's
+    // points for the rest. c has X4 as well, a block with points to spare:
+    // the star lands on X3 and on X4 once each, and feeds nothing from X4.
     let schematic = "a = Net(\"a\")\nx1 = Block(\"X1\", p1 = a, p2 = a)\n\
         Card(\"K1\", a = a)\nCard(\"K2\", a = a)\nCard(\"K3\", a = a)\nCard(\"K4\", a = a)\n\
         b = Net(\"b\")\nx2 = Block(\"X2\", p1 = b, p2 = b)\n\
         Card(\"L1\", a = b)\nCard(\"L2\", a = b)\nCard(\"L3\", a = b)\n\
         c = Net(\"c\")\nx3 = Block(\"X3\", p1 = c, p2 = c)\nx4 = Block(\"X4\", p1 = c, p2 = c)\n\
-        Card(\"M1\", a = c)\nCard(\"M2\", a = c)\nCard(\"M3\", a = c)\nm4 = Card(\"M4\", a = c)\n";
+        Card(\"M1\", a = c)\nCard(\"M2\", a = c)\nCard(\"M3\", a = c)\n";
     let cabinet = "Cabinet(name = \"CAB\", wiring = Policy)\n";
     // A build says each once: not again as a net that is not built, or
     // that nothing builds.
@@ -458,15 +458,15 @@ fn every_net_short_of_points_is_said_at_once_with_all_that_takes_its_conductors(
     assert_eq!(
         said,
         [
-            "a joins X1, K1, K2, K3 and K4 by 4 conductors, 8 ends, and has 6 free points for them: 2 \
-             short; X1:1 and X1:2 each take 2 conductors as twin-ferrule: state a twin-ferrule on each \
-             in the layout sheet for 2 more points",
-            "b joins X2, L1, L2 and L3 by 3 conductors, 6 ends, and has 5 free points for them: 1 \
-             short; X2:1 takes 2 conductors as twin-ferrule: state a twin-ferrule there in the layout \
-             sheet for 1 more point",
-            "c joins X3, M1, M2, M3, M4 and X4 by 5 conductors, 10 ends, and has 8 free points for \
-             them: 2 short; X3:1 and X3:2 each take 2 conductors as twin-ferrule: state a twin-ferrule \
-             on each in the layout sheet for 2 more points",
+            "a joins X1, K1, K2, K3 and K4 by 4 conductors, a star from X1: 4 ends land on X1, which \
+             has 2 free points: 2 short; X1:1 and X1:2 each take 2 conductors as twin-ferrule: state a \
+             twin-ferrule on each in the layout sheet for 2 more points",
+            "b joins X2, L1, L2 and L3 by 3 conductors, a star from X2: 3 ends land on X2, which has 2 \
+             free points: 1 short; X2:1 takes 2 conductors as twin-ferrule: state a twin-ferrule there \
+             in the layout sheet for 1 more point",
+            "c joins X3, M1, M2, M3 and X4 by 4 conductors, a star from X3: 4 ends land on X3, which \
+             has 2 free points: 2 short; X3:1 and X3:2 each take 2 conductors as twin-ferrule: state a \
+             twin-ferrule on each in the layout sheet for 2 more points",
         ]
     );
     // One round of what they say, and everything is wired.

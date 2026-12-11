@@ -179,9 +179,9 @@ Card("K3", a = s)
         "Chain()",
     );
     let findings = realize(&mut design).unwrap();
-    // Two conductors land four ends, and the three cards have a point each:
-    // nothing is wired, and the finding says so, and where a point keeps
-    // the chain: K2, in its middle.
+    // A chain lands two ends on K2, in its middle, and K2 has one point:
+    // nothing is wired, and the finding says so. K2 is a card, which no
+    // jumper joins a block to: the finding says what it lacks and no more.
     let [finding] = &findings[..] else {
         panic!("{findings:?}")
     };
@@ -189,9 +189,8 @@ Card("K3", a = s)
     assert_eq!(finding.outcome, Outcome::Fail);
     assert_eq!(
         finding.message,
-        "s joins K1, K2 and K3 by 2 conductors, 4 ends, and has 3 free points for them: 1 short; \
-         for 1 more point on s: a block with more clamps, or another block joined to K2 by a jumper \
-         and put on s"
+        "s joins K1, K2 and K3 by 2 conductors, a chain in that order: 2 ends land on K2, which has \
+         1 free point: 1 short"
     );
     assert!(wires(&design).is_empty());
 
@@ -411,9 +410,8 @@ Socket = ComponentType("t.Socket", parent = PANEL_CONNECTOR, pins = {"face1": "f
 #[test]
 fn a_net_short_of_points_is_said_whole_and_the_points_it_names_settle_it() {
     // Four cards fed from X1, whose two clamps are the hub's only points:
-    // four conductors land eight ends, and the net has six points. The
-    // finding says so once, for the net, and what another block like X1
-    // takes on the rail.
+    // the star lands four ends on X1. The finding says so once, for the
+    // net, and what another block like X1 takes on the rail.
     let schematic = r#"
 l1 = Dc24("L1")
 x1 = Bus("X1", p = l1)
@@ -429,13 +427,14 @@ Card("K4", a = l1)
     };
     assert_eq!(
         finding.message,
-        "L1 joins X1, K1, K2, K3 and K4 by 4 conductors, 8 ends, and has 6 free points for them: 2 \
-         short; for 2 more points on L1: a block with more clamps, or another block joined to X1 by \
-         a jumper and put on L1; another block like X1 gives 2 points on L1 and takes 5.2 mm of \
-         rail"
+        "L1 joins X1, K1, K2, K3 and K4 by 4 conductors, a star from X1: 4 ends land on X1, which has \
+         2 free points: 2 short; for 2 more points on X1: a block with more clamps, or another block \
+         joined to X1 by a jumper and put on L1; another block like X1 gives 2 points on L1 and takes \
+         5.2 mm of rail"
     );
-    // A block on its own is one more to join, and takes two of its two
-    // points: the net is as short as before, and says so in the same words.
+    assert!(wires(&design).is_empty());
+    // A block on its own is one more group the hub feeds: X1 is as short
+    // as before, and one more.
     let mut design = sheet(
         &format!("{schematic}Bus(\"X2\", p = l1)\n"),
         CABINET,
@@ -444,13 +443,13 @@ Card("K4", a = l1)
     let findings = realize(&mut design).unwrap();
     assert!(
         findings[0].message.starts_with(
-            "L1 joins X1, K1, K2, K3, K4 and X2 by 5 conductors, 10 ends, and has 8 free points for \
-             them: 2 short"
+            "L1 joins X1, K1, K2, K3, K4 and X2 by 5 conductors, a star from X1: 5 ends land on X1, \
+             which has 2 free points: 3 short"
         ),
         "{findings:?}"
     );
-    // Joined to X1 by a jumper, its two points are the hub's, and the net
-    // is wired as a star from it.
+    // Joined to X1 by a jumper, as the finding says, its two points are the
+    // hub's, and the net is wired as a star from it.
     let mut design = sheet(
         &format!("{schematic}x2 = Bus(\"X2\", p = l1)\nBridge(\"B1\", a = x1.bridge, b = x2.bridge)\n"),
         CABINET,
@@ -458,15 +457,43 @@ Card("K4", a = l1)
     );
     assert!(realize(&mut design).unwrap().is_empty());
     assert_eq!(wires(&design).len(), 4);
-    // Where the hub has too few points and another group has some to
-    // spare, the rest is fed from there: points anywhere on the net count.
-    // X2 and X3, jumpered, are the hub with four points for five groups;
-    // X1 has one to spare.
+}
+
+#[test]
+fn a_star_whose_hub_is_short_feeds_no_group_from_another() {
+    // X2 and X3, jumpered, are the hub, with four points for five groups;
+    // X1 has two to spare. The star is built as stated: nothing is fed
+    // from X1, nothing is wired, and the finding names the hub's need.
+    let schematic = r#"
+l1 = Dc24("L1")
+Bus("X1", p = l1)
+Card("K1", a = l1)
+Card("K2", a = l1)
+Card("K3", a = l1)
+Card("K4", a = l1)
+x2 = Bus("X2", p = l1)
+x3 = Bus("X3", p = l1)
+Bridge("B1", a = x2.bridge, b = x3.bridge)
+"#;
+    let mut design = sheet(schematic, CABINET, "Star()");
+    let findings = realize(&mut design).unwrap();
+    let [finding] = &findings[..] else {
+        panic!("{findings:?}")
+    };
+    assert_eq!(
+        finding.message,
+        "L1 joins (X2, X3), K1, K2, K3, K4 and X1 by 5 conductors, a star from (X2, X3): 5 ends land \
+         on (X2, X3), which has 4 free points: 1 short; for 1 more point on (X2, X3): a block with \
+         more clamps, or another block joined to X2 or X3 by a jumper and put on L1; another block \
+         like X2 gives 2 points on L1 and takes 5.2 mm of rail"
+    );
+    assert!(spans(&design).is_empty());
+
+    // Exactly what it names, another block joined to X3 by a jumper and put
+    // on L1, settles the net in one pass: a star from the hub, one end on
+    // every other group.
     let mut design = sheet(
-        &format!(
-            "{schematic}x2 = Bus(\"X2\", p = l1)\nx3 = Bus(\"X3\", p = l1)\n\
-             Bridge(\"B1\", a = x2.bridge, b = x3.bridge)\n"
-        ),
+        &format!("{schematic}x4 = Bus(\"X4\", p = l1)\nBridge(\"B2\", a = x3.bridge, b = x4.bridge)\n"),
         CABINET,
         "Star()",
     );
@@ -474,10 +501,12 @@ Card("K4", a = l1)
     assert!(findings.is_empty(), "{findings:?}");
     let spans = spans(&design);
     assert_eq!(spans.len(), 5);
-    for port in ["plant/X1:1", "plant/X1:2", "plant/X2:1", "plant/X2:2", "plant/X3:1", "plant/X3:2"] {
-        let landed = spans.iter().filter(|(a, b)| a == port || b == port).count();
-        assert_eq!(landed, 1, "{port} in {spans:?}");
+    let hub = |port: &str| ["plant/X2:", "plant/X3:", "plant/X4:"].iter().any(|h| port.starts_with(h));
+    for (a, b) in &spans {
+        assert!(hub(a) != hub(b), "{a} to {b} is not from the hub, in {spans:?}");
     }
+    let x1 = spans.iter().filter(|(a, b)| a.starts_with("plant/X1:") || b.starts_with("plant/X1:"));
+    assert_eq!(x1.count(), 1, "{spans:?}");
 }
 
 #[test]
@@ -617,9 +646,8 @@ a12 = Slice("A12", c24 = p24)
     assert_eq!(
         said.message,
         format!(
-            "+24V IO joins X1, A10 and (A11, A12) by 2 conductors, 4 ends, and has 3 free points for \
-             them: 1 short; (A11, A12) has no port on +24V IO that takes a conductor, and needs one; \
-             {cause}"
+            "+24V IO joins X1, A10 and (A11, A12) by 2 conductors, a star from X1: (A11, A12) has no \
+             port on +24V IO that takes a conductor, and needs one; {cause}"
         )
     );
     let open = opened(&design);
