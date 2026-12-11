@@ -13,20 +13,22 @@ load("@pf/components.star", "ComponentType", "Signal")
 load("@hardware/interfaces.star", "DigitalOut24V")
 load("@hardware/d38999.star", "A_9_98", "CLASS_F", "KEY_B", "PINS", "WALL_MOUNT", "device_face")
 load("@pf/symbols.star", "SolenoidValve", "Coil")
+load("@pf/generics.star", "SOLENOID_VALVE")
+load("@pf/ratings.star", "DC")
 
 _DATASHEET = "https://www.moog.com/content/dam/moog/literature/sdg/space/propulsion/moog-cryogenic-poppet-valves-datasheet.pdf"
 _FACE = device_face(WALL_MOUNT, A_9_98, PINS, KEY_B, cls = CLASS_F)
 
 """Model 54X135 LOx isolation valve, 28 VDC pilot, ordered with a D38999
 9-98 receptacle keyed B, the coil on A and B."""
-MOOG_54X135 = ComponentType("moog.54X135",
+MOOG_54X135 = ComponentType("moog.54X135", parent = SOLENOID_VALVE,
     pins = _FACE["pins"] | {"coil": Signal(DigitalOut24V, out = "face.A", ret = "face.B",
         doc = "the 28 VDC pilot solenoid, on the pins this library orders")},
     ports = ["a", "b"],
     mating = _FACE["mating"], representations = _FACE["representations"],
     symbol = {"fluidic": SolenoidValve, "electrical": Coil},
-    part = Part(kind = "cryogenic-valve", manufacturer = "Moog", model = "54X135", media = "liquid oxygen",
-        coil = "28 VDC, 0.4 A pull-in", connector = _FACE["connector"],
+    part = Part(manufacturer = "Moog", model = "54X135", medium = "liquid oxygen",
+        coil = [DC(voltage = V(28))], coil_pull_in = [DC(voltage = V(28), current = A(0.4))], connector = _FACE["connector"],
         ordered = "connector, arrangement and pinout chosen by this library; the datasheet states none",
         datasheet = _DATASHEET),
     datasheet = _DATASHEET,

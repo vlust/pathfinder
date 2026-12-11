@@ -17,6 +17,8 @@ it; HTML is read with the standard library's parser, for links only.
 
 import argparse
 import html.parser
+import json
+import re
 import sys
 import urllib.error
 import urllib.parse
@@ -129,9 +131,11 @@ def beckhoff(mpn):
     """The product page of a Beckhoff order code and the documents it links.
     `www.beckhoff.com/<code>` redirects to the page. Its data sheet is on
     document.beckhoff.com, behind an AWS WAF challenge that a script fails
-    and a browser passes; with the browser's `aws-waf-token` cookie,
-    `datasheet.py --header 'Cookie: aws-waf-token=…'` fetches it. Run on
-    EL2904, 7 Dec 2026.
+    and headless Chromium passes: `browser_fetch.mjs` fetches it. The
+    page's downloads (the documentation, technical drawings, models) come
+    from Beckhoff's download finder, which answers a script, at paths on
+    download.beckhoff.com that a script fetches but cannot guess. Run on
+    EL2904, 7 Dec 2026, and on EL2502, 9 Dec 2026.
     """
     page, _, body = get("https://www.beckhoff.com/" + urllib.parse.quote(mpn.lower()))
     if "/products/" not in page:
@@ -142,6 +146,14 @@ def beckhoff(mpn):
         if (parts.hostname == "document.beckhoff.com" or parts.path.lower().endswith(".pdf")) \
                 and "/general-terms-and-conditions/" not in parts.path and link not in documents:
             documents.append(link)
+    product = re.search(r"product_id&quot;:\[?(\d+)", body.decode("utf-8", "replace"))
+    if product:
+        search = urllib.parse.quote(json.dumps({"df_tagging_product_id": [int(product.group(1))]}))
+        _, _, found = get("https://api.beckhoff-web-services.com/api/v3/downloadfinder/search"
+                          "?cmsNativeLanguage=EN-EN&pimLanguage=en&search=" + search)
+        for link in re.findall(r'https://download\.beckhoff\.com/download/[^"\\]+', found.decode("utf-8", "replace")):
+            if "/certificates/" not in link and link not in documents:
+                documents.append(link)
     return page, documents
 
 

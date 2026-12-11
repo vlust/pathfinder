@@ -9,10 +9,12 @@ load("@pf/layout.star", "Gap", "Panel", "RIGHT", "Rail", "Row")
 # in bus order, which only this sheet knows. Middle rail: the relays and the
 # 24 V distribution. Bottom rail, nearest the cable entry: the field strips.
 # The supply has no end brackets of its own, and the bus block takes one only
-# on its right, where it is not already held by the fuse's.
+# on its right, where it is not already held by the fuse's. The top rail is
+# at PE: the mains strip's PE block stands on it.
 Panel(
     Rail(Row(mains_strip), Gap(mm(10)), Row(supply, ends = None), Gap(mm(10)),
-         Row(fuse), Gap(mm(15)), Row(coupler, inputs, outputs, endcap, ends = RIGHT)),
+         Row(fuse), Gap(mm(15)), Row(coupler, inputs, outputs, endcap, ends = RIGHT),
+         potential = mains.PE),
     Rail(Row(relays), Gap(mm(15)), Row(plus, minus)),
     Rail(Row(switches), Gap(mm(20)), Row(valves)),
     plate = (mm(400), mm(520)))

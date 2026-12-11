@@ -8,16 +8,17 @@ revision there may be later.
 """
 load("@pf/board.star", "Footprint", "KicadSymbol")
 load("@pf/components.star", "ComponentType")
+load("@pf/generics.star", "IC")
 
 _MAX31865 = "https://www.analog.com/media/en/technical-documentation/data-sheets/MAX31865.pdf"
 
 """MAX31865AAP+: an RTD-to-digital converter for PT100 to PT1000, in SSOP-20."""
-MAX31865 = ComponentType("maxim.MAX31865",
+MAX31865 = ComponentType("maxim.MAX31865", parent = IC,
     pins = {"drdy_n": "1", "dvdd": "2", "vdd": "3", "bias": "4", "refin_p": "5", "refin_n": "6",
             "isensor": "7", "force_p": "8", "force2": "9", "rtdin_p": "10", "rtdin_n": "11",
             "force_n": "12", "gnd2": "13", "sdi": "14", "sclk": "15", "cs_n": "16", "sdo": "17",
             "dgnd": "18", "gnd1": "19", "nc": "20"},
-    part = Part(kind = "rtd-converter", manufacturer = "Analog Devices (Maxim)", mpn = "MAX31865AAP+",
+    part = Part(manufacturer = "Analog Devices (Maxim)", mpn = "MAX31865AAP+",
         package = "SSOP-20", datasheet = _MAX31865),
     footprint = Footprint("@hardware/footprints/SSOP-20_5.3x7.2mm_P0.65mm.kicad_mod"),
     symbol = KicadSymbol("@hardware/symbols/MAX31865xAP.kicad_sym"),

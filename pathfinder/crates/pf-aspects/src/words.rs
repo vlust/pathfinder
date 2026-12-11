@@ -96,6 +96,11 @@ mod tests {
             (fluidic.port.as_str(), fluidic.net.as_str(), fluidic.built()),
             ("port", "line", "pipe")
         );
+        let network = words("network");
+        assert_eq!(
+            (network.port.as_str(), network.net.as_str(), network.built()),
+            ("jack", "link", "cord")
+        );
     }
 
     #[test]

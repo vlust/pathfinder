@@ -183,9 +183,16 @@ fn two_d38999_mate_only_with_one_arrangement_opposite_contacts_and_one_key() {
         "arrangement = A_9_35, contacts = SOCKETS, key = KEY_N",
         "arrangement = A_9_35, contacts = PINS, key = KEY_A",
     );
+    // Each says why the two are a pair at all, and what a sheet writes
+    // that does not mean them to be: two sockets whose faces share a net
+    // are taken to plug into each other.
+    let why = "J1 and P1 are taken to mate with each other, as their faces share x: a net on the \
+               faces of two connectors is how a sheet says they plug together. If they do not, put each \
+               face on a net of its own, the one it shares with what plugs into it, and join the two \
+               behind it, on their back ports or through a part";
     assert_eq!(
         keyed.message,
-        "the keying differs: plant/J1 is keyed A and plant/P1 N"
+        format!("the keying differs: plant/J1 is keyed A and plant/P1 N; {why}")
     );
     let same = check(
         "arrangement = A_9_35, contacts = SOCKETS, key = KEY_N",
@@ -193,7 +200,9 @@ fn two_d38999_mate_only_with_one_arrangement_opposite_contacts_and_one_key() {
     );
     assert_eq!(
         same.message,
-        "the contacts are not opposite: plant/J1 and plant/P1 both have socket contacts"
+        format!(
+            "the contacts are not opposite: plant/J1 and plant/P1 both have socket contacts; {why}"
+        )
     );
 }
 

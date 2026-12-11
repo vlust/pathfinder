@@ -30,11 +30,11 @@ Presentation(kind = "control cabinet", lens = ELECTRICAL)
 
 # The three power contacts run the length of the block behind the terminals, so
 # every terminal that uses them sits on the same three nodes. The coupler is
-# what feeds them; PE reaches them through the mounting rail, which is a
-# mechanical bond this sheet states as a shared net and not as a wire.
+# what feeds them. The PE contact is coupled to the mounting rail only
+# capacitively, so it is a net of its own.
 pc_24v = Net("PC24")
 pc_0v = Net("PC0")
-pe_rail = Net("PE-RAIL")
+pc_pe = Net("PC-PE")
 
 # The supply's two rails inside the cabinet. They are typed, so the wires
 # that make them physical take the supply's colours.
@@ -53,7 +53,7 @@ TopJobS_2002_1401("X1.L", p = fused, purpose = "+24 V distribution")
 zero = [TopJobS_2002_1204("X1.N1", p1 = supply.n, p2 = zero_v, purpose = "0 V rail")] + [
     TopJobS_2002_1204("X1.N%d" % (i + 2), p = zero_v, purpose = "0 V rail") for i in range(4)]
 TopJobS_2002_405("X1.J", pins = {str(i + 1): zero[i].jumper for i in range(5)})
-x1_pe = TopJobS_2002_1207("X1.PE", p1 = supply.pe, rail = pe_rail)
+x1_pe = TopJobS_2002_1207("X1.PE", p1 = supply.pe)
 
 # --- EtherCAT block ----------------------------------------------------------
 # Us feeds the coupler and the E-bus; Up feeds the power contacts and therefore
@@ -62,12 +62,12 @@ x1_pe = TopJobS_2002_1207("X1.PE", p1 = supply.pe, rail = pe_rail)
 # and gives that up, with two wires rather than one, so the separation stays
 # visible and is a change of feed rather than a change of drawing.
 coupler = EK1100("K1", us_p = fused, up_p = fused, us_n = zero_v, up_n = zero_v,
-    pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail)
+    pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pc_pe)
 rtd = EL3204("K2")
-loop = EL3054("K3", pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail)
-outputs = EL2008("K4", pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail)
-inputs = EL1008("K5", pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail)
-returns = EL9187("K6", pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail)
+loop = EL3054("K3", pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pc_pe)
+outputs = EL2008("K4", pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pc_pe)
+inputs = EL1008("K5", pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pc_pe)
+returns = EL9187("K6", pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pc_pe)
 EL9011("K7")
 
 # --- Field strip X1 ----------------------------------------------------------

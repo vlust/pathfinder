@@ -310,12 +310,13 @@
       "plant/CAB-IO/K3:PE",
       "plant/CAB-IO/K4:PE",
       "plant/CAB-IO/K5:PE",
-      "plant/CAB-IO/K6:PE",
-      "plant/CAB-IO/X1.PE:1",
-      "plant/CAB-IO/X1.PE:2",
-      "plant/CAB-IO/X1.PE:jumper",
-      "plant/CAB-IO/X1.PE:rail",
-      "plant/PS-1:PE"
+      "plant/CAB-IO/K6:PE"
+    ],
+    [
+      "plant/CAB-IO/K1:X1"
+    ],
+    [
+      "plant/CAB-IO/K1:X2"
     ],
     [
       "plant/CAB-IO/K2:1",
@@ -424,6 +425,13 @@
     [
       "plant/CAB-IO/X1.F1:1",
       "plant/PS-1:+"
+    ],
+    [
+      "plant/CAB-IO/X1.PE:1",
+      "plant/CAB-IO/X1.PE:2",
+      "plant/CAB-IO/X1.PE:jumper",
+      "plant/CAB-IO/X1.PE:rail",
+      "plant/PS-1:PE"
     ],
     [
       "plant/FV-201:a"

@@ -1,7 +1,9 @@
 """Bourns parts for boards, as their datasheets state them: a TVS array, a
 TVS diode, a chip fuse and a power inductor."""
-load("@pf/board.star", "Bought", "DO_214AA", "Footprint", "KicadSymbol", "Tvs")
+load("@pf/board.star", "DO_214AA", "Footprint", "KicadSymbol", "Tvs")
 load("@pf/components.star", "ComponentType")
+load("@pf/generics.star", "DIODE", "FUSE", "INDUCTOR")
+load("@pf/ratings.star", "DC")
 
 _SM712 = "https://www.bourns.com/docs/Product-Datasheets/CDSOT23-SM712.pdf"
 _SF1206S = "https://www.bourns.com/docs/Product-Datasheets/SF-1206S.pdf"
@@ -9,9 +11,10 @@ _SRN4018 = "https://www.bourns.com/docs/Product-Datasheets/SRN4018.pdf"
 _SMBJ = "https://www.bourns.com/docs/Product-Datasheets/SMBJ.pdf"
 
 """CDSOT23-SM712: an asymmetric TVS array for an RS-485 line pair, in SOT-23."""
-CDSOT23_SM712 = ComponentType("bourns.CDSOT23-SM712",
+CDSOT23_SM712 = ComponentType("bourns.CDSOT23-SM712", parent = DIODE,
     pins = {"line1": "1", "line2": "2", "common": "3"},
-    part = Part(kind = "tvs-array", manufacturer = "Bourns", mpn = "CDSOT23-SM712", package = "SOT-23",
+    part = Part(manufacturer = "Bourns", mpn = "CDSOT23-SM712", package = "SOT-23", function = "TVS",
+        configuration = "array",
         datasheet = _SM712),
     footprint = Footprint("@hardware/footprints/SOT-23.kicad_mod"),
     symbol = KicadSymbol("@hardware/symbols/SM712_SOT23.kicad_sym"),
@@ -26,9 +29,9 @@ CDSOT23_SM712 = ComponentType("bourns.CDSOT23-SM712",
     """)
 
 """SMBJ36A: a 600 W unidirectional TVS diode, 36 V standoff, in SMB (DO-214AA)."""
-SMBJ36A = Bought(Tvs, "bourns.SMBJ36A",
-    part = Part(manufacturer = "Bourns", mpn = "SMBJ36A", datasheet = _SMBJ),
-    package = DO_214AA, reverse_standoff_voltage = V(36), peak_pulse_power = W(600),
+SMBJ36A = ComponentType("bourns.SMBJ36A", parent = Tvs,
+    part = Part(manufacturer = "Bourns", mpn = "SMBJ36A", package = DO_214AA, reverse_standoff_voltage = V(36),
+        peak_pulse_power = W(600), datasheet = _SMBJ),
     datasheet = _SMBJ,
     doc = """TVS diode, unidirectional, 36 V working, 600 W peak pulse at 10/1000 µs, SMB.
 
@@ -38,10 +41,11 @@ SMBJ36A = Bought(Tvs, "bourns.SMBJ36A",
     """)
 
 """SF-1206S300-2: a 3 A slow-blow chip fuse, 63 V DC, 1206."""
-SF_1206S300 = ComponentType("bourns.SF-1206S300-2",
+SF_1206S300 = ComponentType("bourns.SF-1206S300-2", parent = FUSE,
     pins = {"p1": "1", "p2": "2"},
-    part = Part(kind = "fuse", manufacturer = "Bourns", mpn = "SF-1206S300-2", package = "1206",
-        rating = "3 A slow blow, 63 V DC, 50 A interrupting", datasheet = _SF1206S),
+    part = Part(manufacturer = "Bourns", mpn = "SF-1206S300-2", package = "1206",
+        rated_current = A(3), characteristic = "slow blow", rated_voltage = [DC(voltage = V(63))],
+        breaking_capacity = [DC(current = A(50), voltage = V(63))], datasheet = _SF1206S),
     footprint = Footprint("@hardware/footprints/Fuse_1206_3216Metric.kicad_mod"),
     symbol = KicadSymbol("@hardware/symbols/Fuse_Small.kicad_sym"),
     datasheet = _SF1206S,
@@ -53,9 +57,9 @@ SF_1206S300 = ComponentType("bourns.SF-1206S300-2",
     """)
 
 """SRN4018-220M: a 22 µH semi-shielded power inductor, 4 x 4 mm, 1.8 mm high at most."""
-SRN4018_220M = ComponentType("bourns.SRN4018-220M",
+SRN4018_220M = ComponentType("bourns.SRN4018-220M", parent = INDUCTOR,
     pins = {"p1": "1", "p2": "2"},
-    part = Part(kind = "inductor", manufacturer = "Bourns", mpn = "SRN4018-220M", inductance = "22 µH",
+    part = Part(manufacturer = "Bourns", mpn = "SRN4018-220M", inductance = "22 µH",
         datasheet = _SRN4018),
     footprint = Footprint("@hardware/footprints/L_Bourns-SRN4018.kicad_mod"),
     symbol = KicadSymbol("@pf/symbols/Device/L_Small.kicad_sym"),

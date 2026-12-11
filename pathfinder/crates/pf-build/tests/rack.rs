@@ -15,30 +15,30 @@ use serde_json::Value;
 /// a panel with two rail mounts, a plain panel, a shelf, a duct, an end
 /// bracket.
 const PARTS: &str = r#"
-load("@pf/components.star", "ComponentType", "Pin")
+load("@pf/components.star", "ComponentType", "Pin"); load("@pf/generics.star", "ENCLOSURE", "END_BRACKET", "FEED_THROUGH_TERMINAL_BLOCK", "POWER", "POWER_SUPPLY", "RACK_PANEL", "TEST_INSTRUMENT", "WIRING_DUCT"); load("@pf/components.star", "part_with")
 load("@pf/specs.star", "Landing", "UNLIMITED")
 
 point = Landing(gauge = [(mm2(0.25), mm2(4))], insulation = UNLIMITED)
-Block = ComponentType("t.Block", pins = {"p1": "1", "p2": "2", "p": ["1", "2"]}, nets = [["1", "2"]],
-    part = Part(kind = "through-terminal-block", width = mm(5), height = mm(50), depth = mm(40)),
+Block = ComponentType("t.Block", parent = FEED_THROUGH_TERMINAL_BLOCK, pins = {"p1": "1", "p2": "2", "p": ["1", "2"]}, nets = [["1", "2"]],
+    part = Part(width = mm(5), height = mm(50), depth = mm(40)),
     landing = {"p1": point, "p2": point})
-Supply = ComponentType("t.Supply", pins = ["a", "b"],
-    part = Part(kind = "power-supply", width = mm(40), height = mm(90), depth = mm(120)),
+Supply = ComponentType("t.Supply", parent = POWER_SUPPLY, pins = ["a", "b"],
+    part = Part(width = mm(40), height = mm(90), depth = mm(120)),
     landing = {"a": point, "b": point})
-Device = ComponentType("t.Device", pins = ["a"],
-    part = Part(kind = "power-distribution", units = 1, depth = mm(200)), landing = {"a": point})
-Loose = ComponentType("t.Loose", pins = ["a"], part = Part(kind = "power-distribution", depth = mm(200)),
+Device = ComponentType("t.Device", parent = POWER, pins = ["a"],
+    part = Part(units = 1, depth = mm(200)), landing = {"a": point})
+Loose = ComponentType("t.Loose", parent = POWER, pins = ["a"], part = Part(depth = mm(200)),
     landing = {"a": point})
-Scope = ComponentType("t.Scope", pins = {"a": Pin("A", optional = True)},
-    part = Part(kind = "pc-oscilloscope", width = mm(140), height = mm(20), depth = mm(90)))
+Scope = ComponentType("t.Scope", parent = TEST_INSTRUMENT, pins = {"a": Pin("A", optional = True)},
+    part = Part(width = mm(140), height = mm(20), depth = mm(90)))
 
-RACK = Part(kind = "rack", units = 12, width = mm(600), height = mm(700), depth = mm(600),
+RACK = part_with(ENCLOSURE, units = 12, width = mm(600), height = mm(700), depth = mm(600),
     mounting_depth = mm(400))
-PANEL = Part(kind = "rack-din-panel", units = 3, depth = mm(50), rails = [mm(20), mm(80)])
-PLAIN = Part(kind = "rack-panel", units = 3, depth = mm(20))
-SHELF = Part(kind = "rack-shelf", units = 1, depth = mm(300), usable_width = mm(440))
-DUCT = Part(kind = "wiring-duct", width = mm(25))
-END = Part(kind = "end-bracket", width = mm(10), height = mm(40))
+PANEL = part_with(RACK_PANEL, units = 3, depth = mm(50), rails = [mm(20), mm(80)])
+PLAIN = part_with(RACK_PANEL, units = 3, depth = mm(20))
+SHELF = part_with(RACK_PANEL, units = 1, depth = mm(300), usable_width = mm(440))
+DUCT = part_with(WIRING_DUCT, width = mm(25))
+END = part_with(END_BRACKET, width = mm(10), height = mm(40))
 Dc = net(Net, netclass = "dc24v")
 "#;
 
@@ -46,13 +46,13 @@ Dc = net(Net, netclass = "dc24v")
 /// duct, and a wiring policy that derives every wire.
 const LAYOUT: &str = r#"
 load("@pf/colours.star", "RD")
-load("@pf/layout.star", "Gap", "LayoutPolicy", "Rail", "Row")
-load("@pf/rack.star", "Duct", "Elevation", "Plate", "Stack", "U", "Unit")
-load("@pf/wiring.star", "Star", "TERMINAL_BLOCKS", "WiringPolicy")
+load("@pf/layout.star", "Duct", "Gap", "LayoutPolicy", "OnPlate", "Rail", "Row")
+load("@pf/rack.star", "Elevation", "Plate", "Stack", "U", "Unit")
+load("@pf/wiring.star", "Star", "WiringPolicy"); load("@pf/generics.star", "RACK_PANEL", "TERMINAL_BLOCK"); load("@pf/components.star", "part_with")
 load("@hardware/cables.star", "HookupWire")
 load("parts.star", "DUCT", "END", "PANEL", "PLAIN", "RACK", "SHELF")
-Wiring = WiringPolicy(conductor = HookupWire, gauge = mm2(0.75), default_colour = RD,
-    strategy = Star(hub = TERMINAL_BLOCKS))
+Wiring = WiringPolicy(conductor = HookupWire, default_gauge = mm2(0.75), default_colour = RD,
+    strategy = Star(hub = TERMINAL_BLOCK))
 "#;
 
 /// A block, a supply and a device on the supply's feed, two blocks on its
@@ -246,7 +246,15 @@ Rack(name = "R1", wiring = Wiring, layout = LayoutPolicy(end = END, duct = DUCT,
     let (outcome, message) = said(&built, "panel-fit", "#front-U5");
     assert_eq!(outcome, Outcome::Fail, "{message}");
     assert!(
-        message.contains("past the edge of the 450 × 132.6 mm panel"),
+        message.starts_with(
+            "rail front-U5/R2 by 59.9 mm, duct front-U5/D3 by 122.4 mm, duct front-U5/D4 by \
+             109.9 mm and duct front-U5/D5 by 109.9 mm reach past the bottom edge of the 450 × \
+             132.6 mm panel and the rack above and below it; from the top, the plate holds duct \
+             front-U5/D1 25 mm, 10 mm, rail front-U5/R1 50 mm (X1 the tallest on it), 10 mm, duct \
+             front-U5/D2 25 mm, 10 mm, rail front-U5/R2 90 mm (G1 the tallest on it), 10 mm, duct \
+             front-U5/D3 25 mm: 255 mm down a plate 132.6 mm tall, 122.4 mm too many: state the \
+             Ducts the Unit needs"
+        ),
         "{message}"
     );
 }
@@ -311,8 +319,8 @@ Rack(name = "R1", layout = LayoutPolicy(end = END))
     // A shelf 80 mm deep is not deep enough for a scope 90 mm deep.
     let built = built_with(
         "m1 = Scope(\"M1\")\n",
-        r#"
-Elevation(RACK, front = [Unit(U(11), Part(kind = "rack-shelf", units = 1, depth = mm(80)), Stack(m1))])
+        r#"load("@pf/generics.star", "RACK_PANEL"); load("@pf/components.star", "part_with")
+Elevation(RACK, front = [Unit(U(11), part_with(RACK_PANEL, units = 1, depth = mm(80)), Stack(m1))])
 Rack(name = "R1", layout = LayoutPolicy(end = END))
 "#,
     );
@@ -352,12 +360,12 @@ fn built_with(schematic: &str, layout: &str) -> Built {
 #[test]
 fn units_past_the_top_too_wide_on_one_another_or_meeting_in_depth_are_findings() {
     let built = built(
-        r#"
+        r#"load("@pf/generics.star", "RACK_PANEL"); load("@pf/components.star", "part_with")
 Elevation(RACK,
     front = [
         Unit(U(5), PANEL, Rail(Row(x1, x2, g1, x3))),
         Unit(U(7), SHELF, Stack(m1)),
-        Unit(U(9), Part(kind = "rack-panel", units = 1, width = mm(500))),
+        Unit(U(9), part_with(RACK_PANEL, units = 1, width = mm(500))),
         Unit(U(11), PLAIN),
     ],
     rear = [Unit(U(5), q1)])
@@ -378,9 +386,9 @@ Rack(name = "R1", wiring = Wiring, layout = LayoutPolicy(end = END, margin = mm(
     // 400 mm between the posts; with a panel 250 mm deep they do not.
     let built = build(
         SCHEMATIC,
-        r#"
+        r#"load("@pf/generics.star", "RACK_PANEL"); load("@pf/components.star", "part_with")
 Elevation(RACK,
-    front = [Unit(U(5), Part(kind = "rack-din-panel", units = 3, depth = mm(250), rails = [mm(80)]),
+    front = [Unit(U(5), part_with(RACK_PANEL, units = 3, depth = mm(250), rails = [mm(80)]),
         Rail(Row(x1, x2, g1, x3))), Unit(U(9), SHELF, Stack(m1, m2, m3))],
     rear = [Unit(U(7), q1)])
 Rack(name = "R1", wiring = Wiring, layout = LayoutPolicy(end = END, margin = mm(25)))
@@ -473,6 +481,50 @@ Rack(name = "R1", wiring = Wiring, layout = LayoutPolicy(end = END, margin = mm(
     );
     assert_eq!(said(&built, "panel-fit", "#left").0, Outcome::Pass);
     assert_eq!(said(&built, "rack", "#0").0, Outcome::Pass);
+
+    // A part may be screwed to a side between its rails, as to a cabinet's
+    // plate; a panel whose rail mounts are fixed takes none.
+    let built = build(
+        SCHEMATIC,
+        r#"
+Elevation(RACK,
+    front = [Unit(U(9), SHELF, Stack(m1, m2, m3))],
+    rear = [Unit(U(1), q1)],
+    left = Plate(Rail(Row(x1, x2)), OnPlate(g1), Rail(Row(x3))))
+Rack(name = "R1", wiring = Wiring, layout = LayoutPolicy(end = END, margin = mm(25)))
+"#,
+    )
+    .unwrap();
+    let screwed = &built.derived.racks[0];
+    // A plain panel's ducts are where its sheet states them, as a
+    // cabinet's: one duct above the rail, and none from the policy.
+    let plain = build(
+        SCHEMATIC,
+        r#"
+Elevation(RACK, front = [Unit(U(5), PLAIN, Duct(DUCT), Rail(Row(x1, x2, g1, x3)))], rear = [Unit(U(1), q1)])
+Rack(name = "R1", wiring = Wiring, layout = LayoutPolicy(end = END, margin = mm(25)))
+"#,
+    )
+    .unwrap();
+    let plate = &plain.derived.racks[0].plates["front-U5"].arrangement;
+    assert_eq!(plate.ducts.keys().collect::<Vec<_>>(), ["front-U5/D1"]);
+    assert_eq!(plate.ducts["front-U5/D1"].from[1], 12.5);
+    let g1 = &screwed.plates["left"].arrangement.placed["rack/G1"];
+    assert_eq!((g1.rail.as_ref(), g1.width), (None, Some(40.0)));
+    assert!(screwed.unplaced.is_empty(), "{:?}", screwed.unplaced);
+    assert_eq!(said(&built, "panel-fit", "#left").0, Outcome::Pass);
+    let error = build(
+        SCHEMATIC,
+        r#"
+Elevation(RACK, front = [Unit(U(5), PANEL, Rail(Row(x1, x2)), OnPlate(g1))], rear = [Unit(U(1), q1)])
+Rack(name = "R1", wiring = Wiring)
+"#,
+    )
+    .unwrap_err();
+    assert!(
+        error.contains("nothing is screwed to it between them"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -543,15 +595,11 @@ fn what_an_elevation_cannot_build_says_why() {
         &format!(
             "Elevation(RACK, front = [Unit(U(5), PANEL, Rail(Row(x1)), Rail(Row(x2)), Rail(Row(x3)))])\n{rack}"
         ),
-        "front-U5: 3 rails and ducts are stated, and rack-din-panel has 2 rail mounts",
-    );
-    fails(
-        &format!("Elevation(RACK, front = [Unit(U(5), PLAIN, Duct(DUCT), Rail(Row(x1)))])\n{rack}"),
-        "front-U5: a Duct fills a rail mount of a panel whose part states its rails",
+        "front-U5: 3 rails and ducts are stated, and rack-panel has 2 rail mounts",
     );
     fails(
         &format!("Elevation(RACK, front = [Unit(U(5), PANEL, Rail(Row(x1)), Gap(mm(5)))])\n{rack}"),
-        "front-U5: rack-din-panel's rails are where its part states, so no Gap goes between them",
+        "front-U5: rack-panel's rails are where its part states, so no Gap goes between them",
     );
     let error = build(
         &SCHEMATIC.replace("Device(\"Q1\"", "Loose(\"Q1\""),
@@ -574,13 +622,7 @@ fn a_rack_bills_its_hardware_and_tables_its_wires_and_strips() {
     let kinds: Vec<&str> = (group["items"].as_array().unwrap().iter())
         .filter_map(|item| item["part"]["kind"].as_str())
         .collect();
-    for kind in [
-        "rack",
-        "rack-din-panel",
-        "rack-shelf",
-        "wiring-duct",
-        "end-bracket",
-    ] {
+    for kind in ["enclosure", "rack-panel", "wiring-duct", "end-bracket"] {
         assert!(kinds.contains(&kind), "{kind} not in {kinds:?}");
     }
     let bench = pf_build::bench(&built);
@@ -606,8 +648,8 @@ x1 = Block("X1", p = feed)
 
 fn rail_units(units: &str) -> Built {
     let layout = format!(
-        "RAIL_1U = Part(kind = \"rack-din-rail\", units = 1, rails = [mm(21.83)])\n\
-         BLANK = Part(kind = \"rack-blank\", units = 1)\n\
+        "RAIL_1U = part_with(RACK_PANEL, units = 1, rails = [mm(21.83)])\n\
+         BLANK = part_with(RACK_PANEL, units = 1)\n\
          Elevation(RACK, front = [{units}])\n\
          Rack(name = \"R1\", layout = LayoutPolicy(margin = mm(25)))\n"
     );

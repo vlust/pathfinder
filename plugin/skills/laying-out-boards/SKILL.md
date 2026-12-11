@@ -10,8 +10,10 @@ cabinet's `.layout.json` is. This skill is the second stage of the board
 crate: layouts made in conversation, each rule recorded with its reason. A
 rule that holds across real boards becomes a default of `pf-board` later.
 
-The reference is `examples/methalox/vehicle/flight-computer.layout.py`. Read
-it before you write a layout script.
+KiCad's rule check and `pf build`'s findings judge a layout; the rules
+below say how to meet them. The repository's `examples/` (beside
+`pathfinder/`) hold the flight computer's layout script, where several
+rules below came from; it is not a template.
 
 ## The loop
 

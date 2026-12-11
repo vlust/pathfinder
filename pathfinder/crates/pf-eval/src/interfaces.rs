@@ -14,8 +14,8 @@ use starlark::{
         starlark_value,
         structs::{AllocStruct, StructRef},
         tuple::{AllocTuple, TupleRef},
-        Heap, NoSerialize, ProvidesStaticType, StarlarkPagablePanic, StarlarkValue, Value,
-        ValueLike,
+        FrozenValue, Heap, NoSerialize, ProvidesStaticType, StarlarkPagablePanic, StarlarkValue,
+        Value, ValueLike,
     },
 };
 
@@ -140,7 +140,7 @@ impl TypeSpec {
         for (name, native) in globals.iter() {
             if value.ptr_eq(native.to_value()) {
                 return match name {
-                    "str" | "int" | "float" | "bool" | "list" | "dict" | "Interface" => {
+                    "str" | "int" | "float" | "bool" | "list" | "dict" | "Interface" | "Type" => {
                         Ok(Self::Scalar(name.into()))
                     }
                     _ => Err(anyhow!("{name} is not a supported declaration type")),
@@ -218,6 +218,7 @@ impl TypeSpec {
             Self::Net(domain, _) => match domain.as_str() {
                 "electrical" => "Net".into(),
                 "fluidic" => "Line".into(),
+                "network" => "Link".into(),
                 other => format!("net({other:?})"),
             },
             // A unit stands for its kind: `voltage`, or `mm` alone.
@@ -437,6 +438,10 @@ pub(crate) enum Argument {
     Tuple(Vec<Argument>),
     Map(BTreeMap<String, Argument>),
     Struct(BTreeMap<String, Argument>),
+    /// A library's type, a constructor a loaded file defines: passed as it
+    /// is, since a loaded file is never changed and outlives the build.
+    /// Its name is what the design records.
+    Defined(FrozenValue, String),
 }
 
 impl Argument {
@@ -489,6 +494,18 @@ impl Argument {
                 .collect::<anyhow::Result<_>>()
                 .map(Self::Struct);
         }
+        // A function a loaded file defined, a library's type: frozen, so
+        // the child takes the same value. A function the sheet itself
+        // defines is not frozen, and not passed.
+        if value.get_type() == "function" {
+            if let Some(frozen) = value.unpack_frozen() {
+                return Ok(Self::Defined(frozen, value.to_string()));
+            }
+            bail!(
+                "a module takes a function only from a file it loads, a library's type such as MS132_2_5; \
+                 {value} is defined in this sheet"
+            );
+        }
         Ok(Self::Json(globals::metadata(value, depth, false)?))
     }
 
@@ -516,6 +533,37 @@ impl Argument {
                     .iter()
                     .map(|(k, v)| (k.as_str(), v.alloc(heap, globals))),
             )),
+            Self::Defined(value, _) => value.to_value(),
+        }
+    }
+
+    /// Whether a library's type is passed in it, anywhere: the child's heap
+    /// then keeps the loaded files' heaps alive.
+    pub fn defines(&self) -> bool {
+        match self {
+            Self::Defined(..) => true,
+            Self::List(values) | Self::Tuple(values) => values.iter().any(Self::defines),
+            Self::Map(fields) | Self::Struct(fields) => fields.values().any(Self::defines),
+            _ => false,
+        }
+    }
+
+    /// Name the library types passed in it by the type each makes, as
+    /// `describe` says: what the design records of the argument.
+    pub fn name_types(&mut self, name: &dyn Fn(FrozenValue) -> Option<String>) {
+        match self {
+            Self::Defined(value, label) => {
+                if let Some(named) = name(*value) {
+                    *label = named;
+                }
+            }
+            Self::List(values) | Self::Tuple(values) => {
+                values.iter_mut().for_each(|v| v.name_types(name))
+            }
+            Self::Map(fields) | Self::Struct(fields) => {
+                fields.values_mut().for_each(|v| v.name_types(name))
+            }
+            _ => {}
         }
     }
 
@@ -533,6 +581,7 @@ impl Argument {
                     .map(|(k, v)| (k.clone(), v.json(store)))
                     .collect(),
             ),
+            Self::Defined(_, name) => serde_json::json!({ "type": name }),
         }
     }
 }

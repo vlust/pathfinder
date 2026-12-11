@@ -44,7 +44,7 @@ test("a rack's Layout draws its elevations to scale, each unit at its units and 
   // the duct on the panel's first rail mount and the end brackets.
   await bom(page);
   const rows=await bomRows(page);
-  for (const part of ['rack','rack-din-panel','rack-shelf','Phoenix Contact 3240389','Phoenix Contact 3022218'])
+  for (const part of ['enclosure','rack-panel','Phoenix Contact 3240389','Phoenix Contact 3022218'])
     assert.ok(rows.includes(part),`${part} in ${rows}`);
   assert.deepEqual(errors,[]);await page.close();
 });

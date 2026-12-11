@@ -28,6 +28,9 @@ said so:
 load("@pf/connector.star", "Cavity", "Housing", "Insert", "configured")
 load("@pf/specs.star", "Form", "Landing", "UNLIMITED")
 load("@pf/terminations.star", "Bare", "Crimp")
+load("@pf/components.star", "ComponentType", "part_with")
+load("@pf/generics.star", "CONNECTOR_HOUSING", "CONTACT", "CONTACT_INSERT")
+load("@pf/ratings.star", "Rating")
 load("@hardware/ferrules.star", "FERRULES")
 
 FAMILY = "phoenix.HEAVYCON-B"
@@ -54,10 +57,11 @@ latch, die-cast aluminium, IP66. 53 x 30.5 x 93.5 mm; the cut-out is 35 x
 65 mm. For contact inserts HC-B10, BB18, DD42, M and K8/24."""
 HC_STA_B10_BWD = Housing(FAMILY, "HC-STA-B10-BWD-ELC-AL", "receptacle", takes = ["B10"],
     style = "panel mounting base",
-    part = Part(kind = "connector-housing", manufacturer = "Phoenix Contact", mpn = "1411322",
-        designation = "HC-STA-B10-BWD-ELC-AL", series = "HEAVYCON STANDARD", type = "B10",
+    part = ComponentType("phoenix.HC-STA-B10-BWD-ELC-AL", parent = CONNECTOR_HOUSING, datasheet = _BWD, part = Part(
+        manufacturer = "Phoenix Contact", mpn = "1411322",
+        designation = "HC-STA-B10-BWD-ELC-AL", series = "HEAVYCON STANDARD", shell_size = "B10",
         material = "die-cast aluminum", protection = "IP66", width = mm(53), height = mm(30.5),
-        depth = mm(93.5), cutout = (mm(35), mm(65)), front = (mm(53), mm(93.5)), datasheet = _BWD),
+        depth = mm(93.5), cutout = (mm(35), mm(65)), front = (mm(53), mm(93.5)), datasheet = _BWD)),
     datasheet = _BWD)
 
 _HLFD = _page("housing-hc-sta-b10-hlfd-1stm25-el-al-1412617")
@@ -66,10 +70,11 @@ M25 cable outlet and locking pins, die-cast aluminium, IP66. 44 x 57 x 73
 mm. For contact inserts HC-B10, BB18, DD42, M, K8/24 and HV03."""
 HC_STA_B10_HLFD = Housing(FAMILY, "HC-STA-B10-HLFD-1STM25-EL-AL", "plug", takes = ["B10"],
     style = "sleeve housing",
-    part = Part(kind = "connector-housing", manufacturer = "Phoenix Contact", mpn = "1412617",
-        designation = "HC-STA-B10-HLFD-1STM25-EL-AL", series = "HEAVYCON STANDARD", type = "B10",
+    part = ComponentType("phoenix.HC-STA-B10-HLFD-1STM25-EL-AL", parent = CONNECTOR_HOUSING, datasheet = _HLFD, part = Part(
+        manufacturer = "Phoenix Contact", mpn = "1412617",
+        designation = "HC-STA-B10-HLFD-1STM25-EL-AL", series = "HEAVYCON STANDARD", shell_size = "B10",
         material = "die-cast aluminum", protection = "IP66", cable_entry = "1x M25, lateral",
-        width = mm(44), height = mm(57), depth = mm(73), datasheet = _HLFD),
+        width = mm(44), height = mm(57), depth = mm(73), datasheet = _HLFD)),
     datasheet = _HLFD)
 
 # --- Landings ----------------------------------------------------------------------
@@ -92,7 +97,7 @@ def _push_in(url):
 
 def _ck(mpn, designation, size, gauge, slug):
     url = _page(slug)
-    return Crimp(Part(kind = "crimp-contact", manufacturer = "Phoenix Contact", mpn = mpn,
+    return Crimp(part_with(CONTACT, manufacturer = "Phoenix Contact", mpn = mpn,
         designation = designation, datasheet = url), gauge = [size, gauge])
 
 # The CK 2,5-ED contacts the crimp inserts' pages list: pins (ST) for the
@@ -127,9 +132,10 @@ def _insert(name, mpn, slug, gender, landing, height, size = "B10", length = 64,
     return Insert(FAMILY, name, gender, cavities = cavities, landing = landing(url), size = size,
         outline = (mm(27), mm(57)) if b10 else None, positions = _B10_POSITIONS if b10 else None,
         arrangement = "HC-%s %s+PE" % (size, len(cavities) - 1),
-        part = Part(kind = "contact-insert", manufacturer = "Phoenix Contact", mpn = mpn, designation = name,
-            series = "HC-B", type = size, gender = gender, rated = "500 V, 16 A",
-            width = mm(34), height = mm(height), depth = mm(length), datasheet = url),
+        part = ComponentType("phoenix." + name.replace(" ", ""), parent = CONTACT_INSERT, datasheet = url, part = Part(
+            manufacturer = "Phoenix Contact", mpn = mpn, designation = name,
+            series = "HC-B", shell_size = size, gender = gender, rated_voltage = [Rating(voltage = V(500))],
+            rated_current = A(16), width = mm(34), height = mm(height), depth = mm(length), datasheet = url)),
         datasheet = url, doc = doc)
 
 """HC-B 10-I-UT-M, 1648173: male, 10+PE, screw, 0.5 to 2.5 mm², 500 V 16 A."""
@@ -174,6 +180,6 @@ def Heavycon(name, housing, insert, purpose = None, tag = None, **given):
         face1 = skid.fill_out, back1 = fill.out)
     ```
     """
-    return configured(name, housing, insert, part = insert["part"],
+    return configured(name, housing, insert,
         type_name = "phoenix.HEAVYCON.%s.%s" % (housing["role"], insert["name"].replace(" ", "_")),
         parts = [{"role": "housing", "part": housing["part"]}], purpose = purpose, tag = tag, **given)

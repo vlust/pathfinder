@@ -112,8 +112,8 @@ def terminal_face(name, ports, size, columns = 2, label = "Connection level",
     Examples:
 
     ```python
-    face = terminal_face("beckhoff.el1008.face", [str(i) for i in range(1, 9)], (12, 100),
-        span = (0.3, 0.95), leds = 8, source = "Beckhoff documentation: terminal points 1 to 8")
+    face = terminal_face("acme.inputs8.face", [str(i) for i in range(1, 9)], (12, 100),
+        span = (0.3, 0.95), leds = 8, source = "the maker's documentation: terminal points 1 to 8")
     block = terminal_face("demo.block", ["1", "2"], (5.2, 48.6), columns = 1, radius = 2.4,
         at = {"1": (2.75, 5.7), "2": (2.75, 42.9)}, source = "the maker's model: each opening's centre")
     ```

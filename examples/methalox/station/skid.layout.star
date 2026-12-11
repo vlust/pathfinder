@@ -34,5 +34,5 @@ NotConnected(w311.b4)
 NotConnected(w312.b4)
 
 # The umbilical's hoses land on the tees; the field harness's leads in JB-1.
-expose(t301.p2, t302.p2, jb)
+expose(t301.p2, t302.p2, jb, a1.x40)
 Skid(name = "SKID-1")

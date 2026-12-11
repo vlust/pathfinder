@@ -220,10 +220,10 @@ export function showTraceAs(shows: "drawing" | "table") {
 }
 
 // --- Where the reader is ---------------------------------------------------
-/** Open a module's sheet. A module from a library is a leaf, with none. */
+/** Open a module's sheet. */
 export function enter(path: string) {
   const instance = indexes.value.merged.instances.get(path);
-  if (!instance || PF.fromLibrary(instance)) return;
+  if (!instance) return;
   batch(() => {
     scope.value = path;
     selected.value = NOTHING;
@@ -261,16 +261,13 @@ export function toggleFrame(path: string) {
 }
 /** The modules standing on this sheet that can be drawn open in place. */
 export const sheetModules = () =>
-  indexes.value.merged.design.instances.filter(
-    one => one.parent === scope.value && one.kind === "module" && !PF.fromLibrary(one),
-  );
+  indexes.value.merged.design.instances.filter(one => one.parent === scope.value && one.kind === "module");
 /** The modules drawn closed on this sheet, by how deep they stand. */
 export function closedLevels() {
   const {merged} = indexes.value;
   const children = new Map<string | null, {path: string; parent: string | null}[]>();
   for (const one of merged.design.instances)
-    if (one.kind === "module" && !PF.fromLibrary(one))
-      children.set(one.parent, [...(children.get(one.parent) || []), one]);
+    if (one.kind === "module") children.set(one.parent, [...(children.get(one.parent) || []), one]);
   const levels: {path: string}[][] = [];
   const walk = (parent: string, depth: number) => {
     for (const one of children.get(parent) || []) {

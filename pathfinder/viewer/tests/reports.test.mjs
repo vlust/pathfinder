@@ -195,7 +195,7 @@ test('the BOM is a peer destination that reports the whole scope and keeps its d
   assert.equal(await page.locator('#zoom').isHidden(),true);
   assert.equal(await page.locator('#report h2,#report .hint,#report .report-summary').count(),0,'no heading, no sentence');
   assert.deepEqual(await bomGroups(page),['.','CAB-1','CAB-1/W-1'],'the root rolls up its nested cabinet and the harness inside it');
-  const wire=page.locator('.bom-table tbody tr').filter({hasText:'bulk-wire'});
+  const wire=page.locator('.bom-table tbody tr').filter({hasText:'conductor'});
   assert.match(await wire.textContent(),/200 mm known; 1 unrecorded/,
     'a partly measured stock reports what is known instead of a short total');
   // The view switch returns to the drawing.
@@ -219,7 +219,7 @@ test('an instance in a BOM row selects it, without tracing, navigating, or distu
   const followed=await page.locator('#canvas').getAttribute('data-highlighted');
   assert.notEqual(followed,'0');
   await bom(page);
-  const row=page.locator('.bom-table tbody tr').filter({hasText:'generic-4-contact-connector'});
+  const row=page.locator('.bom-table tbody tr').filter({hasText:'connector'});
   assert.deepEqual(await row.locator('[data-bom-instance]').allTextContents(),['X1','X2']);
   await row.locator('[data-bom-instance="plant/CAB-1/X2"]').click();await ready(page);
   assert.equal(await selectedPath(page),'plant/CAB-1/X2');
@@ -241,7 +241,7 @@ test('report sorting and scroll are the report"s own state, kept apart from a dr
     're-rendering the table puts the keyboard back where it was');
   await page.locator('#report button[data-sort="quantity"]').click();await ready(page);
   assert.match(await page.locator('#report button[data-sort="quantity"]').textContent(),/↓$/);
-  assert.deepEqual((await bomRows(page)).slice(0,3),['stand-frame','generic-4-contact-connector','bolt'],
+  assert.deepEqual((await bomRows(page)).slice(0,3),['enclosure','connector','solenoid-valve'],
     'sorting orders rows within each assembly rather than across the whole scope');
   await page.locator('#report').evaluate(node=>node.scrollTop=80);
   await page.waitForFunction(()=>document.getElementById('report').scrollTop===80);
@@ -261,10 +261,10 @@ test('report sorting and scroll are the report"s own state, kept apart from a dr
   const stream=await file.createReadStream();let csv='';for await (const chunk of stream) csv+=chunk;
   const lines=csv.split('\r\n').filter(Boolean);
   assert.equal(lines.length,8,'a header and one line for each of the seven rows');
-  assert.match(lines[1],/^"plant","stand-frame"/);
+  assert.match(lines[1],/^"plant","enclosure"/);
   // A bulk wire bought by the metre has no ports, so no domain says it is
   // relevant: it stays on the bill under any filter.
-  assert.match(lines.find(line=>line.includes('bulk-wire')),/"2","","200","1","unclassified"/);
+  assert.match(lines.find(line=>line.includes('conductor')),/"2","","200","1","unclassified"/);
   assert.deepEqual(errors,[]);
   await page.close();
 });
@@ -272,20 +272,20 @@ test('report sorting and scroll are the report"s own state, kept apart from a dr
 test('a BOM comparison reports each build separately',async()=>{
   const {page,errors}=await open('bom-removed');
   await bom(page);
-  const connectors=page.locator('.bom-table tbody tr').filter({hasText:'generic-4-contact-connector'});
+  const connectors=page.locator('.bom-table tbody tr').filter({hasText:'connector'});
   assert.deepEqual((await connectors.locator('td').allTextContents()).slice(1),
     ['1','Not recorded','2','-1','Not recorded','Not recorded'],
     'the removed connector leaves the current quantity at one and the previous at two');
-  const wire=page.locator('.bom-table tbody tr').filter({hasText:'bulk-wire'});
+  const wire=page.locator('.bom-table tbody tr').filter({hasText:'conductor'});
   assert.deepEqual((await wire.locator('td').allTextContents()).slice(1),
     ['2','100 mm known; 1 unrecorded','2','0','200 mm known; 1 unrecorded','Not recorded'],
     'a shorter cut is reported without inventing a delta against an unknown total');
   await page.screenshot({path:join(root,'out/viewer-bom.png')});
   const added=(await open('bom-added')).page;
   await bom(added);
-  assert.deepEqual((await added.locator('.bom-table tbody tr').filter({hasText:'generic-4-contact-connector'})
+  assert.deepEqual((await added.locator('.bom-table tbody tr').filter({hasText:'connector'})
     .locator('td').allTextContents()).slice(1),['3','Not recorded','2','+1','Not recorded','Not recorded']);
-  assert.match(await added.locator('.bom-table tbody tr').filter({hasText:'bulk-wire'}).textContent(),
+  assert.match(await added.locator('.bom-table tbody tr').filter({hasText:'conductor'}).textContent(),
     /300 mm known; 1 unrecorded/);
   assert.deepEqual(errors,[]);
   await added.close();await page.close();
@@ -304,15 +304,15 @@ test('a rebuilt design updates the BOM in place and keeps the report"s state',as
     await page.goto(`http://127.0.0.1:${server.address().port}/`);await ready(page);
     await bom(page);
     await page.locator('#report button[data-sort="quantity"]').click();await ready(page);
-    const connectors=page.locator('.bom-table tbody tr').filter({hasText:'generic-4-contact-connector'});
+    const connectors=page.locator('.bom-table tbody tr').filter({hasText:'connector'});
     assert.equal(await connectors.locator('td').nth(1).textContent(),'2');
     content=readFileSync(artifact('bom-removed','design.json'),'utf8');
     await page.waitForFunction(()=>[...document.querySelectorAll('.bom-table tbody tr')]
-      .some(row=>row.textContent.includes('generic-4-contact-connector') && row.children[1]?.textContent==='1'));
+      .some(row=>row.textContent.includes('connector') && row.children[1]?.textContent==='1'));
     assert.equal(await page.locator('#canvas').getAttribute('data-view'),'bom');
     assert.match(await page.locator('#report button[data-sort="quantity"]').textContent(),/↑$/,'the sort survives a rebuild');
     const revised=JSON.parse(content);
-    for (const one of revised.instances) if (one.aspects?.part?.kind==='generic-4-contact-connector') one.aspects.part.specification='revised';
+    for (const one of revised.instances) if (one.aspects?.part?.kind==='connector') one.aspects.part.specification='revised';
     content=JSON.stringify(revised);
     await page.waitForFunction(()=>[...document.querySelectorAll('.bom-table tbody tr')].some(row=>row.textContent.includes('revised')));
     assert.deepEqual(errors,[]);
@@ -600,6 +600,22 @@ test('a cabinet terminal names the conductor the wiring policy derived on it, an
   assert.deepEqual(field.cells,['1','ZS-1feed+1','','ZS-1.1','switch1.feed','']);
   assert(field.unbuilt);
   assert.equal(await mark(field.port),'open');
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('a rail that holds more than its length is marked, and so is what runs past its end',async()=>{
+  const {page,errors}=await open('panel-overfull');
+  await enter(page,'plant/CAB-EX');await view(page,'layout');
+  const rail=id=>page.locator(`#canvas g[data-rail="${id}"]`);
+  assert.equal(await rail('R1').getAttribute('data-outcome'),'fail');
+  assert.equal(await rail('R2').getAttribute('data-outcome'),null,'a rail that fits is not marked');
+  // The overrun is drawn from the rail's end to where what it holds ends:
+  // the finding says 220.7 mm on a 200 mm rail.
+  const [overrun,length]=await rail('R1').evaluate(group=>[
+    group.querySelector('.panel-rail-overflow').getBBox().width,group.querySelector('rect.panel-rail').getBBox().width]);
+  assert(Math.abs(overrun/length-20.7/200)<0.001,`${overrun} of ${length}`);
+  assert.match(await rail('R1').locator('title').textContent(),/holds 20\.7 mm more than its length/);
+  assert.equal(await rail('R2').locator('.panel-rail-overflow').count(),0);
   assert.deepEqual(errors,[]);await page.close();
 });
 

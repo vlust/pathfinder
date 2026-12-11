@@ -244,8 +244,8 @@ const BOX: &str = "x = io(Net)\ny = io(Net)\n\
     t = Component('T', type = TERMINAL, ports = {'1': x, '2': y})\n";
 /// A conductor type with a length.
 const TYPES: &str = r#"
-load("@pf/components.star", "ConductorType", "Attribute")
-Lead = ConductorType("test.Lead", attributes = {"length": Attribute(mm, required = True)})
+load("@pf/components.star", "ConductorType", "Attribute"); load("@pf/components.star", "Setting")
+Lead = ConductorType("test.Lead", settings = {"length": Setting(mm, required = True)})
 # A part a lead lands on, saying nothing of how it ends there.
 OPEN = {"name": "test.Open", "landing": {"1": {"conductors": 1}}}
 "#;
@@ -609,9 +609,9 @@ fn an_assembly_is_never_drawn_open_and_says_so_at_the_sheet_line() {
 /// One-contact housings that mate, a plug and a receptacle, each its face
 /// and its back joined, and a lead.
 const HOUSINGS: &str = r#"
-load("@pf/components.star", "Attribute", "ComponentType", "ConductorType", "Pin")
+load("@pf/components.star", "ComponentType", "ConductorType", "Pin", "Setting")
 load("@pf/specs.star", "Landing", "Mating", "face_id")
-Lead = ConductorType("test.Lead", attributes = {"length": Attribute(mm, required = True)})
+Lead = ConductorType("test.Lead", settings = {"length": Setting(mm, required = True)})
 def housing(name, role, gender):
     other = "receptacle" if role == "plug" else "plug"
     return ComponentType(name, pins = {"face": Pin("1"), "back": Pin("1b")}, nets = [["1", "1b"]],

@@ -63,7 +63,13 @@ pub const FILE_SUFFIX: &str = ".layout.json";
 pub const TOOL: &str = "pf-cabinet";
 
 /// The things this crate concludes from a measured layout.
-pub const CHECKS: [&str; 3] = ["rail-fill", "panel-fit", "conductor-length"];
+pub const CHECKS: [&str; 5] = [
+    "rail-fill",
+    "panel-fit",
+    "conductor-length",
+    faces::HANDLE,
+    faces::CLEARANCE,
+];
 
 /// A DIN rail's profile when its part states none: EN 60715 TS 35.
 const RAIL_PROFILE: f64 = 35.0;
@@ -441,7 +447,8 @@ pub struct Estimate {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<_>")]
     pub ducts: Vec<String>,
-    /// The length the sheet states, in mm, when it states one.
+    /// The length the sheet states, in mm, when it states one, or its part
+    /// does, for a lead a connector is delivered with.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub authored: Option<f64>,
@@ -530,7 +537,8 @@ fn dimension(part: &Value, name: &str) -> Option<f64> {
     millimetres(part.get(name)).filter(|v| v.is_finite() && *v > 0.0)
 }
 
-fn mm(value: f64) -> String {
+/// A length in words, to a tenth of a millimetre: `137 mm`.
+pub fn mm(value: f64) -> String {
     format!("{} mm", (value * 10.0).round() / 10.0)
 }
 
@@ -826,6 +834,14 @@ fn footprint(at: [f64; 2], width: f64, height: f64, rotation: Option<f64>) -> Re
     ]
 }
 
+/// How far one of two overlapping rectangles has to move to clear the
+/// other: the lesser of how far they overlap across and down.
+fn depth(a: &Rect, b: &Rect) -> f64 {
+    let across = a[2].min(b[2]) - a[0].max(b[0]);
+    let down = a[3].min(b[3]) - a[1].max(b[1]);
+    across.min(down)
+}
+
 fn overlap(a: &Rect, b: &Rect) -> bool {
     a[0] < b[2] - EPSILON && b[0] < a[2] - EPSILON && a[1] < b[3] - EPSILON && b[1] < a[3] - EPSILON
 }
@@ -903,8 +919,10 @@ pub fn arrange(
         path,
         policy_mm("margin", 30.0),
         policy_mm("gap", 10.0),
+        &arranged,
     );
-    if let Some((_, problems)) = &enclosure {
+    if let Some(faces) = &enclosure {
+        let problems = &faces.problems;
         let at = faces::stated(instance).map(|r| r.at).unwrap_or_default();
         let outcome = if problems.is_empty() {
             Outcome::Pass
@@ -927,9 +945,26 @@ pub fn arrange(
             at,
             message,
         ));
+        for said in &faces.said {
+            findings.push(Finding::new(
+                &index,
+                said.check,
+                &said.id,
+                said.outcome,
+                said.subjects.clone(),
+                said.message.clone(),
+            ));
+        }
     }
-    let enclosure = enclosure.map(|(used, _)| used);
-    let on_face = |p: &str| enclosure.as_ref().and_then(|e| e.place(p)).is_some();
+    let enclosure = enclosure.map(|faces| faces.used);
+    // The enclosure itself, where it is one of the cabinet's components:
+    // placed as the enclosure, its earth studs on its body, door and plates.
+    let enclosure_part: Option<String> =
+        faces::stated(instance).and_then(|r| r.params.get("instance")?.as_str().map(str::to_owned));
+    let on_face = |p: &str| {
+        enclosure.as_ref().and_then(|e| e.place(p)).is_some()
+            || enclosure_part.as_deref() == Some(p)
+    };
     let mut unplaced: Vec<String> = (design.instances.iter())
         .filter(|i| owner(&index, &i.path) == Some(path))
         .filter(|i| i.kind == InstanceKind::Component || i.aspects.contains_key("assembly"))
@@ -986,7 +1021,9 @@ pub fn arrange(
             let mut at: Vec<Landed<'_>> = (end.lands.iter())
                 .filter_map(|port| Some((port, *instance_of.get(port.as_str())?)))
                 .filter_map(|(port, instance)| {
-                    if face_parts.iter().any(|p| p == instance) {
+                    if face_parts.iter().any(|p| p == instance)
+                        || enclosure_part.as_deref() == Some(instance)
+                    {
                         return Some((instance.to_owned(), None));
                     }
                     place_of(instance).map(|(p, placed)| {
@@ -999,7 +1036,9 @@ pub fn arrange(
             at.dedup_by(|x, y| x.0 == y.0);
             at
         };
-        for conductor in conductors.iter().filter(|c| c.by == "conductor") {
+        for conductor in
+            (conductors.iter()).filter(|c| c.by == "conductor" || c.by == pf_aspects::CORD)
+        {
             if conductor.owner != path && owner(&index, &conductor.owner) != Some(path) {
                 continue;
             }
@@ -1014,6 +1053,14 @@ pub fn arrange(
                     message,
                 ));
             };
+            // An end that lands on nothing, a lead the layout sheet exposes,
+            // runs on outside the cabinet, and one free on purpose, or one
+            // the `open` check says is free, runs nowhere: the conductor's
+            // length is its own, as stated, and not this layout's to
+            // estimate. Where the sheet above lands it, it is estimated there.
+            if conductor.a.lands.is_empty() || conductor.b.lands.is_empty() {
+                continue;
+            }
             let (ends_a, ends_b) = (end(&conductor.a), end(&conductor.b));
             let (a, b) = match (&ends_a[..], &ends_b[..]) {
                 ([a], [b]) => (a.clone(), b.clone()),
@@ -1050,13 +1097,38 @@ pub fn arrange(
             let authored = own
                 .filter(|c| !c.provenance.contains_key("length"))
                 .and_then(|c| millimetres(c.attributes.get("length")));
+            // A lead its part fixes, a connector's moulded wires, is as long
+            // as the part says, and held to its run as a stated length is.
+            let fixed = own
+                .and_then(|c| lead(design, c))
+                .filter(|_| authored.is_none());
             let between = format!("{} and {}", named(a.0), named(b.0));
-            match authored {
-                None => report(Outcome::NotApplicable, format!(
-                    "{wire} states no length; {} between {between} is estimated from the layout", mm(length))),
-                Some(cut) if cut + 1e-6 < length => report(Outcome::Fail, format!(
+            // A cord is bought in the lengths it is sold in: the shortest
+            // that covers the run, or none.
+            let cord = own.and_then(|c| pf_aspects::Cord::of(design, c).ok().flatten());
+            // A conductor the sheet gives no length is cut to its run, and a
+            // cord bought in the shortest length that covers it: either
+            // reaches, by construction.
+            match (authored.or(fixed), &cord) {
+                (Some(cut), _) if fixed.is_some() && cut + 1e-6 < length => report(Outcome::Fail, format!(
+                    "{wire} is a {} lead, as its part states, and has {} to cover between {between}: {} short",
+                    mm(cut), mm(length), mm(length - cut))),
+                (Some(cut), _) if fixed.is_some() => report(Outcome::Pass, format!(
+                    "{wire} is a {} lead, as its part states, and has {} to cover between {between}: {} to spare",
+                    mm(cut), mm(length), mm(cut - length))),
+                (None, Some(cord)) => match cord.bought(length) {
+                    Some(bought) => report(Outcome::Pass, format!(
+                        "{wire} is bought as {}, the shortest it is sold in that covers its run of {} between {between}",
+                        mm(bought), mm(length))),
+                    None => report(Outcome::Fail, format!(
+                        "{wire} has {} to cover between {between}, and the longest it is sold in is {}",
+                        mm(length), mm(cord.lengths().into_iter().fold(0.0, f64::max)))),
+                },
+                (None, None) => report(Outcome::Pass, format!(
+                    "{wire} is cut to its run, {} between {between} on the layout", mm(length))),
+                (Some(cut), _) if cut + 1e-6 < length => report(Outcome::Fail, format!(
                     "{wire} is {} and has {} to cover between {between}: {} short", mm(cut), mm(length), mm(length - cut))),
-                Some(cut) => report(Outcome::Pass, format!(
+                (Some(cut), _) => report(Outcome::Pass, format!(
                     "{wire} is {} and has {} to cover between {between}: {} to spare", mm(cut), mm(length), mm(cut - length))),
             }
             estimates.push(Estimate {
@@ -1066,7 +1138,7 @@ pub fn arrange(
                 length,
                 route,
                 ducts: through,
-                authored,
+                authored: authored.or(fixed),
             });
         }
     }
@@ -1075,6 +1147,14 @@ pub fn arrange(
     arranged.estimates = estimates;
     arranged.enclosure = enclosure;
     Ok((arranged, findings))
+}
+
+/// How long a conductor is by its part, where its part fixes it: one of a
+/// cable whose part states its `length`, the wires a connector is
+/// delivered with or a cordset. None for one cut to its run.
+pub fn lead(design: &Design, conductor: &pf_ir::Connection) -> Option<f64> {
+    let cable = design.instance(conductor.cable.as_deref()?)?;
+    millimetres(cable.aspects.get("part")?.get("length"))
 }
 
 /// The way a wire runs on a plate between where it lands on two placed
@@ -1216,7 +1296,7 @@ pub fn plate(
                     };
                     if let Ok(Some(Mount::Wall)) = aspect::<Mount>(instance, "mount") {
                         return refuse(format!(
-                            "{relative} is on rail {id}, and it mounts on a wall; place it off the rail"
+                            "{relative} is on rail {id}, and it mounts on a wall; place it on the plate"
                         ));
                     }
                     let (width, height) = size(instance);
@@ -1307,13 +1387,27 @@ pub fn plate(
             )
         } else if offset > rail.length + EPSILON {
             let last = holds.last().map(|h| label(h)).unwrap_or_default();
+            // What adds up, and what the sheet would change.
+            let parts = used.unwrap_or(offset);
+            let gaps = offset - parts;
+            let made = if gaps > EPSILON {
+                format!("its parts take {} and its gaps {}", mm(parts), mm(gaps))
+            } else {
+                format!("its parts take {}", mm(parts))
+            };
+            let change = if layout.source.as_deref() == Some(solve::SOLVED) {
+                "move a row to another rail, take out a Gap, or a wider plate"
+            } else {
+                "move a part to another rail, or lengthen the rail in the layout file"
+            };
             (
                 Outcome::Fail,
                 subjects(),
                 format!(
-                    "what rail {id} holds ends {} along it, with {last}, and the rail is {} long",
+                    "what rail {id} holds ends {} along it, with {last}, and the rail is {} long: {} too much; {made}: {change}",
                     mm(offset),
-                    mm(rail.length)
+                    mm(rail.length),
+                    mm(offset - rail.length)
                 ),
             )
         } else {
@@ -1403,13 +1497,6 @@ pub fn plate(
     // on the other side of those joins are placed, so its place is theirs:
     // the layout never states it and never has to.
     {
-        let mut on_net: HashMap<&str, Vec<&str>> = HashMap::new();
-        for port in &design.ports {
-            on_net
-                .entry(port.net.as_str())
-                .or_default()
-                .push(port.instance.as_str());
-        }
         let construction = |instance: &Instance| -> Option<BTreeSet<String>> {
             let record = design.types.get(instance.ty.as_ref()?)?;
             let pins = record.get("construction")?.as_array()?;
@@ -1419,6 +1506,21 @@ pub fn plate(
                     .collect(),
             )
         };
+        // The parts a mounted port touches: those with a mounted port on
+        // its net. A clamp a conductor lands on shares the net, and holds
+        // nothing fitted.
+        let mut on_net: HashMap<&str, Vec<&str>> = HashMap::new();
+        for port in &design.ports {
+            let mounted = (index.instance(&port.instance))
+                .and_then(construction)
+                .is_some_and(|pins| pins.contains(&port.name));
+            if mounted {
+                on_net
+                    .entry(port.net.as_str())
+                    .or_default()
+                    .push(port.instance.as_str());
+            }
+        }
         let mut fitted = vec![];
         for instance in (design.instances.iter())
             .filter(|i| i.kind == InstanceKind::Component && owner(&index, &i.path) == Some(path))
@@ -1498,7 +1600,15 @@ pub fn plate(
 /// something else is, a part on another rail, a duct, a rail it is not
 /// snapped onto. None for a layout with no panel, rail or duct.
 pub fn fit(design: &Design, id: &str, path: &str, arranged: &Arrangement) -> Option<Finding> {
-    fit_within(design, id, path, arranged, [0.0, 0.0])
+    fit_within(design, id, path, arranged, [0.0, 0.0], Holder::Cabinet)
+}
+
+/// What a plate is fitted into, which says what its sheet changes to make
+/// it fit: a cabinet's `Panel`, or a rack's `Unit`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Holder {
+    Cabinet,
+    Unit,
 }
 
 /// [`fit`], with the parts let reach `room` mm past the panel's top and its
@@ -1510,6 +1620,7 @@ pub fn fit_within(
     path: &str,
     arranged: &Arrangement,
     room: [f64; 2],
+    holder: Holder,
 ) -> Option<Finding> {
     let index = design.index();
     let named = |full: &str| {
@@ -1587,26 +1698,33 @@ pub fn fit_within(
             fixed.push((format!("duct {id}"), area(duct), None));
         }
         let mut clashes = vec![];
-        let mut outside = vec![];
+        let mut outside: Vec<(String, [f64; 4])> = vec![];
         if let Some(panel) = &arranged.panel {
             // A part may stand into the room; a rail or a duct is on the
             // plate itself.
             let plate = [0.0, 0.0, panel.width, panel.height];
             let room = [0.0, -room[0], panel.width, panel.height + room[1]];
-            let inside = |r: &Rect, plate: &Rect| {
-                r[0] >= plate[0] - EPSILON
-                    && r[1] >= plate[1] - EPSILON
-                    && r[2] <= plate[2] + EPSILON
-                    && r[3] <= plate[3] + EPSILON
+            // How far past each edge, left, top, right and bottom.
+            let past = |r: &Rect, plate: &Rect| {
+                [
+                    plate[0] - r[0],
+                    plate[1] - r[1],
+                    r[2] - plate[2],
+                    r[3] - plate[3],
+                ]
             };
             for (name, rect, _) in &bodies {
-                if rect.is_some_and(|r| !inside(&r, &room)) {
-                    outside.push(name.clone());
+                if let Some(r) = rect {
+                    let by = past(r, &room);
+                    if by.iter().any(|d| *d > EPSILON) {
+                        outside.push((name.clone(), by));
+                    }
                 }
             }
             for (name, rect, _) in &fixed {
-                if !inside(rect, &plate) {
-                    outside.push(name.clone());
+                let by = past(rect, &plate);
+                if by.iter().any(|d| *d > EPSILON) {
+                    outside.push((name.clone(), by));
                 }
             }
         }
@@ -1617,14 +1735,14 @@ pub fn fit_within(
         for (i, (a, ra, _)) in sized.iter().enumerate() {
             for (b, rb, _) in &sized[i + 1..] {
                 if overlap(ra, rb) {
-                    clashes.push(format!("{a} and {b}"));
+                    clashes.push(format!("{a} overlaps {b} by {}", mm(depth(ra, rb))));
                 }
             }
             for (f, rf, rail) in &fixed {
                 // A part is snapped onto its own rail; any other is in its way.
                 let own = rail.is_some() && sized[i].2 == *rail;
                 if !own && overlap(ra, rf) {
-                    clashes.push(format!("{a} and {f}"));
+                    clashes.push(format!("{a} overlaps {f} by {}", mm(depth(ra, rf))));
                 }
             }
         }
@@ -1638,7 +1756,7 @@ pub fn fit_within(
         for (i, (a, ra, _)) in fixed.iter().enumerate() {
             for (b, rb, _) in &fixed[i + 1..] {
                 if overlap(ra, rb) && !joined(a, b) {
-                    clashes.push(format!("{a} and {b}"));
+                    clashes.push(format!("{a} overlaps {b} by {}", mm(depth(ra, rb))));
                 }
             }
         }
@@ -1657,19 +1775,17 @@ pub fn fit_within(
         let (outcome, message) = if !outside.is_empty() || !clashes.is_empty() {
             let mut said = vec![];
             if !outside.is_empty() {
-                said.push(format!(
-                    "{} {} past the edge of {}",
-                    outside.join(", "),
-                    if outside.len() == 1 {
-                        "reaches"
-                    } else {
-                        "reach"
-                    },
-                    panel.clone().unwrap_or_default()
+                said.push(overflow(
+                    design,
+                    path,
+                    arranged,
+                    &outside,
+                    &panel.clone().unwrap_or_default(),
+                    holder,
                 ));
             }
             if !clashes.is_empty() {
-                said.push(format!("{} overlap", clashes.join("; ")));
+                said.push(clashes.join("; "));
             }
             (Outcome::Fail, said.join("; "))
         } else if !missing.is_empty() {
@@ -1710,17 +1826,286 @@ pub fn fit_within(
     }
 }
 
+/// What reaches past the plate's edges, by how much, and why: down the
+/// plate, everything that runs across it, each with its height and the space
+/// between, added up against the plate's height; across it, each rail and
+/// each row on the plate that runs past, against its width. Then what the
+/// sheet would change to make it fit.
+fn overflow(
+    design: &Design,
+    path: &str,
+    arranged: &Arrangement,
+    outside: &[(String, [f64; 4])],
+    panel: &str,
+    holder: Holder,
+) -> String {
+    const EDGES: [&str; 4] = ["left", "top", "right", "bottom"];
+    let named = |full: &str| {
+        full.strip_prefix(path)
+            .map_or(full, |rest| rest.trim_start_matches('/'))
+            .to_owned()
+    };
+    let number = |value: f64| format!("{}", (value * 10.0).round() / 10.0);
+    let mut said = vec![];
+    for edge in [1, 3, 0, 2] {
+        let word = EDGES[edge];
+        let here: Vec<String> = (outside.iter())
+            .filter(|(_, by)| by[edge] > EPSILON)
+            .map(|(name, by)| format!("{name} by {}", mm(by[edge])))
+            .collect();
+        if !here.is_empty() {
+            said.push(format!(
+                "{} {} past the {word} edge of {panel}",
+                and(&here),
+                if here.len() == 1 { "reaches" } else { "reach" }
+            ));
+        }
+    }
+    let mut text = said.join("; ");
+    let Some(plate) = &arranged.panel else {
+        return text;
+    };
+    // The panel the sheet states, where it states one: what a change is
+    // made to.
+    let index = design.index();
+    let stated = index.instance(path).and_then(solve::stated);
+    let params = stated.as_ref().map(|(_, r)| solve::params(r));
+    let solved = arranged.source.as_deref() == Some(solve::SOLVED);
+    let in_rack = holder == Holder::Unit;
+    let plate_stated = params.as_ref().is_some_and(|p| p.get("plate").is_some());
+    let ducts_stated = params.as_ref().map_or(0, solve::ducts_stated);
+    let rails = arranged.rails.len();
+
+    if outside
+        .iter()
+        .any(|(_, by)| by[1] > EPSILON || by[3] > EPSILON)
+    {
+        // Down the plate: what runs across it, by its top edge.
+        let mut across: Vec<(String, f64, f64)> = vec![];
+        for (id, rail) in &arranged.rails {
+            let mut top = rail.at[1] - rail.profile / 2.0;
+            let mut bottom = rail.at[1] + rail.profile / 2.0;
+            let mut tallest: Option<(f64, String)> = None;
+            for (at, p) in (arranged.placed.iter()).filter(|(_, p)| p.rail.as_deref() == Some(id)) {
+                if let Some(h) = p.height {
+                    top = top.min(p.at[1] - h / 2.0);
+                    bottom = bottom.max(p.at[1] + h / 2.0);
+                    if tallest.as_ref().is_none_or(|(t, _)| h > *t) {
+                        tallest = Some((h, named(at)));
+                    }
+                }
+            }
+            for item in (arranged.items.iter()).filter(|i| i.rail == *id) {
+                if let Some(h) = item.height {
+                    top = top.min(item.at[1] - h / 2.0);
+                    bottom = bottom.max(item.at[1] + h / 2.0);
+                }
+            }
+            let label = match tallest {
+                Some((_, part)) => {
+                    format!("rail {id} {} ({part} the tallest on it)", mm(bottom - top))
+                }
+                None => format!("rail {id} {}", mm(bottom - top)),
+            };
+            across.push((label, top, bottom));
+        }
+        // The parts on the plate, a row of them by the line they stand on.
+        let mut rows: BTreeMap<i64, (Vec<String>, f64, f64)> = BTreeMap::new();
+        for (at, p) in (arranged.placed.iter()).filter(|(_, p)| p.rail.is_none() && p.on.is_empty())
+        {
+            let Some(h) = p.height else { continue };
+            let row = rows.entry((p.at[1] * 10.0).round() as i64).or_insert((
+                vec![],
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+            ));
+            row.0.push(named(at));
+            row.1 = row.1.min(p.at[1] - h / 2.0);
+            row.2 = row.2.max(p.at[1] + h / 2.0);
+        }
+        for (_, (parts, top, bottom)) in rows {
+            across.push((
+                format!("{} on the plate {}", and(&parts), mm(bottom - top)),
+                top,
+                bottom,
+            ));
+        }
+        for (id, duct) in
+            (arranged.ducts.iter()).filter(|(_, d)| (d.from[1] - d.to[1]).abs() < EPSILON)
+        {
+            let half = duct.width / 2.0;
+            across.push((
+                format!("duct {id} {}", mm(duct.width)),
+                duct.from[1] - half,
+                duct.from[1] + half,
+            ));
+        }
+        across.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.2.total_cmp(&b.2)));
+        let mut terms = vec![];
+        let mut reached: f64 = 0.0;
+        for (label, top, bottom) in across {
+            if top - reached > 0.05 {
+                terms.push(mm(top - reached));
+            }
+            terms.push(label);
+            reached = reached.max(bottom);
+        }
+        let over = reached - plate.height;
+        text += &format!(
+            "; from the top, the plate holds {}: {} down a plate {} tall, {} too many",
+            terms.join(", "),
+            mm(reached),
+            mm(plate.height),
+            mm(over.max(0.0)),
+        );
+        let mut change = vec![];
+        if in_rack {
+            change.push(
+                "state the Ducts the Unit needs, as the policy lays one above every rail and below the last"
+                    .to_owned(),
+            );
+        } else if solved && ducts_stated > 0 {
+            change.push(format!(
+                "drop one of the {ducts_stated} Ducts the Panel states"
+            ));
+        } else if solved && !arranged.ducts.is_empty() {
+            change.push(
+                "state the Ducts the Panel needs, as the policy lays one above every rail and band and below the last"
+                    .to_owned(),
+            );
+        }
+        if rails > 1 {
+            change.push("move a rail's rows onto another rail".to_owned());
+        }
+        let needed = number(reached.ceil());
+        change.push(if in_rack {
+            format!("a Unit whose panel is at least {needed} mm tall")
+        } else if !solved {
+            format!("move them in the layout file, or a plate at least {needed} mm tall")
+        } else if plate_stated {
+            format!(
+                "a taller plate, plate = (mm({}), mm({needed}))",
+                number(plate.width)
+            )
+        } else {
+            format!("an enclosure whose mounting panel is at least {needed} mm tall")
+        });
+        text += &format!(": {}", or(&change));
+    }
+
+    if outside
+        .iter()
+        .any(|(_, by)| by[0] > EPSILON || by[2] > EPSILON)
+    {
+        // Across the plate: each rail, and each row on the plate, that runs
+        // past the side, with what it is made of.
+        let mut runs = vec![];
+        for (id, rail) in &arranged.rails {
+            let end = rail.at[0] + rail.length;
+            if end > plate.width + EPSILON || rail.at[0] < -EPSILON {
+                runs.push(format!(
+                    "rail {id} runs from {} to {} on a plate {} wide",
+                    mm(rail.at[0]),
+                    mm(end),
+                    mm(plate.width)
+                ));
+            }
+        }
+        let mut rows: BTreeMap<i64, Vec<(f64, f64, String)>> = BTreeMap::new();
+        for (at, p) in (arranged.placed.iter()).filter(|(_, p)| p.rail.is_none() && p.on.is_empty())
+        {
+            let Some(w) = p.width else { continue };
+            rows.entry((p.at[1] * 10.0).round() as i64)
+                .or_default()
+                .push((p.at[0] - w / 2.0, p.at[0] + w / 2.0, named(at)));
+        }
+        for (_, mut row) in rows {
+            row.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let (start, end) = (row[0].0, row.iter().map(|r| r.1).fold(f64::MIN, f64::max));
+            if end <= plate.width + EPSILON && start >= -EPSILON {
+                continue;
+            }
+            let mut terms = vec![];
+            let mut reached = start;
+            for (left, right, name) in &row {
+                if left - reached > 0.05 {
+                    terms.push(mm(left - reached));
+                }
+                terms.push(format!("{name} {}", mm(right - left)));
+                reached = reached.max(*right);
+            }
+            runs.push(format!(
+                "the row on the plate from {} holds {}: it ends at {} on a plate {} wide",
+                mm(start),
+                terms.join(", "),
+                mm(end),
+                mm(plate.width)
+            ));
+        }
+        if !runs.is_empty() {
+            let wider = if in_rack {
+                "move a part to another Rail or Unit".to_owned()
+            } else if !solved {
+                "move them in the layout file, or a wider plate".to_owned()
+            } else if plate_stated {
+                "move a part to another OnPlate or Rail, or a wider plate".to_owned()
+            } else {
+                "move a part to another OnPlate or Rail, or an enclosure with a wider mounting panel"
+                    .to_owned()
+            };
+            text += &format!("; {}: {wider}", runs.join("; "));
+        }
+    }
+    text
+}
+
+/// Names in a sentence: `X1`, `X1 and X2`, `X1, X2 and X3`.
+fn and(names: &[String]) -> String {
+    joined(names, "and")
+}
+
+/// The same, as a choice: `X1 or X2`.
+/// The same, as a choice, with a comma before the last of three or more,
+/// since a choice may hold commas of its own: `a, b, or c`.
+fn or(names: &[String]) -> String {
+    match names {
+        [rest @ .., last] if rest.len() > 1 => format!("{}, or {last}", rest.join(", ")),
+        _ => joined(names, "or"),
+    }
+}
+
+fn joined(names: &[String], word: &str) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} {word} {last}", rest.join(", ")),
+    }
+}
+
 /// Give each conductor the sheet states no length for the length its layout
-/// estimates, recorded as derived by this tool. An authored length stands:
-/// it is the constraint the estimate was held against.
+/// estimates, recorded as derived by this tool, and each cord the shortest
+/// length it is sold in that covers it; a cord no length covers gets none.
+/// An authored length stands: it is the constraint the estimate was held
+/// against.
 pub fn annotate(design: &mut Design, arrangements: &[Arrangement]) {
     let estimated: HashMap<&str, f64> = (arrangements.iter())
         .flat_map(|a| &a.estimates)
         .filter(|estimate| estimate.authored.is_none())
         .map(|estimate| (estimate.conductor.as_str(), estimate.length))
         .collect();
+    let bought: HashMap<String, Option<f64>> = (design.connections.iter())
+        .filter_map(|c| {
+            let length = estimated.get(c.id.as_str())?;
+            let cord = pf_aspects::Cord::of(design, c).ok().flatten()?;
+            Some((c.id.clone(), cord.bought(*length)))
+        })
+        .collect();
     for connection in &mut design.connections {
-        if let Some(length) = estimated.get(connection.id.as_str()) {
+        let length = match bought.get(&connection.id) {
+            Some(bought) => *bought,
+            None => estimated.get(connection.id.as_str()).copied(),
+        };
+        if let Some(length) = length {
             let rounded = (length * 10.0).round() / 10.0;
             connection.derive("length", json!({"value": rounded, "unit": "mm"}), TOOL);
         }
@@ -1779,23 +2164,59 @@ pub fn mounted(arrangement: &Arrangement) -> Vec<Mounted> {
             None,
         );
     }
-    // The enclosure itself, and the hardware on its faces, a gland.
+    // The enclosure itself, the hardware on its faces, a gland or a door
+    // handle, and the shafts from switches to their handles.
     if let Some(enclosure) = &arrangement.enclosure {
-        add(&enclosure.part, "enclosure".to_owned(), None);
+        if enclosure.instance.is_none() {
+            add(&enclosure.part, "enclosure".to_owned(), None);
+        }
+        // A plate the enclosure takes that is ordered apart, by its own
+        // order number; one supplied with it states none, or the part it
+        // comes with.
+        let ordered =
+            |part: &&Value| part.get("mpn").is_some() && part.get("included_with").is_none();
+        if let Some(plate) = enclosure.part.get("mounting_panel").filter(ordered) {
+            add(plate, "mounting plate".to_owned(), None);
+        }
+        for plate in (enclosure.part.get("gland_plates").and_then(Value::as_array))
+            .into_iter()
+            .flatten()
+            .filter(ordered)
+        {
+            add(plate, "gland plate".to_owned(), None);
+        }
+        let named = |p: &str| p.rsplit_once('/').map_or(p, |(_, n)| n).to_owned();
         for (face, used) in &enclosure.faces {
             for item in &used.items {
                 if let Some(part) = &item.part {
+                    let what = match (&item.turns, &item.cable) {
+                        (Some(switch), _) => format!("handle of {}", named(switch)),
+                        (None, Some(cable)) => format!("{} for {}", item.id, named(cable)),
+                        (None, None) => item.id.clone(),
+                    };
                     add(
                         part,
                         format!(
-                            "{} on the {face} at {}, {}",
-                            item.id,
+                            "{what} on the {face} at {}, {}",
                             mm(item.at[0]),
                             mm(item.at[1])
                         ),
                         None,
                     );
                 }
+            }
+        }
+        for shaft in &enclosure.shafts {
+            if let Some(part) = &shaft.part {
+                add(
+                    part,
+                    format!(
+                        "shaft of {}, {} from its front to the door's outside",
+                        named(&shaft.switch),
+                        mm(shaft.distance)
+                    ),
+                    None,
+                );
             }
         }
     }

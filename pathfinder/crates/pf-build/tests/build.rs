@@ -89,7 +89,8 @@ fn an_end_passed_nowhere_is_a_finding_unless_it_is_marked_not_connected() {
     assert_eq!(link[0].outcome, pf_aspects::Outcome::Insufficient);
     assert_eq!(
         link[0].message,
-        "W1/S, end b, is free: the sheet passes it nowhere"
+        "W1/S, end b, is free: the sheet passes it nowhere; land it on a port, or say it is free on \
+         purpose in the layout sheet, NotConnected(w.bS), w being the cable"
     );
     // The vehicle harness's W1 screen is cut back at the avionics,
     // NotConnected(w1.bS): free on purpose, and not reported.
@@ -200,20 +201,20 @@ const FEEDER: [(&str, &str); 4] = [
     (
         "types.star",
         r#"
-load("@pf/components.star", "Attribute", "ComponentType", "ConductorType")
+load("@pf/components.star", "Attribute", "ComponentType", "ConductorType"); load("@pf/generics.star", "CONDUCTOR", "CONTACTOR", "FEED_THROUGH_TERMINAL_BLOCK"); load("@pf/generics.star", "END_COVER", "MOTOR_PROTECTION_SWITCH"); load("@pf/components.star", "part_with")
 load("@pf/specs.star", "Landing", "UNLIMITED")
 point = Landing(gauge = [(mm2(0.25), mm2(4))], insulation = UNLIMITED)
-Switch = ComponentType("t.Switch", pins = {"l": "1", "t": "2"},
-    part = Part(kind = "motor protection switch", width = mm(45), height = mm(90)),
+Switch = ComponentType("t.Switch", parent = MOTOR_PROTECTION_SWITCH, pins = {"l": "1", "t": "2"},
+    part = Part(width = mm(45), height = mm(90)),
     landing = {"l": point, "t": point})
-Contactor = ComponentType("t.Contactor", pins = {"a": "1", "b": "2"},
-    part = Part(kind = "contactor", width = mm(45), height = mm(80)),
+Contactor = ComponentType("t.Contactor", parent = CONTACTOR, pins = {"a": "1", "b": "2"},
+    part = Part(width = mm(45), height = mm(80)),
     landing = {"a": point, "b": point})
-Block = ComponentType("t.Block", pins = {"p1": "1", "p2": "2", "p": ["1", "2"]}, nets = [["1", "2"]],
-    part = Part(kind = "through-terminal-block", width = mm(5), height = mm(60)),
-    accessories = {"end-cover": Part(kind = "end cover", width = mm(2))},
+Block = ComponentType("t.Block", parent = FEED_THROUGH_TERMINAL_BLOCK, pins = {"p1": "1", "p2": "2", "p": ["1", "2"]}, nets = [["1", "2"]],
+    part = Part(width = mm(5), height = mm(60)),
+    accessories = {"end-cover": part_with(END_COVER, width = mm(2))},
     landing = {"p1": point, "p2": point})
-Wire = ConductorType("t.Wire", part = {"kind": "conductor"},
+Wire = ConductorType("t.Wire", parent = CONDUCTOR,
     attributes = {"colour": Attribute(str, required = True), "gauge": Attribute(mm2, required = True)})
 "#,
     ),
@@ -276,13 +277,13 @@ m2 = Feeder(name = "M2", supply = mains, motor = motor2)
     let layout = r#""""How CAB is built."""
 load("@pf/colours.star", "BK", "WH")
 load("@pf/layout.star", "Panel", "Rail", "Row")
-load("@pf/wiring.star", "Star", "TERMINAL_BLOCKS", "WiringPolicy")
+load("@pf/wiring.star", "Star", "WiringPolicy"); load("@pf/generics.star", "TERMINAL_BLOCK")
 load("types.star", "Wire")
 Wire("W1", m1.q1.t, m1.k1.a, colour = BK, gauge = mm2(2.5))
 Wire("W2", m2.q1.t, m2.k1.a, colour = BK, gauge = mm2(2.5))
 Panel(Rail(Row(x0), Row(m1.q1, m1.k1, m2.q1, m2.k1), Row(m1.x1, m2.x1)))
-Cabinet(name = "CAB", wiring = WiringPolicy(conductor = Wire, gauge = mm2(1.5),
-    default_colour = WH, strategy = Star(hub = TERMINAL_BLOCKS)))
+Cabinet(name = "CAB", wiring = WiringPolicy(conductor = Wire, default_gauge = mm2(1.5),
+    default_colour = WH, strategy = Star(hub = TERMINAL_BLOCK)))
 "#;
     let mut files: Vec<(&str, &str)> = (FEEDER.iter().copied())
         .filter(|(name, _)| *name != "feeder.layout.star")
@@ -316,11 +317,11 @@ m2 = Feeder(name = "M2", supply = mains, motor = motor2)
     let layout = r#""""How CAB is built."""
 load("@pf/colours.star", "BK", "WH")
 load("@pf/layout.star", "Panel", "Rail", "Row")
-load("@pf/wiring.star", "Star", "TERMINAL_BLOCKS", "WiringPolicy")
+load("@pf/wiring.star", "Star", "WiringPolicy"); load("@pf/generics.star", "TERMINAL_BLOCK")
 load("types.star", "Wire")
 Panel(Rail(Row(x0), Row(m1, m2)))
-Cabinet(name = "CAB", wiring = WiringPolicy(conductor = Wire, gauge = mm2(1.5),
-    default_colour = WH, strategy = Star(hub = TERMINAL_BLOCKS)))
+Cabinet(name = "CAB", wiring = WiringPolicy(conductor = Wire, default_gauge = mm2(1.5),
+    default_colour = WH, strategy = Star(hub = TERMINAL_BLOCK)))
 "#;
     let mut files = FEEDER.to_vec();
     files.extend([("cabinet.star", cabinet), ("cabinet.layout.star", layout)]);
@@ -393,4 +394,240 @@ Cabinet(name = "CAB", wiring = WiringPolicy(conductor = Wire, gauge = mm2(1.5),
         "{parts:?}"
     );
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_part_screwed_to_the_plate_is_placed_by_the_panel_and_a_pinned_file_is_held_to_it() {
+    let types = r#"
+load("@pf/components.star", "ComponentType", "OnWall"); load("@pf/generics.star", "FEED_THROUGH_TERMINAL_BLOCK"); load("@pf/generics.star", "TRANSFORMER")
+Block = ComponentType("t.Block", parent = FEED_THROUGH_TERMINAL_BLOCK, pins = {"p": "1"},
+    part = Part(width = mm(5), height = mm(60)))
+Transformer = ComponentType("t.Transformer", parent = TRANSFORMER, pins = {"p": "1"},
+    part = Part(width = mm(80), height = mm(90)), mount = OnWall())
+"#;
+    let cabinet = r#""""A cabinet with a transformer."""
+load("types.star", "Block", "Transformer")
+feed = Net()
+x0 = Block("X0", p = feed)
+t1 = Transformer("T1", p = feed)
+"#;
+    let layout = r#""""How CAB is built."""
+load("@pf/layout.star", "Panel", "Rail", "Row")
+Panel(Rail(Row(x0, ends = None)), t1)
+Cabinet(name = "CAB")
+"#;
+    let root = project(
+        "on-plate",
+        &[
+            ("types.star", types),
+            ("cabinet.star", cabinet),
+            ("cabinet.layout.star", layout),
+            (
+                "plant.star",
+                "\"\"\"A plant.\"\"\"\nModule(\"cabinet.star\")(name = \"CAB\")\n",
+            ),
+        ],
+    );
+    let panel = |built: &pf_build::Built| {
+        (built.derived.findings.iter())
+            .find(|f| f.check == "panel")
+            .map(|f| (f.outcome, f.message.clone()))
+            .unwrap()
+    };
+    let built = pf_build::load(&root.join("plant.star"), Default::default(), &[]).unwrap();
+    let cab = (built.derived.arrangements.iter())
+        .find(|a| a.assembly == "plant/CAB")
+        .unwrap();
+    let t1 = &cab.placed["plant/CAB/T1"];
+    assert_eq!((t1.rail.as_ref(), t1.width), (None, Some(80.0)));
+    assert!(cab.unplaced.is_empty(), "{:?}", cab.unplaced);
+    assert_eq!(panel(&built).0, pf_build::Outcome::Pass);
+
+    // A file that pins the rails and leaves the transformer off the plate
+    // disagrees with the panel the sheet states.
+    std::fs::write(
+        root.join("cabinet.layout.json"),
+        r#"{"units": "mm", "panel": {"width": 300, "height": 300},
+            "rails": {"R1": {"at": [30, 50], "length": 240, "holds": ["X0"]}}}"#,
+    )
+    .unwrap();
+    let built = pf_build::load(&root.join("plant.star"), Default::default(), &[]).unwrap();
+    assert_eq!(
+        panel(&built),
+        (
+            pf_build::Outcome::Fail,
+            "the panel the sheet states screws T1 to the plate, and the layout file places nothing off the rails".into()
+        )
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_panel_past_the_plate_says_by_how_much_what_adds_up_and_what_to_change() {
+    let types = r#"
+load("@pf/components.star", "ComponentType", "OnWall"); load("@pf/generics.star", "CONTACTOR", "FEED_THROUGH_TERMINAL_BLOCK"); load("@pf/generics.star", "TRANSFORMER", "WIRING_DUCT"); load("@pf/components.star", "part_with")
+Block = ComponentType("t.Block", parent = FEED_THROUGH_TERMINAL_BLOCK, pins = {"p": "1"},
+    part = Part(width = mm(5), height = mm(60)))
+Contactor = ComponentType("t.Contactor", parent = CONTACTOR, pins = {"a": "1"},
+    part = Part(width = mm(45), height = mm(80)))
+Transformer = ComponentType("t.Transformer", parent = TRANSFORMER, pins = {"p": "1"},
+    part = Part(width = mm(180), height = mm(90)), mount = OnWall())
+DUCT = part_with(WIRING_DUCT, width = mm(60), height = mm(60))
+"#;
+    let cabinet = r#""""A cabinet too tall for its plate."""
+load("types.star", "Block", "Contactor", "Transformer")
+feed = Net()
+x1 = Block("X1", p = feed)
+k1 = Contactor("K1", a = feed)
+t1 = Transformer("T1", p = feed)
+t2 = Transformer("T2", p = feed)
+"#;
+    let layout = r#""""How CAB is built."""
+load("@pf/layout.star", "Duct", "LayoutPolicy", "OnPlate", "Panel", "Rail", "Row")
+load("types.star", "DUCT")
+Layout = LayoutPolicy(clearance = mm(10), margin = mm(30))
+Panel(Rail(Row(x1, ends = None)), Duct(DUCT), Rail(Row(k1, ends = None)), Duct(DUCT),
+    OnPlate(Row(t1, t2)), plate = (mm(300), mm(300)))
+Cabinet(name = "CAB", layout = Layout)
+"#;
+    let root = project(
+        "past-the-plate",
+        &[
+            ("types.star", types),
+            ("cabinet.star", cabinet),
+            ("cabinet.layout.star", layout),
+            (
+                "plant.star",
+                "\"\"\"A plant.\"\"\"\nModule(\"cabinet.star\")(name = \"CAB\")\n",
+            ),
+        ],
+    );
+    let built = pf_build::load(&root.join("plant.star"), Default::default(), &[]).unwrap();
+    let fit = (built.derived.findings.iter())
+        .find(|f| f.check == "panel-fit")
+        .unwrap();
+    assert_eq!(fit.outcome, pf_build::Outcome::Fail);
+    assert_eq!(
+        fit.message,
+        "T1 by 100 mm and T2 by 100 mm reach past the bottom edge of the 300 × 300 mm panel; \
+         T2 by 90 mm reaches past the right edge of the 300 × 300 mm panel; from the top, the \
+         plate holds 10 mm, rail R1 60 mm (X1 the tallest on it), 10 mm, duct D1 60 mm, 10 mm, \
+         rail R2 80 mm (K1 the tallest on it), 10 mm, duct D2 60 mm, 10 mm, T1 and T2 on the \
+         plate 90 mm: 400 mm down a plate 300 mm tall, 100 mm too many: drop one of the 2 Ducts \
+         the Panel states, move a rail's rows onto another rail, or a taller plate, plate = \
+         (mm(300), mm(400)); the row on the plate from 30 mm holds T1 180 mm, T2 180 mm: it ends \
+         at 390 mm on a plate 300 mm wide: move a part to another OnPlate or Rail, or a wider plate"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_point_rated_in_awg_takes_a_conductor_in_mm2_by_the_standard_equivalence() {
+    // K1's point is rated 24–12 AWG only; the wires are in mm2. By the
+    // equivalence of IEC 60947-1 that is 0.2–4 mm2: 0.75 and 1 mm2 are
+    // taken, 6 mm2 is not.
+    let schematic = r#""""Cards rated in AWG."""
+load("@pf/components.star", "ComponentType")
+load("@pf/specs.star", "Landing", "UNLIMITED")
+Card = ComponentType("t.Card", pins = ["a"],
+    landing = {"a": Landing(gauge = [(awg(24), awg(12))], insulation = UNLIMITED)})
+n = Net("n")
+k1 = Card("K1", a = n)
+k2 = Card("K2", a = n)
+"#;
+    let fit = |gauge: &str| {
+        let layout = format!(
+            "load('@hardware/cables.star', 'hookup_wire')\nload('@pf/colours.star', 'RD')\n\
+             hookup_wire(RD, gauge = {gauge})('W1', k1.a, k2.a, length = mm(300))\n\
+             Skid(name = 'PLANT')\n"
+        );
+        let root = project(
+            "awg-fit",
+            &[
+                ("plant.star", schematic),
+                ("plant.layout.star", &layout),
+                (
+                    "pathfinder.json",
+                    &serde_json::json!({"libraries": {"hardware":
+                        example("../libraries/hardware").canonicalize().unwrap()}})
+                    .to_string(),
+                ),
+            ],
+        );
+        let built = pf_build::load(&root.join("plant.star"), Default::default(), &[]).unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+        (built.derived.findings.into_iter())
+            .filter(|f| f.check == "fit" && f.subjects.iter().any(|s| s.ends_with("K1:a")))
+            .map(|f| (f.outcome, f.message))
+            .collect::<Vec<_>>()
+    };
+    for gauge in ["mm2(0.75)", "mm2(1)"] {
+        let found = fit(gauge);
+        assert!(
+            matches!(&found[..], [(pf_aspects::Outcome::Pass, m)]
+                if m.ends_with(", its size by the AWG–mm2 equivalence of IEC 60947-1")),
+            "{gauge}: {found:?}"
+        );
+    }
+    let found = fit("mm2(6)");
+    assert!(
+        matches!(&found[..], [(pf_aspects::Outcome::Fail, m)]
+            if m.ends_with("6 mm2 is outside the accepted sizes (24–12 AWG)")),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_core_free_at_one_end_says_the_statement_that_leaves_it_free_and_a_spare_needs_none() {
+    let schematic = r#""""Three cards and a cable between them."""
+load("@pf/components.star", "ComponentType")
+load("@pf/specs.star", "Landing", "UNLIMITED")
+Card = ComponentType("t.Card", pins = ["a"],
+    landing = {"a": Landing(gauge = [(mm2(0.25), mm2(4))], insulation = UNLIMITED)})
+n = Net("n")
+k1 = Card("K1", a = n)
+k2 = Card("K2", a = n)
+k3 = Card("K3")
+"#;
+    let open = |layout: &str| {
+        let root = project(
+            "free-core",
+            &[
+                ("plant.star", schematic),
+                (
+                    "plant.layout.star",
+                    &format!("{layout}Skid(name = 'PLANT')\n"),
+                ),
+                (
+                    "pathfinder.json",
+                    &serde_json::json!({"libraries": {"hardware":
+                        example("../libraries/hardware").canonicalize().unwrap()}})
+                    .to_string(),
+                ),
+            ],
+        );
+        let built = pf_build::load(&root.join("plant.star"), Default::default(), &[]).unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+        (built.derived.findings.into_iter())
+            .filter(|f| f.check == "open")
+            .map(|f| f.message)
+            .collect::<Vec<_>>()
+    };
+    let cable = "load('@hardware/cables.star', 'TwoCore05')\n\
+                 w1 = TwoCore05('W1', length = mm(500), a1 = k1.a, b1 = k2.a, a2 = k3.a)\n";
+    // Core 2 lands at K3 only: its end b is free, and the finding names
+    // the statement that says so on purpose.
+    assert_eq!(
+        open(cable),
+        ["W1/2, end b, is free: the sheet passes it nowhere; land it on a port, or say it is free on \
+          purpose in the layout sheet, NotConnected(w.b2), w being the cable"]
+    );
+    assert!(open(&format!("{cable}NotConnected(w1.b2)\n")).is_empty());
+    // A core the sheet lands nowhere is a spare, which the cable's record
+    // lists: no statement, and no finding.
+    assert!(open(
+        "load('@hardware/cables.star', 'TwoCore05')\n\
+         w1 = TwoCore05('W1', length = mm(500), a1 = k1.a, b1 = k2.a)\n"
+    )
+    .is_empty());
 }

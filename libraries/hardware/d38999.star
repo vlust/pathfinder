@@ -25,10 +25,11 @@ arrangement, opposite contacts and the same keying; the mating check says
 which of the three failed.
 """
 load("@pf/connector.star", "Cavity", "Housing", "Insert", "configured")
-load("@pf/components.star", "Pin")
 load("@pf/specs.star", "Form", "Landing", "Mating", "face_id")
 load("@pf/representations.star", "insert_faces")
 load("@pf/terminations.star", "Bare", "Crimp")
+load("@pf/components.star", "ComponentType", "Pin", "part_with")
+load("@pf/generics.star", "BACKSHELL", "CONTACT", "SEALING_PLUG")
 
 _1560 = "https://everyspec.com/MIL-STD/MIL-STD-1500-1599/MIL-STD-1560C_CHG-2_56319/"
 _38999 = "https://everyspec.com/MIL-SPECS/MIL-SPECS-MIL-DTL/MIL-DTL-38999M_AMENDMENT-2_57021/"
@@ -76,8 +77,8 @@ _STANDARD = {
 
 def _contact(size, gender):
     pin, socket = _STANDARD[size]
-    return Crimp(Part(kind = "contact", standard = "SAE-AS39029", mpn = pin if gender == "male" else socket,
-        contact_size = size, style = "pin" if gender == "male" else "socket"), gauge = _WIRE[size][0])
+    return Crimp(part_with(CONTACT, standard = "SAE-AS39029", mpn = pin if gender == "male" else socket,
+        size = size, gender = gender), gauge = _WIRE[size][0])
 
 def _landing(size, gender):
     return Landing(contact = _contact(size, gender), insulation = _WIRE[size][1],
@@ -86,9 +87,12 @@ def _landing(size, gender):
 """The sealing plug of each contact size, MS27488N table I: what fills a
 spare cavity, beside its contact."""
 SEALING_PLUGS = {
-    "22D": Part(kind = "sealing-plug", mpn = "MS27488-22-2", colour = "black", contact_size = "23-22", datasheet = _MS27488),
-    "20": Part(kind = "sealing-plug", mpn = "MS27488-20-2", colour = "red", contact_size = "20", datasheet = _MS27488),
-    "16": Part(kind = "sealing-plug", mpn = "MS27488-16-2", colour = "green", contact_size = "16", datasheet = _MS27488),
+    "22D": ComponentType("d38999.MS27488_22_2", parent = SEALING_PLUG, datasheet = _MS27488,
+        part = Part(mpn = "MS27488-22-2", colour = "black", contact_size = "23-22", datasheet = _MS27488)),
+    "20": ComponentType("d38999.MS27488_20_2", parent = SEALING_PLUG, datasheet = _MS27488,
+        part = Part(mpn = "MS27488-20-2", colour = "red", contact_size = "20", datasheet = _MS27488)),
+    "16": ComponentType("d38999.MS27488_16_2", parent = SEALING_PLUG, datasheet = _MS27488,
+        part = Part(mpn = "MS27488-16-2", colour = "green", contact_size = "16", datasheet = _MS27488)),
 }
 
 # --- Configuration values -------------------------------------------------------
@@ -133,7 +137,7 @@ CLASS_Y = {"pf": "d38999-class", "letter": "Y", "finish": "passivated", "materia
 # MIL-DTL-38999M table I: the shell size code of the part number.
 _SHELL_CODE = {9: "A", 11: "B", 13: "C", 15: "D", 17: "E", 19: "F", 21: "G", 23: "H", 25: "J"}
 
-def Backshell(mpn, shell, screen, part, datasheet):
+def Backshell(mpn, shell, screen, datasheet, **values):
     """A backshell for a shell size: a part of the connector, and, where it
     terminates a screen, the `screen` port a sheet passes the screen into.
 
@@ -141,19 +145,21 @@ def Backshell(mpn, shell, screen, part, datasheet):
       mpn: its part number.
       shell: the shell size it fits.
       screen: whether it terminates a screen.
-      part: its part record.
       datasheet: its page.
+      **values: what else its part states, each an attribute of
+        `BACKSHELL`.
 
     Examples:
 
     ```python
-    M85049_69_09N = Backshell("M85049/69-09N", shell = 9, screen = True, part = Part(kind = "backshell"),
+    M85049_69_09N = Backshell("M85049/69-09N", shell = 9, screen = True,
         datasheet = "https://uk.rs-online.com/web/p/circular-connector-backshells/2067552")
     ```
     """
     return {"pf": "backshell", "mpn": mpn, "shell": shell,
             "screen": Landing(forms = [Form(Bare)], source = datasheet + "; the screen is terminated on the backshell") if screen else None,
-            "part": part | {"mpn": mpn, "datasheet": datasheet}}
+            "part": ComponentType("d38999." + mpn.replace("/", "_").replace("-", "_"), parent = BACKSHELL, datasheet = datasheet,
+                part = Part(**(values | {"mpn": mpn, "datasheet": datasheet})))}
 
 """SAE-AS85049/69 straight heat-shrink backshell for shell size 9, aluminium,
 electroless nickel, spin coupling, 18.03 mm long, as the distributor's page
@@ -161,8 +167,7 @@ states it. The screen is terminated on it and so on the shell. A backshell
 for any other shell size is not in this library: no page read so far states
 one."""
 M85049_69_09N = Backshell("M85049/69-09N", shell = 9, screen = True,
-    part = Part(kind = "backshell", standard = "SAE-AS85049/69", shell_size = 9,
-        finish = "electroless nickel", length = mm(18.03)),
+    standard = "SAE-AS85049/69", shell_size = 9, finish = "electroless nickel", length = mm(18.03),
     datasheet = "https://uk.rs-online.com/web/p/circular-connector-backshells/2067552")
 
 def _value(value, kind, what, examples):
@@ -225,7 +230,7 @@ def D38999(name, style, arrangement, contacts, key, cls = CLASS_F, backshell = N
         screen = backshell["screen"] if backshell != None else None)
     return configured(name, housing, insert, key = polarization["letter"],
         type_name = type_name or "d38999.%s" % pn.replace("D38999/", "D38999_"),
-        part = Part(kind = "connector", standard = "MIL-DTL-38999 Series III", mpn = pn,
+        part = Part(standard = "MIL-DTL-38999 Series III", mpn = pn,
             style = style["style"], shell_size = size, arrangement = layout["name"],
             contacts = "pins" if gender == "male" else "sockets", key = polarization["letter"],
             finish = finish["finish"], datasheet = _38999),

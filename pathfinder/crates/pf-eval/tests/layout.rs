@@ -96,6 +96,141 @@ Cabinet(name = "CAB-1")
     );
 }
 
+/// The cabinet with `layout` as its layout sheet, after a load of what a
+/// panel is stated with.
+fn panel(layout: &str) -> Project {
+    Project::new(&[
+        ("plant.star", PLANT),
+        ("cabinet.star", CABINET),
+        (
+            "cabinet.layout.star",
+            &format!(
+                "load(\"@pf/layout.star\", \"Duct\", \"Gap\", \"OnPlate\", \"Panel\", \"Rail\", \"Row\", \"RIGHT\"); \
+                 load(\"@pf/components.star\", \"part_with\"); \
+                 load(\"@pf/generics.star\", \"DOOR_HANDLE\", \"ENCLOSURE\", \"WIRING_DUCT\")\n{layout}\nCabinet(name = \"CAB-1\")\n"
+            ),
+        ),
+    ])
+}
+
+#[test]
+fn a_part_screwed_to_the_plate_takes_a_place_in_the_panels_order() {
+    // On its own, or in a band of the plate from the left.
+    let design = panel("Panel(Rail(Row(x1)), x2)").design();
+    let stated = &design.instance("plant/CAB-1").unwrap().aspects["requirements"][0];
+    assert_eq!(
+        stated["params"]["rails"][1],
+        serde_json::json!({"plate": [{"row": ["plant/CAB-1/X2"], "ends": "both"}]})
+    );
+    let design = panel("Panel(OnPlate(Row(x1), Gap(mm(20)), x2))").design();
+    let stated = &design.instance("plant/CAB-1").unwrap().aspects["requirements"][0];
+    assert_eq!(
+        stated["params"]["rails"][0]["plate"][1],
+        serde_json::json!({"gap": {"value": 20, "unit": "mm"}})
+    );
+    assert_eq!(
+        stated["at"],
+        serde_json::json!(["plant/CAB-1/X1", "plant/CAB-1/X2"])
+    );
+    // A row on the plate takes no brackets, and a Row in the Panel is on
+    // neither a rail nor the plate.
+    panel("Panel(\n    OnPlate(Row(x1, ends = RIGHT)))").fails(
+        "a Row on the plate takes no end brackets",
+        "cabinet.layout.star:3",
+    );
+    panel("Panel(\n    Row(x1))").fails(
+        "a Row in a Panel stands on a Rail(...), or on the plate in an OnPlate(...)",
+        "cabinet.layout.star:2",
+    );
+}
+
+#[test]
+fn a_duct_takes_a_place_in_the_panels_order() {
+    let design =
+        panel("Panel(Rail(Row(x1)), Duct(part_with(WIRING_DUCT, width = mm(40))), Rail(Row(x2)))")
+            .design();
+    let stated = &design.instance("plant/CAB-1").unwrap().aspects["requirements"][0];
+    assert_eq!(
+        stated["params"]["rails"][1]["duct"]["width"],
+        serde_json::json!({"value": 40, "unit": "mm"})
+    );
+    panel("Panel(Rail(Row(x1)),\n    Duct(x2))")
+        .fails("Duct takes a part's type", "cabinet.layout.star:3");
+    panel("Panel(Rail(Row(x1)),\n    Duct(part_with(WIRING_DUCT)))").fails(
+        "Duct takes a part that states its width",
+        "cabinet.layout.star:3",
+    );
+}
+
+/// An enclosure and a door handle, before the layout sheet's own lines,
+/// which start at line 6.
+const DOOR: &str = "load(\"@pf/layout.star\", \"Enclosure\", \"Face\", \"Through\")
+load(\"@pf/components.star\", \"Shaft\")
+BOX = part_with(ENCLOSURE, width = mm(400), height = mm(400), depth = mm(200))
+H65 = part_with(DOOR_HANDLE, mpn = \"H65\", shaft = Shaft(at = (mm(32.5), mm(32.5)), size = mm(6), overlap = (mm(31), mm(48))))
+";
+
+#[test]
+fn a_handle_stands_through_its_switch_and_a_gap_spaces_a_row_on_a_face() {
+    let design = panel(&format!(
+        "{DOOR}Panel(Rail(Row(x1)))\nEnclosure(BOX, door = Face(Through(x1, H65), Row(x2, Gap(mm(24)))))"
+    ))
+    .design();
+    let requirements = &design.instance("plant/CAB-1").unwrap().aspects["requirements"];
+    let enclosure = (requirements.as_array().unwrap().iter())
+        .find(|r| r["check"] == "enclosure")
+        .unwrap();
+    let door = &enclosure["params"]["faces"]["door"];
+    assert_eq!(door[0]["through"]["switch"], "plant/CAB-1/X1");
+    assert_eq!(door[0]["through"]["handle"]["mpn"], "H65");
+    assert_eq!(
+        door[1]["row"],
+        serde_json::json!(["plant/CAB-1/X2", {"gap": {"value": 24, "unit": "mm"}}])
+    );
+    assert_eq!(
+        enclosure["at"],
+        serde_json::json!(["plant/CAB-1/X1", "plant/CAB-1/X2"])
+    );
+    // A handle is on the door, through a switch, and never in a row; a
+    // handle that says nowhere a shaft enters it is no handle to place so.
+    let fails = |layout: &str, expected: &str, line: usize| {
+        panel(&format!("{DOOR}Panel(Rail(Row(x1)))\n{layout}"))
+            .fails(expected, &format!("cabinet.layout.star:{line}"));
+    };
+    fails(
+        "Enclosure(BOX, left = Face(Through(x1, H65)))",
+        "a handle Through(...) a switch stands on the door; the left is a wall",
+        7,
+    );
+    fails(
+        "Enclosure(BOX, door = Face(Row(Through(x1, H65))))",
+        "a door handle placed Through(...) its switch stands where the shaft meets the door, in the Face itself",
+        7,
+    );
+    fails(
+        "Enclosure(BOX, door = Face(\n    Through(x1, part_with(DOOR_HANDLE, mpn = \"H0\"))))",
+        "H0 states no shaft = Shaft(...)",
+        8,
+    );
+    // Where a shaft is, and how much of it a handle takes, are values that
+    // read as one.
+    fails(
+        "Shaft(at = (mm(17.5), mm(34), mm(56)), axis = (0, 0, 2))",
+        "a shaft's axis is a unit direction of its part's frame",
+        7,
+    );
+    fails(
+        "Shaft(at = (mm(32.5), mm(32.5)), overlap = (mm(48), mm(31)))",
+        "a shaft's overlap is its least, then its most",
+        7,
+    );
+    // On a rail, a Gap stands between rows; in a row it spaces only a face.
+    panel("Panel(\n    Rail(Row(x1, Gap(mm(10)), x2)))").fails(
+        "a Gap on a rail stands between its Rows",
+        "cabinet.layout.star:3",
+    );
+}
+
 #[test]
 fn a_layout_sheet_is_evaluated_once_for_each_instance_of_its_schematic() {
     let project = Project::new(&[
@@ -274,7 +409,7 @@ fn a_file_a_layout_sheet_loads_is_neither_sheet_s() {
 /// A library: a wire, a pipe, a two-conductor cable, a ferrule, and parts a
 /// conductor lands on.
 const TYPES: &str = r#"
-load("@pf/components.star", "Attribute", "ComponentType", "ConductorType")
+load("@pf/components.star", "Attribute", "ComponentType", "ConductorType"); load("@pf/generics.star", "CONDUCTOR")
 load("@pf/harness.star", "CableType", "Conductor")
 load("@pf/specs.star", "Landing", "UNLIMITED")
 load("@pf/terminations.star", "Ferrule", "TwinFerrule")
@@ -283,7 +418,7 @@ Block = ComponentType("t.Block", pins = {"p1": "1", "p2": "2", "p": ["1", "2"]},
     nets = [["1", "2"]], landing = {"p1": point, "p2": point})
 Face = ComponentType("t.Face", pins = ["1"])
 Plug = ComponentType("t.Plug", pins = ["face.1", "face.2"])
-Wire = ConductorType("t.Wire", attributes = {"gauge": Attribute(mm2, default = mm2(0.75))})
+Wire = ConductorType("t.Wire", parent = CONDUCTOR, attributes = {"gauge": Attribute(mm2, default = mm2(0.75))})
 Pipe = ConductorType("t.Pipe", domain = Line)
 Pair = CableType("t.Pair", conductors = {"1": Conductor("WH", mm2(0.5)), "2": Conductor("BN", mm2(0.5))})
 FERRULE_075 = Ferrule(size = mm2(0.75), length = mm(8))
@@ -548,6 +683,7 @@ supply = Net()
 x1 = Block("X1", p1 = field, p2 = supply)
 x2 = Block("X2", p1 = field)
 x3 = Block("X3", p = supply)
+x4 = Block("X4", p1 = supply)
 "#,
         ),
         (
@@ -582,8 +718,20 @@ fn every_io_net_is_exposed_and_everything_exposed_is_on_an_io_net() {
         "io field reaches X1:1, X2:1 inside plant/CAB-1, and nothing on it is exposed",
         "cabinet.layout.star:1",
     );
-    exposing("\nexpose(x2, x3)\n")
-        .fails("X3 is on no io net of plant/CAB-1", "cabinet.layout.star:4");
+    // Every part exposed on no io net is said at once, at the first's line,
+    // with the nets its ports are on and the io that would reach it.
+    exposing("\nexpose(x2, x3)\n").fails(
+        "X3 (1 on supply, 2 on supply) is on no io net of plant/CAB-1, and the outside reaches a \
+         module only through its io; plant/CAB-1's io are field. Make the net the outside lands on \
+         an io in the schematic, `supply = io(Net)` where it says `supply = Net(...)`, one io for \
+         each connection the outside makes, or leave X3 out of expose(...). A sheet checked on its \
+         own gets a net for each io it declares, as its parent would pass one",
+        "cabinet.layout.star:4",
+    );
+    exposing("\nexpose(x2, x3, x4)\n").fails(
+        "X3 (1 on supply, 2 on supply) and X4 (1 on supply, 2 on X4.2) are on no io net",
+        "cabinet.layout.star:4",
+    );
     exposing("\nexpose(x2, x1.p2)\n").fails(
         "X1:2 is on net supply, which no io of plant/CAB-1 is",
         "cabinet.layout.star:4",

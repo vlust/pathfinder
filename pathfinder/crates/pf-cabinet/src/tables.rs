@@ -121,8 +121,7 @@ fn terminal(design: &Design, path: &str) -> bool {
     let index = design.index();
     (index.instance(path))
         .and_then(|i| aspect::<Part>(i, "part").ok().flatten())
-        .and_then(|p| p.kind().map(|k| k.ends_with("terminal-block")))
-        .unwrap_or(false)
+        .is_some_and(|p| p.is("terminal-block"))
 }
 
 /// The terminal strip table: each strip on the rails, left to right, each

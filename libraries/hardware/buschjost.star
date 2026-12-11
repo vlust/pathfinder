@@ -9,6 +9,8 @@ load("@pf/components.star", "ComponentType", "Signal")
 load("@pf/specs.star", "Landing")
 load("@hardware/interfaces.star", "DigitalOut24V")
 load("@pf/symbols.star", "SolenoidValve", "Coil")
+load("@pf/generics.star", "SOLENOID_VALVE")
+load("@pf/ratings.star", "DC")
 
 _A9128 = "https://www.buschjostventile.de/en/products/A-91-0804-CRYO/details/A9128-0804-4242-F"
 
@@ -23,15 +25,15 @@ _BOX = Landing(source = _COIL + "; the terminal box's connection data is not sta
 """A9128 0804 4242 F: cryogenic seat valve, G2, PN40, 0 to 16 bar, -196 to
 80 °C medium, normally closed, oil and grease free (option F, for LOX), DC
 solenoid 46 W in a terminal box M16 x 1.5 for 5 to 10 mm cable, IP65."""
-A9128_0804_4242_F = ComponentType("buschjost.A9128_0804_4242_F",
+A9128_0804_4242_F = ComponentType("buschjost.A9128_0804_4242_F", parent = SOLENOID_VALVE,
     pins = {"t1": "1", "t2": "2", "coil": Signal(DigitalOut24V, out = "1", ret = "2",
         doc = "the DC solenoid, in its terminal box")},
     ports = ["a", "b"],
     symbol = {"fluidic": SolenoidValve, "electrical": Coil},
     landing = {"1": _BOX, "2": _BOX},
-    part = Part(kind = "cryogenic-solenoid-valve", manufacturer = "Busch Jost", mpn = "A9128-0804-4242-F",
+    part = Part(manufacturer = "Busch Jost", mpn = "A9128-0804-4242-F",
         connection = "G2", pressure_rating = "PN40", system_pressure = "0 to 16 bar",
-        medium = "-196 to 80 °C", coil = "DC, 46 W, 100 % ED", protection = "IP65",
+        medium = "-196 to 80 °C", coil = [DC(power = W(46), duty = "100 % ED")], protection = "IP65",
         option = "F: normally closed, free of oil and grease, dry", datasheet = _A9128),
     datasheet = _A9128,
     doc = """Cryogenic solenoid seat valve, normally closed, 46 W DC solenoid in a terminal box.

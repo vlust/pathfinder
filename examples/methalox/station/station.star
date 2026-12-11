@@ -22,6 +22,11 @@ wall2 = Loop420("PT-302.wall")
 jb = Loop420("PT-301.jb")
 jb2 = Loop420("PT-302.jb")
 
-cab = Cabinet(name = "CAB-1", mains = mains, field = wall, field2 = wall2, umbilical = umbilical)
+# EtherCAT from the cabinet's wall to the skid's box: one link, its cord
+# stated in station.layout.star.
+ethercat = Link("ECAT-SKID")
+
+cab = Cabinet(name = "CAB-1", mains = mains, field = wall, field2 = wall2, umbilical = umbilical,
+    ethercat = ethercat)
 FieldHarness(name = "W-FLD-1", field = wall, field2 = wall2, jb = jb, jb2 = jb2)
-skid = Skid(name = "SKID-1", field = jb, field2 = jb2, fill = fill)
+skid = Skid(name = "SKID-1", field = jb, field2 = jb2, fill = fill, ethercat = ethercat)

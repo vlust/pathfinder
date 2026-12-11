@@ -15,19 +15,22 @@
 //! from the KiCad file `pcb` made for it by `pf-board`
 //! ([`Derived::boards`]), and shown in 3D ([`Derived::scenes`]).
 mod compare;
+pub mod database;
 mod files;
+pub mod finding;
 pub mod flow;
 mod html;
 mod reports;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use pf_aspects::{
-    classes, conductors, mates, resolve, terminations, unverified, AspectError, Conductor, Finding,
-    Mate, Termination,
+    classes, conductors, mates, resolve, terminations, unverified, AspectError, Conductor, Mate,
+    Termination,
 };
 use pf_cabinet::{Arrangement, Layout, LayoutError};
+use pf_eval::timing::span;
 use pf_eval::Diagnostic;
 use pf_harness::FormboardError;
 use pf_harness::Harness;
@@ -38,7 +41,7 @@ use serde_json::Value;
 pub use compare::{differences, Difference, Side};
 pub use files::{
     formboard_name, layout_name, layouts, lock_name, taken, AssemblyCrate, Behind, Input, Layouts,
-    SolidView, READS,
+    SolidView, Variant, READS,
 };
 pub use html::{
     render_explorer, render_html, render_html_against, viewer_files, viewer_revision, VIEWER_DIR,
@@ -72,13 +75,13 @@ pub fn part_scene(name: &str, aspects: &Value, step: &[u8]) -> Result<pf_scene::
     )
 }
 pub use reports::{
-    bench, bom, cables, check_library, connections, cutlist, find, label_lists, library, netlist,
-    summary, termination_tables, verdict,
+    bench, bom, cables, check_library, connections, cutlist, label_lists, netlist, summary,
+    termination_tables, verdict,
 };
 
 // What a reader of a build names: its records, its words and its findings,
 // and how two builds differ.
-pub use pf_aspects::{words, Domain, Outcome};
+pub use pf_aspects::{words, Domain, Finding, Outcome};
 pub use pf_ir::{diff, Connection, Design, End, Instance, Node, Provenance};
 pub use pf_wiring::Lock;
 
@@ -345,8 +348,9 @@ fn layout_of(
 }
 
 /// What the `Panel` an assembly's sheet states says about the layout it
-/// got: every part on a rail when the panel was solved, the same rails in
-/// the same order when a file pinned it.
+/// got: every part on a rail or on the plate when the panel was solved; the
+/// same rails in the same order, and the same parts on the plate, when a
+/// file pinned it.
 fn panel_finding(
     design: &Design,
     assembly: &pf_ir::Instance,
@@ -362,7 +366,7 @@ fn panel_finding(
             (
                 pf_aspects::Outcome::Pass,
                 format!(
-                    "every part of {} is on a rail of the panel its sheet states",
+                    "every part of {} is on the panel its sheet states",
                     assembly.name()
                 ),
             )
@@ -371,7 +375,7 @@ fn panel_finding(
             (
                 pf_aspects::Outcome::Insufficient,
                 format!(
-                    "{} {} on no rail of the panel the sheet states, so {} not placed",
+                    "{} {} nowhere on the panel the sheet states, so {} not placed",
                     left.join(", "),
                     if left.len() == 1 { "is" } else { "are" },
                     if left.len() == 1 { "it is" } else { "they are" }
@@ -381,7 +385,21 @@ fn panel_finding(
     } else {
         let stated = pf_cabinet::solve::rails_stated(path, &requirement).ok()?;
         let pinned = pf_cabinet::solve::rails_of(layout);
+        let on_plate = pf_cabinet::solve::plate_stated(path, &requirement).ok()?;
+        let placements: Vec<String> = layout.placements.keys().cloned().collect();
+        let list = |parts: &[String]| match parts {
+            [] => "nothing".to_owned(),
+            parts => parts.join(", "),
+        };
         match (0..stated.len().max(pinned.len())).find(|n| stated.get(*n) != pinned.get(*n)) {
+            None if on_plate != placements => (
+                pf_aspects::Outcome::Fail,
+                format!(
+                    "the panel the sheet states screws {} to the plate, and the layout file places {} off the rails",
+                    list(&on_plate),
+                    list(&placements)
+                ),
+            ),
             None => (
                 pf_aspects::Outcome::Pass,
                 format!(
@@ -423,9 +441,33 @@ pub fn derive(design: Design, diagnostics: Vec<Diagnostic>) -> Result<Built, Bui
 /// its sheets state, their ends finished, every assembly measured, and the
 /// design checked.
 pub fn build(
+    design: Design,
+    diagnostics: Vec<Diagnostic>,
+    layouts: Layouts,
+) -> Result<Built, BuildError> {
+    build_for(design, diagnostics, layouts, Wanted::Everything)
+}
+
+/// What a command reads of a build. A report of the design and its
+/// findings (`pf check`, `pf bom`, the tables) reads neither the 3D scenes
+/// nor the sheets' text and names, which the viewer draws and navigates
+/// with, nor the commit; the build it is given leaves them out, and is
+/// otherwise the same build.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wanted {
+    /// Everything the viewer shows: what `pf build` writes.
+    Everything,
+    /// The design and what was derived from it to check it, with no scene,
+    /// no source text and no commit.
+    Findings,
+}
+
+/// [`build`], deriving what `wanted` reads.
+pub fn build_for(
     mut design: Design,
     mut diagnostics: Vec<Diagnostic>,
     layouts: Layouts,
+    wanted: Wanted,
 ) -> Result<Built, BuildError> {
     design.canonicalize();
     pf_aspects::check(&design).map_err(BuildError::Aspect)?;
@@ -474,6 +516,11 @@ pub fn build(
     checked.extend(pf_checks::pinout(&design, &conductors).map_err(BuildError::Aspect)?);
     // Every net inside an assembly is built, or the gap is a finding.
     checked.extend(pf_checks::open(&design, &conductors).map_err(BuildError::Aspect)?);
+    // Bonds open and are made once, rails state their potential, and every
+    // exposed conductive part reaches protective earth.
+    checked.extend(pf_checks::earthing(&design, &nodes).map_err(BuildError::Aspect)?);
+    // Each placed generic says its part is not chosen yet.
+    checked.extend(pf_checks::chosen(&design).map_err(BuildError::Aspect)?);
     checked.extend(routed);
     // What the sheet states about finishing ends, as checked when it was
     // resolved; and every termination, as recorded on the ends.
@@ -488,15 +535,20 @@ pub fn build(
     let (boards, mut scenes, laid) = lay_out_boards(&design, &nodes, &layouts, &mut diagnostics)?;
     // Each cabinet in space, from its plate and its enclosure, and each
     // rack from its elevation.
-    scenes.extend(
-        (arrangements.iter())
-            .map(|arranged| pf_cabinet::scene::cabinet(&design, arranged, &layouts.models)),
-    );
-    scenes.extend(
-        racks
-            .iter()
-            .map(|rack| pf_cabinet::rack::scene(&design, rack, &layouts.models)),
-    );
+    if wanted == Wanted::Everything {
+        let _span = span("scenes");
+        scenes.extend(
+            (arrangements.iter())
+                .map(|arranged| pf_cabinet::scene::cabinet(&design, arranged, &layouts.models)),
+        );
+        scenes.extend(
+            racks
+                .iter()
+                .map(|rack| pf_cabinet::rack::scene(&design, rack, &layouts.models)),
+        );
+    } else {
+        scenes.clear();
+    }
     checked.extend(laid);
     // Which signal each pin carries and each channel shows.
     let (
@@ -509,6 +561,7 @@ pub fn build(
     ) = pf_aspects::signals(&design, &nodes, &conductors).map_err(BuildError::Aspect)?;
     checked.extend(read);
 
+    said_once(&design, &mut checked);
     let derived = Derived {
         nodes,
         boundaries,
@@ -534,6 +587,32 @@ pub fn build(
         sources: BTreeMap::new(),
         commit: None,
     })
+}
+
+/// One problem, one finding: a net the wiring policy could not wire, for
+/// want of points, is said there with what would take its conductors, and
+/// not again as a net that is not built or that nothing builds.
+fn said_once(design: &Design, findings: &mut Vec<Finding>) {
+    let short: BTreeSet<String> = (findings.iter())
+        .filter(|f| f.check == "wiring" && f.outcome == Outcome::Fail)
+        .flat_map(|f| f.subjects.iter().cloned())
+        .collect();
+    if short.is_empty() {
+        return;
+    }
+    let net_of: BTreeMap<&str, &str> = (design.ports.iter())
+        .map(|p| (p.id.as_str(), p.net.as_str()))
+        .collect();
+    findings.retain(|f| {
+        let nets: Vec<&str> = match f.check.as_str() {
+            "open" => f.subjects.iter().map(String::as_str).collect(),
+            "termination" if f.id.ends_with("#unbuilt") => (f.subjects.iter())
+                .filter_map(|port| net_of.get(port.as_str()).copied())
+                .collect(),
+            _ => return true,
+        };
+        nets.is_empty() || !nets.iter().all(|net| short.contains(*net))
+    });
 }
 
 /// The lock each module of a sheet with one is held to.
@@ -633,11 +712,69 @@ fn measure_cabinets(
                 .map_err(|error| BuildError::Layout(file.clone(), error))?;
         absent(diagnostics, file, &arranged.absent);
         findings.extend(panel_finding(design, cabinet, &layout, &arranged));
+        let found = longer_leads(design, &layouts.variants, &arranged, found);
         arrangements.push(arranged);
         findings.extend(found);
     }
     pf_cabinet::annotate(design, &arrangements);
     Ok((arrangements, findings))
+}
+
+/// A lead its part fixes that does not reach names the type made by the
+/// same function that does, the shortest, where its library has one; and
+/// says so where none of those is long enough.
+fn longer_leads(
+    design: &Design,
+    variants: &BTreeMap<String, Vec<files::Variant>>,
+    arranged: &Arrangement,
+    mut findings: Vec<Finding>,
+) -> Vec<Finding> {
+    let millimetres = |value: Option<&Value>| -> Option<f64> {
+        let value = value?;
+        (value.get("unit")?.as_str()? == "mm").then_some(())?;
+        value.get("value")?.as_f64()
+    };
+    for finding in (findings.iter_mut())
+        .filter(|f| f.check == "conductor-length" && f.outcome == Outcome::Fail)
+    {
+        let Some(id) = finding.subjects.first() else {
+            continue;
+        };
+        let Some(conductor) = design.connections.iter().find(|c| c.id == *id) else {
+            continue;
+        };
+        let (Some(_), Some(run)) = (
+            pf_cabinet::lead(design, conductor),
+            (arranged.estimates.iter())
+                .find(|e| e.conductor == *id)
+                .map(|e| e.length),
+        ) else {
+            continue;
+        };
+        let Some(family) = (conductor.cable.as_deref())
+            .and_then(|cable| design.instance(cable))
+            .and_then(|cable| cable.ty.as_deref())
+            .and_then(|ty| variants.get(ty))
+        else {
+            continue;
+        };
+        let serves = (family.iter())
+            .filter_map(|v| Some((millimetres(v.part.get("length"))?, v)))
+            .filter(|(length, _)| *length + 1e-6 >= run)
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        finding.message += &match serves {
+            Some((length, variant)) => format!(
+                "; {}, made by the same function, is {}{}",
+                variant.name,
+                pf_cabinet::mm(length),
+                (variant.part.get("included_with").and_then(Value::as_str))
+                    .map_or(String::new(), |with| format!(", delivered with {with}"))
+            ),
+            None if family.is_empty() => continue,
+            None => "; no type made by the same function is long enough".to_owned(),
+        };
+    }
+    findings
 }
 
 /// Lay out each rack from the elevation its sheet states, and measure its
@@ -831,6 +968,17 @@ pub fn load(
     config: BTreeMap<String, Value>,
     inputs: &[PathBuf],
 ) -> Result<Built, Box<dyn std::error::Error>> {
+    load_for(root, config, inputs, Wanted::Everything)
+}
+
+/// [`load`], deriving what `wanted` reads.
+pub fn load_for(
+    root: &Path,
+    config: BTreeMap<String, Value>,
+    inputs: &[PathBuf],
+    wanted: Wanted,
+) -> Result<Built, Box<dyn std::error::Error>> {
+    let everything = wanted == Wanted::Everything;
     let mut sources = BTreeMap::new();
     let (design, diagnostics, mut layouts) = if root.extension().is_some_and(|ext| ext == "json") {
         if !config.is_empty() {
@@ -850,8 +998,14 @@ pub fn load(
             config,
             ..Default::default()
         };
-        let evaluated = pf_eval::evaluate_with_options(root, &options)?;
-        let mut layouts = layouts(&evaluated)?;
+        let evaluated = {
+            let _span = span("evaluate");
+            pf_eval::evaluate_with_options(root, &options)?
+        };
+        let mut layouts = {
+            let _span = span("layouts");
+            layouts(&evaluated)?
+        };
         // The project's own sheets; a library's is a leaf nobody opens. A
         // root given by its bare name, `plant.star`, has an empty folder,
         // which is where it is run.
@@ -864,7 +1018,7 @@ pub fn load(
         let canonical = |file: &Path| file.canonicalize().unwrap_or_else(|_| file.to_owned());
         let roots = pf_eval::ModuleRoots {
             project_root: project.clone(),
-            std_root: canonical(&pf_eval::standard_root()),
+            std_root: pf_eval::standard_root()?,
             libraries: pf_eval::library_roots(root, &options)?
                 .into_iter()
                 .map(|(name, path)| (name, canonical(&path)))
@@ -930,7 +1084,14 @@ pub fn load(
             );
         }
         // Where each name in them is defined, and the files that leads to.
-        for (label, read) in pf_eval::navigation::files(&roots, &sheets) {
+        let navigated = match everything {
+            true => {
+                let _span = span("sources");
+                pf_eval::navigation::files(&roots, &sheets)
+            }
+            false => Default::default(),
+        };
+        for (label, read) in navigated {
             let names = (read.names.into_iter())
                 .map(|n| {
                     (
@@ -953,8 +1114,10 @@ pub fn load(
             sheet.names = names;
         }
         // Each part type's front view, from the model its solid names.
+        let _views = span("views");
         let (views, models, behind, unread) =
-            files::views(&evaluated.design, &layouts.parts, &roots, root);
+            files::views(&evaluated.design, &layouts.parts, &roots, root, everything);
+        drop(_views);
         layouts.views = views;
         layouts.models = models;
         layouts.behind = behind;
@@ -968,10 +1131,15 @@ pub fn load(
         let name = file.file_name().unwrap_or_default().to_string_lossy();
         layouts.inputs.insert(name.into_owned(), input);
     }
-    let mut built = build(design, diagnostics, layouts)?;
-    built.sources = sources;
+    let mut built = {
+        let _span = span("build");
+        build_for(design, diagnostics, layouts, wanted)?
+    };
+    if everything {
+        built.sources = sources;
+    }
     // A saved build has no repository to look at.
-    if root.extension().is_some_and(|ext| ext == "star") {
+    if everything && root.extension().is_some_and(|ext| ext == "star") {
         built.commit = commit(
             root.parent()
                 .filter(|p| !p.as_os_str().is_empty())

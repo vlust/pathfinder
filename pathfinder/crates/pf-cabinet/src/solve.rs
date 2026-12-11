@@ -1,24 +1,27 @@
 //! The explicit layout: a cabinet's panel as its sheet describes it.
 //!
-//! A sheet states `Panel(Rail(Row(...), Gap(...)), ...)`: which parts stand
-//! on which rail and in what order, never where. This builds exactly that and
+//! A sheet states `Panel(Rail(Row(...), Gap(...)), OnPlate(Row(...)), ...)`:
+//! which parts stand on which rail, which are screwed to the plate in which
+//! band, and in what order, never where. This builds exactly that and
 //! derives only the millimetres: positions along each rail come from the
-//! parts' widths as `arrange` already packs them, a rail's spacing from the
-//! tallest part on it, a duct above every rail and below the last and one
-//! down each side joining them, the policy's end brackets and each family's
-//! end cover, and the plate's size: the one the sheet fixes, else the
-//! mounting panel its enclosure states, else what the rails need. Nothing
-//! is chosen. A part the panel leaves
-//! out is not placed anywhere; `arrange` lists it, and the `panel`
-//! requirement reports it.
+//! parts' widths as `arrange` already packs them, positions across a band
+//! of the plate the same way, the spacing of rails and bands from the
+//! tallest part on each, the ducts across the plate where the sheet states
+//! `Duct(...)`s or else the policy's above every rail and band and below
+//! the last, the policy's duct down each side joining the top one to the
+//! bottom one, the policy's end brackets and
+//! each family's end cover, and the plate's size: the one the sheet fixes,
+//! else the mounting panel its enclosure states, else what the rails and
+//! bands need. Nothing is chosen. A part the panel leaves out is not placed
+//! anywhere; `arrange` lists it, and the `panel` requirement reports it.
 
 use std::collections::BTreeMap;
 
-use pf_aspects::{aspect, Part, Requirement, Requirements};
+use pf_aspects::{aspect, Mount, Part, Requirement, Requirements};
 use pf_ir::{Design, Instance};
 use serde_json::{json, Value};
 
-use crate::{reach, Duct, Held, Layout, LayoutError, Panel, Rail};
+use crate::{reach, Duct, Held, Layout, LayoutError, Panel, Placement, Rail};
 
 /// The requirement a `Panel` is stated as.
 pub const PANEL: &str = "panel";
@@ -84,6 +87,10 @@ enum Along {
 
 enum Down {
     Rail(Vec<Along>),
+    /// A band of the plate: parts screwed to it, from the left.
+    Plate(Vec<Along>),
+    /// A duct across the plate, of the part the sheet names.
+    Duct(Value),
     Gap(f64),
 }
 
@@ -115,6 +122,15 @@ pub fn unit(design: &Design, path: &str) -> Option<Vec<String>> {
     )
 }
 
+/// The width and height the part of the instance at `path` states.
+fn size(design: &Design, path: &str) -> (Option<f64>, Option<f64>) {
+    let part = (design.index().instance(path))
+        .and_then(|i| aspect::<Part>(i, "part").ok().flatten())
+        .map(|part| Value::Object(part.0.into_iter().collect()));
+    let of = |name| part.as_ref().and_then(|p| dimension(p, name));
+    (of("width"), of("height"))
+}
+
 fn refuse<T>(message: impl Into<String>) -> Result<T, LayoutError> {
     Err(LayoutError(message.into()))
 }
@@ -125,10 +141,15 @@ fn gap(value: &Value) -> Result<f64, LayoutError> {
 
 /// One rail's contents as a sheet states them, `{"rail": [row or gap]}`.
 fn read_rail(entry: &Value) -> Result<Vec<Along>, LayoutError> {
+    read_along(entry, "rail")
+}
+
+/// A rail's or a band's contents, `{key: [row or gap]}`.
+fn read_along(entry: &Value, key: &str) -> Result<Vec<Along>, LayoutError> {
     let along = entry
-        .get("rail")
+        .get(key)
         .and_then(Value::as_array)
-        .ok_or_else(|| LayoutError("a Panel takes Rail(...) and Gap(...)".into()))?;
+        .ok_or_else(|| LayoutError("a Panel takes Rail(...), OnPlate(...) and Gap(...)".into()))?;
     along
         .iter()
         .map(|item| {
@@ -162,13 +183,24 @@ fn read(params: &Value) -> Result<Vec<Down>, LayoutError> {
             if entry.get("gap").is_some() {
                 return Ok(Down::Gap(gap(entry)?));
             }
+            if entry.get("plate").is_some() {
+                return read_along(entry, "plate").map(Down::Plate);
+            }
+            if let Some(part) = entry.get("duct") {
+                return match dimension(part, "width") {
+                    Some(_) => Ok(Down::Duct(part.clone())),
+                    None => refuse(
+                        "a Duct's part states no width, so how much plate it takes is not known",
+                    ),
+                };
+            }
             read_rail(entry).map(Down::Rail)
         })
         .collect()
 }
 
 /// A requirement's parameters as one value.
-fn params(requirement: &Requirement) -> Value {
+pub(crate) fn params(requirement: &Requirement) -> Value {
     Value::Object(requirement.params.clone().into_iter().collect())
 }
 
@@ -233,14 +265,7 @@ fn contents(
     parts: &mut BTreeMap<String, Value>,
 ) -> Result<Fill, LayoutError> {
     let index = design.index();
-    let size = |path: &str| {
-        let part = index
-            .instance(path)
-            .and_then(|i| aspect::<Part>(i, "part").ok().flatten())
-            .map(|part| Value::Object(part.0.into_iter().collect()));
-        let of = |name| part.as_ref().and_then(|p| dimension(p, name));
-        (of("width"), of("height"))
-    };
+    let size = |path: &str| size(design, path);
     // A family's end cover is its type's: the type says which part closes a
     // row of it.
     let cover = |path: &str| -> Option<(String, Value)> {
@@ -327,6 +352,80 @@ fn contents(
     })
 }
 
+/// One band of the plate as a sheet states it, `OnPlate(Row(...),
+/// Gap(...))`: each part, by its path below the assembly, with where its
+/// left edge is along the band and its width; how much of the plate's
+/// width the band takes; and how far its tallest part reaches above and
+/// below the line every part is centred on.
+struct Band {
+    parts: Vec<(String, f64, f64)>,
+    length: f64,
+    reach: Option<[f64; 2]>,
+}
+
+/// Fill a band of the plate: its parts packed from the left as a rail's
+/// are, rows apart by the policy's `gap`, with no brackets and no covers.
+/// A part that snaps onto a rail, or a strip, is refused: it goes in a
+/// `Rail`.
+fn band(design: &Design, path: &str, along: &[Along], gap: f64) -> Result<Band, LayoutError> {
+    let index = design.index();
+    let (mut parts, mut length, mut reaches) = (vec![], 0.0, vec![]);
+    let mut after_row = false;
+    for one in along {
+        let row = match one {
+            Along::Gap(gap) => {
+                length += gap;
+                after_row = false;
+                continue;
+            }
+            Along::Row(row) => row,
+        };
+        if after_row {
+            length += gap;
+        }
+        after_row = true;
+        for part in &row.parts {
+            let Some(relative) = part.strip_prefix(&format!("{path}/")) else {
+                return refuse(format!(
+                    "the panel places {part}, which is not part of {path}"
+                ));
+            };
+            if unit(design, part).is_some() {
+                return refuse(format!(
+                    "{relative} is on the plate, and it is a strip, which stands on a rail; put it in a Rail(...)"
+                ));
+            }
+            let instance = index.instance(part);
+            if let Some(Ok(Some(Mount::Rail { .. }))) =
+                instance.map(|i| aspect::<Mount>(i, "mount"))
+            {
+                return refuse(format!(
+                    "{relative} is on the plate, and it snaps onto a rail; put it in a Rail(...)"
+                ));
+            }
+            let (width, height) = size(design, part);
+            let width = width.unwrap_or(0.0);
+            parts.push((relative.to_owned(), length, width));
+            length += width;
+            reaches.extend(height.map(|h| [h / 2.0, h / 2.0]));
+        }
+    }
+    let reach = reaches
+        .into_iter()
+        .reduce(|a, b| [a[0].max(b[0]), a[1].max(b[1])]);
+    Ok(Band {
+        parts,
+        length,
+        reach,
+    })
+}
+
+/// What runs across a plate, filled: a rail's contents, or a band's.
+enum Across {
+    Rail(String, Vec<Held>),
+    Plate(Vec<(String, f64, f64)>),
+}
+
 /// Build the plate a sheet's rails describe, `{"rails": [...], "plate":
 /// {...}}` as a `Panel` states it, for the assembly at `path`: its rails
 /// spaced down the plate, the policy's ducts between them and down each
@@ -358,35 +457,65 @@ pub fn solve_plate(design: &Design, path: &str, params: &Value) -> Result<Solved
         .instance(path)
         .and_then(crate::faces::stated)
         .and_then(|r| {
-            let panel = r.params.get("part")?.get("mounting_panel")?;
+            let part = crate::faces::part(design, &r)?;
+            let panel = part.get("mounting_panel")?;
             Some((dimension(panel, "width")?, dimension(panel, "height")?))
         });
 
     let down = read(params)?;
-    let mut rails = BTreeMap::new();
-    let mut content = vec![];
+    // What runs across the plate, from the top, each with how much of the
+    // plate's width it takes and how far it reaches above and below its
+    // line.
+    let mut content: Vec<(Across, f64, [f64; 2])> = vec![];
+    let mut count = 0;
     for item in down.iter() {
-        let Down::Rail(along) = item else { continue };
-        let Fill {
-            holds,
-            length,
-            reach,
-        } = contents(design, path, along, gap, end_part.as_ref(), &mut parts)?;
-        let id = format!("R{}", rails.len() + 1);
-        content.push((id.clone(), length, reach.unwrap_or([profile / 2.0; 2])));
-        rails.insert(id, holds);
+        match item {
+            Down::Rail(along) => {
+                let Fill {
+                    holds,
+                    length,
+                    reach,
+                } = contents(design, path, along, gap, end_part.as_ref(), &mut parts)?;
+                count += 1;
+                let id = format!("R{count}");
+                let reach = reach.unwrap_or([profile / 2.0; 2]);
+                content.push((Across::Rail(id, holds), length, reach));
+            }
+            Down::Plate(along) => {
+                let Band {
+                    parts: on,
+                    length,
+                    reach,
+                } = band(design, path, along, gap)?;
+                content.push((Across::Plate(on), length, reach.unwrap_or([0.0; 2])));
+            }
+            Down::Duct(_) | Down::Gap(_) => {}
+        }
     }
 
     // Along: with ducts, a duct runs down each side of the plate and a rail
-    // from the clearance beside one to the clearance beside the other;
-    // without, a rail runs from the margin to the margin. A plate the sheet
-    // or its enclosure fixes sets the length; otherwise the longest rail
-    // does, with its spare share kept free.
+    // or a band from the clearance beside one to the clearance beside the
+    // other; without, from the margin to the margin. A plate the sheet or
+    // its enclosure fixes sets the length; otherwise the longest rail or
+    // band does, with its spare share kept free.
     let plate = params.get("plate");
     let fixed = plate
         .and_then(|p| Some((millimetres(p.get("width"))?, millimetres(p.get("height"))?)))
         .or(enclosure_plate);
-    let inset = duct.map_or(margin, |w| w + clearance);
+    // The ducts across the plate are the ones the sheet states, where it
+    // states any, else the policy's above every rail and band and below
+    // the last. Wherever two or more run across it, the policy's duct runs
+    // down each side, joining the top one to the bottom one.
+    let stated = down.iter().filter(|d| matches!(d, Down::Duct(_))).count();
+    let runs = if stated > 0 {
+        stated
+    } else if duct.is_some() {
+        content.len() + 1
+    } else {
+        0
+    };
+    let side = duct.filter(|_| runs >= 2);
+    let inset = side.map_or(margin, |w| w + clearance);
     let longest = content.iter().map(|(_, l, _)| *l).fold(0.0, f64::max);
     let rail_length = match fixed {
         Some((width, _)) => width - 2.0 * inset,
@@ -394,56 +523,89 @@ pub fn solve_plate(design: &Design, path: &str, params: &Value) -> Result<Solved
     };
     let width = rail_length + 2.0 * inset;
 
-    // Down: a duct, then each rail as close under it as the part reaching
-    // farthest above the rail allows, then the next duct as close as the
-    // one reaching farthest below allows; a Gap between rails is kept as
+    // Down: a duct, then each rail or band as close under it as the part
+    // reaching farthest above its line allows, then the next duct as close
+    // as the one reaching farthest below allows; a Gap between them is kept as
     // written.
     let mut y = 0.0;
     let mut ducts = BTreeMap::new();
+    let across_at = |y: &mut f64, ducts: &mut BTreeMap<String, Duct>, key: &str, w: f64| {
+        let centre = *y + w / 2.0;
+        ducts.insert(
+            format!("D{}", ducts.len() + 1),
+            Duct {
+                part: Some(key.to_owned()),
+                from: [0.0, centre],
+                to: [width, centre],
+                width: None,
+            },
+        );
+        *y += w;
+    };
+    // The policy's duct, where the sheet states none of its own.
     let duct_at = |y: &mut f64, ducts: &mut BTreeMap<String, Duct>| {
-        if let Some(w) = duct {
-            let centre = *y + w / 2.0;
-            ducts.insert(
-                format!("D{}", ducts.len() + 1),
-                Duct {
-                    part: Some(DUCT.to_owned()),
-                    from: [0.0, centre],
-                    to: [width, centre],
-                    width: None,
-                },
-            );
-            *y += w;
+        if let Some(w) = duct.filter(|_| stated == 0) {
+            across_at(y, ducts, DUCT, w);
         }
     };
     duct_at(&mut y, &mut ducts);
     let mut placed_rails = BTreeMap::new();
-    let mut by_order = content.iter();
+    let mut placements = BTreeMap::new();
+    let mut by_order = content.into_iter();
     for item in &down {
         match item {
-            Down::Gap(gap) => y += gap,
-            Down::Rail(_) => {
-                let (id, _, [above, below]) = by_order.next().expect("one entry per rail");
-                y += clearance + above;
+            Down::Gap(gap) => {
+                y += gap;
+                continue;
+            }
+            Down::Duct(part) => {
+                let key = format!("panel:D{}", ducts.len() + 1);
+                let w = dimension(part, "width").expect("a stated duct's width is read");
+                parts.insert(key.clone(), part.clone());
+                across_at(&mut y, &mut ducts, &key, w);
+                continue;
+            }
+            Down::Rail(_) | Down::Plate(_) => {}
+        }
+        let (across, _, [above, below]) = by_order.next().expect("one entry per rail and band");
+        y += clearance + above;
+        let line = (y * 10.0).round() / 10.0;
+        match across {
+            Across::Rail(id, holds) => {
                 placed_rails.insert(
-                    id.clone(),
+                    id,
                     Rail {
                         part: rail_part.as_ref().map(|_| RAIL.to_owned()),
-                        at: [inset, (y * 10.0).round() / 10.0],
+                        at: [inset, line],
                         length: rail_length,
-                        holds: rails.remove(id).unwrap_or_default(),
+                        holds,
                     },
                 );
-                y += below + clearance;
-                duct_at(&mut y, &mut ducts);
+            }
+            // Each part centred on the band's line, as far along it as
+            // what is before it takes.
+            Across::Plate(on) => {
+                for (relative, left, width) in on {
+                    let centre = ((inset + left + width / 2.0) * 1000.0).round() / 1000.0;
+                    placements.insert(
+                        relative,
+                        Placement {
+                            at: [centre, line],
+                            rotation: None,
+                        },
+                    );
+                }
             }
         }
+        y += below + clearance;
+        duct_at(&mut y, &mut ducts);
     }
     // The side ducts join the first duct to the last, so a wire from one
     // rail to another runs down a side.
     let centres: Vec<f64> = ducts.values().map(|d| d.from[1]).collect();
     let top = centres.iter().copied().fold(f64::INFINITY, f64::min);
     let bottom = centres.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    if let Some(w) = duct {
+    if let Some(w) = side {
         if bottom > top {
             for x in [w / 2.0, width - w / 2.0] {
                 ducts.insert(
@@ -465,7 +627,7 @@ pub fn solve_plate(design: &Design, path: &str, params: &Value) -> Result<Solved
         panel: Some(Panel { width, height }),
         rails: placed_rails,
         ducts,
-        placements: BTreeMap::new(),
+        placements,
         source: Some(SOLVED.into()),
         doc: None,
     };
@@ -473,6 +635,13 @@ pub fn solve_plate(design: &Design, path: &str, params: &Value) -> Result<Solved
     // is not a length.
     let checked = layout.checked(false)?;
     Ok((checked, parts))
+}
+
+/// How many ducts a panel's params state across the plate.
+pub(crate) fn ducts_stated(params: &Value) -> usize {
+    read(params).map_or(0, |down| {
+        (down.iter()).filter(|d| matches!(d, Down::Duct(_))).count()
+    })
 }
 
 /// The order of the parts on each rail, top to bottom, as a layout has them:
@@ -513,7 +682,28 @@ pub fn rails_stated(
                     .map(|p| p.strip_prefix(&format!("{path}/")).unwrap_or(&p).to_owned())
                     .collect(),
             ),
-            Down::Gap(_) => None,
+            Down::Plate(_) | Down::Duct(_) | Down::Gap(_) => None,
         })
         .collect())
+}
+
+/// The parts a panel screws to the plate, by path below the assembly,
+/// sorted: what a pinned file's placements are compared with.
+pub fn plate_stated(path: &str, requirement: &Requirement) -> Result<Vec<String>, LayoutError> {
+    let mut on: Vec<String> = read(&params(requirement))?
+        .into_iter()
+        .filter_map(|down| match down {
+            Down::Plate(along) => Some(along),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|one| match one {
+            Along::Row(row) => Some(row.parts),
+            Along::Gap(_) => None,
+        })
+        .flatten()
+        .map(|p| p.strip_prefix(&format!("{path}/")).unwrap_or(&p).to_owned())
+        .collect();
+    on.sort();
+    Ok(on)
 }

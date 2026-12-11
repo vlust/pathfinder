@@ -115,7 +115,10 @@ fn plant_connects_probe_to_card_through_ten_ports() {
     assert_eq!(assemblies.len(), 4);
     assert_eq!(assemblies[0].0, "plant");
     assert_eq!(assemblies[0].1.kind, AssemblyKind::System);
-    assert_eq!(assemblies[0].1.attrs["frame"], json!({"kind": "frame"}));
+    assert_eq!(
+        assemblies[0].1.attrs["frame"],
+        json!({"kind": "enclosure", "kinds": ["part", "enclosure"]})
+    );
     let cable = graph.instance("plant/W-FIELD-1/W1").unwrap();
     assert_eq!(
         cable.attributes["length"],
@@ -617,6 +620,77 @@ fn loaded_functions_values_and_module_factories_keep_lexical_paths() {
 }
 
 #[test]
+fn a_module_takes_the_library_type_a_sheet_chose_and_makes_it() {
+    let project = Project::new(&[
+        (
+            "lib/parts.star",
+            "load('@pf/components.star', 'ComponentType')\nload('@pf/generics.star', 'PART')\n\
+             SWITCH = ComponentType('t.Switch', parent = PART, kind = 'switch', pins = {'p1': '1', 'p2': '2'})\n\
+             SMALL = ComponentType('t.SMALL', parent = SWITCH, part = Part(mpn = 'S-1'))\n\
+             LARGE = ComponentType('t.LARGE', parent = SWITCH, part = Part(mpn = 'L-1'))\n\
+             LAMP = ComponentType('t.LAMP', parent = PART, kind = 'lamp', pins = {'p1': '1', 'p2': '2'}, part = Part(mpn = 'H-1'))\n",
+        ),
+        (
+            "lib/feeder.star",
+            "\"\"\"A feeder.\"\"\"\nload('parts.star', 'SWITCH', 'SMALL')\n\
+             line = io(Net)\nswitch = config(SWITCH, default = SMALL)\n\
+             q1 = switch('Q1', p1 = line)\n",
+        ),
+        (
+            "plant.star",
+            "load('lib/parts.star', 'LARGE')\nFeeder = Module('lib/feeder.star')\nline = Net('L')\n\
+             Feeder(name = 'M1', line = line)\nFeeder(name = 'M2', line = line, switch = LARGE)\n",
+        ),
+    ]);
+    let graph = project.design();
+    assert_eq!(
+        graph.instance("plant/M1/Q1").unwrap().ty.as_deref(),
+        Some("t.SMALL")
+    );
+    assert_eq!(
+        graph.instance("plant/M2/Q1").unwrap().ty.as_deref(),
+        Some("t.LARGE")
+    );
+    // The design records which type the sheet passed.
+    assert_eq!(
+        graph.instance("plant/M2").unwrap().attributes["switch"],
+        json!({"type": "t.LARGE"})
+    );
+    // A function the sheet defines is not a library's type.
+    project.write(
+        "plant.star",
+        "Feeder = Module('lib/feeder.star')\ndef mine(name):\n    return None\n\
+         Feeder(name = 'M1', line = Net('L'), switch = mine)\n",
+    );
+    let error = project.fails("switch: a module takes a function only from a file it loads");
+    assert!(
+        error.diagnostic.at.contains("plant.star:4"),
+        "{}",
+        error.diagnostic.at
+    );
+    // It takes a type under the one it names, and nothing else.
+    project.write(
+        "plant.star",
+        "Feeder = Module('lib/feeder.star')\nFeeder(name = 'M1', line = Net('L'), switch = 'LARGE')\n",
+    );
+    project.fails("config \"switch\" takes t.Switch or a type under it, got string");
+    project.write(
+        "plant.star",
+        "load('lib/parts.star', 'LAMP')\nFeeder = Module('lib/feeder.star')\n\
+         Feeder(name = 'M1', line = Net('L'), switch = LAMP)\n",
+    );
+    // A module of the project's own fails at its own line, as any of its
+    // configs does; a library's at the sheet line that called it.
+    let error = project
+        .fails("config \"switch\" takes t.Switch or a type under it; t.LAMP is under pf.Part");
+    assert!(
+        error.diagnostic.at.contains("feeder.star:4"),
+        "{}",
+        error.diagnostic.at
+    );
+}
+
+#[test]
 fn a_module_instance_takes_an_explicit_name() {
     let project = Project::new(&[
         (
@@ -664,7 +738,7 @@ fn the_prelude_gives_every_sheet_the_std_names_it_would_load_first() {
             "plant.star",
             "load('@pf/quantities.star', 'mm', 'awg')\nLeaf = Module('leaf.star')\n\
              Leaf('L')\nComponent('C', ports = {'a': Net('a'), 'b': Line('b')}, attributes = {'l': mm(3), 'g': awg(20)},\n\
-                 aspects = {'part': Part(kind = 'thing')})",
+                 aspects = {'part': {'kind': 'thing', 'kinds': ['thing']}})",
         ),
         (
             "plant.layout.star",
@@ -706,7 +780,7 @@ fn the_prelude_gives_every_sheet_the_std_names_it_would_load_first() {
         ),
         (
             "Presentation(lens = 'electrical')",
-            "Presentation lens is OVERVIEW, ELECTRICAL or FLUIDIC; got string",
+            "Presentation lens is OVERVIEW, ELECTRICAL, FLUIDIC or NETWORK; got string",
         ),
         (
             "Presentation(draw = 'frame')",
@@ -802,6 +876,42 @@ fn missing_load_symbols_and_paths_are_source_errors() {
 }
 
 #[test]
+fn a_name_a_library_exports_and_the_sheet_never_loaded_says_its_load_line() {
+    let project = Project::new(&[
+        ("plant.star", "x = Fitted"),
+        ("lib/parts.star", "PT_2_5 = 1\n_hidden = 2\n"),
+    ]);
+    let error = project.fails(
+        "Variable `Fitted` not found; load(\"@pf/components.star\", \"Fitted\") brings it in",
+    );
+    assert!(error.diagnostic.at.contains("plant.star:1:"), "{error}");
+    // The project's own library too; a name nothing exports says nothing more.
+    project.write("plant.star", "x = PT_2_5");
+    project
+        .fails("Variable `PT_2_5` not found; load(\"//lib/parts.star\", \"PT_2_5\") brings it in");
+    // A near name starlark would guess is left out where the name is known.
+    project.write("plant.star", "x = Pin");
+    let error = project
+        .fails("Variable `Pin` not found; load(\"@pf/components.star\", \"Pin\") brings it in");
+    assert!(
+        !error.diagnostic.message.contains("did you mean"),
+        "{error}"
+    );
+    project.write("plant.star", "x = _hidden");
+    let error = project.fails("Variable `_hidden` not found");
+    assert!(
+        !error.diagnostic.message.contains("brings it in"),
+        "{error}"
+    );
+    project.write("plant.star", "x = Nowhere");
+    let error = project.fails("Variable `Nowhere` not found");
+    assert!(
+        !error.diagnostic.message.contains("brings it in"),
+        "{error}"
+    );
+}
+
+#[test]
 fn root_config_overrides_are_typed_copied_and_do_not_leak_to_children_or_io() {
     let project = Project::new(&[
         ("plant.star", "n = config(int, default = 1)\nLeaf = Module('leaf.star')\nLeaf('L')\nComponent('C', attributes = {'n': n})"),
@@ -833,12 +943,11 @@ fn root_config_overrides_are_typed_copied_and_do_not_leak_to_children_or_io() {
 }
 
 const LEAD_TYPES: &str = r#"
-load("@pf/components.star", "ComponentType", "ConductorType", "Attribute")
+load("@pf/components.star", "ComponentType", "ConductorType", "Attribute"); load("@pf/generics.star", "CONDUCTOR"); load("@pf/components.star", "Setting")
 load("@pf/harness.star", "CableType", "Conductor")
 load("@pf/specs.star", "Landing")
-Wire = ConductorType("test.Wire", attributes = {
-    "colour": Attribute(str, default = "BU"), "length": Attribute(mm, required = True)})
-Pipe = ConductorType("test.Pipe", domain = Line, attributes = {"length": Attribute(mm, required = True)})
+Wire = ConductorType("test.Wire", parent = CONDUCTOR, attributes = {"colour": Attribute(str, default = "BU")}, settings = {"length": Setting(mm, required = True)})
+Pipe = ConductorType("test.Pipe", domain = Line, settings = {"length": Setting(mm, required = True)})
 Ferrule = ComponentType("test.Ferrule", pins = ["tip", "crimp"], nets = [["tip", "crimp"]],
     landing = {"crimp": Landing()})
 # A port for each of the two ends crimped into it, joined by the barrel.
@@ -1007,7 +1116,7 @@ fn no_conductor_type_takes_a_or_b() {
         "x1 = Open('X1', ports = {'1': supply})\n",
         "Wire('W', a = x1['1'], length = mm(1))\n",
     )
-    .fails("unknown parameter a; expected colour, length, tag");
+    .fails("unknown parameter a; it takes the two ports it joins, then values it leaves open ");
 }
 
 /// A module with a lead: a conductor from its part to the free end its
@@ -1255,7 +1364,7 @@ fn a_board_part_takes_values_and_a_wrong_one_stops_at_the_sheet_line() {
     assert_eq!(r1.attributes["package"], "0603");
     assert_eq!(
         r1.aspects["part"],
-        json!({"kind": "resistor", "value": {"value": 14.7, "unit": "kΩ"},
+        json!({"kind": "resistor", "kinds": ["part", "board-part", "resistor"], "value": {"value": 14.7, "unit": "kΩ"},
                "tolerance": {"value": 1, "unit": "%"}, "package": "0603"})
     );
     // Zener takes the tolerance in the value's own argument.
@@ -1292,13 +1401,15 @@ fn a_board_part_takes_values_and_a_wrong_one_stops_at_the_sheet_line() {
 }
 
 #[test]
-fn a_bought_part_is_a_generic_with_its_values_and_its_part_number_stated_once() {
+fn a_bought_part_is_a_child_of_its_generic_with_its_values_stated_once() {
+    let head = "load(\"@pf/board.star\", \"Tvs\", \"Rectifier\", \"DO_214AA\", \"CHIP_0603\"); load(\"@pf/components.star\", \"ComponentType\")\n";
     let project = Project::new(&[(
         "plant.star",
-        "load(\"@pf/board.star\", \"Bought\", \"Tvs\", \"Rectifier\", \"DO_214AA\", \"CHIP_0603\")\n\
-         SMBJ36A = Bought(Tvs, \"x.SMBJ36A\", part = Part(manufacturer = \"Bourns\", mpn = \"SMBJ36A\"),\n    \
-         package = DO_214AA, reverse_standoff_voltage = V(36), peak_pulse_power = W(600))\n\
-         gnd = Net()\nbus = Net()\nSMBJ36A(\"D1\", a = gnd, k = bus)\n",
+        &format!(
+            "{head}SMBJ36A = ComponentType(\"x.SMBJ36A\", parent = Tvs, part = Part(manufacturer = \"Bourns\", mpn = \"SMBJ36A\",\n    \
+             package = DO_214AA, reverse_standoff_voltage = V(36), peak_pulse_power = W(600)))\n\
+             gnd = Net()\nbus = Net()\nSMBJ36A(\"D1\", a = gnd, k = bus)\n"
+        ),
     )]);
     let design = project.design();
     let d1 = design.instance("plant/D1").unwrap();
@@ -1308,24 +1419,52 @@ fn a_bought_part_is_a_generic_with_its_values_and_its_part_number_stated_once() 
                "peak_pulse_power": {"value": 600, "unit": "W"},
                "reverse_standoff_voltage": {"value": 36, "unit": "V"}})
     );
-    assert_eq!(
-        d1.aspects["part"],
-        json!({"kind": "TVS diode", "direction": "unidirectional", "manufacturer": "Bourns", "mpn": "SMBJ36A",
-               "package": "DO-214AA", "reverse_standoff_voltage": {"value": 36, "unit": "V"}})
-    );
-    // The library's values are checked as a sheet's are.
+    assert_eq!(d1.aspects["part"]["mpn"], "SMBJ36A");
+    assert_eq!(d1.aspects["part"]["package"], "DO-214AA");
+    // The library's values are checked as a sheet's are, at its line.
     for (bought, said) in [
-        ("Bought(Tvs, \"x.T\", part = Part(manufacturer = \"M\", mpn = \"T\"), package = CHIP_0603)", "package is not allowed for pf.Tvs"),
-        ("Bought(Tvs, \"x.T\", part = Part(manufacturer = \"M\", mpn = \"T\"), peak_pulse_power = V(600))", "attribute default does not match power"),
-        ("Bought(Rectifier, \"x.D\", part = Part(manufacturer = \"M\", mpn = \"D\"), package = DO_214AA)", "a pf.Rectifier states its reverse_voltage"),
-        ("Bought(Tvs, \"x.T\", part = Part(kind = \"tvs\"))", "names its manufacturer and part number"),
-        ("Bought(Tvs, \"x.T\", part = Part(manufacturer = \"M\", mpn = \"T\"), mpn = \"U\")", "pf.Tvs takes no mpn"),
+        ("ComponentType(\"x.T\", parent = Tvs, part = Part(manufacturer = \"M\", mpn = \"T\", package = CHIP_0603))", "package"),
+        ("ComponentType(\"x.T\", parent = Tvs, part = Part(manufacturer = \"M\", mpn = \"T\", peak_pulse_power = V(600)))", "peak_pulse_power"),
+        ("ComponentType(\"x.T\", parent = Tvs, part = Part(manufacturer = \"M\", mpn = \"T\", lead = \"gold\"))", "lead"),
     ] {
-        project.write(
-            "plant.star",
-            &format!("load(\"@pf/board.star\", \"Bought\", \"Tvs\", \"Rectifier\", \"DO_214AA\", \"CHIP_0603\")\n{bought}\n"),
-        );
+        project.write("plant.star", &format!("{head}{bought}\n"));
         let error = project.fails(said);
         assert!(error.diagnostic.at.contains("plant.star:2"), "{bought}: {error}");
     }
+}
+
+#[test]
+fn a_librarys_module_fails_at_the_sheet_line_that_called_it() {
+    let project = Project::new(&[
+        ("pathfinder.json", r#"{"libraries": {"hw": "hw"}}"#),
+        ("hw/modules.star", "Feeder = Module('modules/feeder.star')\n"),
+        (
+            "hw/modules/feeder.star",
+            "\"\"\"A feeder.\"\"\"\nload('@pf/ratings.star', 'choose')\ncurrent = config(A)\n\
+             checked = fail('no starter holds %s A' % current.value) if current.value > 10 else None\n\
+             given = choose('Q1', None, [], lambda part: True, 'a starter') if current.value > 5 else None\n",
+        ),
+        (
+            "plant.star",
+            "load('@hw/modules.star', 'Feeder')\nFeeder(name = 'M1', current = A(2))\n\
+             Feeder(name = 'M2', current = A(40))\n",
+        ),
+    ]);
+    let error = project.fails("no starter holds 40 A (raised at @hw/modules/feeder.star:4");
+    assert!(
+        error.diagnostic.at.ends_with("plant.star:3:1-37"),
+        "{}",
+        error.diagnostic.at
+    );
+    // A std helper's failure names the module's line that called it.
+    project.write(
+        "plant.star",
+        "load('@hw/modules.star', 'Feeder')\nFeeder(name = 'M1', current = A(6))\n",
+    );
+    let error = project.fails("Q1: none of  serves; it needs a starter. Choose one that does and pass it (raised at @hw/modules/feeder.star:5");
+    assert!(
+        error.diagnostic.at.ends_with("plant.star:2:1-36"),
+        "{}",
+        error.diagnostic.at
+    );
 }

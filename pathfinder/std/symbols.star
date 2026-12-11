@@ -276,6 +276,27 @@ EarthTerminalBlock = symbol(
     """,
 )
 
+"""A disconnect terminal block: two clamps, `a` and `b`, joined by a knife
+link that opens between them, with the jumper slot of each side beneath
+it, `bridge_a` and `bridge_b`.
+"""
+DisconnectTerminalBlock = symbol(
+    "pf.terminal-block.disconnect", size = (96, 36),
+    draw = ["M 0 14 L 13 14", "M 27 14 L 38 14", "M 58 14 L 69 14", "M 83 14 L 96 14",
+            {"d": "M 13 14 A 7 7 0 1 0 27 14 A 7 7 0 1 0 13 14", "fill": "surface"},
+            {"d": "M 69 14 A 7 7 0 1 0 83 14 A 7 7 0 1 0 69 14", "fill": "surface"},
+            {"d": "M 36 14 A 2 2 0 1 0 40 14 A 2 2 0 1 0 36 14", "fill": "ink"},
+            "M 38 14 L 58 14", "M 58 9 L 58 19", "M 20 21 L 20 36", "M 76 21 L 76 36"],
+    anchors = {"a": (0, 14), "b": (96, 14), "bridge_a": (20, 36), "bridge_b": (76, 36)},
+    doc = """A disconnect terminal block: two clamps joined by a knife link.
+
+    The link pivots on the left clamp's side and closes on the right's; it
+    opens without a conductor being touched, so the two sides are two nodes.
+    Where a circuit is bonded to earth, this is the bond drawn: the circuit
+    on one side, PE on the other.
+    """,
+)
+
 """A fuse, or a fuse terminal block: a cartridge with the wire through it;
 anchors `a` and `b`.
 """

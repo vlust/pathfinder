@@ -1089,6 +1089,20 @@ function controls(_ctx: SceneContext, scene: Scene) {
 // The toolbar's zoom and fit act on the camera while this view is shown.
 const zoomBy = (factor: number) => main?.zoomBy(factor);
 const fitView = () => main?.fit();
+// The cameras `pf render` draws a scene from, each fitted to all of it.
+// Front looks square at what the assembly is built on: a cabinet or a rack
+// level from its door side, the open door edge-on at its left; a board
+// from above, as its Layout draws it. Iso stands off the front right
+// corner, raised as an isometric is: from the right, since a cabinet's door
+// opens to the left and would hide its plate from there.
+const ISO = {yaw: -Math.PI / 4, pitch: Math.atan(Math.SQRT1_2)};
+const CAMERAS = {
+  front: (board: boolean) => (board ? PRESETS.top : {yaw: -Math.PI / 2, pitch: 0}),
+  iso: (_board: boolean) => ISO,
+};
+type CameraName = keyof typeof CAMERAS;
+/** Fit the scene shown to one of the named cameras. */
+const look = (name: CameraName, board: boolean) => main?.fit(CAMERAS[name](board));
 // Where an item stands on the screen: what a reader is pointed to, and
 // what a test clicks.
 const locate = (where: Wanted) => main?.canvas.locate?.(where) || null;
@@ -1265,6 +1279,9 @@ export {
   available,
   zoomBy,
   fitView as fit,
+  look,
+  CAMERAS,
+  type CameraName,
   locate,
   viewport,
   ownScene,

@@ -26,7 +26,7 @@ every millimetre from the parts' datasheets and the project's layout
 policy, `lib/layout.star`: positions along each rail, the rails' spacing,
 the ducts, the end brackets, and each strip's end cover.
 """
-load("//lib/interfaces.star", "Ac230", "Dc0", "Dc24", "DigitalIn24V", "Pe", "Switched24V")
+load("//lib/interfaces.star", "Ac230", "Dc0", "Dc24", "DigitalIn24V", "Switched24V")
 load("@hardware/beckhoff.star", "EK1100", "EL1008", "EL2008", "EL9011")
 load("@hardware/phoenix.star", "FBS_2_5", "FBS_5_5", "PLC_RSC_24DC_21", "PT_2_5", "PT_2_5_BU", "PT_2_5_PE",
      "PT_4_HESI", "QUINT4_PS_1AC_24DC_5")
@@ -42,11 +42,10 @@ out3 = io(Switched24V)
 out4 = io(Switched24V)
 Presentation(kind = "control cabinet", lens = ELECTRICAL)
 
-# The power contacts run along the EtherCAT block behind the terminals. PE
-# reaches them, and the earth block's foot, through the mounting rail.
+# The power contacts run along the EtherCAT block behind the terminals.
 pc_24v = Net("PC24")
 pc_0v = Net("PC0")
-pe_rail = Pe("PE-RAIL")
+pc_pe = Net("PC-PE")
 
 # The supply's output before and after its fuse, and the 0 V rail.
 psu_p = Dc24("+24V")
@@ -57,7 +56,7 @@ zero_v = Dc0("0V")
 mains_strip = [
     PT_2_5("X0.L", p1 = mains.L, purpose = "mains L"),
     PT_2_5_BU("X0.N", p1 = mains.N, purpose = "mains N"),
-    PT_2_5_PE("X0.PE", p1 = mains.PE, rail = pe_rail, purpose = "protective earth")]
+    PT_2_5_PE("X0.PE", p1 = mains.PE, purpose = "protective earth")]
 supply = QUINT4_PS_1AC_24DC_5("G1", L = mains.L, N = mains.N, PE = mains.PE, p = psu_p, n = zero_v,
     purpose = "24 V DC control supply")
 fuse = PT_4_HESI("F1", p1 = psu_p, p2 = fused, purpose = "24 V DC control circuit fuse")
@@ -80,9 +79,9 @@ minus = rail(PT_2_5_BU, "M", zero_v, "0 V distribution")
 
 # --- EtherCAT block ------------------------------------------------------------
 coupler = EK1100("K1", us_p = fused, up_p = fused, us_n = zero_v, up_n = zero_v,
-    pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail)
-inputs = EL1008("K2", pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail)
-outputs = EL2008("K3", pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail)
+    pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pc_pe)
+inputs = EL1008("K2", pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pc_pe)
+outputs = EL2008("K3", pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pc_pe)
 endcap = EL9011("K4")
 
 # --- Interface relays ----------------------------------------------------------

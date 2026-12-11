@@ -37,6 +37,7 @@
     /* A type's state is a square in the ink of what it says, the same in
        the list, the sidebar and the bottom bar. */
     .mark { width:8px; height:8px; flex:none; box-sizing:border-box; }
+    .mark[data-state=gap] { background:var(--fault); border-radius:50%; }
     .mark[data-state=unread] { background:var(--warn); }
     .mark[data-state=missing] { border:1px solid var(--fault); }
     .mark[data-state=failed] { background:var(--fault); }
@@ -67,6 +68,8 @@
     .pin-table .domain.electrical { background:var(--electrical); }
     .pin-table .domain.fluidic { background:var(--fluidic); }
     .pin-table tr.unread td:first-child { box-shadow:inset 3px 0 var(--warn); }
+    .pin-table tr.gap td:first-child { box-shadow:inset 3px 0 var(--fault); }
+    .pin-table .mark { display:inline-block; margin-right:6px; }
     .pin-table td.prose { font-family:var(--sans); font-size:12px; }
     #tab-panel .pin-table td:first-child { white-space:nowrap; }
     /* A request is a comment to an agent: the composer and the list are

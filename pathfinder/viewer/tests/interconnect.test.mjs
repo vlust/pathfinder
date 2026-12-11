@@ -33,9 +33,10 @@ test('every table has the columns of what is selected, and no other',async()=>{
   // the fluidic one with no Signal.
   await pick(page,'plant/VEHICLE/FV-201');
   assert.deepEqual(await headings(page),[PIN,PORT],'valve');
-  // A module's ports are its io fields.
+  // A module's ports are its io fields, a table per domain: the cabinet's
+  // EtherCAT to the skid is a link, with no Signal.
   await pick(page,'plant/STATION/CAB-1');
-  assert.deepEqual(await headings(page),[IO],'module');
+  assert.deepEqual(await headings(page),[IO,['Io','Via','To','Link','Description']],'module');
   // Things made of connections: a cable, a net, a harness section.
   await pick(page,'plant/VEHICLE/W-VEH-1/W1');
   assert.deepEqual(await headings(page),[CONNECTION],'cable');

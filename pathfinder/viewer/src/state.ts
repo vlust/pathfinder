@@ -226,11 +226,11 @@ export function freshReport(name: View): ReportState {
 
 /** The domains the scope's schematic has. */
 export const scopeDomains = computed(() => PF.instanceDomains(indexes.value.merged, scope.value) as Domain[]);
-/** The domain the schematic shows: the chosen one where the scope has
- * both, else the one it has. */
+/** The domain the schematic shows: the chosen one where the scope has it,
+ * else the first the scope has. */
 export const shownDomain = computed<Domain>(() => {
   const has = scopeDomains.value;
-  return has.length === 1 ? has[0] : domain.value;
+  return has.length === 0 || has.includes(domain.value) ? domain.value : has[0];
 });
 export const shownDomains = computed<ReadonlySet<Domain>>(() =>
   view.value === "schematic" ? new Set([shownDomain.value]) : new Set(PF.DOMAINS),

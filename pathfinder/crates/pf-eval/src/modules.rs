@@ -18,7 +18,7 @@ use starlark::{
 };
 use std::{
     collections::BTreeMap,
-    fmt, fs,
+    fmt,
     path::{Path, PathBuf},
 };
 
@@ -232,6 +232,48 @@ impl<'v> StarlarkValue<'v> for ModuleValue {
     }
 }
 
+/// Each library type among `args`, by the frozen value it is, and the
+/// name of the type it makes: `abb.OT40F3`. A function that does not
+/// describe itself is left unnamed.
+fn described_types<'v>(
+    values: Vec<Value<'v>>,
+    eval: &mut Evaluator<'v, '_, '_>,
+) -> anyhow::Result<Vec<(starlark::values::FrozenValue, String)>> {
+    fn walk<'v>(value: Value<'v>, out: &mut Vec<Value<'v>>, depth: usize) {
+        if depth > 64 {
+            return;
+        }
+        if value.get_type() == "function" && value.unpack_frozen().is_some() {
+            out.push(value);
+        } else if let Some(list) = ListRef::from_value(value) {
+            list.iter().for_each(|v| walk(v, out, depth + 1));
+        } else if let Some(tuple) = starlark::values::tuple::TupleRef::from_value(value) {
+            tuple.iter().for_each(|v| walk(v, out, depth + 1));
+        } else if let Some(dict) = DictRef::from_value(value) {
+            dict.values().for_each(|v| walk(v, out, depth + 1));
+        }
+    }
+    let mut found = vec![];
+    for value in values {
+        walk(value, &mut found, 0);
+    }
+    let mut named = vec![];
+    for value in found {
+        let described = eval.eval_function(
+            value,
+            &[Value::new_none()],
+            &[("describe", Value::new_bool(true))],
+        );
+        let name = (described.ok())
+            .and_then(|d| DictRef::from_value(d)?.get_str("name"))
+            .and_then(|name| name.unpack_str().map(str::to_owned));
+        if let (Some(frozen), Some(name)) = (value.unpack_frozen(), name) {
+            named.push((frozen, name));
+        }
+    }
+    Ok(named)
+}
+
 #[derive(Debug, Clone, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
 pub(crate) struct ModuleCallable {
     pub path: PathBuf,
@@ -251,6 +293,13 @@ impl<'v> StarlarkValue<'v> for ModuleCallable {
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
         let result = (|| -> anyhow::Result<_> {
+            // The type each library type passed makes, as it describes
+            // itself: read before the store is held.
+            let passed = (args.names_map().map_err(|e| e.into_anyhow())?)
+                .into_iter()
+                .map(|(_, value)| value)
+                .collect();
+            let types = described_types(passed, eval)?;
             let store = globals::store(eval)?;
             store.require_instance()?;
             store.schematic_only(|schematic| {
@@ -294,11 +343,18 @@ impl<'v> StarlarkValue<'v> for ModuleCallable {
                 if key.as_str() == "name" {
                     continue;
                 }
-                let captured = Argument::capture(value, &store.globals, 0)?;
+                let mut captured = Argument::capture(value, &store.globals, 0)
+                    .map_err(|e| anyhow!("{}: {e}", key.as_str()))?;
+                // A library's type passed is recorded as the type it makes.
+                captured.name_types(&|ty| {
+                    (types.iter())
+                        .find(|(value, _)| value.to_value().ptr_eq(ty.to_value()))
+                        .map(|(_, name)| name.clone())
+                });
                 params.insert(key.as_str().to_owned(), captured);
             }
             let at = globals::location(eval);
-            let source = fs::read_to_string(&self.path)
+            let source = crate::cache::read_to_string(&self.path)
                 .map_err(|e| anyhow!("cannot read {}: {e}", self.path.display()))?;
             let line = globals::sheet_line(eval);
             let path = store.state.borrow_mut().build.begin_module(
@@ -323,7 +379,9 @@ impl<'v> StarlarkValue<'v> for ModuleCallable {
                     Ok(value)
                 });
             store.state.borrow_mut().build.end_module();
-            Ok(result?)
+            // A library's module fails at the sheet line that called it.
+            let library = store.label(&self.path).starts_with('@');
+            Ok(result.map_err(|e| if library { e.at_call(&line) } else { e })?)
         })();
         result
             .map(|v| eval.heap().alloc(v))
@@ -385,6 +443,37 @@ fn config_matches(ty: &TypeSpec, value: Value) -> bool {
         TypeSpec::Scalar(name) => value.get_type() == name,
         _ => IoValue::from_value(value).is_ok_and(|value| ty.matches_io(&value)),
     }
+}
+
+/// A type of the tree as it describes itself: its name and the names of
+/// the types it is under, the most general first, ending with its own.
+/// None for what is no such type.
+fn lineage<'v>(
+    value: Value<'v>,
+    eval: &mut Evaluator<'v, '_, '_>,
+) -> Option<(String, Vec<String>)> {
+    if value.get_type() != "function" {
+        return None;
+    }
+    let described = eval
+        .eval_function(
+            value,
+            &[Value::new_none()],
+            &[("describe", Value::new_bool(true))],
+        )
+        .ok()?;
+    let described = DictRef::from_value(described)?;
+    let name = described.get_str("name")?.unpack_str()?.to_owned();
+    let record = described.get_str("type")?;
+    let record = DictRef::from_value(record)?;
+    let lineage = match record.get_str("lineage").and_then(ListRef::from_value) {
+        Some(list) => list
+            .iter()
+            .filter_map(|v| v.unpack_str().map(str::to_owned))
+            .collect(),
+        None => vec![name.clone()],
+    };
+    Some((name, lineage))
 }
 
 #[starlark_module]
@@ -692,7 +781,10 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     /// or from the command line with `--config CAB-1.n=10`.
     ///
     /// A config is `str`, `int`, `float`, `bool`, `list`, `dict`, a
-    /// quantity type, `Part`, or `Interface`. It is a top-level assignment;
+    /// quantity type, `Interface`, or a type of the tree, a generic such as
+    /// `SWITCH_DISCONNECTOR`: it then takes that type or any type under it,
+    /// the part a sheet chose for the module to make, which the design
+    /// records by the type's name. It is a top-level assignment;
     /// the variable names it unless a name is given. `None` is accepted when
     /// the default or the allowed values permit it.
     ///
@@ -707,6 +799,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     ///
     /// ```python
     /// n_probes = config(int, default = 1, allowed = [1, 2, 3, 4])
+    /// switch = config(SwitchDisconnector3P, default = SwitchDisconnector3P)
     /// ```
     fn config<'v>(
         first: Value<'v>,
@@ -715,7 +808,14 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         #[starlark(require = named)] allowed: Option<Value<'v>>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<Value<'v>> {
-        let store = globals::store(eval)?;
+        // A library's type as its default is recorded as the type it makes.
+        let types = described_types(default.into_iter().collect(), eval)?;
+        // A config of a type of the tree takes it or a type under it.
+        let generic = lineage(second.unwrap_or(first), eval);
+        // The store outlives this call, so the type passed can be described.
+        let store: &Store = (eval.extra)
+            .and_then(|extra| extra.downcast_ref::<Store>())
+            .ok_or_else(|| anyhow!("Pathfinder evaluator context is missing"))?;
         store.schematic_only(|schematic| {
             format!("config is declared in the schematic, {schematic}, and read here by its name")
         })?;
@@ -732,7 +832,11 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             .remove(&key)
             .map(Argument::Json)
             .or(supplied);
-        let ty = TypeSpec::from_value(ty, &store.globals)?;
+        let ty = match &generic {
+            Some(_) => None,
+            None => Some(TypeSpec::from_value(ty, &store.globals)?),
+        };
+        let supplied_argument = supplied.clone();
         let value = match supplied {
             Some(value) => value.alloc(eval.heap(), &store.globals),
             None => default.ok_or_else(|| anyhow!("missing required config {name:?}"))?,
@@ -750,12 +854,39 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         let nullable = value.is_none()
             && (default.is_some_and(|v| v.is_none())
                 || allowed.is_some_and(|values| values.iter().any(|v| v.is_none())));
-        ensure!(
-            nullable || config_matches(&ty, value),
-            "config {name:?} expects {}",
-            ty.label(store)
-        );
-        let owned = Argument::capture(value, &store.globals, 0)?;
+        match (&ty, &generic) {
+            (Some(ty), _) => ensure!(
+                nullable || config_matches(ty, value),
+                "config {name:?} expects {}",
+                ty.label(store)
+            ),
+            (None, Some((generic, _))) if !nullable => match lineage(value, eval) {
+                Some((passed, lineage)) => ensure!(
+                    lineage.contains(generic),
+                    "config {name:?} takes {generic} or a type under it; {passed} is under {}",
+                    lineage[..lineage.len().saturating_sub(1)].join(" > ")
+                ),
+                None => bail!(
+                    "config {name:?} takes {generic} or a type under it, got {}",
+                    value.get_type()
+                ),
+            },
+            _ => {}
+        }
+        // What was passed is recorded as the parent named it; a default
+        // as this sheet does.
+        let owned = match supplied_argument {
+            Some(argument) => argument,
+            None => {
+                let mut owned = Argument::capture(value, &store.globals, 0)?;
+                owned.name_types(&|ty| {
+                    (types.iter())
+                        .find(|(value, _)| value.to_value().ptr_eq(ty.to_value()))
+                        .map(|(_, name)| name.clone())
+                });
+                owned
+            }
+        };
         store
             .state
             .borrow_mut()

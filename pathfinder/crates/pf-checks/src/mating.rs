@@ -58,6 +58,35 @@ pub fn mating(design: &Design, mates: &[Mate]) -> Result<Vec<Finding>, AspectErr
             .collect();
         let at: Vec<String> = mate.connectors.clone();
         let id = mate.id.strip_prefix("mate:").unwrap_or(&mate.id);
+        // Why these two are a pair at all: a net on the faces of two
+        // connectors is how a sheet says they plug together, and two
+        // sockets that share a net behind a box are read that way too.
+        let leaf = |path: &str| path.rsplit_once('/').map_or(path, |(_, n)| n).to_owned();
+        let nets: Vec<String> = (mate.nets.iter())
+            .map(|net| {
+                (design.nets.iter())
+                    .find(|n| n.id == *net)
+                    .map_or(leaf(net), |n| n.name.clone())
+            })
+            .collect();
+        let and = |names: &[String]| match names {
+            [one] => one.clone(),
+            [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+            [] => String::new(),
+        };
+        let pair: Vec<String> = mate.connectors.iter().map(|c| leaf(c)).collect();
+        let why = format!(
+            "{} are taken to mate with each other, as their faces share {}: a net on the faces of two \
+             connectors is how a sheet says they plug together. If they do not, put each face on a \
+             net of its own, the one it shares with what plugs into it, and join the two behind it, \
+             on their back ports or through a part",
+            and(&pair),
+            match &nets[..] {
+                [a, b, c, ..] if nets.len() > 3 =>
+                    format!("{a}, {b}, {c} and {} more", nets.len() - 3),
+                _ => and(&nets),
+            },
+        );
         let unstated: Vec<&str> = (sides.iter())
             .filter(|(_, f)| f.is_none())
             .map(|(path, _)| *path)
@@ -70,7 +99,7 @@ pub fn mating(design: &Design, mates: &[Mate]) -> Result<Vec<Finding>, AspectErr
                 Outcome::Insufficient,
                 at,
                 format!(
-                "no mating interface is stated for {}, so whether these housings mate is unknown",
+                "no mating interface is stated for {}, so whether these housings mate is unknown; {why}",
                 unstated.join(" and ")),
             ));
             continue;
@@ -188,7 +217,7 @@ pub fn mating(design: &Design, mates: &[Mate]) -> Result<Vec<Finding>, AspectErr
                 ),
             )
         } else {
-            (Outcome::Fail, problems.join("; "))
+            (Outcome::Fail, format!("{}; {why}", problems.join("; ")))
         };
         findings.push(Finding::new(
             &index,
@@ -381,15 +410,20 @@ fn judge(
     let insulation = quantity(wire.attributes.get("insulation"));
     let mut unknown = vec![];
     let mut refused = vec![];
+    let mut equivalent = false;
     match (&gauge, landing.gauge.as_slice()) {
         (_, []) => unknown.push(format!("the {port} states no accepted {built} sizes")),
         (None, _) => unknown.push(format!("the {built} states no size")),
         (Some(size), accepted) => {
             if accepted.iter().any(|a| a.accepts(size)) {
                 // Accepted as stated, in the unit the manufacturer used.
-            } else if accepted.iter().all(|a| a.unit() != size.unit) {
-                // Equal areas in two unit systems are not evidence that a
-                // commercial size is approved; say so rather than convert.
+            } else if accepted.iter().any(|a| a.accepts_equivalent(size)) {
+                // Accepted by the standard AWG–mm2 equivalence, which the
+                // pass says.
+                equivalent = true;
+            } else if accepted.iter().all(|a| a.unit() != size.unit)
+                && pf_aspects::equivalent_area(size).is_none()
+            {
                 unknown.push(format!(
                     "the {built} is {} {} and the {port} is specified in {}",
                     size.value,
@@ -398,7 +432,19 @@ fn judge(
                 ));
             } else {
                 let listed: Vec<String> = accepted.iter().map(Size::to_string).collect();
-                let listed = listed.join(", ");
+                let mut listed = listed.join(", ");
+                // A size in the other unit says what it is taken as.
+                if accepted.iter().all(|a| a.unit() != size.unit) {
+                    if let Some(area) =
+                        pf_aspects::equivalent_area(size).filter(|_| size.unit == "AWG")
+                    {
+                        listed += &format!(
+                            "; {} AWG is taken as {} mm2 by the AWG–mm2 equivalence of IEC 60947-1",
+                            size.value,
+                            (area * 1000.0).round() / 1000.0
+                        );
+                    }
+                }
                 refused.push(if accepted.iter().all(|a| matches!(a, Size::Size(_))) {
                     format!(
                         "{} {} is not among the accepted sizes ({listed})",
@@ -440,8 +486,13 @@ fn judge(
             format!("{label}: {}", unknown.join("; ")),
         );
     }
+    let by = if equivalent {
+        ", its size by the AWG–mm2 equivalence of IEC 60947-1"
+    } else {
+        ""
+    };
     (Outcome::Pass, format!(
-        "{label}: the terminated {built} is within the {port}'s accepted size and insulation diameter"))
+        "{label}: the terminated {built} is within the {port}'s accepted size and insulation diameter{by}"))
 }
 
 /// Every cavity of a connector's face is stated: connected, its back on a

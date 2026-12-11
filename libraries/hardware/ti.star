@@ -9,6 +9,7 @@ footprint's number for it, which the datasheet does not give.
 """
 load("@pf/board.star", "Footprint", "KicadSymbol")
 load("@pf/components.star", "ComponentType")
+load("@pf/generics.star", "IC")
 
 # Source: THVD14xx datasheet, SLLSEY3E, revised May 2019.
 _THVD1450 = "https://www.ti.com/lit/ds/symlink/thvd1450.pdf"
@@ -20,9 +21,9 @@ _TPS272C45 = "https://www.ti.com/lit/ds/symlink/tps272c45.pdf"
 _LM317M = "https://www.ti.com/lit/ds/symlink/lm317m.pdf"
 
 """THVD1450DR: a half-duplex RS-485 transceiver for 3.3 V or 5 V, in SOIC-8."""
-THVD1450 = ComponentType("ti.THVD1450",
+THVD1450 = ComponentType("ti.THVD1450", parent = IC,
     pins = {"r": "1", "re_n": "2", "de": "3", "d": "4", "gnd": "5", "a": "6", "b": "7", "vcc": "8"},
-    part = Part(kind = "rs485-transceiver", manufacturer = "Texas Instruments", mpn = "THVD1450DR",
+    part = Part(manufacturer = "Texas Instruments", mpn = "THVD1450DR",
         package = "SOIC-8", datasheet = _THVD1450),
     footprint = Footprint("@hardware/footprints/SOIC-8_3.9x4.9mm_P1.27mm.kicad_mod"),
     symbol = KicadSymbol("@hardware/symbols/THVD1450D.kicad_sym"),
@@ -38,9 +39,9 @@ THVD1450 = ComponentType("ti.THVD1450",
     """)
 
 """LMR16006XDDCR: a 60 V, 0.6 A step-down regulator, 0.7 MHz, in SOT-23-THIN 6."""
-LMR16006X = ComponentType("ti.LMR16006X",
+LMR16006X = ComponentType("ti.LMR16006X", parent = IC,
     pins = {"cb": "1", "gnd": "2", "fb": "3", "shdn_n": "4", "vin": "5", "sw": "6"},
-    part = Part(kind = "buck-regulator", manufacturer = "Texas Instruments", mpn = "LMR16006XDDCR",
+    part = Part(manufacturer = "Texas Instruments", mpn = "LMR16006XDDCR",
         package = "SOT-23-THIN (DDC) 6", datasheet = _LMR16006),
     footprint = Footprint("@hardware/footprints/TSOT-23-6.kicad_mod"),
     symbol = KicadSymbol("@hardware/symbols/LMR16006YQ.kicad_sym"),
@@ -57,12 +58,12 @@ LMR16006X = ComponentType("ti.LMR16006X",
 
 """TPS272C45BRHFR: a dual 45 mΩ high-side switch for 24 V industrial loads,
 in VQFN-24 (RHF), version B."""
-TPS272C45B = ComponentType("ti.TPS272C45B",
+TPS272C45B = ComponentType("ti.TPS272C45B", parent = IC,
     pins = {"out1": ["1", "2", "3"], "out2": ["5", "6", "7"], "vs": ["8", "9", "23", "24"],
             "nc1": "4", "nc2": "22", "flt_n": "10", "sns": "11", "dia_en": "12", "sel": "13",
             "latch": "14", "en2": "15", "en1": "16", "gnd": ["17", "19", "25"], "ilimd": "18",
             "ilim2": "20", "ilim1": "21"},
-    part = Part(kind = "high-side-switch", manufacturer = "Texas Instruments", mpn = "TPS272C45BRHFR",
+    part = Part(manufacturer = "Texas Instruments", mpn = "TPS272C45BRHFR",
         package = "VQFN-24 (RHF)", datasheet = _TPS272C45),
     footprint = Footprint("@hardware/footprints/Texas_RHF0024A_VQFN-24-1EP_4x5mm_P0.5mm_EP2.65x3.65mm.kicad_mod"),
     symbol = KicadSymbol("@hardware/symbols/TPS272C45B.kicad_sym"),
@@ -87,9 +88,9 @@ TPS272C45B = ComponentType("ti.TPS272C45B",
     """)
 
 """LM317MDCYR: a 0.5 A adjustable linear regulator, -40 °C to 125 °C, in SOT-223."""
-LM317M = ComponentType("ti.LM317M",
+LM317M = ComponentType("ti.LM317M", parent = IC,
     pins = {"adjust": "1", "output": "2", "input": "3"},
-    part = Part(kind = "linear-regulator", manufacturer = "Texas Instruments", mpn = "LM317MDCYR",
+    part = Part(manufacturer = "Texas Instruments", mpn = "LM317MDCYR",
         package = "SOT-223 (DCY)", datasheet = _LM317M),
     footprint = Footprint("@hardware/footprints/SOT-223-3_TabPin2.kicad_mod"),
     symbol = KicadSymbol("@hardware/symbols/LM317_SOT-223.kicad_sym"),

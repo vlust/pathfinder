@@ -197,13 +197,16 @@ def System(**attrs):
     layout_only("System(...) says how the module is built")
     _assembly("system", attrs)
 
-"""The drawing a module opens on: its overview, its electrical schematic
-or its fluidic one. `Presentation(lens = ELECTRICAL)`."""
+"""The drawing a module opens on: its overview, its electrical schematic,
+its fluidic one or its network. `Presentation(lens = ELECTRICAL)`."""
 OVERVIEW = {"pf": "lens", "lens": "overview"}
 """The electrical schematic, as a lens; see `OVERVIEW`."""
 ELECTRICAL = {"pf": "lens", "lens": "electrical"}
 """The fluidic schematic, as a lens; see `OVERVIEW`."""
 FLUIDIC = {"pf": "lens", "lens": "fluidic"}
+"""The network, its jacks and the links between them, as a lens; see
+`OVERVIEW`."""
+NETWORK = {"pf": "lens", "lens": "network"}
 
 """How a parent draws a module: closed, as a box, which is what a module is
 unless it says otherwise. `Presentation(draw = BOX)`."""
@@ -221,7 +224,8 @@ def Presentation(kind = None, purpose = None, lens = None, draw = None, symbol =
     Args:
       kind: what the module is called, as a reader would name it.
       purpose: what this one is for; it may be computed from config.
-      lens: the drawing it opens on: `OVERVIEW`, `ELECTRICAL` or `FLUIDIC`.
+      lens: the drawing it opens on: `OVERVIEW`, `ELECTRICAL`, `FLUIDIC` or
+        `NETWORK`.
       draw: how a parent draws it: `BOX`, closed, which is what a module is
         unless it says otherwise; `FRAME`, open, its children standing on the
         parent's sheet inside a frame, for a module that is not an assembly;
@@ -243,7 +247,7 @@ def Presentation(kind = None, purpose = None, lens = None, draw = None, symbol =
             stated[key] = value.strip()
     if lens != None:
         if type(lens) != "dict" or lens.get("pf") != "lens":
-            fail("Presentation lens is OVERVIEW, ELECTRICAL or FLUIDIC; got " + type(lens))
+            fail("Presentation lens is OVERVIEW, ELECTRICAL, FLUIDIC or NETWORK; got " + type(lens))
         stated["lens"] = lens["lens"]
     if draw != None:
         if type(draw) != "dict" or draw.get("pf") != "draw":
@@ -302,6 +306,53 @@ def Function(name, *parts, doc = None):
         fail("Function %s: doc must not be empty" % name)
     aspect("functions", {"name": name.strip(), "parts": found} | ({"doc": text} if text != None else {}), append = True)
 
+def Bond(circuit, earth, via):
+    """Bond a circuit to earth at one point, through one part: a PELV
+    circuit's 0 V to PE, a transformer's earthed secondary N to PE.
+
+    The two nets stay two nets, each with its class, so each is sized and
+    coloured as its class says; what the design records is that `circuit`
+    is bonded to `earth` at `via`. A schematic draws the bond as the part
+    it is made through, between the two.
+
+    `via` has a pin on each net and opens between them (its type's
+    `opens`), a disconnect terminal block, so an insulation test can lift
+    the bond. The `bond` check says so where it does not, and where one
+    circuit is bonded at more than one point.
+
+    Args:
+      circuit: the net that is bonded, `zero_v`.
+      earth: the net it is bonded to, `pe`.
+      via: the part the bond is made through, with a pin on each.
+
+    Examples:
+
+    ```python
+    x9 = DISCONNECT_BLOCK("X9", p1 = zero_v, p2 = pe, purpose = "0 V to PE, opened for the insulation test")
+    Bond(zero_v, pe, via = x9)
+    ```
+    """
+    for one, role in [(circuit, "circuit"), (earth, "earth")]:
+        if type(one) != "net":
+            fail("Bond takes the %s as a net, a value such as %s; got %s" % (
+                role, "zero_v" if role == "circuit" else "pe", type(one)))
+        if one.domain != "electrical":
+            fail("Bond bonds electrical nets, and %s is a %s net" % (one.id, one.domain))
+    if circuit == earth:
+        fail("Bond bonds two nets; %s is given as both" % circuit.id)
+    if type(via) != "component":
+        fail("Bond is made through a part, via = x9, a disconnect terminal block; got %s" % type(via))
+    reached = []
+    for name in dir(via):
+        port = getattr(via, name)
+        if type(port) in ["port", "parameter"] and port.net in [circuit, earth] and port.net not in reached:
+            reached.append(port.net)
+    missing = [one.id for one in [circuit, earth] if one not in reached]
+    if missing:
+        fail("Bond: %s has no pin on %s; the part a bond is made through has a pin on each net" % (
+            via, " or ".join(missing)))
+    aspect("pf.bonds", {"circuit": circuit, "earth": earth, "via": via}, append = True)
+
 _SUBJECTS = ["component", "module_instance", "port", "net", "conductor", "cable"]
 
 def require(check, at, **params):
@@ -345,31 +396,3 @@ def require(check, at, **params):
         fail("require needs at least one subject")
     aspect("requirements", {"check": check.strip(), "at": subjects} |
            ({"params": params} if params else {}), append = True)
-
-def Part(**fields):
-    """Purchased-part identity, as data: the `part` aspect of a component.
-
-    Only an instance with a part is counted on a bill of materials, once, and
-    the whole record is the grouping key. A part states its dimensions as the
-    datasheet gives them: `width` along a rail, `height` on the panel, `depth`
-    off it.
-
-    Mounting hardware a layout names, a rail, a duct, an end bracket, a
-    rack's panel, is a part record and no component type, and states its
-    maker's model as a field, `solid = Solid(...)`, in the same frame a
-    component type's does (`@pf/components.star`). A layout draws it as that
-    model seen from the front and a rack's 3D view stands it there; a rail
-    or a duct, bought by length, is its model cut to its length, or
-    stretched where the model is shorter.
-
-    Args:
-      **fields: the part's identity and data: `kind`, `manufacturer`, `mpn`,
-        `designation`, dimensions.
-
-    Examples:
-
-    ```python
-    Part(kind = "terminal", manufacturer = "Phoenix Port", mpn = "3209510", width = mm(5.2))
-    ```
-    """
-    return fields

@@ -8,8 +8,12 @@ use pf_ir::Node;
 
 use crate::Built;
 
-/// What a build made, in words: its counts, and against a previous build
-/// what was added, removed and changed.
+/// What a build made, in words: its counts, what its checks concluded and
+/// every finding that failed, and against a previous build what was added,
+/// removed and changed. A failed finding is the design's, not the build's:
+/// the build still writes what it made, so the viewer shows where the
+/// design fails, and says so here, so "0 errors" is never read as a design
+/// that passes. What could not conclude is counted; `pf check` lists it.
 pub fn summary(built: &Built, previous: Option<&Built>) -> String {
     let design = &built.design;
     let mut text = format!(
@@ -20,6 +24,13 @@ pub fn summary(built: &Built, previous: Option<&Built>) -> String {
         design.connections.len(),
         built.derived.nodes.len()
     );
+    text += &checks(built, &[Outcome::Fail]);
+    let unresolved = (built.derived.findings.iter())
+        .filter(|f| f.outcome == Outcome::Insufficient)
+        .count();
+    if unresolved > 0 {
+        text += &format!("  pf check lists the {unresolved} that could not conclude\n");
+    }
     if let Some(previous) = previous {
         let delta = pf_ir::diff(&previous.design, design);
         let counts = |changes: &pf_ir::Changes| {
@@ -45,6 +56,18 @@ pub fn summary(built: &Built, previous: Option<&Built>) -> String {
 /// conclude. A rule that could not be applied has not been passed, so a
 /// design with open questions is never reported as a validated one.
 pub fn verdict(built: &Built) -> String {
+    format!(
+        "checked {}: {} instances, 0 errors\n{}",
+        built.design.root,
+        built.design.instances.len(),
+        checks(built, &[Outcome::Fail, Outcome::Insufficient])
+    )
+}
+
+/// The verdict and its counts on one line, then a line for every finding
+/// whose outcome is one of `listed`. A finding about many ports names the
+/// first two and counts the rest; its message says what they share.
+fn checks(built: &Built, listed: &[Outcome]) -> String {
     let findings = &built.derived.findings;
     let count = |outcome| findings.iter().filter(|f| f.outcome == outcome).count();
     let (failed, unresolved) = (count(Outcome::Fail), count(Outcome::Insufficient));
@@ -58,23 +81,19 @@ pub fn verdict(built: &Built) -> String {
         "all applicable checks passed"
     };
     let mut text = format!(
-        "checked {}: {} instances, 0 errors\n{}: {} passed, {failed} failed, {unresolved} insufficient, {} not applicable\n",
-        built.design.root,
-        built.design.instances.len(),
+        "{}: {} passed, {failed} failed, {unresolved} insufficient, {} not applicable\n",
         verdict,
         count(Outcome::Pass),
         count(Outcome::NotApplicable),
     );
-    for finding in findings
-        .iter()
-        .filter(|f| matches!(f.outcome, Outcome::Fail | Outcome::Insufficient))
-    {
-        text += &format!(
-            "  {:?} {} — {}\n",
-            finding.outcome,
-            finding.subjects.join(" "),
-            finding.message
-        );
+    for finding in findings.iter().filter(|f| listed.contains(&f.outcome)) {
+        let subjects = match &finding.subjects[..] {
+            many @ [_, _, _, _, ..] => {
+                format!("{} and {} more", many[..2].join(" "), many.len() - 2)
+            }
+            few => few.join(" "),
+        };
+        text += &format!("  {:?} {subjects} — {}\n", finding.outcome, finding.message);
     }
     text
 }
@@ -214,6 +233,13 @@ pub fn cables(built: &Built) -> serde_json::Value {
 /// Full part metadata is the grouping key, preserving distinct generic specs.
 /// A part that states how it is `made` is under the assembly's `made`, not
 /// its `items`: it is made from its source, not bought.
+/// Whether a part is ordered on its own: not one delivered with another
+/// part, such as the leads a panel connector comes with, which its
+/// `included_with` names.
+fn bought_apart(part: &serde_json::Value) -> bool {
+    part.get("included_with").is_none()
+}
+
 pub fn bom(built: &Built) -> serde_json::Value {
     let design = &built.design;
     let instances: BTreeMap<_, _> = design
@@ -232,7 +258,7 @@ pub fn bom(built: &Built) -> serde_json::Value {
         if assembly(instance) {
             groups.entry(&instance.path).or_default();
         }
-        let Some(part) = part(instance) else {
+        let Some(part) = part(instance).filter(|p| !p.0.contains_key("included_with")) else {
             continue;
         };
         let mut owner = instance;
@@ -249,14 +275,14 @@ pub fn bom(built: &Built) -> serde_json::Value {
             .or_default()
             .push(&instance.path);
     }
-    // A conductor or a pipe on its own is bought by its part too, and is on
-    // the bill of the assembly that states it. One of a cable's is the
-    // cable's.
+    // A conductor, a pipe or a cord on its own is bought by its part too,
+    // and is on the bill of the assembly that states it; a cord as the part
+    // of the length it takes. One of a cable's is the cable's.
     let mut lengths: BTreeMap<&str, &serde_json::Value> = (design.instances.iter())
         .filter_map(|i| Some((i.path.as_str(), i.attributes.get("length")?)))
         .collect();
     for connection in design.connections.iter().filter(|c| c.cable.is_none()) {
-        let Some(part) = connection.aspects.get("part") else {
+        let Some(part) = pf_aspects::billed(design, connection).filter(bought_apart) else {
             continue;
         };
         let mut owner = instances[connection.owner.as_str()];
@@ -272,7 +298,7 @@ pub fn bom(built: &Built) -> serde_json::Value {
         groups
             .entry(&owner.path)
             .or_default()
-            .entry(serde_json::to_string(part).expect("JSON part metadata"))
+            .entry(serde_json::to_string(&part).expect("JSON part metadata"))
             .or_default()
             .push(&connection.id);
     }
@@ -470,8 +496,16 @@ pub fn bom(built: &Built) -> serde_json::Value {
                 })).collect();
                 // What is made rather than bought is its own list: a
                 // workshop makes it from its source, and nobody orders it.
+                // A placed generic is listed with the values its sheet gave
+                // and marked not yet chosen: nobody can order it as it is.
+                let items = items.into_iter().map(|mut item| {
+                    let part = &item["part"];
+                    if part.get("kinds").is_some() && !part["mpn"].is_string() && part.get("made").is_none() {
+                        item["chosen"] = serde_json::json!(false);
+                    }
+                    item
+                });
                 let (made, bought): (Vec<_>, Vec<_>) = items
-                    .into_iter()
                     .partition(|item| item["part"].get("made").is_some());
                 let mut bill = serde_json::json!({"assembly": assembly, "items": bought});
                 if !made.is_empty() {
@@ -483,140 +517,90 @@ pub fn bom(built: &Built) -> serde_json::Value {
     )
 }
 
-/// What a project can use, as a tree: each library, its files, and per file
-/// the types it defines with their kind and the first line of their doc. A
-/// type with no doc says so, so the gaps show.
-pub fn library(project: &std::path::Path) -> Result<String, pf_eval::EvalError> {
-    let mut text = String::new();
-    for library in crate::catalogue(project)? {
-        text += &format!("{}  {}\n", library.name, library.root.display());
-        let count = library.files.len();
-        for (i, file) in library.files.iter().enumerate() {
-            let last = i + 1 == count;
-            let (branch, stem) = if last {
-                ("└── ", "    ")
-            } else {
-                ("├── ", "│   ")
-            };
-            text += &format!("{branch}{}\n", file.path);
-            if let Some(error) = &file.error {
-                text += &format!("{stem}    cannot be read: {error}\n");
-            }
-            let width = (file.defines.iter())
-                .map(|d| d.name.len())
-                .max()
-                .unwrap_or(0);
-            for defined in &file.defines {
-                let doc = defined.doc.as_deref().unwrap_or("(no doc)");
-                text += &format!(
-                    "{stem}    {:width$}  {:9}  {doc}\n",
-                    defined.name,
-                    defined.kind.as_str()
-                );
-            }
-        }
-    }
-    Ok(text)
-}
-
-/// What a reader searches a type by: its names, its doc, its maker and part
-/// number, its kind and its datasheet link, in lower case.
-fn searched(library: &str, file: &str, defined: &pf_eval::catalogue::Defined) -> String {
-    let record = defined.record.as_ref();
-    let field = |pointer: &str| {
-        record
-            .and_then(|r| r.pointer(pointer))
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-    };
-    [
-        library,
-        file,
-        &defined.name,
-        defined.id.as_deref().unwrap_or(""),
-        defined.kind.as_str(),
-        defined.doc.as_deref().unwrap_or(""),
-        field("/aspects/part/manufacturer"),
-        field("/aspects/part/mpn"),
-        field("/aspects/part/kind"),
-        field("/type/datasheet"),
-        field("/type/doc"),
-    ]
-    .join(" ")
-    .to_lowercase()
-}
-
-/// The types of every library a project can load whose names, doc, maker,
-/// part number, kind or datasheet hold every one of `words`, one a line:
-/// where it is defined, its name, kind, maker and part number, and its doc.
-pub fn find(project: &std::path::Path, words: &[String]) -> Result<String, pf_eval::EvalError> {
-    let words: Vec<String> = words.iter().map(|w| w.to_lowercase()).collect();
-    let mut text = String::new();
-    for library in crate::catalogue(project)? {
-        for file in &library.files {
-            for defined in &file.defines {
-                let haystack = searched(&library.name, &file.path, defined);
-                if !words.iter().all(|word| haystack.contains(word.as_str())) {
-                    continue;
-                }
-                let part = |key: &str| {
-                    (defined.record.as_ref())
-                        .and_then(|r| r["aspects"]["part"][key].as_str())
-                        .unwrap_or("")
-                        .to_owned()
-                };
-                let made = [part("manufacturer"), part("mpn")]
-                    .into_iter()
-                    .filter(|s| !s.is_empty())
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                let at = match defined.line {
-                    Some(line) => format!("{}/{}:{line}", library.name, file.path),
-                    None => format!("{}/{}", library.name, file.path),
-                };
-                text += &format!(
-                    "{at}  {}  {}{}  {}\n",
-                    defined.name,
-                    defined.kind.as_str(),
-                    if made.is_empty() {
-                        String::new()
-                    } else {
-                        format!("  {made}")
-                    },
-                    defined.doc.as_deref().unwrap_or("(no doc)")
-                );
-            }
-        }
-    }
-    Ok(text)
-}
-
 /// One library checked as its explorer shows it: every file reads, and per
-/// type what it was read from. A file that cannot be read fails the check;
-/// a bought part with no datasheet and a value its source does not state
-/// are listed, since each is a fact about the part to settle, not an error.
-/// Returns the report and whether every file read.
-pub fn check_library(root: &std::path::Path) -> Result<(String, bool), pf_eval::EvalError> {
-    let library = pf_eval::catalogue::library(root)?;
+/// type what it was read from. A file that cannot be read fails the check,
+/// as a word it introduces that another type introduces under another
+/// parent does; a bought part with no datasheet, a value its source does
+/// not state and a gap, a value a type it is under requires that it neither
+/// states nor names unread, are listed, since each is a fact about the
+/// part to settle, not an error.
+/// Then each sheet in its `tests/` is built as `pf check` builds it, the
+/// small designs that show a library's modules serve: one that does not
+/// build, or whose checks fail, fails the check, and what its checks could
+/// not conclude is listed. `which` is a library's name as the project in
+/// `project` loads it, or a library's directory (see
+/// [`pf_eval::catalogue::named`]). Returns the report and whether every
+/// file read and every test sheet passed.
+pub fn check_library(
+    project: &std::path::Path,
+    which: &str,
+) -> Result<(String, bool), pf_eval::EvalError> {
+    let library = pf_eval::catalogue::named(project, which)?;
     let mut text = String::new();
     let (mut types, mut sheets, mut dated, mut unread, mut failed) = (0, 0, 0, 0, 0);
+    let mut gaps = 0;
+    let mut usages = vec![];
+    // A word names one place in the tree across what the project loads with it.
+    let mut loaded = pf_eval::catalogue::libraries(project)?;
+    loaded.retain(|l| l.root != library.root);
+    loaded.push(library.clone());
+    let clashing: Vec<String> = (crate::database::clashes(&loaded).into_iter())
+        .filter(|clash| clash.contains(&format!("at {}/", library.name)))
+        .collect();
+    for clash in &clashing {
+        text += &format!("{clash}\n");
+    }
     for file in &library.files {
         if let Some(error) = &file.error {
             failed += 1;
-            text += &format!("{}/{}: cannot be read: {error}\n", library.name, file.path);
+            let line = file.line.map(|n| format!(":{n}")).unwrap_or_default();
+            text += &format!(
+                "{}/{}{line}: cannot be read: {error}\n",
+                library.name, file.path
+            );
             continue;
         }
         for defined in &file.defines {
-            let Some(record) = &defined.record else {
-                continue;
-            };
-            types += 1;
             let at = format!(
                 "{}/{}:{}",
                 library.name,
                 file.path,
                 defined.line.unwrap_or(1)
             );
+            if let Some(usage) = &defined.usage {
+                usages.push(Usage {
+                    at: at.clone(),
+                    name: defined.name.clone(),
+                    text: usage.clone(),
+                    layout: drawn_in_layout(defined),
+                    ends: pf_eval::usage_ends(defined),
+                });
+            }
+            // A module that takes any interface, any record or a list of
+            // what it does not say has no call that could be written for it.
+            if defined.usage.is_none() && defined.kind == pf_eval::catalogue::Kind::Module {
+                gaps += 1;
+                text += &format!(
+                    "{at}: {}: no usage can be written for it: a value it requires takes any interface, any record or a list of what it does not say\n",
+                    defined.name
+                );
+            }
+            // A function that makes types shows how by the example its
+            // docstring gives: without one, nothing says how to call it.
+            let maker = defined.record.as_ref().and_then(|r| r.get("maker"));
+            if maker.is_some_and(|m| m["example"].is_null()) {
+                gaps += 1;
+                text += &format!(
+                    "{at}: {} makes types and its docstring gives no example: write one call of it under Examples:, a ```python block that evaluates as it is\n",
+                    defined.name
+                );
+            }
+            // A type a constructor makes; a part, `Part(...)`, is what
+            // one carries.
+            let Some(record) = (defined.record.as_ref()).filter(|r| r.get("type").is_some()) else {
+                continue;
+            };
+            types += 1;
             let ty = &record["type"];
             let bought = record["aspects"]["part"]["mpn"].is_string();
             if ty["datasheet"].is_string() {
@@ -630,7 +614,8 @@ pub fn check_library(root: &std::path::Path) -> Result<(String, bool), pf_eval::
             if ty["sourced"]["read"].is_string() {
                 dated += 1;
             }
-            if let Some(values) = ty["sourced"]["unread"].as_object() {
+            let unstated = ty["sourced"]["unread"].as_object();
+            if let Some(values) = unstated {
                 for (value, why) in values {
                     unread += 1;
                     text += &format!(
@@ -640,17 +625,220 @@ pub fn check_library(root: &std::path::Path) -> Result<(String, bool), pf_eval::
                     );
                 }
             }
+            // What a type it is under requires of every part, neither stated nor
+            // named unread: a gap, until its datasheet is read for it.
+            if bought {
+                let part = &record["aspects"]["part"];
+                for (name, attribute) in ty["attributes"].as_object().into_iter().flatten() {
+                    if attribute["sort"] == "value"
+                        && attribute["required"] == true
+                        && part.get(name).is_none()
+                        && !unstated.is_some_and(|u| u.contains_key(name))
+                    {
+                        gaps += 1;
+                        text += &format!(
+                            "{at}: {}: states no {name}, which every {} states ({}): read it, or name it unread\n",
+                            defined.name,
+                            attribute["declared"].as_str().unwrap_or("type it is under"),
+                            attribute["doc"].as_str().unwrap_or("")
+                        );
+                    }
+                }
+            }
         }
     }
+    // Every usage evaluates as a sheet writes it.
+    let refused = evaluate_usages(project, &usages);
+    for (usage, error) in &refused {
+        text += &format!(
+            "{}: {}: its usage does not evaluate: {error}\n{}\n",
+            usage.at,
+            usage.name,
+            usage
+                .text
+                .lines()
+                .map(|l| format!("    {l}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+    }
+    let (tested, broken) =
+        (test_sheets(&library.root).into_iter()).fold((0, 0), |(tested, broken), sheet| {
+            let label = format!(
+                "{}/{}",
+                library.name,
+                (sheet.strip_prefix(&library.root).unwrap_or(&sheet)).display()
+            );
+            let passed = match crate::load(&sheet, BTreeMap::new(), &[]) {
+                Err(error) => {
+                    text += &format!("{label}: does not build: {error}\n");
+                    false
+                }
+                Ok(built) => {
+                    let found = checks(&built, &[Outcome::Fail, Outcome::Insufficient]);
+                    text += &format!("{label}: {found}");
+                    !built
+                        .derived
+                        .findings
+                        .iter()
+                        .any(|f| f.outcome == Outcome::Fail)
+                }
+            };
+            (tested + 1, broken + usize::from(!passed))
+        });
     text += &format!(
-        "{}: {} files, {types} types, {sheets} with a datasheet, {dated} with the day it was read, {unread} values unread{}\n",
+        "{}: {} files, {types} types, {sheets} with a datasheet, {dated} with the day it was read, {unread} values unread, {gaps} gaps, {}{}{}{}\n",
         library.name,
         library.files.len(),
+        match refused.len() {
+            0 => format!("{} usages evaluate", usages.len()),
+            n => format!("{n} of {} usages do not evaluate", usages.len()),
+        },
+        if clashing.is_empty() {
+            String::new()
+        } else {
+            format!(", {} words introduced twice", clashing.len())
+        },
         if failed > 0 {
             format!(", {failed} files cannot be read")
         } else {
             String::new()
+        },
+        match (tested, broken) {
+            (0, _) => String::new(),
+            (n, 0) => format!(", {n} test sheets pass"),
+            (n, broken) => format!(", {broken} of {n} test sheets fail"),
         }
     );
-    Ok((text, failed == 0))
+    Ok((
+        text,
+        failed == 0 && broken == 0 && clashing.is_empty() && refused.is_empty(),
+    ))
+}
+
+/// One type's usage, where the type is defined.
+struct Usage {
+    at: String,
+    name: String,
+    text: String,
+    /// Whether a layout sheet writes it: a conductor or a cable is a span
+    /// between the ports a layout places.
+    layout: bool,
+    /// The schematic a layout usage stands on: the parts `a` and `b` its
+    /// span joins.
+    ends: Option<String>,
+}
+
+fn drawn_in_layout(defined: &pf_eval::catalogue::Defined) -> bool {
+    use pf_eval::catalogue::Kind;
+    match defined.kind {
+        Kind::Conductor | Kind::Cable => true,
+        // A cord, a cable assembly with its plugs, plugs into the jacks a
+        // layout places.
+        Kind::Component => {
+            (defined.record.as_ref()).is_some_and(|r| r["type"].get("cord").is_some())
+        }
+        Kind::Function => defined.record.as_ref().is_some_and(pf_eval::makes_spans),
+        _ => false,
+    }
+}
+
+/// Whether `said` names the sheet `sheet`, `u2.star:`, as a whole name:
+/// not the end of `u12.star:`.
+fn names_sheet(said: &str, sheet: &str) -> bool {
+    (said.match_indices(sheet))
+        .any(|(at, _)| !said[..at].ends_with(|c: char| c.is_ascii_alphanumeric()))
+}
+
+/// The usages that do not evaluate, each with why. Each is a module sheet
+/// of its own, exactly its text, in the project's `out/usages/` (a layout
+/// sheet beside a harness for one a layout writes), and one root sheet
+/// places them all: what stops the root names the sheet, which is taken
+/// out, and the rest evaluated again.
+fn evaluate_usages<'u>(project: &std::path::Path, usages: &'u [Usage]) -> Vec<(&'u Usage, String)> {
+    let dir = std::path::absolute(project)
+        .unwrap_or_else(|_| project.to_owned())
+        .join("out")
+        .join("usages");
+    let _ = std::fs::remove_dir_all(&dir);
+    if usages.is_empty() || std::fs::create_dir_all(&dir).is_err() {
+        return vec![];
+    }
+    let write = |name: &str, text: &str| std::fs::write(dir.join(name), text);
+    for (i, usage) in usages.iter().enumerate() {
+        let written = if usage.layout {
+            let schematic = usage
+                .ends
+                .as_deref()
+                .unwrap_or("\"\"\"A usage a layout writes.\"\"\"\n");
+            // Each usage's end parts are a type of their own.
+            write(
+                &format!("u{i}.star"),
+                &schematic.replace("usage.End", &format!("usage.End{i}")),
+            )
+            .and_then(|()| {
+                write(
+                    &format!("u{i}.layout.star"),
+                    &format!("{}\nHarness()\n", usage.text),
+                )
+            })
+        } else {
+            write(&format!("u{i}.star"), &format!("{}\n", usage.text))
+        };
+        if written.is_err() {
+            return vec![];
+        }
+    }
+    let mut left: Vec<usize> = (0..usages.len()).collect();
+    let mut refused = vec![];
+    while !left.is_empty() {
+        let root: String = (left.iter())
+            .map(|i| format!("Module(\"u{i}.star\")(name = \"U{i}\")\n"))
+            .collect();
+        if write("plant.star", &root).is_err() {
+            break;
+        }
+        let Err(error) = pf_eval::evaluate(&dir.join("plant.star")) else {
+            break;
+        };
+        let said = format!("{}: {}", error.diagnostic.at, error.diagnostic.message);
+        // The usage's own sheet, or the root's line that places it, where
+        // what failed is inside a module the usage calls.
+        let named = (left.iter().copied()).find(|i| {
+            names_sheet(&said, &format!("u{i}.star:"))
+                || names_sheet(&said, &format!("u{i}.layout.star:"))
+        });
+        let placed = (error.diagnostic.at.split("plant.star:").nth(1))
+            .and_then(|rest| rest.split(':').next()?.parse::<usize>().ok())
+            .and_then(|line| left.get(line.checked_sub(1)?).copied());
+        let sheet = named.or(placed);
+        match sheet {
+            Some(i) => {
+                refused.push((&usages[i], said));
+                left.retain(|j| *j != i);
+            }
+            // What names no usage's sheet stops them all: each is said to.
+            None => {
+                refused.extend(left.iter().map(|i| (&usages[*i], said.clone())));
+                break;
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    refused
+}
+
+/// The root sheets of a library's `tests/`, sorted: each `.star` there but
+/// a layout sheet, which its schematic brings.
+fn test_sheets(root: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let Ok(entries) = std::fs::read_dir(root.join(pf_eval::catalogue::TESTS)) else {
+        return vec![];
+    };
+    let mut sheets: Vec<_> = (entries.flatten())
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|e| e == "star"))
+        .filter(|path| !path.to_string_lossy().ends_with(".layout.star"))
+        .collect();
+    sheets.sort();
+    sheets
 }

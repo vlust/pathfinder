@@ -11,9 +11,10 @@
 //! and the net stays exactly as the sheet stated it.
 //!
 //! A derived conductor is named by the policy's designators, skipping every
-//! name already taken in its assembly: a module inside an assembly that is
-//! no assembly of its own numbers its wires with the assembly's, so a
-//! designator names one wire of the unit as built.
+//! name already taken in its assembly, a part's or a cable's as well as a
+//! conductor's: a module inside an assembly that is no assembly of its own
+//! numbers its wires with the assembly's, so a designator names one wire of
+//! the unit as built.
 //!
 //! A net that crosses an assembly's edge, one its `io` names, is wired as
 //! any other inside it: its ports inside the assembly are joined by derived
@@ -27,11 +28,18 @@
 //! not a reason to leave it: it joins the groups its two ends are in, and
 //! takes the points it lands on, and the policy wires the groups that are
 //! still apart. A net whose stated conductors join all its groups gets
-//! nothing derived. What is left alone: a net with a mating face on it (a
-//! mate is physical by mating), and every port outside an assembly with a
-//! policy. A system's policy is the one its assemblies follow, so a net a
+//! nothing derived. What is left alone: a mating face, which is joined by
+//! what mates with it (the rest of its net is wired, from the connector's
+//! other side, the contacts behind a panel connector's face), and every
+//! port outside an assembly with a policy. A system's policy is the one its assemblies follow, so a net a
 //! system owns is wired inside each assembly it reaches and never between
 //! them: that is a harness's or a field cable's job.
+//!
+//! A derived conductor's size and colour are what the layout sheet's
+//! `Wired` gives its net, else what the policy gives the class of the node
+//! the net is part of, else the policy's default (`pf_aspects::wired`). A
+//! net left with neither is a finding, and so is a locked conductor whose
+//! rule now gives another.
 use std::collections::{BTreeMap, BTreeSet};
 
 use pf_aspects::{aspect, classes, groups, landings, AspectError, Finding, Mating, Outcome, Part};
@@ -64,7 +72,11 @@ pub use terminate::{terminate, terminate_locked};
 #[derive(Debug, Clone, Deserialize)]
 struct Policy {
     conductor: Described,
-    gauge: Value,
+    /// A class to the size of a conductor on a node of it.
+    #[serde(default)]
+    gauge: BTreeMap<String, Value>,
+    #[serde(default)]
+    default_gauge: Option<Value>,
     #[serde(default)]
     colour: BTreeMap<String, String>,
     #[serde(default)]
@@ -257,6 +269,79 @@ pub(crate) fn policies(design: &Design) -> Result<BTreeMap<String, Policy>, Wiri
     Ok(out)
 }
 
+/// The conductor a policy lands on one net, as the termination pass reads
+/// it: its size and its stranding.
+struct Finish {
+    size: Option<pf_aspects::Quantity>,
+    stranding: Option<String>,
+}
+
+impl Finish {
+    /// The policy's conductor on a net the layout sheet gives `wired`, of
+    /// `class`: its size as the plan gives it, its stranding as its type
+    /// defaults it.
+    fn of(
+        policy: &Policy,
+        wired: Option<&pf_aspects::Wired>,
+        class: Option<&Option<String>>,
+    ) -> Self {
+        let class = class.cloned().flatten();
+        let size = (wired.and_then(|w| w.gauge.clone()))
+            .or_else(|| {
+                (class.as_deref().and_then(|c| policy.gauge.get(c)))
+                    .or(policy.default_gauge.as_ref())
+                    .cloned()
+            })
+            .and_then(|v| serde_json::from_value(v).ok());
+        let stranding = (policy.conductor.ty.get("attributes"))
+            .and_then(|a| a.get("stranding"))
+            .and_then(|s| s.get("default"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        Self { size, stranding }
+    }
+
+    /// Whether `ends` of it in one `form` land on a port with `landing`,
+    /// as the termination pass finishes them: a form of the landing takes
+    /// that many, and one of its termination types fits. A landing with no
+    /// form leaves that to the sheet, and a port with no landing takes none.
+    fn finished(&self, landing: Option<&pf_aspects::Landing>, form: &str, ends: usize) -> bool {
+        let Some(landing) = landing else { return false };
+        landing.forms.is_empty()
+            || (landing.forms.iter()).any(|f| {
+                f.termination == form
+                    && f.finishes(ends, self.stranding.as_deref(), self.size.as_ref())
+            })
+    }
+}
+
+/// Names in a sentence: `X1`, `X1 and X2`, `X1, X2 and X3`.
+fn and(names: &[String]) -> String {
+    joined(names, "and")
+}
+
+/// The same, as a choice: `X1 or X2`.
+fn or(names: &[String]) -> String {
+    joined(names, "or")
+}
+
+fn joined(names: &[String], word: &str) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} {word} {last}", rest.join(", ")),
+    }
+}
+
+/// A conductor size in words, as a finding names it: `1.5 mm2`.
+fn sized(gauge: Option<&Value>) -> String {
+    gauge
+        .and_then(|g| serde_json::from_value::<pf_aspects::Quantity>(g.clone()).ok())
+        .map_or("with no size".into(), |q| {
+            pf_aspects::Size::Size(q).to_string()
+        })
+}
+
 /// What one net becomes: its id, the module that owns it, the conductors
 /// that build it, the policy they follow, and the hub group, if a star.
 struct Plan<'p>(String, String, Vec<Span>, &'p Policy, Option<String>);
@@ -325,6 +410,8 @@ pub fn realize_locked(
                 .map(move |net| (net.as_str(), class.clone()))
         })
         .collect();
+    // What the layout sheets give one net, over what its class gets.
+    let given = pf_aspects::wired(design)?;
     let groups = groups(design)?;
     let group_of: BTreeMap<&str, usize> = (groups.iter().enumerate())
         .flat_map(|(i, g)| g.ports.iter().map(move |p| (p.as_str(), i)))
@@ -335,7 +422,7 @@ pub fn realize_locked(
     // What a point is: a mating face or not, the kind of part it is on, and
     // what it takes.
     let mut faces = BTreeSet::new();
-    let mut kinds: BTreeMap<&str, String> = BTreeMap::new();
+    let mut kinds: BTreeMap<&str, Part> = BTreeMap::new();
     for instance in &design.instances {
         if let Some(mating) = aspect::<Mating>(instance, "mating")? {
             for face in mating.faces {
@@ -347,9 +434,7 @@ pub fn realize_locked(
             }
         }
         if let Some(part) = aspect::<Part>(instance, "part")? {
-            if let Some(kind) = part.0.get("kind").and_then(Value::as_str) {
-                kinds.insert(instance.path.as_str(), kind.to_owned());
-            }
+            kinds.insert(instance.path.as_str(), part);
         }
     }
     let takes = |port: &Port| -> u32 {
@@ -359,18 +444,42 @@ pub fn realize_locked(
             .and_then(|table| table.get(&port.name))
             .map_or(0, |landing| landing.conductors)
     };
-    // A port where a sheet stated a termination on the net that takes
-    // several ends, a twin ferrule: it takes that many conductors.
-    let mut stated: BTreeMap<String, usize> = BTreeMap::new();
+    // The termination a sheet states at a port alone, and how many ends one
+    // of it takes: two for a twin ferrule.
+    let mut stated: BTreeMap<String, (String, usize)> = BTreeMap::new();
     for instance in &design.instances {
         if let Some(list) = aspect::<pf_aspects::Terminations>(instance, "terminations")? {
             for entry in list.0 {
-                if let Some(n) = entry.conductors {
-                    stated.insert(entry.at, n);
-                }
+                stated.insert(entry.at, (entry.form, entry.conductors.unwrap_or(1)));
             }
         }
     }
+    let landing_of = |port: &Port| {
+        (index.instance(&port.instance))
+            .and_then(|i| i.ty.as_deref())
+            .and_then(|ty| tables.get(ty))
+            .and_then(|table| table.get(&port.name))
+    };
+    // How many conductors the policy lands on a port: as many separate ones
+    // as its landing takes, each finished on its own; or, where a sheet
+    // states a termination there, as many as the port takes so finished,
+    // read as the termination pass reads it: one twin ferrule of two ends,
+    // or two ferrules in one clamp where a form puts two there, of the
+    // stranding and size the policy's conductor on the net has.
+    let points_at = |id: &str, port: &Port, conductor: &Finish| -> usize {
+        let separate = (takes(port) as usize).max(1);
+        let Some((form, n)) = stated.get(id) else {
+            return separate;
+        };
+        let several = (landing_of(port).into_iter())
+            .flat_map(|landing| landing.forms.iter())
+            .filter(|f| f.termination == *form)
+            .map(|f| f.conductors.unwrap_or(1) as usize)
+            .filter(|&k| conductor.finished(landing_of(port), form, k))
+            .max()
+            .unwrap_or(1);
+        separate.max(*n).max(several)
+    };
     // The conductors sheets state on each net: each joins the groups its
     // ends are in.
     let mut stated_on: BTreeMap<&str, Vec<&Connection>> = BTreeMap::new();
@@ -458,9 +567,11 @@ pub fn realize_locked(
                 .map(move |port| format!("{}:{port}", i.path))
         })
         .collect();
-    // A port is on a net when another port is on it, or when a conductor
-    // already lands on it: a drain landed straight on its earth block is the
-    // only port of its net in the cabinet, and nothing was left off.
+    // A port is on a net when another port is on it, when a conductor
+    // already lands on it, or when its net goes on outside through a
+    // module's io: a drain landed straight on its earth block is the only
+    // port of its net in the cabinet, and so is a field's PE given to the
+    // one clamp its cable lands on, and nothing was left off.
     let landed: BTreeSet<String> = pf_aspects::conductors(design)
         .map(|conductors| {
             (conductors.iter())
@@ -472,8 +583,14 @@ pub fn realize_locked(
                 .collect()
         })
         .unwrap_or_default();
+    let outside: BTreeSet<&str> = (design.instances.iter())
+        .flat_map(|i| i.io.values())
+        .map(String::as_str)
+        .collect();
     let on_a_net = |port: &Port| {
-        landed.contains(&port.id) || on.get(port.net.as_str()).is_some_and(|here| here.len() > 1)
+        landed.contains(&port.id)
+            || outside.contains(port.net.as_str())
+            || on.get(port.net.as_str()).is_some_and(|here| here.len() > 1)
     };
     // The conductors that land on each port, by the module that owns each:
     // a lead from outside an assembly takes the point it lands on.
@@ -563,11 +680,12 @@ pub fn realize_locked(
         }
         scopes.extend(by.into_iter().map(|(module, ports)| (net, module, ports)));
     }
-    for (net, module, ports) in scopes {
+    for (net, module, mut ports) in scopes {
         let policy = &policies[&module];
-        if ports.iter().any(|p| faces.contains(&p.id)) {
-            continue;
-        }
+        // A mating face is joined by what mates with it, not by a
+        // conductor: the policy wires the rest of the net, from the
+        // connector's other side, and lands nothing on the face.
+        ports.retain(|p| !faces.contains(&p.id));
         let here: BTreeSet<&str> = ports.iter().map(|p| p.id.as_str()).collect();
         let mut groups_here: Vec<usize> = vec![];
         for port in &ports {
@@ -627,6 +745,9 @@ pub fn realize_locked(
             continue;
         }
         let order: Vec<usize> = sets.iter().map(|set| set[0]).collect();
+        // The conductor the policy lands on this net: its size, as the plan
+        // gives it, and its stranding, as its type defaults it.
+        let conductor = Finish::of(policy, given.get(&net.id), class_of.get(net.id.as_str()));
         // The free points of each group, in port order: its ports on this net
         // that take a conductor and have none yet. A port of the group on no
         // net is not one: only a sheet puts a port on a net.
@@ -641,8 +762,9 @@ pub fn realize_locked(
                     takes(port) > 0
                 })
                 .flat_map(|id| {
+                    let port = design.ports.iter().find(|p| p.id == **id).unwrap();
                     let landed = arriving.get(id).map_or(0, Vec::len);
-                    let points = stated.get(id).copied().unwrap_or(1);
+                    let points = points_at(id, port, &conductor);
                     std::iter::repeat_n(id.clone(), points.saturating_sub(landed))
                 })
                 .collect()
@@ -650,49 +772,267 @@ pub fn realize_locked(
         let points: Vec<Vec<String>> = (sets.iter())
             .map(|set| set.iter().flat_map(|&g| free(g)).collect())
             .collect();
-        if let Some(k) = points.iter().position(Vec::is_empty) {
-            findings.push(Finding::new(
-                &index,
-                "wiring",
-                &net.id,
-                Outcome::Fail,
-                vec![net.id.clone()],
-                format!(
-                    "{} needs a {} to the points of {}, and none of them is free to take one",
-                    net.name,
-                    pf_aspects::words(&net.domain).built(),
-                    groups[order[k]].ports[0]
-                ),
-            ));
-            continue;
-        }
+        // Where mounting joins less of the net than the sheet put on it, the
+        // net says why.
+        let cause = pf_aspects::unmounted(design, &net.id)?
+            .map(|cause| format!("; {cause}"))
+            .unwrap_or_default();
+        // A part or a port as its assembly names it.
+        let relative = |id: &str| {
+            (id.strip_prefix(module.as_str()))
+                .and_then(|rest| rest.strip_prefix('/'))
+                .unwrap_or(id)
+                .to_owned()
+        };
+        // The parts of a set of groups on this net, in port order.
+        let parts_of = |set: &[usize]| -> Vec<String> {
+            let mut parts: Vec<String> = vec![];
+            for id in set.iter().flat_map(|&g| &groups[g].ports) {
+                if !here.contains(id.as_str()) {
+                    continue;
+                }
+                let part = relative(id.rsplit_once(':').map_or(id.as_str(), |(i, _)| i));
+                if !parts.contains(&part) {
+                    parts.push(part);
+                }
+            }
+            parts
+        };
         let hub = match &policy.strategy {
             Strategy::Star { hub } => (0..order.len())
                 .filter(|&k| {
                     (sets[k].iter().flat_map(|&g| &groups[g].ports)).any(|p| {
                         let instance = p.split_once(':').map_or(p.as_str(), |(i, _)| i);
-                        kinds
-                            .get(instance)
-                            .is_some_and(|kind| kind.contains(hub.as_str()))
+                        kinds.get(instance).is_some_and(|part| part.is(hub))
                     })
                 })
                 .max_by_key(|&k| (points[k].len(), std::cmp::Reverse(k))),
             Strategy::Chain => None,
         };
-        // Which group each wire runs between.
+        // Which group each wire runs between: a star from the hub, or a
+        // chain in port order, as the policy states it. A group with fewer
+        // free points than that shape lands on it is not fed from another
+        // group: the net is a finding, and nothing is derived for it.
+        let n = order.len();
         let pairs: Vec<(usize, usize)> = match hub {
-            Some(h) => (0..order.len())
-                .filter(|&k| k != h)
-                .map(|k| (h, k))
-                .collect(),
-            None => (1..order.len()).map(|k| (k - 1, k)).collect(),
+            Some(h) => (0..n).filter(|&k| k != h).map(|k| (h, k)).collect(),
+            None => (1..n).map(|k| (k - 1, k)).collect(),
         };
-        let mut needs = vec![0usize; order.len()];
+        let mut wanted = vec![0usize; n];
         for (a, b) in &pairs {
-            needs[*a] += 1;
-            needs[*b] += 1;
+            wanted[*a] += 1;
+            wanted[*b] += 1;
         }
-        if let Some(k) = (0..order.len()).find(|&k| points[k].len() < needs[k]) {
+        let caps: Vec<usize> = points.iter().map(Vec::len).collect();
+        // The groups short of points, the hub first: each is said with the
+        // ends the shape lands on it, the points it has, and how many more
+        // it needs there, so that many more there settles the net.
+        let short: Vec<usize> = (hub.into_iter())
+            .chain((0..n).filter(|&k| Some(k) != hub))
+            .filter(|&k| caps[k] < wanted[k])
+            .collect();
+        if !short.is_empty() {
+            let words = pf_aspects::words(&net.domain);
+            let built = words.built();
+            let count =
+                |k: usize, noun: &str| format!("{k} {noun}{}", if k == 1 { "" } else { "s" });
+            let shown = |k: usize| -> String {
+                match &parts_of(&sets[k])[..] {
+                    [one] => one.clone(),
+                    several => format!("({})", several.join(", ")),
+                }
+            };
+            let landable = |k: usize| {
+                (sets[k].iter().flat_map(|&g| &groups[g].ports))
+                    .filter(|id| here.contains(id.as_str()))
+                    .filter_map(|id| design.ports.iter().find(|p| p.id == *id))
+                    .any(|port| takes(port) > 0)
+            };
+            // The hub first, where a star has one.
+            let all: Vec<String> = (hub.into_iter())
+                .chain((0..n).filter(|&k| Some(k) != hub))
+                .map(shown)
+                .collect();
+            let shape = match hub {
+                Some(h) => format!("a star from {}", shown(h)),
+                None => "a chain in that order".to_owned(),
+            };
+            let mut said: Vec<String> = vec![];
+            // What a star with no block for its hub still lacks, once each
+            // group's terminations are stated.
+            let mut unfed = 0;
+            for &k in &short {
+                let need = wanted[k] - caps[k];
+                if !landable(k) {
+                    said.push(format!(
+                        "{} has no port on {} that takes a {built}, and needs {}",
+                        shown(k),
+                        net.name,
+                        if wanted[k] == 1 {
+                            "one".to_owned()
+                        } else {
+                            wanted[k].to_string()
+                        },
+                    ));
+                    continue;
+                }
+                said.push(format!(
+                    "{} land{} on {}, which has {}: {need} short",
+                    count(wanted[k], "end"),
+                    if wanted[k] == 1 { "s" } else { "" },
+                    shown(k),
+                    if caps[k] == 0 {
+                        "no free point".to_owned()
+                    } else {
+                        count(caps[k], "free point")
+                    },
+                ));
+                // More points where the sheet states how ends are finished:
+                // a port of this group whose landing takes several ends in
+                // one form, of the conductor this net is wired with, takes
+                // that many once the form is stated there.
+                let mut left = need;
+                let mut several: Vec<(String, String, usize)> = vec![];
+                for id in sets[k].iter().flat_map(|&g| &groups[g].ports) {
+                    if left == 0 {
+                        break;
+                    }
+                    let Some(port) = design.ports.iter().find(|p| p.id == *id) else {
+                        continue;
+                    };
+                    if !here.contains(id.as_str()) || takes(port) == 0 {
+                        continue;
+                    }
+                    let now = points_at(id, port, &conductor);
+                    let Some(landing) = landing_of(port) else {
+                        continue;
+                    };
+                    // Two bare ends in one clamp are what the clamp takes,
+                    // not a part: a form with parts first.
+                    let form = (landing.forms.iter())
+                        .filter(|f| f.conductors.unwrap_or(1) as usize > now)
+                        .filter(|f| {
+                            conductor.finished(
+                                Some(landing),
+                                &f.termination,
+                                f.conductors.unwrap_or(1) as usize,
+                            )
+                        })
+                        .min_by_key(|f| f.termination == "bare");
+                    if let Some(form) = form {
+                        let more = form.conductors.unwrap_or(1) as usize;
+                        several.push((relative(id), form.termination.clone(), more));
+                        left = left.saturating_sub(more - now);
+                    }
+                }
+                if !several.is_empty() {
+                    let ports: Vec<String> = several.iter().map(|(p, _, _)| p.clone()).collect();
+                    let alike = several
+                        .iter()
+                        .all(|(_, f, n)| (f, n) == (&several[0].1, &several[0].2));
+                    let takes = if alike && several.len() > 1 {
+                        format!(
+                            "{} each take {} {built}s as {}",
+                            and(&ports),
+                            several[0].2,
+                            several[0].1
+                        )
+                    } else {
+                        let each: Vec<String> = (several.iter())
+                            .map(|(p, f, n)| format!("{p} takes {n} {built}s as {f}"))
+                            .collect();
+                        and(&each)
+                    };
+                    let mut named: Vec<String> =
+                        several.iter().map(|(_, f, _)| f.clone()).collect();
+                    named.dedup();
+                    said.push(format!(
+                        "{takes}: state {} {} in the layout sheet for {} more point{}",
+                        if named.len() == 1 {
+                            format!("a {}", named[0])
+                        } else {
+                            "its termination".to_owned()
+                        },
+                        if several.len() == 1 {
+                            "there"
+                        } else {
+                            "on each"
+                        },
+                        need - left,
+                        if need - left == 1 { "" } else { "s" },
+                    ));
+                }
+                if left == 0 {
+                    continue;
+                }
+                // A jumper joins a block to a block: a star's hub blocks, or
+                // a chain's terminal blocks. A group with none, a card whose
+                // one point the shape lands two on, is said and no more.
+                let ty = match &policy.strategy {
+                    Strategy::Star { hub } => hub.as_str(),
+                    Strategy::Chain => "terminal-block",
+                };
+                let blocks: Vec<String> = (parts_of(&sets[k]).into_iter())
+                    .filter(|part| {
+                        kinds
+                            .get(format!("{module}/{part}").as_str())
+                            .is_some_and(|part| part.is(ty))
+                    })
+                    .collect();
+                if blocks.is_empty() {
+                    unfed += left;
+                    continue;
+                }
+                let lead = if several.is_empty() {
+                    format!("for {} on {}", count(left, "more point"), shown(k))
+                } else {
+                    format!("that leaves {left} short, for more points on {}", shown(k))
+                };
+                said.push(format!(
+                    "{lead}: a block with more clamps, or another block joined to {} by a jumper \
+                     and put on {}",
+                    or(&blocks),
+                    net.name
+                ));
+                // What another block like the group's first takes on its rail.
+                let path = format!("{module}/{}", blocks[0]);
+                let clamps = (design.ports.iter())
+                    .filter(|p| p.instance == path && p.net == net.id && takes(p) > 0)
+                    .count();
+                let width = (kinds.get(path.as_str()))
+                    .and_then(|part| part.0.get("width"))
+                    .and_then(|w| serde_json::from_value::<pf_aspects::Quantity>(w.clone()).ok());
+                if let (Some(width), true) = (width, clamps > 0) {
+                    let more = left.div_ceil(clamps);
+                    let mut text = format!(
+                        "another block like {} gives {} on {} and takes {} of rail",
+                        blocks[0],
+                        count(clamps, "point"),
+                        net.name,
+                        pf_aspects::Size::Size(width.clone()),
+                    );
+                    if more > 1 {
+                        text += &format!(
+                            ", so the {more} it needs take {}",
+                            pf_aspects::Size::Size(pf_aspects::Quantity {
+                                value: width.value * more as f64,
+                                unit: width.unit.clone(),
+                            })
+                        );
+                    }
+                    said.push(text);
+                }
+            }
+            // A star whose net has no block to be its hub is chained until
+            // one is put on it: a block with a clamp for every group feeds
+            // them all.
+            if unfed > 0 && matches!(policy.strategy, Strategy::Star { .. }) && hub.is_none() {
+                said.push(format!(
+                    "a block on {} with {n} clamps or more is the star's hub, and lands one {built} on \
+                     each",
+                    net.name
+                ));
+            }
             findings.push(Finding::new(
                 &index,
                 "wiring",
@@ -700,12 +1040,11 @@ pub fn realize_locked(
                 Outcome::Fail,
                 vec![net.id.clone()],
                 format!(
-                    "{} needs {} {}s at the group of {}, which has {} free points",
+                    "{} joins {} by {}, {shape}: {}{cause}",
                     net.name,
-                    needs[k],
-                    pf_aspects::words(&net.domain).built(),
-                    groups[order[k]].ports[0],
-                    points[k].len()
+                    and(&all),
+                    count(n - 1, built),
+                    said.join("; ")
                 ),
             ));
             continue;
@@ -785,7 +1124,20 @@ pub fn realize_locked(
             .cloned()
             .unwrap_or_else(|| module.to_owned())
     };
+    // Every name taken in an assembly: its conductors' and its parts', a
+    // cable's among them, each by its path below the assembly.
     let mut names: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for instance in &design.instances {
+        let Some(parent) = instance.parent.as_deref() else {
+            continue;
+        };
+        let unit = unit(parent);
+        let name = (instance.path.strip_prefix(&unit))
+            .and_then(|rest| rest.strip_prefix('/'))
+            .unwrap_or(&instance.path)
+            .to_owned();
+        names.entry(unit).or_default().insert(name);
+    }
     for connection in &design.connections {
         let shown = (connection.designator.clone()).unwrap_or_else(|| connection.name().to_owned());
         names
@@ -818,11 +1170,19 @@ pub fn realize_locked(
         let net = design.nets.iter().find(|n| n.id == net_id).unwrap().clone();
         let class = class_of.get(net_id.as_str()).cloned().flatten();
 
-        let colour = class
-            .as_deref()
-            .and_then(|c| policy.colour.get(c))
-            .or(policy.default_colour.as_ref())
-            .cloned();
+        // The sheet's `Wired` first, then the class, then the policy's
+        // default.
+        let wired = given.get(&net_id);
+        let colour = (wired.and_then(|w| w.colour.clone())).or_else(|| {
+            (class.as_deref().and_then(|c| policy.colour.get(c)))
+                .or(policy.default_colour.as_ref())
+                .cloned()
+        });
+        let size = (wired.and_then(|w| w.gauge.clone())).or_else(|| {
+            (class.as_deref().and_then(|c| policy.gauge.get(c)))
+                .or(policy.default_gauge.as_ref())
+                .cloned()
+        });
         let record_name = (policy.conductor.ty.get("name").and_then(Value::as_str))
             .unwrap_or("pf.Conductor")
             .to_owned();
@@ -891,19 +1251,24 @@ pub fn realize_locked(
                             ),
                         ));
                     }
-                    if locked.gauge != policy.gauge {
+                    let locked_size = Some(&locked.gauge).filter(|g| !g.is_null());
+                    if locked_size != size.as_ref() {
                         lock_findings.push((
                             connection.id.clone(),
-                            format!("{name}'s gauge is locked; the rule now gives another"),
+                            format!(
+                                "{name} is locked {}; the rule now makes it {}",
+                                sized(locked_size),
+                                sized(size.as_ref())
+                            ),
                         ));
                     }
                     (
                         locked.colour.clone(),
-                        locked.gauge.clone(),
+                        locked_size.cloned(),
                         Provenance::Input { source: file },
                     )
                 }
-                None => (colour.clone(), policy.gauge.clone(), derived),
+                None => (colour.clone(), size.clone(), derived),
             };
             if let Some(colour) = &colour {
                 connection.attributes.insert("colour".into(), json!(colour));
@@ -911,8 +1276,10 @@ pub fn realize_locked(
                     .provenance
                     .insert("colour".into(), source.clone());
             }
-            connection.attributes.insert("gauge".into(), gauge);
-            connection.provenance.insert("gauge".into(), source);
+            if let Some(gauge) = gauge {
+                connection.attributes.insert("gauge".into(), gauge);
+                connection.provenance.insert("gauge".into(), source);
+            }
             // Anything else the conductor type defaults, as any one of it has.
             for (key, schema) in (policy
                 .conductor
@@ -941,7 +1308,11 @@ pub fn realize_locked(
             entry.insert("hub".into(), json!(hub));
         }
         entry.insert("conductors".into(), json!(made));
-        if colour.is_none() {
+        let missing: Vec<&str> = [(colour.is_none(), "colour"), (size.is_none(), "size")]
+            .into_iter()
+            .filter_map(|(none, what)| none.then_some(what))
+            .collect();
+        if !missing.is_empty() {
             findings.push(Finding::new(
                 &design.index(),
                 "wiring",
@@ -949,9 +1320,10 @@ pub fn realize_locked(
                 Outcome::Insufficient,
                 made.clone(),
                 format!(
-                    "{} carries {}, and the policy gives that no colour",
+                    "{} carries {}, and the policy gives that no {}",
                     net.name,
-                    class.as_deref().unwrap_or("no class")
+                    class.as_deref().unwrap_or("no class"),
+                    missing.join(" and no ")
                 ),
             ));
         }

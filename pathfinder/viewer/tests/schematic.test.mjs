@@ -281,8 +281,8 @@ test('the wheel zooms about the pointer and a right drag pans without selecting'
 test('dense drawings keep component labels separate and every connection attached',async()=>{
   build('eight','--config','n_probes=8');
   const {page,errors}=await open('eight');
-  // The strip X1 is a module from the hardware library: a leaf, not entered.
-  const scopes=['plant','plant/CAB-1','plant/W-FIELD-1'];
+  // The strip X1 is a module from the hardware library, entered like any other.
+  const scopes=['plant','plant/CAB-1','plant/CAB-1/X1','plant/W-FIELD-1'];
   for(const scope of scopes) {
     if(scope!=='plant') await enter(page,scope);
     for (const shown of ['electrical','fluidic']) {
@@ -340,8 +340,9 @@ test('allocated cabinet ports show physical pins, and the pin table names wires 
   await strip.locator('rect.box').click();await ready(page);
   assert.equal(await page.locator('#tab-panel tr[data-port-id]').count(),0);
   assert(await page.locator('#tab-panel tr[data-io]').count()>0);
-  // The strip is a module from the hardware library: a leaf, not entered.
-  assert.equal(await page.locator('#instances button[data-toggle="plant/CAB-1/X1"]').count(),0);
+  // The strip is a module from the hardware library, and is entered like any other.
+  await enter(page,'plant/CAB-1/X1');
+  assert((await page.locator('#canvas g[data-instance^="plant/CAB-1/X1/"]').count())>0);
   assert.deepEqual(errors,[]);await page.close();
 });
 
@@ -491,11 +492,12 @@ test('Validation lists the scope findings, and a finding names the things it is 
   // requirements. Two are verified from the design; nothing computes a
   // voltage drop, so the third is open: a requirement nobody verified is
   // never shown as met. Beside them is what the cabinet's layout concluded,
-  // what the generic field devices' pins state (nothing), and the eight
-  // field-cable ends there, which nothing says how to finish.
+  // what the generic field devices' pins state (nothing), the eight
+  // field-cable ends there, which nothing says how to finish, and the ten
+  // generics placed whose part is not chosen yet.
   const {page,errors}=await open('cabinet-io');
   assert.equal(await page.locator('#count-fail').getAttribute('aria-label'),'0 failed');
-  assert.equal(await page.locator('#count-insufficient').getAttribute('aria-label'),'17 insufficient');
+  assert.equal(await page.locator('#count-insufficient').getAttribute('aria-label'),'27 insufficient');
   await view(page,'validation');
   assert.equal(await page.locator('[data-region="sidebar"]').isVisible(),true,'the sidebar keeps its place');
   assert.deepEqual(await page.locator('[data-finding-row]').filter({hasText:'no check engine'}).locator('.validation-outcome').allTextContents(),
@@ -673,5 +675,25 @@ test('electrical wires paint their insulation colours, shaded per theme, also wh
   await enter(page,'plant/POWER-BREAKOUT');
   assert(await page.locator('#canvas [data-wire-colour="RD"]').count()>0);
   assert(await page.locator('#canvas [data-wire-colour="BK"]').count()>0);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('every picture pf render takes of a sheet is cut from one drawing of it',async()=>{
+  const {page,errors}=await open('rack');
+  // Each shot shown twice, as pf render shows it again once the page is
+  // sized to it; the canvas's ticket is the drawing it was cut from.
+  const drawn=await page.evaluate(async()=>{
+    const {shots}=window.pfRender.plan({views:['schematic']});
+    const seen=[];
+    for (const shot of shots) for (const _ of [1,2]) {
+      await window.pfRender.show(shot);
+      seen.push([`${shot.scope} ${shot.domain}`,document.getElementById('canvas').dataset.render]);
+    }
+    return seen;
+  });
+  const sheets=new Map();
+  for (const [sheet,ticket] of drawn) sheets.set(sheet,new Set([...(sheets.get(sheet)||[]),ticket]));
+  assert.ok(drawn.length>sheets.size*2,'a sheet has blocks');
+  for (const [sheet,tickets] of sheets) assert.equal(tickets.size,1,`${sheet} was drawn ${tickets.size} times`);
   assert.deepEqual(errors,[]);await page.close();
 });

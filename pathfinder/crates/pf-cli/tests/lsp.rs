@@ -32,10 +32,16 @@ fn every_path_form_names_the_file_a_build_loads() {
         resolved(&context, "@hardware/phoenix.star", junction),
         Path::new("libraries/hardware/phoenix.star")
     );
-    // The bundled standard library.
+    // The standard library `pf` carries, unpacked.
     assert_eq!(
-        resolved(&context, "@pf/drawing.star", junction),
-        Path::new("pathfinder/std/drawing.star")
+        match context
+            .resolve_load("@pf/drawing.star", &file(junction), None)
+            .unwrap()
+        {
+            LspUri::File(path) => path,
+            other => panic!("@pf/drawing.star resolved to {other}"),
+        },
+        pf_eval::standard_root().unwrap().join("drawing.star")
     );
     // A project path from a nested file, without knowing which entry file
     // the build starts from, finds the design's own lib.
