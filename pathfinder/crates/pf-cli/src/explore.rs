@@ -16,8 +16,8 @@
 //!   named by the file's label and its size and time, so one is made again
 //!   only when its file changed; `library.json` names each with whether it
 //!   has a model to see;
-//! - `solid-<hash>.json`, the same for each STEP model a type names as its
-//!   `solid`: the model alone, in its own frame;
+//! - `solid-<hash>.json` and `solid-front-<hash>.json`, the model on
+//!   its carrier and its front projection in the same frame;
 //! - `library-status.json`, written last, whose `version` changes whenever
 //!   the others did, and what the library holds as counts.
 //!
@@ -92,6 +92,8 @@ pub fn serve(
 fn scan(root: &Path, output: &Path) -> BTreeMap<PathBuf, u64> {
     let mut files = BTreeMap::new();
     let _ = watch::snapshot(root, output, &mut files);
+    let usages = root.join("out/usages");
+    files.retain(|path, _| !path.starts_with(&usages));
     for manifest in ["pathfinder.json", pf_eval::sources::LOCAL_MANIFEST] {
         let path = root.join(manifest);
         files.insert(path.clone(), fs::metadata(&path).map_or(0, |m| m.len()));
@@ -280,7 +282,8 @@ fn solids(
             let Some(aspects) = defined.record.as_ref().map(|r| &r["aspects"]) else {
                 continue;
             };
-            let Some(label) = aspects["solid"]["file"].as_str() else {
+            let solid = pf_build::part_solid(aspects);
+            let Some(label) = solid["file"].as_str() else {
                 continue;
             };
             let key = format!("{}:{}", file.path, defined.name);
@@ -298,25 +301,32 @@ fn solids(
                 }
             };
             let placing = [
-                &aspects["solid"],
+                solid,
                 &aspects["mount"],
                 &aspects["part"]["width"],
                 &aspects["part"]["height"],
             ];
             let made = beside("solid", &format!("{label} {placing:?}"), &meta);
-            if !output.join(&made).exists() {
+            // Keep the projection separate so opening Layout never needs
+            // to transfer the whole tessellated model.
+            let front = made.replacen("solid-", "solid-front-", 1);
+            if !output.join(&made).exists() || !output.join(&front).exists() {
                 let scene = fs::read(&path)
                     .map_err(|e| e.to_string())
-                    .and_then(|step| pf_build::part_scene(&defined.name, aspects, &step));
+                    .and_then(|step| pf_build::part_drawings(&defined.name, aspects, &step));
                 match scene {
-                    Ok(scene) => write(&output.join(&made), &json!({"scene": scene}))?,
+                    Ok((scene, view)) => {
+                        write(&output.join(&made), &json!({"scene": scene}))?;
+                        write(&output.join(&front), &json!({"front": view}))?;
+                    }
                     Err(error) => {
                         found.insert(key, json!({"error": format!("{label}: {error}")}));
                         continue;
                     }
                 }
             }
-            found.insert(key, json!({"file": made}));
+            found.insert(key, json!({"file": made, "front": front}));
+            kept.insert(front);
             kept.insert(made);
         }
     }

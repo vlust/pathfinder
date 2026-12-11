@@ -1,0 +1,64 @@
+import {after, before, test} from 'node:test';
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {browser, pf, setUp, tearDown, temp} from './browser.mjs';
+
+before(setUp);
+after(tearDown);
+
+test('the explorer measures a placed model from its housing and filters missing drawings independently',async t=>{
+  writeFileSync(join(temp,'pathfinder.json'),'{"libraries":{"parts":"."}}');
+  writeFileSync(join(temp,'sample.stl'),`solid triangle
+facet normal 0 0 1
+outer loop
+vertex -2 0 0
+vertex 10 0 0
+vertex 10 20 0
+endloop
+endfacet
+endsolid triangle
+`);
+  writeFileSync(join(temp,'sample.star'),`load("@pf/components.star", "ComponentType", "Solid")
+load("@pf/representations.star", "terminal_face")
+load("@pf/generics.star", "RELAY")
+face = terminal_face("test.contact", ["1"], (10, 20), label = "Front", at = {"1": (5, 10)}, radius = 1, source = "test")
+Contact = ComponentType("acme.Contact", parent = RELAY, pins = ["1"], part = Part(manufacturer = "Acme", mpn = "C", width = mm(10), height = mm(20)), solid = Solid("sample.stl"), representations = [face])
+Flat = ComponentType("acme.Flat", parent = RELAY, pins = ["1"], part = Part(manufacturer = "Acme", mpn = "F"), representations = [face])
+Bare = ComponentType("acme.Bare", parent = RELAY, pins = ["1"], part = Part(manufacturer = "Acme", mpn = "B"))
+`);
+  const server=spawn(pf,['library','serve',temp,'--serve','127.0.0.1:0'],{env:{...process.env,TMPDIR:temp}});
+  t.after(()=>server.kill());
+  const url=await new Promise((resolve,reject)=>{
+    let log='';
+    server.stderr.on('data',data=>{
+      log+=data;
+      const match=log.match(/at (http:\/\/[^/]+\/)/);
+      if (match) resolve(match[1]);
+    });
+    server.on('error',reject);
+    server.on('exit',()=>reject(new Error(log)));
+  });
+  const page=await browser.newPage({viewport:{width:1360,height:840}});
+  t.after(()=>page.close());
+  page.setDefaultTimeout(5000);
+  const catalogue=await (await page.request.get(url+'library.json')).json();
+  assert.equal(catalogue.files[0]?.error,undefined);
+  await page.goto(url+'#sample.star:Contact');
+  await page.getByRole('button',{name:'Layout',exact:true}).click();
+  const pin=page.locator('.model-points .pin-region');
+  await pin.hover();
+  const coords=await page.locator('#measure').innerText();
+  assert.match(coords,/^\(5\.0\d, 10\.0\d\) mm$/);
+  await page.locator('#layers').getByText('Model').click();
+  assert.equal(await pin.isVisible(),false);
+  assert.equal(await page.locator('.model-front').isVisible(),true);
+  await page.locator('#layers').getByText('Face').click();
+  assert.equal(await page.locator('.model-front').isVisible(),false);
+  assert.equal(await page.locator('.pin-region:visible').count(),1);
+  await page.getByText('2 no 3D').click();
+  assert.deepEqual(await page.locator('.type .name').allTextContents(),['Bare','Flat']);
+  await page.getByText('1 no layout').click();
+  assert.deepEqual(await page.locator('.type .name').allTextContents(),['Bare']);
+});

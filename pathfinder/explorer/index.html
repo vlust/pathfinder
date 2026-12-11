@@ -52,6 +52,15 @@
     #canvas .symbol path,#canvas .anchor { vector-effect:non-scaling-stroke; }
     #canvas .anchor { fill:var(--electrical); stroke:none; }
     #canvas .anchor-label { fill:var(--ink); font-family:var(--mono); }
+    #layers,#measure { position:absolute; bottom:10px; background:var(--paper); border:1px solid var(--line); }
+    #layers { left:10px; }
+    #layers button { border:0; padding:6px 9px; font:11px var(--mono); color:var(--muted); background:none; }
+    #layers button[aria-pressed=true] { background:var(--ink); color:var(--paper); }
+    #measure { right:10px; font:11px var(--mono); padding:6px; pointer-events:none; }
+    #canvas .measurable { cursor:crosshair; }
+    #canvas .model-front { stroke:var(--ink); stroke-width:1; }
+    #canvas .model-points .pin-region { stroke:var(--electrical); fill:var(--paper); fill-opacity:.9; stroke-width:1.6; }
+    #canvas .model-points .region-label { fill:var(--ink-strong); }
     #canvas .figure-caption { fill:var(--muted); font-family:var(--mono); letter-spacing:.04em; }
     #report { margin-top:0; }
     /* The bottom bar's counts are of types, each beside the mark it is. */
@@ -101,6 +110,8 @@
       </div>
       <div class="drawing" data-region="drawing">
         <section id="components" aria-label="Drawing"><svg id="canvas" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg" aria-label="Drawing"></svg></section>
+        <div id="layers" role="group" aria-label="Front drawing" hidden></div>
+        <output id="measure" hidden></output>
         <section id="report" aria-label="Source" tabindex="0" hidden></section>
         <canvas id="scene" tabindex="0" aria-label="3D scene" hidden></canvas>
         <div id="view-controls" class="view-controls" hidden></div>

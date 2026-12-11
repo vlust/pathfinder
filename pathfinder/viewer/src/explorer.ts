@@ -42,6 +42,7 @@
  */
 import type {
   BoardLayout,
+  FrontView,
   JsonValue,
   Library,
   LibraryFile,
@@ -101,6 +102,7 @@ interface LibraryAttribute {
  * solid's drawings, and whether a footprint carries a model; or why it
  * could not be written. */
 interface Beside {
+  front?: string;
   file?: string;
   solid?: boolean;
   error?: string;
@@ -108,6 +110,7 @@ interface Beside {
 /** What is in a file beside the page: a footprint's layout and scene, or
  * a solid's scene. */
 interface Drawings {
+  front?: FrontView;
   layout?: BoardLayout;
   scene?: Scene;
   error?: string;
@@ -253,7 +256,7 @@ function offered(found: Found, name: string): boolean {
   const footprint = footprintOf(found.type);
   const views: Record<string, () => boolean> = {
     symbol: () => symbolsOf(found.type).length > 0,
-    layout: () => !!footprint || facesOf(found.type).length > 0,
+    layout: () => !!footprint || !!solidOf(found.file, found.type)?.front || facesOf(found.type).length > 0,
     scene: () => !!footprint?.solid || !!solidOf(found.file, found.type),
     source: () => !!sources[label(found.file.path)],
   };
@@ -285,6 +288,19 @@ function branch(file: LibraryFile, type: LibraryType): string[] {
   const lineage = record(type).type?.lineage;
   return lineage?.length ? lineage.slice(0, -1) : [file.path];
 }
+// A type can lack both drawings and still have a datasheet. Count
+// these independently of the sourcing marks. Cut stock has no fixed face.
+function lacks(file: LibraryFile, type: LibraryType, drawing: string) {
+  if (!part(type).mpn || (type.kind !== "component" && type.kind !== "part")) return false;
+  const footprint = footprintOf(type),
+    solid = solidOf(file, type);
+  if (drawing === "model") return !footprint?.solid && !solid?.file;
+  return !footprint?.file && !solid?.front && !facesOf(type).length;
+}
+function included(file: LibraryFile, type: LibraryType) {
+  if (only === "model" || only === "layout") return lacks(file, type, only);
+  return !only || stateOf(file, type) === only;
+}
 function list() {
   const words = ($("filter") as HTMLInputElement).value.toLowerCase().split(/\s+/).filter(Boolean);
   const nav = $("list"),
@@ -304,7 +320,7 @@ function list() {
   // Then the types by the tree, the tree's types before the files'.
   const found = library!.files
     .flatMap(file => file.defines.map(type => ({file, type, under: branch(file, type)})))
-    .filter(({file, type}) => matches(file, type, words) && (!only || stateOf(file, type) === only))
+    .filter(({file, type}) => matches(file, type, words) && included(file, type))
     .sort(
       (a, b) =>
         Number(!record(a.type).type?.lineage) - Number(!record(b.type).type?.lineage) ||
@@ -657,11 +673,11 @@ function context(found: Found, scene: Scene | null | undefined, mine: number): E
     netLabel: id => id,
   };
 }
-const footprints = new Map<string, Promise<Drawings>>();
-function loadFootprint(footprint: {file: string}): Promise<Drawings> {
-  let read = footprints.get(footprint.file);
+const drawings = new Map<string, Promise<Drawings>>();
+function loadDrawing(footprint: {file: string}): Promise<Drawings> {
+  let read = drawings.get(footprint.file);
   if (!read)
-    footprints.set(
+    drawings.set(
       footprint.file,
       // The file is JSON the server wrote.
       (read = fetch(footprint.file, {cache: "no-store"}).then((answer): Promise<Drawings> => answer.json())),
@@ -676,7 +692,8 @@ async function draw(): Promise<void> {
   const mine = ++ticket,
     found = library && find();
   toolbar(found);
-  for (const id of ["view-controls", "view-note", "view-notes", "view-tip"]) $(id).hidden = true;
+  for (const id of ["view-controls", "view-note", "view-notes", "view-tip", "layers", "measure"]) $(id).hidden = true;
+  $("layers").replaceChildren();
   $("canvas").replaceChildren();
   $("canvas").removeAttribute("viewBox");
   if (!found) {
@@ -697,7 +714,17 @@ async function draw(): Promise<void> {
   if (view === "symbol") return drawSymbols(found);
   if (view === "source") return PFSource.render(context(found, null, mine), mine);
   let footprint = footprintOf(found.type);
-  if (view === "layout" && !footprint) return drawFaces(found);
+  if (view === "layout" && !footprint) {
+    const file = solidOf(found.file, found.type)?.front;
+    if (!file) return drawFaces(found);
+    const read = await loadDrawing({file}).catch((error): Drawings => ({error: String(error)}));
+    if (mine !== ticket) return;
+    if (!read.front && !facesOf(found.type).length) {
+      framing!.clear();
+      return note(file, read.error || "No front projection");
+    }
+    return drawFaces(found, read.front);
+  }
   // In 3D, the footprint's model on its pads, else the part's solid.
   if (view === "scene" && !footprint?.solid) footprint = solidOf(found.file, found.type);
   // The view is offered, so it has one.
@@ -708,7 +735,7 @@ async function draw(): Promise<void> {
   }
   // Where the server wrote no error, it wrote the file.
   const file = beside.file!;
-  const read = await loadFootprint({file}).catch((error): Drawings => ({error: String(error)}));
+  const read = await loadDrawing({file}).catch((error): Drawings => ({error: String(error)}));
   if (mine !== ticket) return;
   if (read.error) {
     framing!.clear();
@@ -732,20 +759,26 @@ async function draw(): Promise<void> {
 // Drawings side by side on one sheet, each over its caption, framed whole.
 function sheet(scope: string, items: Item[], gap: number, caption: number) {
   const canvas = $("canvas");
-  let x = 0,
-    tallest = 0;
+  let x = 0;
+  const baseline = Math.max(...items.map(item => item.height));
   for (const item of items) {
-    const g = svg("g", {transform: `translate(${x} 0)`});
-    item.draw(g);
-    g.append(
-      svg("text", {x: 0, y: item.height + caption * 2.2, class: "figure-caption", "font-size": caption}, item.caption),
+    // A tall terminal can be narrower than even the first word of
+    // its caption. Reserve the actual text width and centre both.
+    const text = svg(
+      "text",
+      {y: baseline + caption * 2.2, "text-anchor": "middle", class: "figure-caption", "font-size": caption},
+      item.caption,
     );
+    canvas.append(text);
+    const width = Math.max(item.width, text.getComputedTextLength());
+    text.setAttribute("x", String(x + width / 2));
+    const g = svg("g", {transform: `translate(${x + (width - item.width) / 2} ${(baseline - item.height) / 2})`});
+    item.draw(g);
     canvas.append(g);
-    x += item.width + gap;
-    tallest = Math.max(tallest, item.height);
+    x += width + gap;
   }
   const pad = gap / 2;
-  framing!.show(scope, [-pad, -pad, x - gap + 2 * pad, tallest + caption * 3 + 2 * pad]);
+  framing!.show(scope, [-pad, -pad, x - gap + 2 * pad, baseline + caption * 3 + 2 * pad]);
 }
 // Each symbol the type is drawn with, its anchors marked and named by the
 // marking each takes where the symbol does not write it.
@@ -783,19 +816,106 @@ function drawSymbols(found: Found) {
   sheet(`symbol|${key(found.file, found.type)}`, items, 60, 7);
 }
 // Each face of a cabinet or harness part, in millimetres, to one scale.
-function drawFaces(found: Found) {
+const mmText = (value: number) => Number(value.toFixed(2));
+// Use the drawing's own transform, including the current pan and zoom.
+// Coordinates follow terminal_face(at = ...), measured from the top left.
+function measure(g: SVGGElement, width: number, height: number, x = 0, y = 0) {
+  g.classList.add("measurable");
+  g.append(svg("rect", {width, height, fill: "transparent"}));
+  const readout = $("measure");
+  g.onpointermove = event => {
+    const matrix = g.getScreenCTM();
+    if (!matrix) return;
+    const at = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+    readout.textContent = `(${(at.x + x).toFixed(2)}, ${(at.y + y).toFixed(2)}) mm`;
+    readout.hidden = false;
+  };
+  g.onpointerleave = () => {
+    readout.hidden = true;
+  };
+}
+function layers(model: SVGPathElement, points: SVGGElement, face: SVGGElement) {
+  const panel = $("layers");
+  panel.hidden = false;
+  for (const name of ["Overlay", "Model", "Face"]) {
+    const button = el("button", name);
+    button.setAttribute("aria-pressed", String(name === "Overlay"));
+    button.onclick = () => {
+      for (const choice of panel.children) choice.setAttribute("aria-pressed", String(choice === button));
+      model.style.display = name === "Face" ? "none" : "";
+      points.style.display = name === "Overlay" ? "" : "none";
+      face.style.display = name === "Face" ? "" : "none";
+    };
+    panel.append(button);
+  }
+  face.style.display = "none";
+}
+function drawFaces(found: Found, front?: FrontView) {
   const faces = facesOf(found.type);
-  const size = Math.max(...faces.map(({view}) => Math.max(view.width, view.height)));
-  const items = faces.map(
-    ({id, view}): Item => ({
+  const items: Item[] = [];
+  if (front) {
+    // Only a full-size front can share the part frame. A connector's
+    // mating or wire-entry detail has its own origin and stays separate.
+    const body = part(found.type);
+    const mm = (dimension: JsonValue | undefined) =>
+      dimension &&
+      typeof dimension === "object" &&
+      !Array.isArray(dimension) &&
+      dimension.unit === "mm" &&
+      typeof dimension.value === "number"
+        ? dimension.value
+        : undefined;
+    const index = faces.findIndex(
+      ({view}) =>
+        view.units === "mm" &&
+        (view.label === "Front" || view.label === "Connection level") &&
+        mm(body.width) === view.width &&
+        mm(body.height) === view.height,
+    );
+    const face = index < 0 ? undefined : faces.splice(index, 1)[0].view;
+    const [left, bottom, right, top] = front.bounds;
+    const x = face ? Math.min(0, left) : left,
+      y = face ? Math.max(top, face.height) : top;
+    const width = (face ? Math.max(right, face.width) : right) - x;
+    const height = y - (face ? Math.min(0, bottom) : bottom);
+    items.push({
+      width,
+      height,
+      caption: face
+        ? `Front  ${face.width} × ${face.height} mm`
+        : `Model front  ${mmText(width)} × ${mmText(height)} mm`,
+      draw(g) {
+        measure(g, width, height, x, y - (mm(body.height) ?? top));
+        const model = svg("path", {
+          d: front.path,
+          transform: `translate(${-x} ${y}) scale(1 -1)`,
+          class: "view-art model-front",
+        });
+        g.append(model);
+        if (face) {
+          const transform = `translate(${-x} ${y - face.height})`;
+          const points = svg("g", {transform, class: "model-points"});
+          const original = svg("g", {transform});
+          paintView({...face, draw: [], landmarks: []}, points);
+          paintView(face, original);
+          g.append(points, original);
+          layers(model, points, original);
+        }
+      },
+    });
+  }
+  for (const {id, view} of faces) {
+    items.push({
       width: view.width,
       height: view.height,
-      caption: `${view.label || id}  ${view.width} × ${view.height} mm`,
+      caption: `${view.label || id}  ${mmText(view.width)} × ${mmText(view.height)} mm`,
       draw(g) {
+        if (view.units === "mm") measure(g, view.width, view.height);
         paintView(view, g);
       },
-    }),
-  );
+    });
+  }
+  const size = Math.max(...items.map(item => Math.max(item.width, item.height)));
   sheet(`layout|${key(found.file, found.type)}`, items, size * 0.25, size * 0.04);
 }
 
@@ -893,7 +1013,7 @@ function drawRequests() {
 // Beside each mark, how many types carry it; pressed, the list shows
 // only those.
 function counts() {
-  const tally = {read: 0, gap: 0, unread: 0, missing: 0, failed: 0};
+  const tally = {read: 0, gap: 0, unread: 0, missing: 0, failed: 0, model: 0, layout: 0};
   for (const file of library!.files) {
     if (file.error) {
       tally.failed++;
@@ -902,6 +1022,8 @@ function counts() {
     for (const type of file.defines) {
       const mark = state(type);
       if (mark) tally[mark]++;
+      if (lacks(file, type, "model")) tally.model++;
+      if (lacks(file, type, "layout")) tally.layout++;
     }
   }
   const words: Record<string, string> = {
@@ -910,6 +1032,8 @@ function counts() {
     unread: "with values their source does not state",
     missing: "bought parts with no datasheet",
     failed: "files that do not read",
+    model: "with a part number and no usable 3D model",
+    layout: "with a part number and no face, footprint or model projection",
   };
   $("state-counts").replaceChildren(
     ...Object.entries(tally).map(([name, n]) => {
@@ -918,7 +1042,8 @@ function counts() {
       count.dataset.count = String(n);
       count.setAttribute("aria-pressed", String(only === name));
       count.title = `${n} ${name === "failed" ? "" : "types "}${words[name]}`;
-      count.append(square(name), String(n));
+      if (name === "model" || name === "layout") count.append(`${n} no ${name === "model" ? "3D" : "layout"}`);
+      else count.append(square(name), String(n));
       count.addEventListener("click", () => {
         only = only === name ? null : name;
         counts();
@@ -955,7 +1080,7 @@ async function load() {
   if (!read) return;
   library = read;
   sources = text || {};
-  footprints.clear();
+  drawings.clear();
   sourceStates.clear();
   document.title = library.name;
   $("library").textContent = library.name;
