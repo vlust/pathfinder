@@ -18,7 +18,8 @@
 //! Entries live under `<cache>/<shelf>/` ([`crate::sources::cache_root`],
 //! `PF_CACHE` to move it) and are written whole, by a rename, so two `pf`
 //! running at once never read half of one. A cache that cannot be read or
-//! written is no error: the result is computed, as with none.
+//! written is no error: the result is computed, as with none. What no run
+//! has read for a month goes ([`prune`]).
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -92,7 +93,46 @@ pub fn get(shelf: &str, key: &Key) -> Option<Vec<u8>> {
 }
 
 fn get_in(root: &Path, shelf: &str, key: &Key) -> Option<Vec<u8>> {
-    std::fs::read(file(root, shelf, key)).ok()
+    let path = file(root, shelf, key);
+    let bytes = std::fs::read(&path).ok()?;
+    // Used now: kept as long as it is used ([`prune`]).
+    let _ = std::fs::File::options()
+        .write(true)
+        .open(&path)
+        .and_then(|f| f.set_modified(std::time::SystemTime::now()));
+    Some(bytes)
+}
+
+/// How long an entry no run has used is kept. A `pf` built again keeps
+/// its own results under new keys, so what an older one kept is used no
+/// more, and goes after this long.
+const UNUSED: std::time::Duration = std::time::Duration::from_secs(30 * 24 * 60 * 60);
+/// How often a shelf is looked over for what is no longer used.
+const PRUNED: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
+/// Remove what `shelf` keeps that no run has used for [`UNUSED`], at most
+/// once each [`PRUNED`]: a cache that only grew would fill the disk with
+/// the results of every `pf` ever built.
+fn prune(root: &Path, shelf: &str, now: std::time::SystemTime) {
+    let shelf = root.join(shelf);
+    let marker = shelf.join(".pruned");
+    let since = |path: &Path| {
+        let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok()?;
+        now.duration_since(modified).ok()
+    };
+    if since(&marker).is_some_and(|since| since < PRUNED) {
+        return;
+    }
+    if std::fs::write(&marker, b"").is_err() {
+        return;
+    }
+    for bucket in entries(&shelf).unwrap_or_default() {
+        for entry in entries(&bucket).unwrap_or_default() {
+            if since(&entry).is_some_and(|since| since > UNUSED) {
+                let _ = std::fs::remove_file(&entry);
+            }
+        }
+    }
 }
 
 /// Keep `bytes` under `key` on `shelf`, written whole or not at all.
@@ -118,6 +158,7 @@ fn put_in(root: &Path, shelf: &str, key: &Key, bytes: &[u8]) {
         std::thread::current().id()
     ));
     if std::fs::write(&temporary, bytes).is_ok() && std::fs::rename(&temporary, &path).is_ok() {
+        prune(root, shelf, std::time::SystemTime::now());
         return;
     }
     let _ = std::fs::remove_file(&temporary);
@@ -355,6 +396,31 @@ mod tests {
             "read past the cache:\n{}",
             found.join("\n")
         );
+    }
+
+    #[test]
+    fn what_no_run_has_used_for_a_month_goes_and_what_one_used_stays() {
+        let dir = scratch("prune");
+        let (old, used, new) = (Key::new(&[b"old"]), Key::new(&[b"used"]), Key::new(&[b"new"]));
+        put_in(&dir, "test", &old, b"old");
+        put_in(&dir, "test", &used, b"used");
+        let ago = std::time::SystemTime::now() - UNUSED - PRUNED;
+        for key in [&old, &used] {
+            let file = std::fs::File::options().write(true).open(file(&dir, "test", key));
+            file.unwrap().set_modified(ago).unwrap();
+        }
+        // Read since: used now.
+        assert!(get_in(&dir, "test", &used).is_some());
+        // Looked over once a day: just now, so nothing goes yet.
+        put_in(&dir, "test", &new, b"new");
+        assert!(get_in(&dir, "test", &old).is_some());
+        let file = std::fs::File::options().write(true).open(file(&dir, "test", &old));
+        file.unwrap().set_modified(ago).unwrap();
+        // A day on, what no run has used for a month is gone.
+        prune(&dir, "test", std::time::SystemTime::now() + PRUNED);
+        assert_eq!(get_in(&dir, "test", &old), None);
+        assert!(get_in(&dir, "test", &used).is_some());
+        assert!(get_in(&dir, "test", &new).is_some());
     }
 
     #[test]
