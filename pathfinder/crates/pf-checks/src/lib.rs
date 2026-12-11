@@ -140,6 +140,8 @@ pub fn requirements(design: &Design, nodes: &[Node]) -> Result<Vec<Finding>, Asp
 /// whose part stands in the tree of types and names no part number. It
 /// builds, and its sheet line takes a library's part under its type in its
 /// place; until then the part is not chosen, which is said, not failed.
+/// A part delivered with another, such as a connector's fitted leads, is
+/// chosen with that part.
 pub fn chosen(design: &Design) -> Result<Vec<Finding>, AspectError> {
     let index = design.index();
     let mut findings = vec![];

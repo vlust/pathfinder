@@ -177,10 +177,13 @@ impl Part {
     }
 
     /// Whether the part is chosen: it names the part number it is ordered
-    /// by, or what it is made from. A generic's part names neither until a
-    /// library's part takes its place.
+    /// by, what it is made from, or the part it is delivered with, such as
+    /// the leads a panel connector comes with. A generic's part names none
+    /// of them until a library's part takes its place.
     pub fn chosen(&self) -> bool {
-        self.0.get("mpn").and_then(Value::as_str).is_some() || self.0.contains_key("made")
+        self.0.get("mpn").and_then(Value::as_str).is_some()
+            || self.0.contains_key("made")
+            || self.0.contains_key("included_with")
     }
 }
 

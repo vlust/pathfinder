@@ -58,6 +58,33 @@ fn a_generic_with_no_ports_is_placed_billed_not_chosen_and_said_once() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A part delivered with another, such as the leads a connector comes
+/// with, names no part number and is chosen all the same: it is ordered
+/// with that part, and nothing is left to put in its place.
+#[test]
+fn a_part_delivered_with_another_is_chosen() {
+    let root = project(
+        "included",
+        &[
+            ("pathfinder.json", "{}"),
+            (
+                "plant.star",
+                "load(\"@pf/components.star\", \"ComponentType\")\n\
+                 load(\"@pf/generics.star\", \"CABLE\")\n\
+                 Leads = ComponentType(\"t.Leads\", parent = CABLE, part = Part(included_with = \"SOCKET-1\"))\n\
+                 Leads(\"W1\")\nCABLE(\"W2\")\n",
+            ),
+        ],
+    );
+    let built = load(&root).unwrap_or_else(|e| panic!("{e}"));
+    let said: Vec<&[String]> = (built.derived.findings.iter())
+        .filter(|f| f.check == "chosen")
+        .map(|f| f.subjects.as_slice())
+        .collect();
+    assert_eq!(said, [["plant/W2"]]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A module chooses from a series a library exports: a part added to the
 /// series is chosen, the module unchanged.
 #[test]
