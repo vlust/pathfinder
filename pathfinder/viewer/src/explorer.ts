@@ -290,15 +290,16 @@ function branch(file: LibraryFile, type: LibraryType): string[] {
 }
 // A type can lack both drawings and still have a datasheet. Count
 // these independently of the sourcing marks. Cut stock has no fixed face.
-function lacks(file: LibraryFile, type: LibraryType, drawing: string) {
+function drawingFilter(file: LibraryFile, type: LibraryType, drawing: string) {
   if (!part(type).mpn || (type.kind !== "component" && type.kind !== "part")) return false;
   const footprint = footprintOf(type),
     solid = solidOf(file, type);
   if (drawing === "model") return !footprint?.solid && !solid?.file;
-  return !footprint?.file && !solid?.front && !facesOf(type).length;
+  if (footprint?.file || facesOf(type).length) return false;
+  return drawing === "projection" ? !!solid?.front : !solid?.front;
 }
 function included(file: LibraryFile, type: LibraryType) {
-  if (only === "model" || only === "layout") return lacks(file, type, only);
+  if (only === "model" || only === "layout" || only === "projection") return drawingFilter(file, type, only);
   return !only || stateOf(file, type) === only;
 }
 function list() {
@@ -1013,7 +1014,7 @@ function drawRequests() {
 // Beside each mark, how many types carry it; pressed, the list shows
 // only those.
 function counts() {
-  const tally = {read: 0, gap: 0, unread: 0, missing: 0, failed: 0, model: 0, layout: 0};
+  const tally = {read: 0, gap: 0, unread: 0, missing: 0, failed: 0, model: 0, layout: 0, projection: 0};
   for (const file of library!.files) {
     if (file.error) {
       tally.failed++;
@@ -1022,8 +1023,9 @@ function counts() {
     for (const type of file.defines) {
       const mark = state(type);
       if (mark) tally[mark]++;
-      if (lacks(file, type, "model")) tally.model++;
-      if (lacks(file, type, "layout")) tally.layout++;
+      if (drawingFilter(file, type, "model")) tally.model++;
+      if (drawingFilter(file, type, "layout")) tally.layout++;
+      if (drawingFilter(file, type, "projection")) tally.projection++;
     }
   }
   const words: Record<string, string> = {
@@ -1034,6 +1036,7 @@ function counts() {
     failed: "files that do not read",
     model: "with a part number and no usable 3D model",
     layout: "with a part number and no face, footprint or model projection",
+    projection: "with a model projection but no authored face or footprint",
   };
   $("state-counts").replaceChildren(
     ...Object.entries(tally).map(([name, n]) => {
@@ -1043,6 +1046,7 @@ function counts() {
       count.setAttribute("aria-pressed", String(only === name));
       count.title = `${n} ${name === "failed" ? "" : "types "}${words[name]}`;
       if (name === "model" || name === "layout") count.append(`${n} no ${name === "model" ? "3D" : "layout"}`);
+      else if (name === "projection") count.append(`${n} projection only`);
       else count.append(square(name), String(n));
       count.addEventListener("click", () => {
         only = only === name ? null : name;
