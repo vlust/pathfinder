@@ -33,7 +33,10 @@ pub(crate) struct Loads {
 pub(crate) fn usage(label: &str, defined: &Defined, loads: &Loads) -> Option<String> {
     let name = &defined.name;
     if defined.kind == Kind::Interface {
-        return Some(format!("load(\"{label}\", \"{name}\")\n{name}(\"{}\")", name.to_lowercase()));
+        return Some(format!(
+            "load(\"{label}\", \"{name}\")\n{name}(\"{}\")",
+            name.to_lowercase()
+        ));
     }
     let record = defined.record.as_ref()?;
     let mut needs = Needs::default();
@@ -66,12 +69,19 @@ pub(crate) fn usage(label: &str, defined: &Defined, loads: &Loads) -> Option<Str
                 .filter(|p| !p["takes"].as_str().unwrap_or("").contains("default = "))
                 // An io that is there when the configuration says so, as
                 // its defaults leave it.
-                .filter(|p| p["when"].as_str().is_none_or(|when| holds(when, record) == Some(true)))
+                .filter(|p| {
+                    p["when"]
+                        .as_str()
+                        .is_none_or(|when| holds(when, record) == Some(true))
+                })
                 .map(|p| {
                     let key = p["name"].as_str()?;
                     let takes = p["takes"].as_str()?;
                     let takes = chosen(takes, record)?;
-                    Some(format!("{key} = {}", io_value(key, &takes, loads, &mut needs)?))
+                    Some(format!(
+                        "{key} = {}",
+                        io_value(key, &takes, loads, &mut needs)?
+                    ))
                 })
                 .collect::<Option<_>>()?;
             let made = match defined.line {
@@ -129,13 +139,21 @@ pub fn ends(defined: &Defined) -> Option<String> {
             let (a, b) = cord_jacks(record)?;
             let faces = [a.to_uppercase(), b.to_uppercase()];
             let names: Vec<String> = faces.iter().map(|f| format!("\"{f}\"")).collect();
-            let jack = |name: &str, face: &str| format!("\"{name}\": Jack(\"{face}\", face = {face}, optional = True)");
+            let jack = |name: &str, face: &str| {
+                format!("\"{name}\": Jack(\"{face}\", face = {face}, optional = True)")
+            };
             let jacks = if a == b {
                 jack(&a, &faces[0])
             } else {
                 format!("{}, {}", jack(&a, &faces[0]), jack(&b, &faces[1]))
             };
-            (format!("load(\"@pf/network.star\", {})\n", names.join(", ")), format!("jacks = {{{jacks}}}"), a, b, "Link")
+            (
+                format!("load(\"@pf/network.star\", {})\n", names.join(", ")),
+                format!("jacks = {{{jacks}}}"),
+                a,
+                b,
+                "Link",
+            )
         }
         // A function that makes conductors or cables: its example joins
         // `a.p` and `b.p` where a conductor it makes lands.
@@ -225,7 +243,9 @@ fn ports(record: &Value, needs: &mut Needs) -> Vec<String> {
         .collect();
     let order: Vec<&str> = match ty["port_order"].as_array() {
         Some(order) => order.iter().filter_map(Value::as_str).collect(),
-        None => ports.map(|p| p.keys().map(String::as_str).collect()).unwrap_or_default(),
+        None => ports
+            .map(|p| p.keys().map(String::as_str).collect())
+            .unwrap_or_default(),
     };
     let mut seen = vec![];
     for marking in order {
@@ -281,7 +301,13 @@ fn taken(record: &Value, loads: &Loads, needs: &mut Needs) -> Vec<String> {
 
 /// A value of `shape` that evaluates: one of a quantity's unit, a range of
 /// two, a rating, the first a choice allows.
-fn placeholder(key: &str, shape: &Value, allowed: &Value, loads: &Loads, needs: &mut Needs) -> Option<String> {
+fn placeholder(
+    key: &str,
+    shape: &Value,
+    allowed: &Value,
+    loads: &Loads,
+    needs: &mut Needs,
+) -> Option<String> {
     let unit = || {
         let symbol = shape["unit"].as_str()?;
         units::recorded(symbol).map(|u| u.name)
@@ -308,7 +334,9 @@ fn placeholder(key: &str, shape: &Value, allowed: &Value, loads: &Loads, needs: 
         "dict" => "{}".to_owned(),
         "any" => {
             let of = shape["of"].as_array()?;
-            return of.iter().find_map(|one| placeholder(key, one, allowed, loads, needs));
+            return of
+                .iter()
+                .find_map(|one| placeholder(key, one, allowed, loads, needs));
         }
         _ => return None,
     })
@@ -322,7 +350,15 @@ fn chosen(takes: &str, record: &Value) -> Option<String> {
         return Some(takes.to_owned());
     };
     let (condition, otherwise) = rest.split_once(" else ")?;
-    Some(if holds(condition, record)? { then } else { otherwise }.trim().to_owned())
+    Some(
+        if holds(condition, record)? {
+            then
+        } else {
+            otherwise
+        }
+        .trim()
+        .to_owned(),
+    )
 }
 
 /// Whether `condition` holds with the module's configuration at its
@@ -332,7 +368,12 @@ fn holds(condition: &str, record: &Value) -> Option<bool> {
     let default = |name: &str| {
         (record["parameters"].as_array()?.iter())
             .find(|p| p["name"] == name.trim() && p["declared"] == "config")
-            .and_then(|p| p["takes"].as_str()?.split(", ").find_map(|part| part.strip_prefix("default = ")))
+            .and_then(|p| {
+                p["takes"]
+                    .as_str()?
+                    .split(", ")
+                    .find_map(|part| part.strip_prefix("default = "))
+            })
             .map(str::trim)
     };
     let number = |text: &str| text.trim().parse::<f64>().ok();
@@ -433,6 +474,8 @@ fn designation(record: &Value, fallback: &str) -> String {
 
 fn identifier(name: &str) -> bool {
     let mut chars = name.chars();
-    chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }

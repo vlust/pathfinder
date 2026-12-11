@@ -1404,7 +1404,11 @@ fn the_libraries_are_read_again_once_a_file_they_read_changes() {
         NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
     std::fs::create_dir_all(root.join("parts")).unwrap();
-    std::fs::write(root.join("pathfinder.json"), r#"{"libraries": {"parts": "parts"}}"#).unwrap();
+    std::fs::write(
+        root.join("pathfinder.json"),
+        r#"{"libraries": {"parts": "parts"}}"#,
+    )
+    .unwrap();
     let relay = |name: &str, doc: &str| {
         format!(
             "load(\"@pf/components.star\", \"ComponentType\"); load(\"@pf/generics.star\", \"RELAY\")\n\
@@ -1416,23 +1420,36 @@ fn the_libraries_are_read_again_once_a_file_they_read_changes() {
         let parts = libraries.iter().find(|l| l.name == "@parts").unwrap();
         assert_eq!(parts.root, root.join("parts"));
         (parts.files.iter())
-            .flat_map(|f| f.defines.iter().map(move |d| (f.path.clone(), d.name.clone(), d.doc.clone())))
+            .flat_map(|f| {
+                f.defines
+                    .iter()
+                    .map(move |d| (f.path.clone(), d.name.clone(), d.doc.clone()))
+            })
             .collect()
     };
-    let one = |file: &str, name: &str, doc: &str| (file.to_owned(), name.to_owned(), Some(doc.to_owned()));
+    let one = |file: &str, name: &str, doc: &str| {
+        (file.to_owned(), name.to_owned(), Some(doc.to_owned()))
+    };
     std::fs::write(root.join("parts/relays.star"), relay("R1", "A relay.")).unwrap();
     assert_eq!(listed(), [one("relays.star", "R1", "A relay.")]);
     // Asked again with nothing changed, the same answer, read back.
     assert_eq!(listed(), [one("relays.star", "R1", "A relay.")]);
     // A file edited: its new text.
-    std::fs::write(root.join("parts/relays.star"), relay("R1", "A relay, mended.")).unwrap();
+    std::fs::write(
+        root.join("parts/relays.star"),
+        relay("R1", "A relay, mended."),
+    )
+    .unwrap();
     assert_eq!(listed(), [one("relays.star", "R1", "A relay, mended.")]);
     // A file added, in a new folder.
     std::fs::create_dir_all(root.join("parts/more")).unwrap();
     std::fs::write(root.join("parts/more/coils.star"), relay("R2", "Another.")).unwrap();
     assert_eq!(
         listed(),
-        [one("more/coils.star", "R2", "Another."), one("relays.star", "R1", "A relay, mended.")]
+        [
+            one("more/coils.star", "R2", "Another."),
+            one("relays.star", "R1", "A relay, mended.")
+        ]
     );
     // A file a library file loads, edited: what loads it reads it again.
     std::fs::write(
@@ -1442,7 +1459,10 @@ fn the_libraries_are_read_again_once_a_file_they_read_changes() {
     .unwrap();
     std::fs::write(root.join("parts/more/coils.star"), relay("R2", "Changed.")).unwrap();
     let docs: Vec<Option<String>> = listed().into_iter().map(|(_, _, doc)| doc).collect();
-    assert_eq!(docs, [Some("Changed.".to_owned()), Some("Changed.".to_owned())]);
+    assert_eq!(
+        docs,
+        [Some("Changed.".to_owned()), Some("Changed.".to_owned())]
+    );
     // A file gone.
     std::fs::remove_dir_all(root.join("parts/more")).unwrap();
     let files: Vec<String> = (pf_eval::catalogue::libraries(&root).unwrap().into_iter())
@@ -1456,7 +1476,11 @@ fn the_libraries_are_read_again_once_a_file_they_read_changes() {
     // The manifest names the library elsewhere: read from there.
     std::fs::create_dir_all(root.join("other")).unwrap();
     std::fs::write(root.join("other/r.star"), relay("R9", "Elsewhere.")).unwrap();
-    std::fs::write(root.join("pathfinder.json"), r#"{"libraries": {"parts": "other"}}"#).unwrap();
+    std::fs::write(
+        root.join("pathfinder.json"),
+        r#"{"libraries": {"parts": "other"}}"#,
+    )
+    .unwrap();
     let libraries = pf_eval::catalogue::libraries(&root).unwrap();
     let parts = libraries.iter().find(|l| l.name == "@parts").unwrap();
     assert_eq!(parts.files[0].defines[0].name, "R9");
@@ -1507,10 +1531,7 @@ Component("Q", attributes = {
     );
     assert!(at.contains("plant.star:2"), "{at}");
     fails(&rating("AC(current = (A(2), A(1)))"), "the larger first");
-    fails(
-        &rating("part_of(\"MS132\")"),
-        "part takes a part's type",
-    );
+    fails(&rating("part_of(\"MS132\")"), "part takes a part's type");
 }
 
 /// A query reads a value a type in the tree declares: a key none declares
@@ -1530,10 +1551,19 @@ x = {query}
 "#
         )
     };
-    fails(&sheet("stated(SMALL, \"settting\")"), "declares settting, did you mean setting?");
+    fails(
+        &sheet("stated(SMALL, \"settting\")"),
+        "declares settting, did you mean setting?",
+    );
     fails(&sheet("rated(SMALL, \"icu\")"), "t.SMALL states no icu");
-    fails(&sheet("rated(SMALL, \"icu\")"), "its datasheet leaves it unread, the page states none");
-    fails(&sheet("stated(SMALL, \"trip_class\")"), "t.SMALL states no trip_class");
+    fails(
+        &sheet("rated(SMALL, \"icu\")"),
+        "its datasheet leaves it unread, the page states none",
+    );
+    fails(
+        &sheet("stated(SMALL, \"trip_class\")"),
+        "t.SMALL states no trip_class",
+    );
 }
 
 #[test]
@@ -1654,7 +1684,9 @@ fn a_line_written_for_a_parent_builds_with_its_child() {
     let types = "load(\"@pf/generics.star\", \"MotorProtectionSwitch3\")\nload(\"@pf/components.star\", \"ComponentType\")\n\
                  Q = ComponentType(\"t.Q\", parent = MotorProtectionSwitch3, part = Part(mpn = \"Q-1\", setting = (A(1.6), A(2.5))))\n\
                  l1, t1 = Net(\"L1\"), Net(\"T1\")\n";
-    let line = |ty: &str, more: &str| format!("{types}q1 = {ty}(\"Q1\", l1 = l1, t1 = t1, set = A(1.9){more})\n");
+    let line = |ty: &str, more: &str| {
+        format!("{types}q1 = {ty}(\"Q1\", l1 = l1, t1 = t1, set = A(1.9){more})\n")
+    };
     for ty in ["MotorProtectionSwitch3", "Q"] {
         let graph = build(&line(ty, ""));
         let q1 = graph.instance("plant/Q1").unwrap();
@@ -1665,7 +1697,10 @@ fn a_line_written_for_a_parent_builds_with_its_child() {
             .collect();
         assert_eq!(marked, ["1L1", "2T1", "3L2", "4T2", "5L3", "6T3"]);
     }
-    build(&line("MotorProtectionSwitch3", ", setting = (A(1.6), A(2.5))"));
+    build(&line(
+        "MotorProtectionSwitch3",
+        ", setting = (A(1.6), A(2.5))",
+    ));
     fails(
         &line("Q", ", setting = (A(1.6), A(2.5))"),
         "t.Q has no parameter setting: the part states it itself ((1.6 A, 2.5 A)). Remove it from this line.",

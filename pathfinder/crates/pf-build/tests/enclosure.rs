@@ -236,10 +236,8 @@ fn a_gland_takes_a_cable_and_says_so_at_the_sheet_line() {
 /// about the cable's far ends; and, beside it, `plant`, a plant sheet and
 /// its layout sheet, for one that lands them.
 fn leaving(nets: &str, far: &str, plant: Option<(&str, &str)>) -> std::path::PathBuf {
-    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "leaving-{}",
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
+    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("leaving-{}", NEXT.fetch_add(1, Ordering::Relaxed)));
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(
         root.join("parts.star"),
@@ -291,9 +289,15 @@ fn far_findings(root: &std::path::Path, sheet: &str) -> (Vec<(String, String)>, 
         .filter(|f| !matches!(f.outcome, Outcome::Pass | Outcome::NotApplicable))
         .map(|f| (f.check, f.message))
         .collect();
-    let near = open.iter().any(|(_, m)| m.contains("W2.1#a lands on") && m.contains("nothing says how it is finished"));
+    let near = open.iter().any(|(_, m)| {
+        m.contains("W2.1#a lands on") && m.contains("nothing says how it is finished")
+    });
     let far = (open.into_iter())
-        .filter(|(_, m)| ["W2.1#b", "W2.2#b", "W2/1, end b", "W2/2, end b"].iter().any(|end| m.contains(end)))
+        .filter(|(_, m)| {
+            ["W2.1#b", "W2.2#b", "W2/1, end b", "W2/2, end b"]
+                .iter()
+                .any(|end| m.contains(end))
+        })
         .collect();
     (far, near)
 }

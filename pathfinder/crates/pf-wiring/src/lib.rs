@@ -280,7 +280,11 @@ impl Finish {
     /// The policy's conductor on a net the layout sheet gives `wired`, of
     /// `class`: its size as the plan gives it, its stranding as its type
     /// defaults it.
-    fn of(policy: &Policy, wired: Option<&pf_aspects::Wired>, class: Option<&Option<String>>) -> Self {
+    fn of(
+        policy: &Policy,
+        wired: Option<&pf_aspects::Wired>,
+        class: Option<&Option<String>>,
+    ) -> Self {
         let class = class.cloned().flatten();
         let size = (wired.and_then(|w| w.gauge.clone()))
             .or_else(|| {
@@ -305,7 +309,8 @@ impl Finish {
         let Some(landing) = landing else { return false };
         landing.forms.is_empty()
             || (landing.forms.iter()).any(|f| {
-                f.termination == form && f.finishes(ends, self.stranding.as_deref(), self.size.as_ref())
+                f.termination == form
+                    && f.finishes(ends, self.stranding.as_deref(), self.size.as_ref())
             })
     }
 }
@@ -778,9 +783,7 @@ pub fn realize_locked(
                 .filter(|&k| {
                     (sets[k].iter().flat_map(|&g| &groups[g].ports)).any(|p| {
                         let instance = p.split_once(':').map_or(p.as_str(), |(i, _)| i);
-                        kinds
-                            .get(instance)
-                            .is_some_and(|part| part.is(hub))
+                        kinds.get(instance).is_some_and(|part| part.is(hub))
                     })
                 })
                 .max_by_key(|&k| (points[k].len(), std::cmp::Reverse(k))),
@@ -845,7 +848,11 @@ pub fn realize_locked(
                         "{} has no port on {} that takes a {built}, and needs {}",
                         shown(k),
                         net.name,
-                        if wanted[k] == 1 { "one".to_owned() } else { wanted[k].to_string() },
+                        if wanted[k] == 1 {
+                            "one".to_owned()
+                        } else {
+                            wanted[k].to_string()
+                        },
                     ));
                     continue;
                 }
@@ -885,7 +892,11 @@ pub fn realize_locked(
                     let form = (landing.forms.iter())
                         .filter(|f| f.conductors.unwrap_or(1) as usize > now)
                         .filter(|f| {
-                            conductor.finished(Some(landing), &f.termination, f.conductors.unwrap_or(1) as usize)
+                            conductor.finished(
+                                Some(landing),
+                                &f.termination,
+                                f.conductors.unwrap_or(1) as usize,
+                            )
                         })
                         .min_by_key(|f| f.termination == "bare");
                     if let Some(form) = form {
@@ -912,7 +923,8 @@ pub fn realize_locked(
                             .collect();
                         and(&each)
                     };
-                    let mut named: Vec<String> = several.iter().map(|(_, f, _)| f.clone()).collect();
+                    let mut named: Vec<String> =
+                        several.iter().map(|(_, f, _)| f.clone()).collect();
                     named.dedup();
                     said.push(format!(
                         "{takes}: state {} {} in the layout sheet for {} more point{}",
@@ -921,7 +933,11 @@ pub fn realize_locked(
                         } else {
                             "its termination".to_owned()
                         },
-                        if several.len() == 1 { "there" } else { "on each" },
+                        if several.len() == 1 {
+                            "there"
+                        } else {
+                            "on each"
+                        },
                         need - left,
                         if need - left == 1 { "" } else { "s" },
                     ));

@@ -639,7 +639,10 @@ fn a_part_mounted_into_placed_parts_is_where_they_are() {
         .types
         .insert("test.Shafted".into(), json!({"construction": ["j"]}));
     for (block, on) in [("X1.1", "j1"), ("X1.2", "j2")] {
-        let instance = design.instances.iter_mut().find(|i| i.path == format!("{CAB}/{block}"));
+        let instance = design
+            .instances
+            .iter_mut()
+            .find(|i| i.path == format!("{CAB}/{block}"));
         instance.unwrap().ty = Some("test.Shafted".into());
         design.ports.push(pf_ir::Port {
             id: format!("{CAB}/{block}:j"),

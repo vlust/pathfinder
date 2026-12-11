@@ -384,7 +384,9 @@ fn a_ferrule_hint_is_only_given_where_stating_it_lands_two() {
     assert!(findings.is_empty(), "{findings:?}");
     let here = at(&all, "plant/K3:L1");
     assert_eq!(here.len(), 2, "{all:?}");
-    assert!(here.iter().all(|t| t.form == "ferrule" && t.ends.len() == 1));
+    assert!(here
+        .iter()
+        .all(|t| t.form == "ferrule" && t.ends.len() == 1));
     // Where two ferrules in the clamp are for smaller conductors than the
     // policy's, stating one would not pass, so the finding does not say to.
     let mut design = sheets(
@@ -472,9 +474,7 @@ fn every_net_short_of_points_is_said_at_once_with_all_that_takes_its_conductors(
     // One round of what they say, and everything is wired.
     let mut design = sheets(
         schematic,
-        &format!(
-            "TWIN(x1.p1)\nTWIN(x1.p2)\nTWIN(x2.p1)\nTWIN(x3.p1)\nTWIN(x3.p2)\n{cabinet}"
-        ),
+        &format!("TWIN(x1.p1)\nTWIN(x1.p2)\nTWIN(x2.p1)\nTWIN(x3.p1)\nTWIN(x3.p2)\n{cabinet}"),
     );
     let (_, findings) = finish(&mut design);
     assert!(findings.is_empty(), "{findings:?}");

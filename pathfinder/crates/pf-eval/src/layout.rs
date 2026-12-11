@@ -377,7 +377,9 @@ pub(crate) fn orphans(dir: &Path) -> Result<(), EvalError> {
     let mut found: Vec<PathBuf> = entries
         .into_iter()
         .filter(|path| is_layout_sheet(path))
-        .filter(|path| schematic_of(path).is_some_and(|schematic| !crate::cache::is_file(&schematic)))
+        .filter(|path| {
+            schematic_of(path).is_some_and(|schematic| !crate::cache::is_file(&schematic))
+        })
         .collect();
     found.sort();
     match found.first() {

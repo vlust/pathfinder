@@ -681,8 +681,13 @@ fn a_module_takes_the_library_type_a_sheet_chose_and_makes_it() {
     );
     // A module of the project's own fails at its own line, as any of its
     // configs does; a library's at the sheet line that called it.
-    let error = project.fails("config \"switch\" takes t.Switch or a type under it; t.LAMP is under pf.Part");
-    assert!(error.diagnostic.at.contains("feeder.star:4"), "{}", error.diagnostic.at);
+    let error = project
+        .fails("config \"switch\" takes t.Switch or a type under it; t.LAMP is under pf.Part");
+    assert!(
+        error.diagnostic.at.contains("feeder.star:4"),
+        "{}",
+        error.diagnostic.at
+    );
 }
 
 #[test]

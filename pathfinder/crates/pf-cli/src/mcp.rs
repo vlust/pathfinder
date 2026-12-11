@@ -59,7 +59,8 @@ fn fallback_tools() -> Value {
 
 /// The tools that read the project's libraries, answered here.
 fn library_tools() -> Vec<Value> {
-    let words = |what: &str| json!({"type": "array", "items": {"type": "string"}, "description": what});
+    let words =
+        |what: &str| json!({"type": "array", "items": {"type": "string"}, "description": what});
     vec![
         json!({"name": "library_find",
             "description": "Find the types of the project's libraries that hold the words, best first, each with its load line, usage, path in the tree, maker and part number.",
@@ -340,7 +341,12 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            [json!("snapshot"), json!("changes"), json!("library_find"), json!("library_show")]
+            [
+                json!("snapshot"),
+                json!("changes"),
+                json!("library_find"),
+                json!("library_show")
+            ]
         );
         assert_eq!(tools[0]["description"], "from the page");
     }
@@ -399,7 +405,11 @@ mod tests {
         let root = std::env::temp_dir().join(format!("pf-mcp-library-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("parts")).unwrap();
-        std::fs::write(root.join("pathfinder.json"), r#"{"libraries": {"parts": "parts"}}"#).unwrap();
+        std::fs::write(
+            root.join("pathfinder.json"),
+            r#"{"libraries": {"parts": "parts"}}"#,
+        )
+        .unwrap();
         std::fs::write(
             root.join("parts/acme.star"),
             "load(\"@pf/components.star\", \"ComponentType\")\nload(\"@pf/generics.star\", \"Contactor3\")\n\
@@ -412,7 +422,11 @@ mod tests {
 
     fn answer(server: &mut Server, id: u64, name: &str, arguments: Value) -> Value {
         let result = server
-            .handle(&rpc(id, "tools/call", json!({"name": name, "arguments": arguments})))
+            .handle(&rpc(
+                id,
+                "tools/call",
+                json!({"name": name, "arguments": arguments}),
+            ))
             .unwrap()["result"]
             .clone();
         assert_eq!(result["isError"], false, "{result}");
@@ -423,7 +437,12 @@ mod tests {
     fn the_library_is_found_and_shown_without_a_viewer_as_the_cli_gives_it() {
         let root = project();
         let mut server = Server::new(Box::new(|_, _, _| Err("no pf watch".to_owned())), &root);
-        let found = answer(&mut server, 7, "library_find", json!({"words": ["9a"], "kind": ["contactor"]}));
+        let found = answer(
+            &mut server,
+            7,
+            "library_find",
+            json!({"words": ["9a"], "kind": ["contactor"]}),
+        );
         let libraries = pf_build::catalogue(&root).unwrap();
         let query = pf_build::finding::Query {
             words: vec!["9a".to_owned()],
@@ -434,7 +453,16 @@ mod tests {
         let row = &found["rows"][0];
         assert_eq!(row["name"], "K9");
         assert_eq!(row["load"], "load(\"@parts/acme.star\", \"K9\")");
-        assert_eq!(row["path"], json!(["pf.Part", "pf.Switchgear", "pf.Contactor", "pf.Contactor3", "acme.K9"]));
+        assert_eq!(
+            row["path"],
+            json!([
+                "pf.Part",
+                "pf.Switchgear",
+                "pf.Contactor",
+                "pf.Contactor3",
+                "acme.K9"
+            ])
+        );
         assert_eq!(row["mpn"], "K-9");
         assert_eq!(row["maker"], "Acme");
         assert!(row["usage"].as_str().unwrap().ends_with("K9(\"K1\", l1 = Net(\"l1\"), t1 = Net(\"t1\"), l2 = Net(\"l2\"), t2 = Net(\"t2\"), l3 = Net(\"l3\"), t3 = Net(\"t3\"), A1 = Net(\"A1\"), A2 = Net(\"A2\"))"));
@@ -443,7 +471,10 @@ mod tests {
         let k9 = &shown["types"][0];
         assert_eq!(k9["parent"], "pf.Contactor3");
         assert_eq!(k9["source"], "@parts/acme.star:4");
-        assert_eq!(k9["ports"][0], json!({"marking": "1L1", "parameter": "l1", "domain": "electrical", "optional": false, "doc": k9["ports"][0]["doc"]}));
+        assert_eq!(
+            k9["ports"][0],
+            json!({"marking": "1L1", "parameter": "l1", "domain": "electrical", "optional": false, "doc": k9["ports"][0]["doc"]})
+        );
         let rated = (k9["attributes"].as_array().unwrap().iter())
             .find(|a| a["name"] == "rated_current")
             .unwrap();

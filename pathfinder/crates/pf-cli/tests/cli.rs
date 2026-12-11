@@ -2181,11 +2181,15 @@ block_of = makes(TERMINAL_BLOCK, block_of)
     };
     let text = pf(&["library", "show", "pf.TerminalBlock"]);
     assert!(
-        text.lines().any(|l| l.starts_with("under it ") && l.contains("block_of(...)")),
+        text.lines()
+            .any(|l| l.starts_with("under it ") && l.contains("block_of(...)")),
         "{text}"
     );
     let text = pf(&["library", "show", "block_of"]);
-    assert!(text.starts_with("block_of  load(\"@parts/blocks.star\", \"block_of\")\n"), "{text}");
+    assert!(
+        text.starts_with("block_of  load(\"@parts/blocks.star\", \"block_of\")\n"),
+        "{text}"
+    );
     for line in [
         "under  pf.Part > pf.TerminalBlock",
         "block_of(6)(\"X1\", a = Net(\"l1\"), b = Net(\"l2\"))",
@@ -2193,7 +2197,14 @@ block_of = makes(TERMINAL_BLOCK, block_of)
     ] {
         assert!(text.lines().any(|l| l.trim() == line), "{line:?} in {text}");
     }
-    let text = pf(&["library", "find", "--kind", "pf.TerminalBlock", "--maker", "acme"]);
+    let text = pf(&[
+        "library",
+        "find",
+        "--kind",
+        "pf.TerminalBlock",
+        "--maker",
+        "acme",
+    ]);
     assert!(text.contains("_block"), "{text}");
     let text = pf(&["library", "find", "--kind", "pf.TerminalBlock", "block"]);
     assert!(text.contains("  block_of  terminal-block  "), "{text}");
@@ -2275,7 +2286,9 @@ def contactor_symbol():
     assert!(lines[0].starts_with("@pf/generics.star:"), "{text}");
     assert!(lines[0].contains(" CONTACTOR contactor "), "{text}");
     let at = (lines.iter())
-        .position(|l| l == "@parts/contactors.star:5 _k contactor Acme K 4 types Contactor, three poles")
+        .position(|l| {
+            l == "@parts/contactors.star:5 _k contactor Acme K 4 types Contactor, three poles"
+        })
         .unwrap_or_else(|| panic!("{text}"));
     let lines = &lines[at..];
     // A coil's voltage tells them apart, not the kind of current beside it.
@@ -2313,7 +2326,8 @@ def contactor_symbol():
     // A word of a kind finds it, and the generics under that word.
     let text = pf(&["library", "find", "--kind", "supply"]);
     assert!(
-        text.lines().any(|l| l.starts_with("@parts/contactors.star:25  PSU  power-supply")),
+        text.lines()
+            .any(|l| l.starts_with("@parts/contactors.star:25  PSU  power-supply")),
         "{text}"
     );
     assert!(text.contains("PowerSupply1P  power-supply"), "{text}");
@@ -4323,7 +4337,10 @@ Block("X2", p = feed)
         let steps: std::collections::BTreeMap<String, usize> = (stderr.lines())
             .filter_map(|line| line.split_once(" ms  "))
             .map(|(_, step)| match step.trim().split_once("  (") {
-                Some((name, runs)) => (name.to_owned(), runs.split(' ').next().unwrap().parse().unwrap()),
+                Some((name, runs)) => (
+                    name.to_owned(),
+                    runs.split(' ').next().unwrap().parse().unwrap(),
+                ),
                 None => (step.trim().to_owned(), 1),
             })
             .collect();

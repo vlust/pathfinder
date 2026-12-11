@@ -541,9 +541,9 @@ pub(crate) fn views(
     let seen: Vec<_> = stated
         .par_iter()
         .map(|(solid, by, _)| {
-            let path = roots.resolve(&solid.file, origin).map_err(|error| {
-                format!("{by} names a solid that is not found: {error}")
-            })?;
+            let path = roots
+                .resolve(&solid.file, origin)
+                .map_err(|error| format!("{by} names a solid that is not found: {error}"))?;
             Ok(see(solid, &path, models).map_err(|error| {
                 format!("{by}'s solid is not drawn, and what states it is drawn as a box: {error}")
             }))
@@ -618,8 +618,15 @@ fn see(
     static MODELS: Held<Result<pf_scene::Model, String>> = OnceLock::new();
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     let digest = cache::digest(&bytes);
-    let placing: Vec<u8> = (solid.placing().iter()).flat_map(|v| v.to_le_bytes()).collect();
-    let view_key = Key::new(&[b"front", digest.as_bytes(), &placing, solid.detail.as_bytes()]);
+    let placing: Vec<u8> = (solid.placing().iter())
+        .flat_map(|v| v.to_le_bytes())
+        .collect();
+    let view_key = Key::new(&[
+        b"front",
+        digest.as_bytes(),
+        &placing,
+        solid.detail.as_bytes(),
+    ]);
     let model_key = Key::new(&[b"model", digest.as_bytes()]);
     fn held<T: Clone>(shelf: &'static Held<T>, key: &Key) -> Option<T> {
         let shelf = shelf.get_or_init(Default::default);

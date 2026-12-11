@@ -622,12 +622,7 @@ fn a_rack_bills_its_hardware_and_tables_its_wires_and_strips() {
     let kinds: Vec<&str> = (group["items"].as_array().unwrap().iter())
         .filter_map(|item| item["part"]["kind"].as_str())
         .collect();
-    for kind in [
-        "enclosure",
-        "rack-panel",
-        "wiring-duct",
-        "end-bracket",
-    ] {
+    for kind in ["enclosure", "rack-panel", "wiring-duct", "end-bracket"] {
         assert!(kinds.contains(&kind), "{kind} not in {kinds:?}");
     }
     let bench = pf_build::bench(&built);

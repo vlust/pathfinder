@@ -476,7 +476,9 @@ impl Model {
         }
         for _ in 0..count!() {
             let n = count!();
-            model.problems.push(String::from_utf8(take(n)?.to_vec()).ok()?);
+            model
+                .problems
+                .push(String::from_utf8(take(n)?.to_vec()).ok()?);
         }
         (at == bytes.len()).then_some(model)
     }

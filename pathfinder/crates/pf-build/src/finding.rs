@@ -49,7 +49,13 @@ impl<'a> Entry<'a> {
     /// are under, else what the catalogue says it is.
     fn kind(&self) -> &'a str {
         (self.field("kind"))
-            .or_else(|| self.record()?.pointer("/maker/kinds")?.as_array()?.last()?.as_str())
+            .or_else(|| {
+                self.record()?
+                    .pointer("/maker/kinds")?
+                    .as_array()?
+                    .last()?
+                    .as_str()
+            })
             .unwrap_or_else(|| self.defined.kind.as_str())
     }
     fn at(&self) -> String {
@@ -188,11 +194,13 @@ impl<'a> Entry<'a> {
     }
     /// The names of the types it is under and its own, from the root.
     fn lineage(&self) -> Vec<&'a str> {
-        (self.record().and_then(|r| r.pointer("/type/lineage")?.as_array()))
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .collect()
+        (self
+            .record()
+            .and_then(|r| r.pointer("/type/lineage")?.as_array()))
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect()
     }
     /// Its type record's name, `pf.Contactor3`, which a child names as its
     /// parent.
@@ -206,7 +214,9 @@ impl<'a> Entry<'a> {
         let lineage = self.lineage();
         let kinds = query.kinds.iter().all(|wanted| {
             let lower = wanted.to_lowercase();
-            kinds.iter().any(|kind| *kind == lower || kind.split('-').any(|word| word == lower))
+            kinds
+                .iter()
+                .any(|kind| *kind == lower || kind.split('-').any(|word| word == lower))
                 || lineage.iter().any(|name| name.eq_ignore_ascii_case(wanted))
                 || self.defined.kind.as_str() == lower
         });
@@ -271,7 +281,12 @@ fn shown(value: &Value) -> Option<String> {
         Value::Bool(b) => Some(if *b { "yes" } else { "no" }.to_owned()),
         // A rating in words, `AC-3 9 A 400 V AC`: its category, each
         // quantity, the kind of current it holds on.
-        Value::Object(map) if map.get("type").and_then(Value::as_str).is_some_and(|t| t.contains("AC") || t.contains("DC")) => {
+        Value::Object(map)
+            if map
+                .get("type")
+                .and_then(Value::as_str)
+                .is_some_and(|t| t.contains("AC") || t.contains("DC")) =>
+        {
             let mut words: Vec<String> = map.get("category").and_then(shown).into_iter().collect();
             for (key, value) in map {
                 if !["type", "category", "pf"].contains(&key.as_str()) {
@@ -444,7 +459,8 @@ fn differing(rows: &[&Entry], most: usize) -> Vec<String> {
     // Whether `b`'s value follows from `a`'s in every row.
     let follows = |a: &String, b: &String| {
         let mut seen: BTreeMap<Option<&String>, Option<&String>> = BTreeMap::new();
-        all.iter().all(|v| *seen.entry(v.get(a)).or_insert(v.get(b)) == v.get(b))
+        all.iter()
+            .all(|v| *seen.entry(v.get(a)).or_insert(v.get(b)) == v.get(b))
     };
     let mut chosen: Vec<&String> = vec![];
     for (key, _) in varying {
@@ -1131,7 +1147,10 @@ fn whole(entry: &Entry, all: &[Entry]) -> String {
             if !required && ty["attributes"][key]["declared"] == "pf.Part" {
                 every = true;
             } else {
-                said.push(format!("{key}{}", if required { " (required)" } else { "" }));
+                said.push(format!(
+                    "{key}{}",
+                    if required { " (required)" } else { "" }
+                ));
             }
         }
         if every && entry.type_name() != Some("pf.Part") {
@@ -1211,8 +1230,8 @@ fn whole(entry: &Entry, all: &[Entry]) -> String {
     };
     let orderable = entry.field("mpn").is_some();
     let (mut gaps, mut open, mut unstated, mut settings) = (vec![], vec![], vec![], vec![]);
-    for (name, attribute) in (ty["attributes"].as_object().into_iter().flatten())
-        .filter(|(_, attribute)| own(attribute))
+    for (name, attribute) in
+        (ty["attributes"].as_object().into_iter().flatten()).filter(|(_, attribute)| own(attribute))
     {
         let mut how = vec![attribute["type"].as_str().unwrap_or("").to_owned()];
         if attribute["required"] == true {
@@ -1472,7 +1491,9 @@ fn landings(ty: &Value) -> String {
                 [
                     // Two conductors of one size in the clamp, as a
                     // maker's `2x` states them.
-                    (form["conductors"].as_u64()).filter(|n| *n > 1).map(|n| format!("{n} ×")),
+                    (form["conductors"].as_u64())
+                        .filter(|n| *n > 1)
+                        .map(|n| format!("{n} ×")),
                     form["stranding"].as_str().map(str::to_owned),
                     form["termination"].as_str().map(str::to_owned),
                     gauges(&form["gauge"]),
@@ -1489,7 +1510,8 @@ fn landings(ty: &Value) -> String {
         if let Some(strip) = gauges(&json!([{"range": land["strip"]}])) {
             said.push(format!("strip {strip}"));
         }
-        let per_form = (land["forms"].as_array().into_iter().flatten()).any(|f| f["conductors"].is_u64());
+        let per_form =
+            (land["forms"].as_array().into_iter().flatten()).any(|f| f["conductors"].is_u64());
         if let Some(n) = land["conductors"].as_u64().filter(|n| *n > 1 && !per_form) {
             said.push(format!("{n} conductors"));
         }
@@ -1538,7 +1560,9 @@ fn gauges(gauge: &Value) -> Option<String> {
 /// `unread`, its source does not; `gap`, a part that is ordered leaves
 /// open what a type it is under requires; else `open`, an instance's.
 fn state(entry: &Entry, name: &str, attribute: &Value) -> &'static str {
-    let unread = entry.record().and_then(|r| r.pointer("/type/sourced/unread")?.as_object());
+    let unread = entry
+        .record()
+        .and_then(|r| r.pointer("/type/sourced/unread")?.as_object());
     if entry.part().is_some_and(|part| part.contains_key(name)) {
         "fixed"
     } else if unread.is_some_and(|u| u.contains_key(name)) {
@@ -1553,9 +1577,15 @@ fn state(entry: &Entry, name: &str, attribute: &Value) -> &'static str {
 /// How a sheet loads a type: a sheet by `Module(...)`, anything else by
 /// its name from its file.
 fn load_line(entry: &Entry) -> String {
-    match (entry.record().and_then(|r| r["sheet"].as_str()), entry.defined.line) {
+    match (
+        entry.record().and_then(|r| r["sheet"].as_str()),
+        entry.defined.line,
+    ) {
         (Some(sheet), None) => format!("Module(\"{sheet}\")"),
-        _ => format!("load(\"{}/{}\", \"{}\")", entry.library, entry.file, entry.defined.name),
+        _ => format!(
+            "load(\"{}/{}\", \"{}\")",
+            entry.library, entry.file, entry.defined.name
+        ),
     }
 }
 
@@ -1596,7 +1626,12 @@ pub fn find_json(libraries: &[Library], query: &Query) -> Value {
     if every {
         scored.retain(|(_, _, lacks)| lacks.is_empty());
         scored.sort_by_key(|(e, score, _)| {
-            (std::cmp::Reverse(*score), libraries_at[e.library], e.file, e.defined.line)
+            (
+                std::cmp::Reverse(*score),
+                libraries_at[e.library],
+                e.file,
+                e.defined.line,
+            )
         });
         // What holds the words far less closely than the best is left out,
         // unless all is asked for.
@@ -1678,7 +1713,9 @@ fn whole_json(entry: &Entry, all: &[Entry]) -> Value {
     });
     let order: Vec<&str> = match ty["port_order"].as_array() {
         Some(order) => order.iter().filter_map(Value::as_str).collect(),
-        None => (ty["ports"].as_object().into_iter().flatten()).map(|(k, _)| k.as_str()).collect(),
+        None => (ty["ports"].as_object().into_iter().flatten())
+            .map(|(k, _)| k.as_str())
+            .collect(),
     };
     out["ports"] = json!(order
         .iter()
@@ -1710,7 +1747,11 @@ fn whole_json(entry: &Entry, all: &[Entry]) -> Value {
                 });
                 if sort == "value" {
                     said["state"] = json!(state(entry, name, attribute));
-                    said["value"] = entry.part().and_then(|p| p.get(name)).cloned().unwrap_or(Value::Null);
+                    said["value"] = entry
+                        .part()
+                        .and_then(|p| p.get(name))
+                        .cloned()
+                        .unwrap_or(Value::Null);
                 }
                 said
             })
@@ -1894,19 +1935,30 @@ mod tests {
                 "11" => json!([{"value": 24, "unit": "V"}, {"value": 60, "unit": "V"}]),
                 _ => json!([{"value": 100, "unit": "V"}, {"value": 250, "unit": "V"}]),
             };
-            let power = [(9, 4.0), (12, 5.5), (18, 7.5)].iter().find(|(s, _)| *s == size).unwrap().1;
+            let power = [(9, 4.0), (12, 5.5), (18, 7.5)]
+                .iter()
+                .find(|(s, _)| *s == size)
+                .unwrap()
+                .1;
             let mut values = json!({"kind": "contactor", "mpn": format!("AF{size}-{coil}"),
                 "coil": [{"type": if coil == "Z" { "DC" } else { "AC" }, "voltage": voltage}],
                 "utilisation": [{"type": "AC", "category": "AC-3", "current": {"value": size, "unit": "A"},
                                  "power": {"value": power, "unit": "kW"}, "voltage": {"value": 400, "unit": "V"}}]});
             if size == 9 && coil == "Z" {
-                values["coil_holding"] = json!([{"type": "DC", "power": {"value": 2, "unit": "W"}}]);
+                values["coil_holding"] =
+                    json!([{"type": "DC", "power": {"value": 2, "unit": "W"}}]);
             }
             part(&format!("AF{size}_{coil}"), 1, &["_af"], values)
         };
         let all: Vec<Defined> = [18, 9, 12]
             .into_iter()
-            .flat_map(|size| [contactor(size, "13"), contactor(size, "Z"), contactor(size, "11")])
+            .flat_map(|size| {
+                [
+                    contactor(size, "13"),
+                    contactor(size, "Z"),
+                    contactor(size, "11"),
+                ]
+            })
             .collect();
         let text = find(&library(all), &query(&["contactor"]));
         assert_eq!(
@@ -1933,9 +1985,7 @@ mod tests {
             &[],
             json!({"kind": "relay", "manufacturer": "Acme", "mpn": "R-24", "coil": "24 V DC"}),
         );
-        let attribute = |declared: &str, required: bool, doc: &str| {
-            json!({"type": "string", "declared": declared, "required": required, "doc": doc})
-        };
+        let attribute = |declared: &str, required: bool, doc: &str| json!({"type": "string", "declared": declared, "required": required, "doc": doc});
         relay.record.as_mut().unwrap()["type"] = json!({
             "name": "acme.R24",
             "ports": {"A1": {"doc": "coil +"}, "A2": {"doc": "coil -"}},
@@ -1995,7 +2045,10 @@ mod tests {
             sorted(&["S303P-B10", "S303P-B6", "S303P-C6"]),
             ["S303P-B6", "S303P-B10", "S303P-C6"]
         );
-        assert_eq!(sorted(&["24 to 60 V", "100 to 250 V", "24 V"]), ["24 V", "24 to 60 V", "100 to 250 V"]);
+        assert_eq!(
+            sorted(&["24 to 60 V", "100 to 250 V", "24 V"]),
+            ["24 V", "24 to 60 V", "100 to 250 V"]
+        );
         assert_eq!(
             shown(&json!([{"value": 200, "unit": "mm"}, {"value": 150.5, "unit": "mm"}])).unwrap(),
             "200 × 150.5 mm"

@@ -136,7 +136,10 @@ fn a_printed_part_is_made_and_billed_apart_from_what_is_bought() {
     // The stand is an instance of its own, the guard M1's; both are made,
     // and so not ordered. The scopes, their caps and the rack's own
     // hardware are bought.
-    assert_eq!(bought, ["connector", "enclosure", "rack-panel", "test-instrument"]);
+    assert_eq!(
+        bought,
+        ["connector", "enclosure", "rack-panel", "test-instrument"]
+    );
     assert_eq!(
         made,
         [

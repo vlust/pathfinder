@@ -261,7 +261,9 @@ fn note(path: &Path, seen: Seen) {
 pub fn recording<T>(compute: impl FnOnce() -> T) -> (T, Reads) {
     RECORDING.with_borrow_mut(|open| open.push(Reads::default()));
     let result = compute();
-    let reads = RECORDING.with_borrow_mut(|open| open.pop()).expect("opened above");
+    let reads = RECORDING
+        .with_borrow_mut(|open| open.pop())
+        .expect("opened above");
     (result, reads)
 }
 
@@ -401,12 +403,18 @@ mod tests {
     #[test]
     fn what_no_run_has_used_for_a_month_goes_and_what_one_used_stays() {
         let dir = scratch("prune");
-        let (old, used, new) = (Key::new(&[b"old"]), Key::new(&[b"used"]), Key::new(&[b"new"]));
+        let (old, used, new) = (
+            Key::new(&[b"old"]),
+            Key::new(&[b"used"]),
+            Key::new(&[b"new"]),
+        );
         put_in(&dir, "test", &old, b"old");
         put_in(&dir, "test", &used, b"used");
         let ago = std::time::SystemTime::now() - UNUSED - PRUNED;
         for key in [&old, &used] {
-            let file = std::fs::File::options().write(true).open(file(&dir, "test", key));
+            let file = std::fs::File::options()
+                .write(true)
+                .open(file(&dir, "test", key));
             file.unwrap().set_modified(ago).unwrap();
         }
         // Read since: used now.
@@ -414,7 +422,9 @@ mod tests {
         // Looked over once a day: just now, so nothing goes yet.
         put_in(&dir, "test", &new, b"new");
         assert!(get_in(&dir, "test", &old).is_some());
-        let file = std::fs::File::options().write(true).open(file(&dir, "test", &old));
+        let file = std::fs::File::options()
+            .write(true)
+            .open(file(&dir, "test", &old));
         file.unwrap().set_modified(ago).unwrap();
         // A day on, what no run has used for a month is gone.
         prune(&dir, "test", std::time::SystemTime::now() + PRUNED);

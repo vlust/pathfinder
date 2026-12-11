@@ -886,11 +886,12 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             }
         }
         Command::Library(Library {
-            command: Some(LibraryCommand::Show {
-                name,
-                json,
-                project,
-            }),
+            command:
+                Some(LibraryCommand::Show {
+                    name,
+                    json,
+                    project,
+                }),
             ..
         }) => {
             let libraries = pf_build::catalogue(&project)?;

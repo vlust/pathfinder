@@ -115,12 +115,17 @@ k1 = _k1("K1")
             ("pathfinder.json", "{}"),
             ("parts.star", &parts("K9")),
             ("feeder.star", module),
-            ("plant.star", "Module(\"feeder.star\")(name = \"M1\", current = A(12))\n"),
+            (
+                "plant.star",
+                "Module(\"feeder.star\")(name = \"M1\", current = A(12))\n",
+            ),
         ],
     );
     let refused = load(&root).err().unwrap();
     assert!(
-        refused.contains("K1, the contactor: none of t.K9 serves; it needs a rated current of at least 12 A"),
+        refused.contains(
+            "K1, the contactor: none of t.K9 serves; it needs a rated current of at least 12 A"
+        ),
         "{refused}"
     );
     write(&root, &[("parts.star", &parts("K9, K18"))]);

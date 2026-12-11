@@ -356,7 +356,11 @@ fn kept(
         reads,
         roots: libraries.iter().map(|l| l.root.clone()).collect(),
         exports: (libraries.iter())
-            .map(|l| (l.files.iter()).map(|f| (f.choices.clone(), f.names.clone())).collect())
+            .map(|l| {
+                (l.files.iter())
+                    .map(|f| (f.choices.clone(), f.names.clone()))
+                    .collect()
+            })
             .collect(),
         libraries,
     };
@@ -422,14 +426,21 @@ fn usages(library: &mut Library) {
             loads.names.entry(name.clone()).or_insert(label.clone());
         }
         for (text, name) in &file.choices {
-            loads.choices.entry(text.clone()).or_insert((label.clone(), name.clone()));
+            loads
+                .choices
+                .entry(text.clone())
+                .or_insert((label.clone(), name.clone()));
         }
     }
     let tests: Vec<(String, String)> = (crate::cache::list(library.root.join(TESTS)).into_iter())
         .flatten()
         .filter(|path| path.extension().is_some_and(|e| e == "star"))
         .filter_map(|path| {
-            let label = format!("{}/{TESTS}/{}", library.name, path.file_name()?.to_string_lossy());
+            let label = format!(
+                "{}/{TESTS}/{}",
+                library.name,
+                path.file_name()?.to_string_lossy()
+            );
             Some((label, crate::cache::read_to_string(&path).ok()?))
         })
         .collect();
@@ -447,7 +458,10 @@ fn usages(library: &mut Library) {
                 // name a test loads from that file.
                 let uses = |source: &String| match (&defined.id, defined.line) {
                     (Some(id), None) => source.contains(&format!("\"{id}\"")),
-                    _ => source.contains(&format!("\"{label}\"")) && source.contains(&format!("\"{}\"", defined.name)),
+                    _ => {
+                        source.contains(&format!("\"{label}\""))
+                            && source.contains(&format!("\"{}\"", defined.name))
+                    }
                 };
                 let mut found: Vec<&String> = (tests.iter())
                     .filter(|(_, source)| uses(source))

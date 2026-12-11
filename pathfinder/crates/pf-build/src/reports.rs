@@ -654,7 +654,12 @@ pub fn check_library(
             "{}: {}: its usage does not evaluate: {error}\n{}\n",
             usage.at,
             usage.name,
-            usage.text.lines().map(|l| format!("    {l}")).collect::<Vec<_>>().join("\n")
+            usage
+                .text
+                .lines()
+                .map(|l| format!("    {l}"))
+                .collect::<Vec<_>>()
+                .join("\n")
         );
     }
     let (tested, broken) =
@@ -730,7 +735,9 @@ fn drawn_in_layout(defined: &pf_eval::catalogue::Defined) -> bool {
         Kind::Conductor | Kind::Cable => true,
         // A cord, a cable assembly with its plugs, plugs into the jacks a
         // layout places.
-        Kind::Component => (defined.record.as_ref()).is_some_and(|r| r["type"].get("cord").is_some()),
+        Kind::Component => {
+            (defined.record.as_ref()).is_some_and(|r| r["type"].get("cord").is_some())
+        }
         Kind::Function => defined.record.as_ref().is_some_and(pf_eval::makes_spans),
         _ => false,
     }
@@ -739,7 +746,8 @@ fn drawn_in_layout(defined: &pf_eval::catalogue::Defined) -> bool {
 /// Whether `said` names the sheet `sheet`, `u2.star:`, as a whole name:
 /// not the end of `u12.star:`.
 fn names_sheet(said: &str, sheet: &str) -> bool {
-    (said.match_indices(sheet)).any(|(at, _)| !said[..at].ends_with(|c: char| c.is_ascii_alphanumeric()))
+    (said.match_indices(sheet))
+        .any(|(at, _)| !said[..at].ends_with(|c: char| c.is_ascii_alphanumeric()))
 }
 
 /// The usages that do not evaluate, each with why. Each is a module sheet
@@ -748,7 +756,10 @@ fn names_sheet(said: &str, sheet: &str) -> bool {
 /// places them all: what stops the root names the sheet, which is taken
 /// out, and the rest evaluated again.
 fn evaluate_usages<'u>(project: &std::path::Path, usages: &'u [Usage]) -> Vec<(&'u Usage, String)> {
-    let dir = std::path::absolute(project).unwrap_or_else(|_| project.to_owned()).join("out").join("usages");
+    let dir = std::path::absolute(project)
+        .unwrap_or_else(|_| project.to_owned())
+        .join("out")
+        .join("usages");
     let _ = std::fs::remove_dir_all(&dir);
     if usages.is_empty() || std::fs::create_dir_all(&dir).is_err() {
         return vec![];
@@ -756,10 +767,21 @@ fn evaluate_usages<'u>(project: &std::path::Path, usages: &'u [Usage]) -> Vec<(&
     let write = |name: &str, text: &str| std::fs::write(dir.join(name), text);
     for (i, usage) in usages.iter().enumerate() {
         let written = if usage.layout {
-            let schematic = usage.ends.as_deref().unwrap_or("\"\"\"A usage a layout writes.\"\"\"\n");
+            let schematic = usage
+                .ends
+                .as_deref()
+                .unwrap_or("\"\"\"A usage a layout writes.\"\"\"\n");
             // Each usage's end parts are a type of their own.
-            write(&format!("u{i}.star"), &schematic.replace("usage.End", &format!("usage.End{i}")))
-                .and_then(|()| write(&format!("u{i}.layout.star"), &format!("{}\nHarness()\n", usage.text)))
+            write(
+                &format!("u{i}.star"),
+                &schematic.replace("usage.End", &format!("usage.End{i}")),
+            )
+            .and_then(|()| {
+                write(
+                    &format!("u{i}.layout.star"),
+                    &format!("{}\nHarness()\n", usage.text),
+                )
+            })
         } else {
             write(&format!("u{i}.star"), &format!("{}\n", usage.text))
         };
@@ -783,7 +805,8 @@ fn evaluate_usages<'u>(project: &std::path::Path, usages: &'u [Usage]) -> Vec<(&
         // The usage's own sheet, or the root's line that places it, where
         // what failed is inside a module the usage calls.
         let named = (left.iter().copied()).find(|i| {
-            names_sheet(&said, &format!("u{i}.star:")) || names_sheet(&said, &format!("u{i}.layout.star:"))
+            names_sheet(&said, &format!("u{i}.star:"))
+                || names_sheet(&said, &format!("u{i}.layout.star:"))
         });
         let placed = (error.diagnostic.at.split("plant.star:").nth(1))
             .and_then(|rest| rest.split(':').next()?.parse::<usize>().ok())

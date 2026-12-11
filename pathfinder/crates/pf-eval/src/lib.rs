@@ -107,8 +107,8 @@ mod terminations;
 pub mod timing;
 mod units;
 mod usage;
-pub use usage::{ends as usage_ends, makes_spans};
 pub use units::base_unit;
+pub use usage::{ends as usage_ends, makes_spans};
 mod values;
 
 use anyhow::{anyhow, ensure};
@@ -163,8 +163,7 @@ impl Diagnostic {
                 .find(|(i, c)| *c == ':' && at[i + 1..].starts_with(|d: char| d.is_ascii_digit()))
                 .map(|(i, _)| i)?;
             let file = absolute(Path::new(&at[..split]));
-            cache::is_file(&file)
-                .then(|| format!("{}{}", roots.label(&file), &at[split..]))
+            cache::is_file(&file).then(|| format!("{}{}", roots.label(&file), &at[split..]))
         };
         if let Some(at) = named(&self.at) {
             self.at = at;

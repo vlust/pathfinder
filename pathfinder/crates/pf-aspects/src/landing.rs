@@ -186,7 +186,8 @@ impl Form {
     pub fn takes(&self, ends: usize, stranding: Option<&str>, size: Option<&Quantity>) -> bool {
         self.conductors.unwrap_or(1) as usize == ends
             && (self.stranding.as_deref()).is_none_or(|s| stranding == Some(s))
-            && (self.gauge.is_empty() || size.is_some_and(|q| self.gauge.iter().any(|g| g.accepts(q))))
+            && (self.gauge.is_empty()
+                || size.is_some_and(|q| self.gauge.iter().any(|g| g.accepts(q))))
     }
 
     /// The first of its termination types for a conductor of `size`.

@@ -451,7 +451,9 @@ Card("K4", a = l1)
     // Joined to X1 by a jumper, as the finding says, its two points are the
     // hub's, and the net is wired as a star from it.
     let mut design = sheet(
-        &format!("{schematic}x2 = Bus(\"X2\", p = l1)\nBridge(\"B1\", a = x1.bridge, b = x2.bridge)\n"),
+        &format!(
+            "{schematic}x2 = Bus(\"X2\", p = l1)\nBridge(\"B1\", a = x1.bridge, b = x2.bridge)\n"
+        ),
         CABINET,
         "Star()",
     );
@@ -493,7 +495,9 @@ Bridge("B1", a = x2.bridge, b = x3.bridge)
     // on L1, settles the net in one pass: a star from the hub, one end on
     // every other group.
     let mut design = sheet(
-        &format!("{schematic}x4 = Bus(\"X4\", p = l1)\nBridge(\"B2\", a = x3.bridge, b = x4.bridge)\n"),
+        &format!(
+            "{schematic}x4 = Bus(\"X4\", p = l1)\nBridge(\"B2\", a = x3.bridge, b = x4.bridge)\n"
+        ),
         CABINET,
         "Star()",
     );
@@ -501,11 +505,20 @@ Bridge("B1", a = x2.bridge, b = x3.bridge)
     assert!(findings.is_empty(), "{findings:?}");
     let spans = spans(&design);
     assert_eq!(spans.len(), 5);
-    let hub = |port: &str| ["plant/X2:", "plant/X3:", "plant/X4:"].iter().any(|h| port.starts_with(h));
+    let hub = |port: &str| {
+        ["plant/X2:", "plant/X3:", "plant/X4:"]
+            .iter()
+            .any(|h| port.starts_with(h))
+    };
     for (a, b) in &spans {
-        assert!(hub(a) != hub(b), "{a} to {b} is not from the hub, in {spans:?}");
+        assert!(
+            hub(a) != hub(b),
+            "{a} to {b} is not from the hub, in {spans:?}"
+        );
     }
-    let x1 = spans.iter().filter(|(a, b)| a.starts_with("plant/X1:") || b.starts_with("plant/X1:"));
+    let x1 = spans
+        .iter()
+        .filter(|(a, b)| a.starts_with("plant/X1:") || b.starts_with("plant/X1:"));
     assert_eq!(x1.count(), 1, "{spans:?}");
 }
 
@@ -606,7 +619,7 @@ a12 = Slice("A12", c24 = p24)
     assert!(opened(&design).is_empty(), "{:?}", opened(&design));
     // Given a net of their own, the contacts are wired exactly as before.
     let mut design = sheet(
-        &schematic.replace("c24 = p24", "c24 = rail") .replace(
+        &schematic.replace("c24 = p24", "c24 = rail").replace(
             "p24 = Dc24(\"+24V IO\")",
             "p24 = Dc24(\"+24V IO\")\nrail = Net(\"PC +24V\")",
         ),
@@ -678,7 +691,10 @@ Busbar("B1", p1 = l1, p2 = l1)
         "Star()",
     );
     assert!(realize(&mut design).unwrap().is_empty());
-    assert_eq!(spans(&design), [("plant/F1:L".to_owned(), "plant/K1:a".to_owned())]);
+    assert_eq!(
+        spans(&design),
+        [("plant/F1:L".to_owned(), "plant/K1:a".to_owned())]
+    );
     assert!(opened(&design).is_empty(), "{:?}", opened(&design));
     // A gland plate is joined to the body it is bolted into, and a gland's
     // earth to the plate it is fitted in: all on PE, which the body's stud
@@ -694,7 +710,10 @@ Gland("G1", pe = pe)
         "Star()",
     );
     assert!(realize(&mut design).unwrap().is_empty());
-    assert_eq!(spans(&design), [("plant/A1:PE body".to_owned(), "plant/K1:a".to_owned())]);
+    assert_eq!(
+        spans(&design),
+        [("plant/A1:PE body".to_owned(), "plant/K1:a".to_owned())]
+    );
     assert!(opened(&design).is_empty(), "{:?}", opened(&design));
 }
 

@@ -168,7 +168,10 @@ pub fn classes(design: &Design, nodes: &[Node]) -> (BTreeMap<String, String>, Ve
 /// rail. A net that only mounted ports are on, one the sheet gave them of
 /// their own, is one run as it always was: what stands between them is the
 /// sheet's to know. A net with fewer than two mounted ports has no run.
-fn runs<'d>(design: &'d Design, mounted: impl Fn(&pf_ir::Port) -> bool) -> BTreeMap<&'d str, Vec<Run<'d>>> {
+fn runs<'d>(
+    design: &'d Design,
+    mounted: impl Fn(&pf_ir::Port) -> bool,
+) -> BTreeMap<&'d str, Vec<Run<'d>>> {
     let parts = components(design);
     // Where each part stands: its rail and its place along it, among the
     // things placed on it.
@@ -263,7 +266,11 @@ pub fn groups(design: &Design) -> Result<Vec<Group>, AspectError> {
         .map(|(i, port)| (port.id.as_str(), i))
         .collect();
     let mut sets = Sets::new(ports.len());
-    for net in design.nets.iter().filter(|n| parts.contains_key(n.owner.as_str())) {
+    for net in design
+        .nets
+        .iter()
+        .filter(|n| parts.contains_key(n.owner.as_str()))
+    {
         let joined: Vec<usize> = net.ports.iter().map(|p| at[p.as_str()]).collect();
         for pair in joined.windows(2) {
             sets.join(pair[0], pair[1]);
@@ -351,7 +358,11 @@ pub fn unmounted(design: &Design, net: &str) -> Result<Option<String>, AspectErr
             why.push(format!(
                 "{} {} between {left} and {right} with no port on {net_name}",
                 and(&between),
-                if between.len() == 1 { "stands" } else { "stand" },
+                if between.len() == 1 {
+                    "stands"
+                } else {
+                    "stand"
+                },
             ));
         } else {
             why.push(format!(

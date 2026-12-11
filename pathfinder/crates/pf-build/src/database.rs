@@ -286,8 +286,13 @@ fn insert(
     let made_by = defined.made_by.last();
     let json_text = |value: &Value| (!value.is_null()).then(|| value.to_string());
     // Where it stands in the tree: its ancestors' names and its own.
-    let path = (ty["lineage"].as_array())
-        .map(|names| names.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("/"));
+    let path = (ty["lineage"].as_array()).map(|names| {
+        names
+            .iter()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join("/")
+    });
     tx.execute(
         "INSERT INTO types (name, load, type, what, kind, parent, path, introduces, maker, mpn, \
          designation, series, made_by, made_by_source, usage, example, source, datasheet, doc, part, record) \

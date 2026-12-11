@@ -136,7 +136,10 @@ impl Reader<'_> {
 
     /// `requested` as a `load()` in the file at `from` resolves it.
     fn resolve(&mut self, requested: &str, from: &Path) -> Option<PathBuf> {
-        let key = (requested.to_owned(), from.parent().unwrap_or(from).to_owned());
+        let key = (
+            requested.to_owned(),
+            from.parent().unwrap_or(from).to_owned(),
+        );
         if let Some(known) = self.resolved.get(&key) {
             return known.clone();
         }

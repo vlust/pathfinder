@@ -839,7 +839,9 @@ impl Build {
         // told where it lands one.
         conductors.extend(leaving.iter().cloned());
         for id in &leaving {
-            let key = self.place_end(id, None, &To::Open).expect("a free end, found above");
+            let key = self
+                .place_end(id, None, &To::Open)
+                .expect("a free end, found above");
             let (_, end) = key.rsplit_once('#').expect("an end key names its end");
             let record = self.record_of(id);
             match (record.aspects)

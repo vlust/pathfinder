@@ -146,19 +146,16 @@ fn a_part_screwed_to_the_plate_takes_a_place_in_the_panels_order() {
 
 #[test]
 fn a_duct_takes_a_place_in_the_panels_order() {
-    let design = panel(
-        "Panel(Rail(Row(x1)), Duct(part_with(WIRING_DUCT, width = mm(40))), Rail(Row(x2)))",
-    )
-    .design();
+    let design =
+        panel("Panel(Rail(Row(x1)), Duct(part_with(WIRING_DUCT, width = mm(40))), Rail(Row(x2)))")
+            .design();
     let stated = &design.instance("plant/CAB-1").unwrap().aspects["requirements"][0];
     assert_eq!(
         stated["params"]["rails"][1]["duct"]["width"],
         serde_json::json!({"value": 40, "unit": "mm"})
     );
-    panel("Panel(Rail(Row(x1)),\n    Duct(x2))").fails(
-        "Duct takes a part's type",
-        "cabinet.layout.star:3",
-    );
+    panel("Panel(Rail(Row(x1)),\n    Duct(x2))")
+        .fails("Duct takes a part's type", "cabinet.layout.star:3");
     panel("Panel(Rail(Row(x1)),\n    Duct(part_with(WIRING_DUCT)))").fails(
         "Duct takes a part that states its width",
         "cabinet.layout.star:3",

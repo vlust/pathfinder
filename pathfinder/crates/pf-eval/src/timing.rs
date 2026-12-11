@@ -96,7 +96,11 @@ impl Drop for Span {
         let took = self.started.elapsed();
         let mut record = record();
         if self.stacked {
-            if let Some(at) = record.open.iter().rposition(|name| Some(name) == self.path.last()) {
+            if let Some(at) = record
+                .open
+                .iter()
+                .rposition(|name| Some(name) == self.path.last())
+            {
                 record.open.truncate(at);
             }
         }

@@ -213,8 +213,8 @@ fn drawing_of(
             whole(format!("{file_name}, which it extends: {e}"))
         }
     };
-    let source =
-        crate::cache::read_to_string(path).map_err(|e| theirs(whole(format!("cannot read it: {e}"))))?;
+    let source = crate::cache::read_to_string(path)
+        .map_err(|e| theirs(whole(format!("cannot read it: {e}"))))?;
     let arena = Arena::new();
     let root = parse(&arena, &source).map_err(theirs)?;
     let file = File { source: &source };

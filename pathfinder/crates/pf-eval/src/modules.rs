@@ -448,19 +448,29 @@ fn config_matches(ty: &TypeSpec, value: Value) -> bool {
 /// A type of the tree as it describes itself: its name and the names of
 /// the types it is under, the most general first, ending with its own.
 /// None for what is no such type.
-fn lineage<'v>(value: Value<'v>, eval: &mut Evaluator<'v, '_, '_>) -> Option<(String, Vec<String>)> {
+fn lineage<'v>(
+    value: Value<'v>,
+    eval: &mut Evaluator<'v, '_, '_>,
+) -> Option<(String, Vec<String>)> {
     if value.get_type() != "function" {
         return None;
     }
     let described = eval
-        .eval_function(value, &[Value::new_none()], &[("describe", Value::new_bool(true))])
+        .eval_function(
+            value,
+            &[Value::new_none()],
+            &[("describe", Value::new_bool(true))],
+        )
         .ok()?;
     let described = DictRef::from_value(described)?;
     let name = described.get_str("name")?.unpack_str()?.to_owned();
     let record = described.get_str("type")?;
     let record = DictRef::from_value(record)?;
     let lineage = match record.get_str("lineage").and_then(ListRef::from_value) {
-        Some(list) => list.iter().filter_map(|v| v.unpack_str().map(str::to_owned)).collect(),
+        Some(list) => list
+            .iter()
+            .filter_map(|v| v.unpack_str().map(str::to_owned))
+            .collect(),
         None => vec![name.clone()],
     };
     Some((name, lineage))
@@ -850,19 +860,17 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
                 "config {name:?} expects {}",
                 ty.label(store)
             ),
-            (None, Some((generic, _))) if !nullable => {
-                match lineage(value, eval) {
-                    Some((passed, lineage)) => ensure!(
-                        lineage.contains(generic),
-                        "config {name:?} takes {generic} or a type under it; {passed} is under {}",
-                        lineage[..lineage.len().saturating_sub(1)].join(" > ")
-                    ),
-                    None => bail!(
-                        "config {name:?} takes {generic} or a type under it, got {}",
-                        value.get_type()
-                    ),
-                }
-            }
+            (None, Some((generic, _))) if !nullable => match lineage(value, eval) {
+                Some((passed, lineage)) => ensure!(
+                    lineage.contains(generic),
+                    "config {name:?} takes {generic} or a type under it; {passed} is under {}",
+                    lineage[..lineage.len().saturating_sub(1)].join(" > ")
+                ),
+                None => bail!(
+                    "config {name:?} takes {generic} or a type under it, got {}",
+                    value.get_type()
+                ),
+            },
             _ => {}
         }
         // What was passed is recorded as the parent named it; a default
