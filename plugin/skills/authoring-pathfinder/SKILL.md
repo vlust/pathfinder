@@ -14,8 +14,10 @@ every name the schematic binds is a value there.
 
 Write a sheet from these rules, the library and the checks, not from an
 example. `pf library find` gives a part's type and the line that loads it
-(finding-parts); the docstrings in `@pf` give each call; `pf check` says
+(finding-parts); `pf library show Panel` gives a call of `@pf` with its
+arguments and examples, so its source need not be read; `pf check` says
 what the sheet still lacks, at its line, and a finding says what to change.
+A cabinet's layout sheet has a skill of its own, laying-out-cabinets.
 `pf` is Pathfinder's command; in its repository, `pathfinder/run`. The
 repository's `examples/` (beside `pathfinder/`, not in it) are explorations
 of the language, named below only where a rule came from; do not copy them.
@@ -521,4 +523,4 @@ stands in the P&ID's arrangement.
 
 Add a rule only when the owner gives one, with the reason and the sheet it
 came from. Delete a rule that stopped holding. Rules about where parts go in a
-cabinet belong to the cabinet's layout skill, not here.
+cabinet belong to the cabinet's layout skill, laying-out-cabinets, not here.
