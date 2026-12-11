@@ -590,6 +590,11 @@ fn spawn(
             // WebGL, which the 3D view is drawn with, in software.
             "--use-angle=swiftshader",
             "--enable-unsafe-swiftshader",
+            // Everything else rastered and composited by the CPU: a sheet
+            // is drawn several times faster than through SwiftShader,
+            // which kept four cores busy on it.
+            "--disable-gpu-compositing",
+            "--disable-gpu-rasterization",
             "about:blank",
         ])
         .stdin(Stdio::null())
