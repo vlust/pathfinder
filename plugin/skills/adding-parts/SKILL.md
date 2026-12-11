@@ -146,10 +146,10 @@ library's record of what was read when.
 ### 7. Put the type under the generic whose ports it has
 
 ```python
-load("@pf/generics.star", "CONTACTOR3")
+load("@pf/generics.star", "Contactor3")
 
-AF09Z_30_10_30 = ComponentType(
-    parent = CONTACTOR3,
+AF09Z_30_10_30 = ComponentType("abb.AF09Z-30-10-30",
+    parent = Contactor3,
     part = Part(mpn = "1SBL137001R1310", rated_current = A(9), coil = [DC(V(24))]),
     ...
 )
