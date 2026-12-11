@@ -18,6 +18,7 @@ serde_json.workspace = true
 serde.workspace = true
 ts-rs.workspace = true
 rusqlite.workspace = true
+rayon.workspace = true
 
 [[test]]
 name = "borders"

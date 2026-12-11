@@ -445,7 +445,17 @@ fn parse_config(raw: &str) -> Result<(String, serde_json::Value), String> {
 }
 
 fn load(source: &Source) -> Result<Built, Box<dyn Error>> {
-    let built = pf_build::load(&source.root, config(source)?, &source.input)?;
+    load_for(source, pf_build::Wanted::Everything)
+}
+
+/// A build for a report of the design and its findings, which reads no
+/// scene and no source text.
+fn report(source: &Source) -> Result<Built, Box<dyn Error>> {
+    load_for(source, pf_build::Wanted::Findings)
+}
+
+fn load_for(source: &Source, wanted: pf_build::Wanted) -> Result<Built, Box<dyn Error>> {
+    let built = pf_build::load_for(&source.root, config(source)?, &source.input, wanted)?;
     for diagnostic in &built.derived.diagnostics {
         eprintln!(
             "{:?} {}: {}",
@@ -588,7 +598,7 @@ fn publish(path: &Path, contents: &str) -> std::io::Result<()> {
 /// outcome, over every finding, so what is left to fix shows before any of
 /// it; then the findings of the checks and outcomes asked for, or all.
 fn findings(args: &Findings) -> Result<String, Box<dyn Error>> {
-    let built = load(&args.source)?;
+    let built = report(&args.source)?;
     let all = &built.derived.findings;
     let mut summary: BTreeMap<&str, BTreeMap<pf_build::Outcome, usize>> = BTreeMap::new();
     for finding in all {
@@ -785,9 +795,9 @@ fn left_over(dir: &Path, files: &pf_board::zen::Files) -> Result<Vec<PathBuf>, B
 fn run() -> Result<ExitCode, Box<dyn Error>> {
     match Cli::parse().command {
         Command::Build(args) => build(&args)?,
-        Command::Check(source) => print!("{}", pf_build::verdict(&load(&source)?)),
+        Command::Check(source) => print!("{}", pf_build::verdict(&report(&source)?)),
         Command::Netlist { source, domain } => {
-            let built = load(&source)?;
+            let built = report(&source)?;
             let domain = match domain {
                 DomainArg::Electrical => Domain::Electrical,
                 DomainArg::Fluidic => Domain::Fluidic,
@@ -801,27 +811,27 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         Command::Findings(args) => println!("{}", findings(&args)?),
         Command::Bom(source) => println!(
             "{}",
-            serde_json::to_string_pretty(&pf_build::bom(&load(&source)?))?
+            serde_json::to_string_pretty(&pf_build::bom(&report(&source)?))?
         ),
         Command::Connections(source) => println!(
             "{}",
-            serde_json::to_string_pretty(&pf_build::connections(&load(&source)?))?
+            serde_json::to_string_pretty(&pf_build::connections(&report(&source)?))?
         ),
         Command::Terminations(source) => println!(
             "{}",
-            serde_json::to_string_pretty(&pf_build::termination_tables(&load(&source)?))?
+            serde_json::to_string_pretty(&pf_build::termination_tables(&report(&source)?))?
         ),
         Command::Labels(source) => println!(
             "{}",
-            serde_json::to_string_pretty(&pf_build::label_lists(&load(&source)?))?
+            serde_json::to_string_pretty(&pf_build::label_lists(&report(&source)?))?
         ),
         Command::Cutlist(source) => println!(
             "{}",
-            serde_json::to_string_pretty(&pf_build::cutlist(&load(&source)?))?
+            serde_json::to_string_pretty(&pf_build::cutlist(&report(&source)?))?
         ),
         Command::Cables(source) => println!(
             "{}",
-            serde_json::to_string_pretty(&pf_build::cables(&load(&source)?))?
+            serde_json::to_string_pretty(&pf_build::cables(&report(&source)?))?
         ),
         Command::Lock(source) => lock(&source)?,
         Command::Zen(args) => return zen(&args),

@@ -1475,6 +1475,7 @@ dependencies = [
  "pf-scene",
  "pf-system",
  "pf-wiring",
+ "rayon",
  "rusqlite",
  "serde",
  "serde_json",
@@ -1527,6 +1528,7 @@ version = "0.1.0"
 dependencies = [
  "allocative",
  "anyhow",
+ "blake3",
  "pcb-sexpr",
  "pf-aspects",
  "pf-ir",

@@ -440,9 +440,33 @@ pub fn derive(design: Design, diagnostics: Vec<Diagnostic>) -> Result<Built, Bui
 /// its sheets state, their ends finished, every assembly measured, and the
 /// design checked.
 pub fn build(
+    design: Design,
+    diagnostics: Vec<Diagnostic>,
+    layouts: Layouts,
+) -> Result<Built, BuildError> {
+    build_for(design, diagnostics, layouts, Wanted::Everything)
+}
+
+/// What a command reads of a build. A report of the design and its
+/// findings (`pf check`, `pf bom`, the tables) reads neither the 3D scenes
+/// nor the sheets' text and names, which the viewer draws and navigates
+/// with, nor the commit; the build it is given leaves them out, and is
+/// otherwise the same build.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wanted {
+    /// Everything the viewer shows: what `pf build` writes.
+    Everything,
+    /// The design and what was derived from it to check it, with no scene,
+    /// no source text and no commit.
+    Findings,
+}
+
+/// [`build`], deriving what `wanted` reads.
+pub fn build_for(
     mut design: Design,
     mut diagnostics: Vec<Diagnostic>,
     layouts: Layouts,
+    wanted: Wanted,
 ) -> Result<Built, BuildError> {
     design.canonicalize();
     pf_aspects::check(&design).map_err(BuildError::Aspect)?;
@@ -510,15 +534,19 @@ pub fn build(
     let (boards, mut scenes, laid) = lay_out_boards(&design, &nodes, &layouts, &mut diagnostics)?;
     // Each cabinet in space, from its plate and its enclosure, and each
     // rack from its elevation.
-    scenes.extend(
-        (arrangements.iter())
-            .map(|arranged| pf_cabinet::scene::cabinet(&design, arranged, &layouts.models)),
-    );
-    scenes.extend(
-        racks
-            .iter()
-            .map(|rack| pf_cabinet::rack::scene(&design, rack, &layouts.models)),
-    );
+    if wanted == Wanted::Everything {
+        scenes.extend(
+            (arrangements.iter())
+                .map(|arranged| pf_cabinet::scene::cabinet(&design, arranged, &layouts.models)),
+        );
+        scenes.extend(
+            racks
+                .iter()
+                .map(|rack| pf_cabinet::rack::scene(&design, rack, &layouts.models)),
+        );
+    } else {
+        scenes.clear();
+    }
     checked.extend(laid);
     // Which signal each pin carries and each channel shows.
     let (
@@ -938,6 +966,17 @@ pub fn load(
     config: BTreeMap<String, Value>,
     inputs: &[PathBuf],
 ) -> Result<Built, Box<dyn std::error::Error>> {
+    load_for(root, config, inputs, Wanted::Everything)
+}
+
+/// [`load`], deriving what `wanted` reads.
+pub fn load_for(
+    root: &Path,
+    config: BTreeMap<String, Value>,
+    inputs: &[PathBuf],
+    wanted: Wanted,
+) -> Result<Built, Box<dyn std::error::Error>> {
+    let everything = wanted == Wanted::Everything;
     let mut sources = BTreeMap::new();
     let (design, diagnostics, mut layouts) = if root.extension().is_some_and(|ext| ext == "json") {
         if !config.is_empty() {
@@ -1037,7 +1076,11 @@ pub fn load(
             );
         }
         // Where each name in them is defined, and the files that leads to.
-        for (label, read) in pf_eval::navigation::files(&roots, &sheets) {
+        let navigated = match everything {
+            true => pf_eval::navigation::files(&roots, &sheets),
+            false => Default::default(),
+        };
+        for (label, read) in navigated {
             let names = (read.names.into_iter())
                 .map(|n| {
                     (
@@ -1061,7 +1104,7 @@ pub fn load(
         }
         // Each part type's front view, from the model its solid names.
         let (views, models, behind, unread) =
-            files::views(&evaluated.design, &layouts.parts, &roots, root);
+            files::views(&evaluated.design, &layouts.parts, &roots, root, everything);
         layouts.views = views;
         layouts.models = models;
         layouts.behind = behind;
@@ -1075,10 +1118,12 @@ pub fn load(
         let name = file.file_name().unwrap_or_default().to_string_lossy();
         layouts.inputs.insert(name.into_owned(), input);
     }
-    let mut built = build(design, diagnostics, layouts)?;
-    built.sources = sources;
+    let mut built = build_for(design, diagnostics, layouts, wanted)?;
+    if everything {
+        built.sources = sources;
+    }
     // A saved build has no repository to look at.
-    if root.extension().is_some_and(|ext| ext == "star") {
+    if everything && root.extension().is_some_and(|ext| ext == "star") {
         built.commit = commit(
             root.parent()
                 .filter(|p| !p.as_os_str().is_empty())

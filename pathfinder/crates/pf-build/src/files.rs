@@ -492,30 +492,29 @@ fn stated_solids(value: &Value, by: &str, into: &mut Vec<Stated>) {
 
 /// The front view of every solid `design` and `parts` state, by its file,
 /// from the model it names, found as `load()` would find it from `origin`;
-/// the model itself as triangles, by [`pf_aspects::Solid::key`]; and each
-/// model that could not be read or seen, as a warning at its file. What
-/// states such a solid is drawn as its box.
+/// where `models` is asked for, the model itself as triangles, by
+/// [`pf_aspects::Solid::key`]; and each model that could not be read or
+/// seen, as a warning at its file. What states such a solid is drawn as
+/// its box.
 ///
-/// A model is read and projected once per file, as it is on disk, and
-/// placing: `pf watch` builds again on every change, and a model that did
-/// not change is not read again.
+/// A model is read and projected once per file and placing, and what that
+/// gave is kept ([`pf_eval::cache`]), keyed by the file's bytes: a check
+/// that names the same models again reads them back, and only a model
+/// changed since is read again. Those not kept are seen side by side.
 #[allow(clippy::type_complexity)]
 pub(crate) fn views(
     design: &Design,
     parts: &BTreeMap<String, Value>,
     roots: &pf_eval::ModuleRoots,
     origin: &std::path::Path,
+    models: bool,
 ) -> (
     BTreeMap<String, Vec<SolidView>>,
     BTreeMap<String, pf_scene::Model>,
     Vec<Behind>,
     Vec<Diagnostic>,
 ) {
-    use std::collections::HashMap;
-    use std::sync::{Mutex, OnceLock};
-    type Seen = Result<(pf_scene::FrontView, pf_scene::Model), String>;
-    static READ: OnceLock<Mutex<HashMap<String, Seen>>> = OnceLock::new();
-    let read = READ.get_or_init(Default::default);
+    use rayon::prelude::*;
     let mut stated = vec![];
     for instance in &design.instances {
         let by = instance.ty.as_deref().unwrap_or(&instance.path);
@@ -535,15 +534,26 @@ pub(crate) fn views(
     for (name, part) in parts {
         stated_solids(part, name, &mut stated);
     }
+    let mut done = std::collections::BTreeSet::new();
+    stated.retain(|(solid, _, _)| done.insert(solid.key()));
+    // Each solid's model, seen in its frame, side by side; then said in
+    // the order the design states them.
+    let seen: Vec<_> = stated
+        .par_iter()
+        .map(|(solid, by, _)| {
+            let path = roots.resolve(&solid.file, origin).map_err(|error| {
+                format!("{by} names a solid that is not found: {error}")
+            })?;
+            Ok(see(solid, &path, models).map_err(|error| {
+                format!("{by}'s solid is not drawn, and what states it is drawn as a box: {error}")
+            }))
+        })
+        .collect();
     let mut views: BTreeMap<String, Vec<SolidView>> = BTreeMap::new();
-    let mut models = BTreeMap::new();
+    let mut read = BTreeMap::new();
     let mut unread = vec![];
     let mut behind = vec![];
-    let mut done = std::collections::BTreeSet::new();
-    for (solid, by, made) in stated {
-        if !done.insert(solid.key()) {
-            continue;
-        }
+    for ((solid, by, made), seen) in stated.into_iter().zip(seen) {
         // A made part's model has to be as new as its source. Two files
         // a checkout writes together are a moment apart, not older.
         if let Some(source) = &made {
@@ -569,37 +579,8 @@ pub(crate) fn views(
             at: solid.file.clone(),
             message,
         };
-        let path = match roots.resolve(&solid.file, origin) {
-            Ok(path) => path,
-            Err(error) => {
-                unread.push(warn(format!(
-                    "{by} names a solid that is not found: {error}"
-                )));
-                continue;
-            }
-        };
-        let stamp = std::fs::metadata(&path)
-            .map(|m| format!("{:?} {}", m.modified().ok(), m.len()))
-            .unwrap_or_default();
-        let key = format!("{} {stamp} {:?}", path.display(), solid.placing());
-        let cached = read.lock().ok().and_then(|cache| cache.get(&key).cloned());
-        let seen = cached.unwrap_or_else(|| {
-            let seen = std::fs::read(&path)
-                .map_err(|e| e.to_string())
-                .and_then(|bytes| pf_scene::read_model(&solid.file, &bytes))
-                .and_then(|model| {
-                    let detail = pf_scene::Detail::named(&solid.detail).unwrap_or_default();
-                    let view = pf_scene::front(&model, &solid.placing(), &detail)
-                        .ok_or_else(|| "the model has no faces".to_owned())?;
-                    Ok((view, model))
-                });
-            if let Ok(mut cache) = read.lock() {
-                cache.insert(key, seen.clone());
-            }
-            seen
-        });
         match seen {
-            Ok((view, model)) => {
+            Ok(Ok((view, model))) => {
                 views
                     .entry(solid.file.clone())
                     .or_default()
@@ -610,12 +591,94 @@ pub(crate) fn views(
                         detail: solid.detail.clone(),
                         view,
                     });
-                models.insert(solid.key(), model);
+                if let Some(model) = model {
+                    read.insert(solid.key(), model);
+                }
             }
-            Err(error) => unread.push(warn(format!(
-                "{by}'s solid is not drawn, and what states it is drawn as a box: {error}"
-            ))),
+            Ok(Err(error)) | Err(error) => unread.push(warn(error)),
         }
     }
-    (views, models, behind, unread)
+    (views, read, behind, unread)
+}
+
+/// What a solid's model shows from the front in the solid's frame, and,
+/// where `model` is asked for, the model; or why it shows nothing. Kept
+/// by the model file's bytes and the frame, and, in a process that builds
+/// again and again, held in memory as well.
+fn see(
+    solid: &pf_aspects::Solid,
+    path: &std::path::Path,
+    model: bool,
+) -> Result<(pf_scene::FrontView, Option<pf_scene::Model>), String> {
+    use pf_eval::cache::{self, Key};
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    type Held<T> = OnceLock<Mutex<HashMap<String, T>>>;
+    static VIEWS: Held<Result<pf_scene::FrontView, String>> = OnceLock::new();
+    static MODELS: Held<Result<pf_scene::Model, String>> = OnceLock::new();
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let digest = cache::digest(&bytes);
+    let placing: Vec<u8> = (solid.placing().iter()).flat_map(|v| v.to_le_bytes()).collect();
+    let view_key = Key::new(&[b"front", digest.as_bytes(), &placing, solid.detail.as_bytes()]);
+    let model_key = Key::new(&[b"model", digest.as_bytes()]);
+    fn held<T: Clone>(shelf: &'static Held<T>, key: &Key) -> Option<T> {
+        let shelf = shelf.get_or_init(Default::default);
+        shelf.lock().ok().and_then(|m| m.get(&key.hex()).cloned())
+    }
+    fn hold<T>(shelf: &'static Held<T>, key: &Key, value: T) {
+        let shelf = shelf.get_or_init(Default::default);
+        if let Ok(mut held) = shelf.lock() {
+            held.insert(key.hex(), value);
+        }
+    }
+    let kept_view = held(&VIEWS, &view_key).or_else(|| {
+        let kept = cache::get("views", &view_key)?;
+        let view: Result<pf_scene::FrontView, String> = serde_json::from_slice(&kept).ok()?;
+        hold(&VIEWS, &view_key, view.clone());
+        Some(view)
+    });
+    let kept_model = || {
+        held(&MODELS, &model_key).or_else(|| {
+            let kept = cache::get("models", &model_key)?;
+            let model = match kept.split_first()? {
+                (0, error) => Err(String::from_utf8(error.to_vec()).ok()?),
+                (_, model) => Ok(pf_scene::Model::from_bytes(model)?),
+            };
+            hold(&MODELS, &model_key, model.clone());
+            Some(model)
+        })
+    };
+    // The model, read from its file only where nothing kept it.
+    let read = || {
+        kept_model().unwrap_or_else(|| {
+            let model = pf_scene::read_model(&solid.file, &bytes);
+            let kept = match &model {
+                Ok(model) => [&[1u8][..], &model.to_bytes()].concat(),
+                Err(error) => [&[0u8][..], error.as_bytes()].concat(),
+            };
+            cache::put("models", &model_key, &kept);
+            hold(&MODELS, &model_key, model.clone());
+            model
+        })
+    };
+    let view = match kept_view {
+        Some(view) => view,
+        None => {
+            let view = read().and_then(|model| {
+                let detail = pf_scene::Detail::named(&solid.detail).unwrap_or_default();
+                pf_scene::front(&model, &solid.placing(), &detail)
+                    .ok_or_else(|| "the model has no faces".to_owned())
+            });
+            if let Ok(kept) = serde_json::to_vec(&view) {
+                cache::put("views", &view_key, &kept);
+            }
+            hold(&VIEWS, &view_key, view.clone());
+            view
+        }
+    }?;
+    let model = match model {
+        true => Some(read()?),
+        false => None,
+    };
+    Ok((view, model))
 }

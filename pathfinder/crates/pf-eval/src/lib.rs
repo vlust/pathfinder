@@ -92,6 +92,7 @@
 //! module's type is its sheet's path from the project root, or `@pf/...`.
 
 mod build;
+pub mod cache;
 pub mod catalogue;
 pub mod docs;
 mod globals;

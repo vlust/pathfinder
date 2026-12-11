@@ -110,6 +110,48 @@ fn a_saved_build_draws_the_view_it_was_built_with() {
     assert_eq!(again.layouts.views, built.layouts.views);
 }
 
+#[test]
+fn a_model_changed_since_the_last_build_is_seen_again() {
+    let root = project();
+    let sheet = root.join("cabinet.star");
+    let block = |built: &pf_build::Built| {
+        let (_, views) = (built.layouts.views.iter())
+            .find(|(k, _)| k.ends_with("2002-1204.stp"))
+            .unwrap();
+        views[0].view.clone()
+    };
+    let first = pf_build::load(&sheet, BTreeMap::new(), &[]).unwrap();
+    // Built again, the same model gives the same view, read back.
+    let again = pf_build::load(&sheet, BTreeMap::new(), &[]).unwrap();
+    assert_eq!(block(&again), block(&first));
+    assert_eq!(again.derived.scenes, first.derived.scenes);
+    // The file now holds another model: its view is the new model's.
+    std::fs::write(root.join("2002-1204.stp"), DUCT).unwrap();
+    let changed = pf_build::load(&sheet, BTreeMap::new(), &[]).unwrap();
+    assert_ne!(block(&changed).bounds, block(&first).bounds);
+    // A model that did not read now reads, and is no longer said.
+    std::fs::write(root.join("broken.stp"), WAGO).unwrap();
+    let mended = pf_build::load(&sheet, BTreeMap::new(), &[]).unwrap();
+    assert!(!(mended.derived.diagnostics.iter()).any(|d| d.message.contains("not drawn")));
+}
+
+#[test]
+fn a_report_is_the_build_without_its_scenes_and_sources() {
+    let root = project();
+    let sheet = root.join("cabinet.star");
+    let whole = pf_build::load(&sheet, BTreeMap::new(), &[]).unwrap();
+    let report =
+        pf_build::load_for(&sheet, BTreeMap::new(), &[], pf_build::Wanted::Findings).unwrap();
+    assert!(!whole.derived.scenes.is_empty() && !whole.sources.is_empty());
+    assert!(report.derived.scenes.is_empty() && report.sources.is_empty());
+    assert_eq!(report.design, whole.design);
+    assert_eq!(report.derived.findings, whole.derived.findings);
+    assert_eq!(report.derived.diagnostics, whole.derived.diagnostics);
+    assert_eq!(report.layouts.views, whole.layouts.views);
+    assert_eq!(pf_build::verdict(&report), pf_build::verdict(&whole));
+    assert_eq!(pf_build::bom(&report), pf_build::bom(&whole));
+}
+
 /// The same blocks in a rack, on a panel's rail at U5.
 fn rack() -> std::path::PathBuf {
     let root = project();
