@@ -73,7 +73,8 @@ export async function open(name) {
 // The browser drops from the breadcrumb; it is opened before anything in it
 // is used, its search cleared.
 export async function browse(page) {
-  if (await page.locator('#browser').isHidden()) await page.locator('#scope-button').click();
+  // Pressed on its mark: a press on a module above the open one opens that module.
+  if (await page.locator('#browser').isHidden()) await page.locator('#scope-button svg').click();
 }
 export async function enter(page,id) {
   await browse(page);
@@ -113,6 +114,23 @@ export async function domain(page,name) {
   if (await choice.isVisible() && await choice.getAttribute('aria-pressed')!=='true') {await choice.click();await ready(page);}
   assert.equal(await page.locator('#canvas').getAttribute('data-domains'),name);
 }
+// A connector's rows as the schematic draws them, each read from the side
+// its wire comes in on: how far from that edge each of its marks stands
+// (null where it has none), its texts, and the ports its row holds.
+export const contacts=(page,path)=>page.locator(`#canvas g[data-instance="${path}"] g.contact`).evaluateAll(rows=>rows.map(row=>{
+  const width=row.closest('g[data-instance]').querySelector('rect.box').width.baseVal.value;
+  const from=x=>row.dataset.wireSide==='EAST'?width-x:x;
+  const span=selector=>{
+    const one=row.querySelector(selector);if (!one) return null;
+    const box=one.getBBox();return {from:Math.min(from(box.x),from(box.x+box.width)),to:Math.max(from(box.x),from(box.x+box.width)),y:box.y+box.height/2};
+  };
+  const port=one=>({port:one.dataset.portId,y:one.y.baseVal.value+one.height.baseVal.value/2});
+  return {pin:row.dataset.contact,gender:row.dataset.gender,wire:row.dataset.wireSide,
+    label:row.querySelector('.contact-label').textContent,number:row.querySelector('.contact-number').textContent,
+    stub:span('.contact-stub'),rod:span('.contact-pin'),cup:span('.contact-socket'),ring:span('.contact-point'),
+    name:span('.contact-label'),numbered:span('.contact-number'),text:[...row.querySelectorAll('text')].map(one=>one.textContent).join(' '),
+    ports:[...row.querySelectorAll('rect.socket')].map(port)};
+}));
 // What is selected, as the drawing records it: a path, or nothing.
 export const selectedPath=page=>page.locator('#canvas').getAttribute('data-selected');
 // Follow the node on one pin: select its part and click its row in the
@@ -121,10 +139,11 @@ export async function follow(page,port) {
   const part=port.slice(0,port.lastIndexOf(':'));
   await pick(page,part);
   await page.locator('#tab-bar .tab[data-tab="Pinout"]').click();
-  // A part shows one face at a time: the port's row is on the face it is on.
+  // A part shows one face at a time, and one with sides lists the pins of
+  // the side it is shown from: the port's row is on the face it is on.
   const row=page.locator(`#tab-panel tr[data-port-id="${port}"]`).first();
   if (!await row.isVisible()) {
-    for (const face of await page.locator('#picture-faces [data-face]').all()) {
+    for (const face of await page.locator(FACE_CHOICES).all()) {
       await face.click();await ready(page);
       if (await row.isVisible()) break;
     }
@@ -152,8 +171,9 @@ export const sidebar=page=>page.evaluate(()=>({
   selection:document.getElementById('inspector').dataset.selection,
 }));
 
-// Every selection has the same three zones, always drawn: identity, tabs and
-// the view. A part and a module have the same four tabs in the same order;
+// Every selection has identity and tabs, and all but a module the view
+// under them: a module's view is the main one. A board keeps it, its
+// layout's pads being pins to follow. A part and a module have the same four tabs in the same order;
 // anything else has the table of what it is made of, About and Findings. A
 // tab with nothing in it is dimmed in its place.
 export const PART_TABS=['Pinout','Channels','About','Findings'];
@@ -309,14 +329,22 @@ export const tableRows=page=>page.locator('#tab-panel table tbody tr').evaluateA
   links:[...row.querySelectorAll('[data-port],[data-select]')].map(one=>one.dataset.port||one.dataset.select)})));
 export const headings=page=>page.locator('#tab-panel table thead').evaluateAll(heads=>heads.map(head=>
   [...head.querySelectorAll('th')].map(cell=>cell.textContent)));
+// A part's faces are chosen by the chips in the drawing's corner, or, of a
+// part with sides, by the side choices in the bar over it.
+export const FACE_CHOICES='#picture-faces [data-face],#side-choices [data-face]';
+// The side a part with sides is shown from, chosen in the bar.
+export async function side(page,name) {
+  await page.locator(`#side-choices [data-side="${name}"]`).click();await ready(page);
+  assert.equal(await page.locator(`#side-choices [data-side="${name}"]`).getAttribute('aria-pressed'),'true');
+}
 // The face shown, and the switcher's faces.
-export const faces=page=>page.evaluate(()=>({
-  tabs:[...document.querySelectorAll('#picture-faces [data-face]')].map(one=>one.dataset.face),
-  chosen:document.querySelector('#picture-faces [aria-selected="true"]')?.dataset.face||null,
+export const faces=page=>page.evaluate(choices=>({
+  tabs:[...document.querySelectorAll(choices)].map(one=>one.dataset.face),
+  chosen:[...document.querySelectorAll(choices)].find(one=>one.matches('[aria-selected="true"],[aria-pressed="true"]'))?.dataset.face||null,
   pictures:document.querySelectorAll('#picture-frame svg').length,
   picture:document.querySelector('#picture-frame svg')?.dataset.face||null,
   tables:document.querySelectorAll('#tab-panel table').length,
-  table:document.querySelector('#tab-panel table')?.dataset.face||null}));
+  table:document.querySelector('#tab-panel table')?.dataset.face||null}),FACE_CHOICES);
 export async function searchFor(page,text,kind,id) {
   await browse(page);await page.locator('#search').fill(text);
   await page.locator(`#results button[data-result-kind="${kind}"][data-result-id="${id}"]`).click();await ready(page);
@@ -353,8 +381,8 @@ export const centres=(page,selector,key)=>page.locator(selector).evaluateAll((gr
 })),key);
 export const near=(a,b,tolerance=1)=>Math.hypot(a[0]-b[0],a[1]-b[1])<=tolerance;
 
-// Every leg of a bundle, and where its line ends: a line runs from a leg to
-// the point the bundle splits at, or from there to a leg.
+// Every leg of a bundle, and where its line ends: each line runs from the
+// leg the bundle starts at to one other leg.
 export const legsOf=(page,run)=>page.locator(`#canvas g[data-run="${run}"] path.carrier-casing`).evaluateAll(paths=>
   paths.flatMap(p=>[[p.dataset.leg,p.dataset.from],[p.dataset.legTo,p.dataset.to]]).filter(([leg])=>leg));
 

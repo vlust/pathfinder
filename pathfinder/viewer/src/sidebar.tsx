@@ -44,6 +44,7 @@ import type {
   JsonValue,
   Port,
   Route,
+  SceneItem,
   Signal,
 } from "./design.gen.ts";
 import {drawPhysical} from "./inspector.ts";
@@ -55,6 +56,9 @@ import * as PFSource from "./source.tsx";
 import * as S from "./state.ts";
 import * as Edges from "./edges.ts";
 import * as Tabs from "./tabs.ts";
+// The SDK's toggles the side is chosen with are defined before they render.
+import "./elements.ts";
+import type {ValueChangeEvent} from "./elements.ts";
 import {$, activate, domainLabel, type Framing, framed, type ViewBox, localName, quantity, svg} from "./ui.ts";
 import * as PFValidation from "./validation.ts";
 
@@ -71,8 +75,14 @@ function toggle(state: State<ReadonlySet<string>>, key: string) {
   if (!next.delete(key)) next.add(key);
   state.value = next;
 }
-function chooseFace(path: string, face: string) {
-  S.faceChosen.value = new Map(S.faceChosen.value).set(path, face);
+// A face chosen: a side is the reader's for every part, any other face
+// the part's own.
+function chooseFace(path: string, face: Face) {
+  if (face.side) S.partSide.value = face.side;
+  else S.faceChosen.value = new Map(S.faceChosen.value).set(path, face.id);
+}
+function chooseSolid(path: string, solid: string) {
+  S.solidChosen.value = new Map(S.solidChosen.value).set(path, solid);
 }
 
 // --- What the selection is --------------------------------------------------
@@ -156,7 +166,7 @@ function readFrom(path: string, module: string) {
 // A port named the way a reader finds it: its part and its port. Read
 // from a module, a port is named as its part marks it: a contact by its
 // name, `face.1` as 1 where no other pin is a 1. Following it opens the
-// face of the part that port is on.
+// face of the part that port is on, in its drawing and its table.
 function portLink(idx: PF.Index, id: string, net: string | null = null, from: string | null = null): Piece {
   const port = idx.ports.get(id);
   if (!port) return drawn(<span>{id}</span>, id);
@@ -164,7 +174,7 @@ function portLink(idx: PF.Index, id: string, net: string | null = null, from: st
   const open = (event: MouseEvent) => {
     event.stopPropagation();
     const face = facesOf(idx, idx.instances.get(port.instance))?.find(one => one.ports.some(p => p.id === id));
-    if (face) chooseFace(port.instance, face.id);
+    if (face) chooseFace(port.instance, face);
     ctx.select("instances", port.instance, net);
   };
   return drawn(
@@ -264,11 +274,14 @@ function Grid({
   sections,
   class: className = "",
   domain,
+  face,
 }: {
   columns: readonly Column[];
   sections: Section[];
   class?: string;
   domain?: string;
+  // The face of its part the table lists, where it lists one.
+  face?: string;
 }) {
   // The first column names the row, a pin or an io, and a name is the one
   // value that is not cut: the column is as wide as the longest of the
@@ -283,6 +296,7 @@ function Grid({
       // biome-ignore lint/a11y/noRedundantRoles: the stylesheet lays a table out as blocks and grids, which drops the roles its elements have
       role="table"
       data-domain={domain}
+      data-face={face}
     >
       <thead>
         {/* biome-ignore lint/a11y/noRedundantRoles: the stylesheet lays a table out as blocks and grids, which drops the roles its elements have */}
@@ -550,11 +564,17 @@ interface Face {
   domain?: PF.Domain;
   view: PF.ViewDef | null;
   ports: Port[];
+  // Which side of the part the face is, where its faces are its sides:
+  // the kind of its view, `mating-face` or `wire-entry`.
+  side?: string;
 }
 // The faces of a part: one per physical view where its type states more
 // than one with the ports each shows (a mating face first, as it is made;
 // a port no view shows is on each), else one per domain where its ports
-// are in two. Null for a part with one face.
+// are in two. Null for a part with one face. Views each of a different
+// kind are the part's sides, one part seen from each, a connector's
+// mating face and its wire entry; two views of one kind are two ends, a
+// moulded cable's two mating faces, and are no sides.
 function facesOf(idx: PF.Index, record: Instance | undefined): Face[] | null {
   if (record?.kind !== "component") return null;
   const ports = portsOf(idx, record);
@@ -562,6 +582,8 @@ function facesOf(idx: PF.Index, record: Instance | undefined): Face[] | null {
     (view): view is PF.ViewDef => !view.missing && !!(view.regions || []).length,
   );
   if (views.length > 1) {
+    const kinds = new Set(views.map(view => view.kind || ""));
+    const sided = !kinds.has("") && kinds.size === views.length;
     const faces: Face[] = views.map(view => {
       const shows = new Set((view.regions || []).map(region => region.port));
       return {
@@ -570,6 +592,7 @@ function facesOf(idx: PF.Index, record: Instance | undefined): Face[] | null {
         mating: view.kind === "mating-face",
         view,
         ports: ports.filter(port => shows.has(port.name)),
+        side: sided ? view.kind : undefined,
       };
     });
     // A port no view draws, a connector's shell, is on every face's table.
@@ -594,6 +617,14 @@ function facesOf(idx: PF.Index, record: Instance | undefined): Face[] | null {
     view: drawnViews.find(view => reaches(view, domain)) || null,
     ports: ports.filter(port => port.domain === domain),
   }));
+}
+// The face of a part shown now, in its drawing and its table alike: of a
+// part with sides, the side the reader chose last on any part, else its
+// first; of a part with other faces, the one chosen on it, else its first.
+function faceShown(faces: Face[] | null, path: string): Face | null {
+  if (!faces) return null;
+  const chosen = faces[0].side ? faces.find(one => one.side === S.partSide.value) : null;
+  return chosen || faces.find(one => one.id === S.faceChosen.value.get(path)) || faces[0];
 }
 
 // --- Zone 1: Identity --------------------------------------------------------
@@ -689,9 +720,14 @@ const attributeRows = (record: {attributes?: JsonObject} | undefined): Fact[] =>
 // --- Zone 3: The view ----------------------------------------------------------
 // Layout and 3D, always there, at the height the reader gave the zone, so
 // nothing above it moves between selections. Layout draws the face of a
-// part shown now; where the part has more than one face, a stack of chips
-// in the frame's corner chooses among them by their short names, and the
-// choice changes the drawing and the Pinout table together. A part placed
+// part shown now. A part with sides, a connector's mating face and its
+// wire entry, is shown from one side at a time, chosen once in the bar
+// between the table and the drawing: the drawing is that side, the wire
+// entry the mating face mirrored, and the Pinout table lists that side's
+// pins with what is at each. The side is the reader's and carries to the
+// next part, as Layout or 3D does. A part with other faces, its domains or
+// a moulded cable's two ends, chooses among them by a stack of chips in
+// the frame's corner, which changes the drawing alone. A part placed
 // on a board is drawn as it is placed, its footprint alone, and a board as
 // it is laid out, each by what draws the board in the main view; each pad
 // is the pin it is, as a connector's cavity is. 3D draws the part's own
@@ -699,7 +735,11 @@ const attributeRows = (record: {attributes?: JsonObject} | undefined): Fact[] =>
 // with nothing to draw is an empty frame, and its tab is dimmed. The
 // reader frames the drawing: the wheel zooms about the pointer, a drag
 // pans (turns, in 3D), and Fit shows the whole of it again. A different
-// face opens whole; the same face redrawn keeps its framing.
+// face opens whole; the same face redrawn keeps its framing. A part with
+// parts fitted to it, a scope in its printed tray, is drawn in 3D whole,
+// or by chips in the corner its own model alone or each fitted part
+// alone, each with its size dimensioned over it. A module other than a
+// board has no view here: the main view draws it, whole.
 const VIEWS = [
   ["layout", "Layout"],
   ["3d", "3D"],
@@ -713,6 +753,24 @@ interface Laid {
 // untyped: a pad hook is told each pad drawn, and a drawing answers the
 // box it fills.
 type PadHook = (element: SVGElement, one: {pad: {port?: string}}) => void;
+// What a part's 3D can show: all of it, its own model, or a part fitted
+// to it, each by the items that are it.
+interface Solid {
+  id: string;
+  label: string;
+  items: SceneItem[];
+}
+function solidsOf(record: Instance, items: SceneItem[]): Solid[] {
+  const roles = [...new Set(items.map(item => item.fitted).filter((role): role is string => !!role))];
+  if (!roles.length) return [];
+  const part = (record.aspects?.part || {}) as Record<string, unknown>;
+  const own = typeof part.mpn === "string" ? part.mpn : localName(record.path);
+  return [
+    {id: "all", label: "all", items},
+    {id: "own", label: own, items: items.filter(item => !item.fitted)},
+    ...roles.map(role => ({id: `fitted:${role}`, label: role, items: items.filter(item => item.fitted === role)})),
+  ];
+}
 const Board = PFBoard as unknown as {
   placed(idx: PF.Index, path: string): Laid | null;
   drawPart(root: SVGSVGElement, board: BoardLayout, footprint: unknown, options: {pad: PadHook}): ViewBox;
@@ -727,38 +785,75 @@ const picture = computed(() => {
     idx = ctx.snapshotFor("instances", path ?? "");
   const board = path ? idx.boards.get(path) : undefined;
   const laid: Laid | null = !path ? null : board ? {board, footprint: null} : Board.placed(idx, path);
-  const faces = record && views && !laid ? facesOf(idx, record) : null;
-  const face = faces && record ? faces.find(one => one.id === S.faceChosen.value.get(record.path)) || faces[0] : null;
+  // The sides are the part's, chosen whatever the zone draws; other faces
+  // are its drawing's.
+  const all = record && views ? facesOf(idx, record) : null;
+  const sides = all?.[0].side ? all : null;
+  const faces = all && !laid ? all : null;
+  const face = record ? faceShown(faces, record.path) : null;
   const available = path && views ? PF.views(idx, path).filter((view): view is PF.ViewDef => !view.missing) : [];
   const chosen = face ? face.view : available[0] || null;
-  const solid = path ? PFScene.ownScene(idx, path) : null;
-  const has = {layout: !!laid || available.length > 0, "3d": !!solid};
+  const own = path ? PFScene.ownScene(idx, path) : null;
+  const solids = own && record ? solidsOf(record, own.items) : [];
+  const solid = solids.find(one => one.id === S.solidChosen.value.get(path ?? "")) || solids[0] || null;
+  const has = {layout: !!laid || available.length > 0, "3d": !!own};
   const shows = S.pictureShows.value;
   return {
     path,
     idx,
+    sides,
     faces,
     face,
+    solids,
+    solid,
     has,
     shows,
+    hidden: !!record && !views && !board,
     laid: shows === "layout" ? laid : null,
     view: shows === "layout" && !laid ? chosen : null,
-    model: shows === "3d" ? solid : null,
+    model:
+      shows === "3d" && own
+        ? {scene: own.scene, items: solid ? solid.items : own.items, key: `${path}|${solid?.id ?? ""}`}
+        : null,
   };
 });
 type Picture = typeof picture.value;
 // The zone's 3D view: one, kept from one selection to the next, made the
 // first time a model is shown.
 let solidView: ReturnType<typeof PFScene.viewport> | null = null;
+// The dimensions over it, drawn again with every frame.
+let dimensions: SVGSVGElement | null = null;
 function solidZone() {
   if (!solidView) {
     const canvas = document.createElement("canvas");
     canvas.className = "picture-solid";
     canvas.id = "picture-solid";
     canvas.tabIndex = 0;
-    solidView = PFScene.viewport(canvas);
+    dimensions = svg("svg", {id: "picture-dimensions", "aria-hidden": "true"}) as SVGSVGElement;
+    solidView = PFScene.viewport(canvas, {drawn: frame => dimension(dimensions!, frame), room: 1.35});
   }
   return solidView!;
+}
+// A model's size over it: each dimension's line, its witness lines and its
+// length, as the 3D view measures them.
+function dimension(over: SVGSVGElement, frame: PFScene.Drawn) {
+  over.replaceChildren();
+  over.setAttribute("viewBox", `0 0 ${frame.width} ${frame.height}`);
+  for (const one of PFScene.measure(frame)) {
+    const group = svg("g", {class: "dimension", "data-axis": String(one.axis), "data-length": one.length.toFixed(2)});
+    const line = ([a, b]: [number, number][]) =>
+      group.appendChild(svg("line", {x1: a[0], y1: a[1], x2: b[0], y2: b[1]}));
+    line([one.from, one.to]);
+    for (const witness of one.witness) line(witness);
+    const label = svg("text", {
+      x: one.at[0],
+      y: one.at[1],
+      transform: `rotate(${one.angle.toFixed(1)} ${one.at[0]} ${one.at[1]})`,
+    });
+    label.textContent = one.text;
+    group.appendChild(label);
+    over.appendChild(group);
+  }
 }
 let framing: Framing;
 // A pad's number is drawn only where it can be read at the framing shown,
@@ -777,10 +872,11 @@ function legible() {
     label.classList.toggle("unread", size * px < READABLE);
   }
 }
-// The bar over the frame: the views, Layout and 3D, and Fit at its end. A
-// view with nothing for this selection is dimmed, and still pressable.
+// The bar over the frame: the views, Layout and 3D, the side of a part
+// with sides, and Fit at its end. A view with nothing for this selection
+// is dimmed, and still pressable.
 function PictureBar() {
-  const {has, shows} = picture.value;
+  const {has, shows, sides, path} = picture.value;
   const choose = (event: Tabs.TabChange) => {
     const view = VIEWS.find(([id]) => id === event.detail.value);
     if (view) S.pictureShows.value = view[0];
@@ -798,6 +894,7 @@ function PictureBar() {
           ))}
         </pf-tab-list>
       </pf-tabs>
+      {sides && path ? <SideChoices sides={sides} shown={faceShown(sides, path)} path={path} /> : null}
       <button
         id="picture-fit"
         class="icon"
@@ -813,19 +910,72 @@ function PictureBar() {
     </>
   );
 }
+// The side a part is shown from, its table and its drawing together: one
+// choice of one, made as toggles as the toolbar's are, which an agent
+// reads and sets as the reader does. It sits in the bar between the two
+// it changes, and stays there whether the zone draws Layout or 3D, since
+// the table follows it either way.
+function SideChoices({sides, shown, path}: {sides: Face[]; shown: Face | null; path: string}) {
+  const choose = (event: ValueChangeEvent<string[]>) => {
+    const [value] = event.detail.value,
+      face = sides.find(one => one.side === value);
+    if (face) chooseFace(path, face);
+  };
+  return (
+    <ui-toggle-group
+      id="side-choices"
+      class="switch"
+      aria-label="Side"
+      deselectable="false"
+      value={shown?.side ? [shown.side] : []}
+      onvaluechange={choose}
+    >
+      {sides.map(one => (
+        <ui-toggle key={one.side} value={one.side!}>
+          <button class="side-choice" type="button" data-side={one.side} data-face={one.id}>
+            {one.label}
+          </button>
+        </ui-toggle>
+      ))}
+    </ui-toggle-group>
+  );
+}
 // The frame holds the face chips, and the drawing beside them, which is
 // drawn into the frame once the chips are in place.
 function PictureFrame() {
   const shown = picture.value;
   useLayoutEffect(() => drawPicture(shown));
-  const {faces, face, path} = shown;
-  if (shown.shows !== "layout" || !faces || !path) return null;
+  const {faces, face, path, solids, solid} = shown;
+  if (shown.shows === "3d" && path && solids.length)
+    return (
+      <pf-tabs
+        id="picture-solid-tabs"
+        orientation="vertical"
+        value={solid?.id}
+        onvaluechange={event => chooseSolid(path, event.detail.value)}
+      >
+        <pf-tab-list id="picture-solids" class="picture-faces">
+          {solids.map(one => (
+            <pf-tab key={one.id} value={one.id}>
+              <button class="picture-face" type="button" data-solid={one.id}>
+                {one.label}
+              </button>
+            </pf-tab>
+          ))}
+        </pf-tab-list>
+      </pf-tabs>
+    );
+  // A part's sides are chosen in the bar, not here.
+  if (shown.shows !== "layout" || !faces || faces[0].side || !path) return null;
   return (
     <pf-tabs
       id="picture-face-tabs"
       orientation="vertical"
       value={face?.id}
-      onvaluechange={event => chooseFace(path, event.detail.value)}
+      onvaluechange={event => {
+        const chosen = faces.find(one => one.id === event.detail.value);
+        if (chosen) chooseFace(path, chosen);
+      }}
     >
       <pf-tab-list id="picture-faces" class="picture-faces">
         {faces.map(one => (
@@ -841,10 +991,14 @@ function PictureFrame() {
 }
 // The drawing in the frame now: a picture, or the 3D view's canvas.
 let drawing: Element | null = null;
-function drawPicture({path, idx, face, laid, view, model}: Picture) {
+function drawPicture({path, idx, face, laid, view, model, hidden}: Picture) {
   const frame = $("picture-frame");
   drawing?.remove();
   drawing = null;
+  dimensions?.remove();
+  // A module is the main view's to draw: the zone and its edge go.
+  $("picture").hidden = hidden;
+  $("picture-edge").hidden = hidden;
   $("picture").classList.toggle("empty", !laid && !view && !model);
   ($("picture-fit") as HTMLButtonElement).disabled = !laid && !view && !model;
   if (!model) solidView?.hide();
@@ -853,10 +1007,14 @@ function drawPicture({path, idx, face, laid, view, model}: Picture) {
     const solids = solidZone();
     solids.canvas.setAttribute("aria-label", `3D of ${path}`);
     frame.appendChild(solids.canvas);
-    if (solids.show(model.scene, {items: model.items, key: path ?? undefined})) {
+    frame.appendChild(dimensions!);
+    if (solids.show(model.scene, {items: model.items, key: model.key})) {
       solids.draw();
       drawing = solids.canvas;
-    } else solids.canvas.remove();
+    } else {
+      solids.canvas.remove();
+      dimensions!.remove();
+    }
     return;
   }
   if (!path || (!laid && !view)) {
@@ -1158,11 +1316,6 @@ const portsOnNet = (idx: PF.Index, net: string | undefined) =>
 // with the part: no other table carries it.
 const portDoc = (idx: PF.Index, port: Port) =>
   typeFacts(idx, idx.instances.get(port.instance)?.type).ports?.[port.name]?.doc || "";
-// Whether the sheet passed a port NotConnected(): free on purpose.
-function notConnected(idx: PF.Index, port: Port) {
-  const free = idx.instances.get(port.instance)?.aspects?.["pf.not_connected"];
-  return Array.isArray(free) && free.includes(port.name);
-}
 // Which domains have a Signal column: those a signal is carried in.
 const SIGNALLED = new Set(["electrical"]);
 // The columns of a domain's table, in their order of importance as the
@@ -1205,7 +1358,7 @@ function atPin(idx: PF.Index, port: Port, from: string | null): At[] {
     }));
   const mate = idx.matedTo.get(port.id);
   if (mate) return [{via: {kind: "mate"}, to: portLink(idx, mate, port.net, from)}];
-  if (notConnected(idx, port)) return [{via: {kind: "nc"}}];
+  if (PF.notConnected(idx, port)) return [{via: {kind: "nc"}}];
   const others = port.net ? portsOnNet(idx, port.net).filter(id => id !== port.id) : [];
   if (others.length)
     return [
@@ -1343,7 +1496,7 @@ function GroupBar({group, shut, span}: {group: Group; shut: boolean; span: numbe
 // domain the selection has nothing in keeps its band, dimmed, and no
 // table. In a table the groups come first, each under its bar, then the
 // pins in none.
-function domainTables({groups, loose, first}: {groups: Group[]; loose: Row[]; first?: string}) {
+function domainTables({groups, loose, first, face}: {groups: Group[]; loose: Row[]; first?: string; face?: string}) {
   return PF.DOMAINS.map(domain => {
     const sections = [
       ...groups
@@ -1366,6 +1519,7 @@ function domainTables({groups, loose, first}: {groups: Group[]; loose: Row[]; fi
             sections={sections}
             class={`connections ports ${domain}`}
             domain={domain}
+            face={face}
           />
         ) : null}
       </Fragment>
@@ -1375,17 +1529,29 @@ function domainTables({groups, loose, first}: {groups: Group[]; loose: Row[]; fi
 // A part's pinout: the groups its type states, a circuit or a channel,
 // each its interface's fields on their pins, and then every pin in none,
 // a contact's face and back together. A pin that is a field of several
-// groups is a row in each.
+// groups is a row in each. A part with sides lists the pins of the side
+// it is shown from and no other, each by its contact's name alone: a
+// field the type names on the other side is its contact on this one.
 function partPinout(idx: PF.Index, record: Instance): Tab["fill"] {
   const path = record.path,
     ports = portsOf(idx, record);
   if (!ports.length) return null;
   const from = record.parent || path,
     contacts = contactsOf(idx, record),
-    marked = markedNames(ports);
+    marked = markedNames(ports),
+    faces = facesOf(idx, record);
   const byName = new Map(ports.map(port => [port.name, port]));
   const nameOf = (port: Port) => contacts.get(port.id)?.name ?? marked(port);
   return () => {
+    const side = faces?.[0].side ? faceShown(faces, path) : null,
+      on = side ? new Set(side.ports.map(port => port.id)) : null;
+    // A pin as this table lists it: itself, or on a side, the contact's
+    // pin on that side; none where the contact has no pin there.
+    const here = (port: Port | undefined) => {
+      if (!port || !on || on.has(port.id)) return port;
+      const partner = idx.ports.get(contacts.get(port.id)?.partner ?? "");
+      return partner && on.has(partner.id) ? partner : undefined;
+    };
     const grouped = new Set<string>();
     const groups: Group[] = Object.entries(typeFacts(idx, record.type).circuits || {})
       .map(([parameter, circuit]) => {
@@ -1394,7 +1560,7 @@ function partPinout(idx: PF.Index, record: Instance): Tab["fill"] {
         const signal =
           circuit.role === "signal" ? idx.signals.get(id) : channel?.signal ? idx.signals.get(channel.signal) : null;
         const members = (circuit.fields || [])
-          .map(([field, marking]) => [field, byName.get(marking)] as const)
+          .map(([field, marking]) => [field, here(byName.get(marking))] as const)
           .filter((member): member is readonly [string, Port] => !!member[1]);
         for (const [, port] of members) grouped.add(port.id);
         return {
@@ -1417,12 +1583,12 @@ function partPinout(idx: PF.Index, record: Instance): Tab["fill"] {
     const loose: Row[] = [],
       done = new Set<string>();
     for (const port of ports) {
-      if (grouped.has(port.id) || done.has(port.id)) continue;
+      if (grouped.has(port.id) || done.has(port.id) || (on && !on.has(port.id))) continue;
       const contact = contacts.get(port.id),
-        partner = contact && idx.ports.get(contact.partner);
+        partner = contact && !on ? idx.ports.get(contact.partner) : undefined;
       done.add(port.id);
       const rows = pinRows(idx, port, {
-        label: () => pinName(nameOf(port), contact?.side),
+        label: () => pinName(nameOf(port), on ? undefined : contact?.side),
         from,
         key: `${path}||${port.id}`,
       });
@@ -1444,7 +1610,7 @@ function partPinout(idx: PF.Index, record: Instance): Tab["fill"] {
         );
       }
     }
-    return domainTables({groups, loose});
+    return domainTables({groups, loose, face: side?.id});
   };
 }
 // How a module states an io: where it stands, its fields, its interface.
@@ -1727,7 +1893,8 @@ interface Shown {
   tabs: Tab[];
 }
 const NO_PICTURE = {record: null, views: true};
-// A part: its pinout, the same tables whichever face the view shows.
+// A part: its pinout, of the side it is shown from where it has sides,
+// else the same tables whichever face the view shows.
 function component(idx: PF.Index, record: Instance): Shown {
   const path = record.path;
   return {
@@ -1961,16 +2128,32 @@ function net(idx: PF.Index, id: string): Shown | null {
 }
 // A section of a harness: what it carries, between its two ends.
 function section(idx: PF.Index, harness: string, id: string): Shown {
-  const segment = idx.harnesses.get(harness)?.segments?.[id];
+  // A pigtail's run stands for the sections of its open leads, `S1+S2`:
+  // one run from where they leave, carrying every lead.
+  const ids = id.split("+");
+  const segments = ids.map(one => idx.harnesses.get(harness)?.segments?.[one]).filter(one => !!one);
+  const segment = segments[0];
+  const pigtail = ids.length > 1;
   const nodes = idx.harnesses.get(harness)?.nodes || {};
   const end = (node: string) => {
     const one = nodes[node];
     return one?.label || (one?.instance ? relative(one.instance, harness) : node);
   };
-  const members = segment?.members || [];
+  // A pigtail's leads in the order they are marked, W3 before W16.
+  const members = segments.flatMap(one => one.members || []);
+  if (pigtail)
+    members.sort((x, y) =>
+      PF.connectionName(idx, x.path).localeCompare(PF.connectionName(idx, y.path), undefined, {numeric: true}),
+    );
+  const to = pigtail ? `${ids.length} open leads` : segment ? end(segment.to) : "";
   return {
     key: `section:${harness}:${id}`,
-    lines: {name: id, type: "Harness section", where: where(harness), purpose: segment?.label},
+    lines: {
+      name: pigtail ? `${ids.length} open leads` : id,
+      type: pigtail ? "Harness pigtail" : "Harness section",
+      where: where(harness),
+      purpose: segment?.label,
+    },
     module: null,
     picture: NO_PICTURE,
     tabs: otherTabs(
@@ -1981,7 +2164,7 @@ function section(idx: PF.Index, harness: string, id: string): Shown {
           rows: segment
             ? [
                 ["from", end(segment.from)],
-                ["to", end(segment.to)],
+                ["to", to],
               ]
             : [],
         },
@@ -2086,6 +2269,21 @@ export function start() {
   // The view's height: its upper edge is dragged, and the height is kept
   // for every selection after. The tabs keep room over it.
   Edges.sizedBy({pane: $("picture"), state: S.pictureHeight, property: "--picture-height", key: "pf-picture-height"});
+  // The side parts are shown from is kept between reloads.
+  try {
+    const side = localStorage.getItem("pf-side");
+    if (side) S.partSide.value = side;
+  } catch (_) {
+    /* Storage is optional. */
+  }
+  effect(() => {
+    const side = S.partSide.value;
+    try {
+      localStorage.setItem("pf-side", side);
+    } catch (_) {
+      /* Storage is optional. */
+    }
+  });
   render(<Identity />, $("identity"));
   render(<SidebarTabs />, $("tabs"));
   render(<PictureBar />, $("picture-bar"));

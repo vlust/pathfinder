@@ -5,7 +5,7 @@ import {chmodSync, readFileSync, realpathSync, rmSync, writeFileSync} from 'node
 import {resolve, join} from 'node:path';
 import {createServer} from 'node:http';
 import * as PF from '../src/model.ts';
-import {setUp, tearDown, root, pf, browser, build, artifact, theme, ready, open, browse, enter, view, domain, selectedPath, follow, pick, sidebar, widen, state, crumbs, hoverOf, watching, commentedProject, bom} from './browser.mjs';
+import {setUp, tearDown, root, pf, browser, build, artifact, theme, ready, open, browse, enter, view, domain, selectedPath, follow, pick, sidebar, widen, state, crumbs, hoverOf, watching, commentedProject, bom, contacts} from './browser.mjs';
 
 before(setUp);
 after(tearDown);
@@ -42,10 +42,10 @@ test('review examples distinguish a completed cabinet, a partial nested module, 
   assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'partial');
   assert.equal(await page.locator('#canvas [data-placed="plant/NESTED/BANK/X1"]').count(),1);
   assert.equal(await page.locator('#canvas [data-placed="plant/NESTED/BANK/X2"]').count(),0);
-  // A bank with no layout of its own is not offered Layout.
+  // A bank with no layout of its own is seen in its parent's.
   await enter(page,'plant/NESTED/BANK');
-  assert.equal(await page.locator('#canvas').getAttribute('data-view'),'schematic');
-  assert.equal(await page.locator('button[data-view-choice="layout"]').isDisabled(),true);
+  assert.equal(await page.locator('#canvas').getAttribute('data-borrowed'),'plant/NESTED');
+  await view(page,'schematic');
   // A board is, laid out or not: one nobody has laid out says so, and
   // names the two commands that make its layout.
   await enter(page,'plant/PCB-PLACED');
@@ -61,6 +61,56 @@ test('review examples distinguish a completed cabinet, a partial nested module, 
   // The note is the board's: another view does not keep it.
   await view(page,'schematic');
   assert.equal(await page.locator('#view-note').isHidden(),true);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('a module selected on the schematic lights every part of it the layout places, however deep',async()=>{
+  const {page,errors}=await open('complete-placements');
+  await enter(page,'plant/NESTED');await page.keyboard.press('Escape');
+  await page.locator('#canvas g[data-instance="plant/NESTED/BANK"] rect.box').first().click();await ready(page);
+  assert.equal(await selectedPath(page),'plant/NESTED/BANK');
+  await view(page,'layout');
+  const lit=()=>page.locator('#canvas [data-placed] rect.selected').evaluateAll(all=>all.map(one=>one.closest('[data-placed]').dataset.placed));
+  assert.deepEqual(await lit(),['plant/NESTED/BANK/X1'],'the bank\'s one placed part, and nothing beside it');
+  // A part alone lights alone, as it always did.
+  await page.locator('#canvas [data-placed="plant/NESTED/BANK/X1"] rect.box').click();await ready(page);
+  assert.deepEqual(await lit(),['plant/NESTED/BANK/X1']);
+  // The open module is no part of what is drawn: selecting it lights nothing.
+  await pick(page,'plant/NESTED');await page.keyboard.press('Escape');
+  assert.deepEqual(await lit(),[]);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('a module with no layout of its own is seen in its parent\'s, its parts lit, and opens it',async()=>{
+  const {page,errors}=await open('complete-placements');
+  await enter(page,'plant/NESTED/BANK');await page.keyboard.press('Escape');
+  assert.equal(await page.locator('button[data-view-choice="layout"]').isDisabled(),false);
+  await view(page,'layout');
+  const canvas=page.locator('#canvas');
+  assert.equal(await canvas.getAttribute('data-scope'),'plant/NESTED/BANK','the bank stays the open module');
+  assert.equal(await canvas.getAttribute('data-borrowed'),'plant/NESTED');
+  assert.deepEqual(await crumbs(page),['plant','NESTED','BANK'],'and the breadcrumb says so');
+  const lit=()=>page.locator('#canvas [data-placed] rect.selected').evaluateAll(all=>all.map(one=>one.closest('[data-placed]').dataset.placed));
+  assert.deepEqual(await lit(),['plant/NESTED/BANK/X1'],'the bank\'s one placed part, and nothing beside it');
+  assert.match(await page.locator('#view-borrowed').innerText(),/^BANK has no layout of its own\. Shown in the layout of NESTED, its one part lit\.$/);
+  // Nothing is selected: the light is the open module's.
+  assert.equal(await selectedPath(page),'');
+  // The note opens the parent's layout with the bank selected, so its
+  // parts stay lit; Back returns to the bank.
+  await page.locator('#view-borrowed button[data-open="plant/NESTED"]').click();
+  await page.waitForFunction(()=>{const c=document.getElementById('canvas');return c.dataset.render&&c.dataset.scope==='plant/NESTED';});
+  assert.equal(await canvas.getAttribute('data-view'),'layout');
+  assert.equal(await canvas.getAttribute('data-borrowed'),null);
+  assert.equal(await page.locator('#view-borrowed').isHidden(),true);
+  assert.equal(await selectedPath(page),'plant/NESTED/BANK');
+  assert.deepEqual(await lit(),['plant/NESTED/BANK/X1']);
+  await page.goBack();
+  await page.waitForFunction(()=>{const c=document.getElementById('canvas');return c.dataset.render&&c.dataset.scope==='plant/NESTED/BANK';});
+  assert.equal(await canvas.getAttribute('data-borrowed'),'plant/NESTED');
+  // Another view lays no note over itself.
+  await view(page,'schematic');
+  assert.equal(await page.locator('#view-borrowed').isHidden(),true);
+  assert.equal(await canvas.getAttribute('data-borrowed'),null);
   assert.deepEqual(errors,[]);await page.close();
 });
 
@@ -236,15 +286,15 @@ test('continuity inside a component is drawn as the node it is, not as a fan of 
   assert.equal(new Set(supply.map(d=>spineOf(d).x)).size,1,'and they share one spine');
   assert.equal(new Set(supply.map(d=>spineOf(d).end)).size,1,'to the side the supply points are on');
   await page.close();
-  // Ports of a connector are separate nodes across one housing. Nothing may
-  // put them on a shared spine, which would say they are commoned.
+  // Ports of a connector are separate nodes across one housing: each
+  // contact is a row of its own, and no line inside the housing joins two.
   const mated=await open('harness');
   await enter(mated.page,'plant/MATED-PAIR');
-  const ports=Object.values(await (async id=>mated.page
-    .locator(`#canvas g[data-instance="${id}"] path.internal-connection[data-join]`)
-    .evaluateAll(nodes=>Object.fromEntries(nodes.map(n=>[n.dataset.join,n.getAttribute('d')]))))('plant/MATED-PAIR/X1'));
-  assert.equal(ports.length,4,'every cavity of the housing spans its own port');
-  assert(ports.every(d=>spineOf(d)===null),`separate ports stay separate lines: ${ports}`);
+  const housing=mated.page.locator('#canvas g[data-instance="plant/MATED-PAIR/X1"]');
+  assert.equal(await housing.locator('path.internal-connection').count(),0,'nothing inside the housing commons its contacts');
+  const rows=await contacts(mated.page,'plant/MATED-PAIR/X1');
+  assert.deepEqual(rows.map(one=>one.pin),['1','2','3','4'],'every cavity of the housing is its own row');
+  assert.equal(new Set(rows.map(one=>one.ports[0].y)).size,4);
   assert.deepEqual(errors,[]);assert.deepEqual(mated.errors,[]);await mated.page.close();
 });
 
@@ -353,6 +403,32 @@ test('offline assembly navigation, highlighting, and search',async()=>{
   assert.deepEqual(requests,[],'file previews must not fetch anything');assert.deepEqual(errors,[]);
   await page.screenshot({path:join(root,'out/viewer-acceptance.png'),fullPage:true});
   await page.close();
+});
+
+test('a module above the open one is a press away, and Back goes the way the reader came',async()=>{
+  const {page,errors}=await open('complete-placements');
+  const scopeIs=id=>page.waitForFunction(id=>{const c=document.getElementById('canvas');return c.dataset.render&&c.dataset.scope===id;},id);
+  await pick(page,'plant/CAB-1');await page.keyboard.press('Escape');
+  await enter(page,'plant/NESTED/BANK');await page.keyboard.press('Escape');
+  assert.deepEqual(await crumbs(page),['plant','NESTED','BANK']);
+  assert.match(page.url(),/#plant\/NESTED\/BANK$/,'the address names the module open');
+  // The open module is no way up; the two above it are.
+  assert.deepEqual(await page.locator('#crumbs [data-crumb]').evaluateAll(all=>all.map(one=>one.dataset.crumb)),['plant','plant/NESTED']);
+  await page.locator('#crumbs [data-crumb="plant/NESTED"]').click();await scopeIs('plant/NESTED');
+  assert.deepEqual(await crumbs(page),['plant','NESTED']);
+  assert.equal(await page.locator('#browser').isHidden(),true,'going up opens no browser');
+  // Back and Forward (the browser's, a mouse's side buttons) walk the modules
+  // the reader went through, and Back returns what was selected there.
+  await page.goBack();await scopeIs('plant/NESTED/BANK');
+  await page.goBack();await scopeIs('plant');
+  assert.equal(await selectedPath(page),'plant/CAB-1','the root is returned to with its selection');
+  assert.equal(new URL(page.url()).hash,'','the root is the page alone');
+  await page.goForward();await scopeIs('plant/NESTED/BANK');
+  await page.goForward();await scopeIs('plant/NESTED');
+  // A reload opens the module the address names.
+  await page.reload();await scopeIs('plant/NESTED');
+  await page.locator('#crumbs [data-crumb="plant"]').click();await scopeIs('plant');
+  assert.deepEqual(errors,[]);await page.close();
 });
 
 test('the browser separates expansion and opening while preserving branches and keyboard focus',async()=>{

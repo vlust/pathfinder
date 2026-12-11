@@ -605,3 +605,89 @@ fn an_assembly_is_never_drawn_open_and_says_so_at_the_sheet_line() {
     ]);
     build(&root);
 }
+
+/// One-contact housings that mate, a plug and a receptacle, each its face
+/// and its back joined, and a lead.
+const HOUSINGS: &str = r#"
+load("@pf/components.star", "ComponentType", "ConductorType", "Pin", "Setting")
+load("@pf/specs.star", "Landing", "Mating", "face_id")
+Lead = ConductorType("test.Lead", settings = {"length": Setting(mm, required = True)})
+def housing(name, role, gender):
+    other = "receptacle" if role == "plug" else "plug"
+    return ComponentType(name, pins = {"face": Pin("1"), "back": Pin("1b")}, nets = [["1", "1b"]],
+        landing = {"back": Landing(source = "test")},
+        mating = Mating(face = ["1"], family = "T", role = role, gender = gender, cavities = ["1"],
+            mates_with = [face_id("T", other)], correspondence = {"1": "1"}))
+Plug = housing("test.Plug", "plug", "male")
+Socket = housing("test.Socket", "receptacle", "female")
+"#;
+
+#[test]
+fn a_harness_plugged_into_another_lands_on_the_joint_between_them() {
+    // A body with two receptacles, J and K, and a plug and a receptacle
+    // mated inside it; harness A from J to harness B, B on to K.
+    let harness = |a: &str, b: &str, la: &str, lb: &str| {
+        format!(
+            "load('types.star', '{a}', '{b}')\nl = io(Net)\nr = io(Net)\nw = Net('w')\n\
+             one = {a}('{la}', face = l, back = w)\ntwo = {b}('{lb}', face = r, back = w)\n"
+        )
+    };
+    let wire = |la: &str, lb: &str, name: &str| {
+        format!(
+            "load('types.star', 'Lead')\nLead('W', {la}.back, {lb}.back, length = mm(100))\n\
+             expose({la}.face, {lb}.face)\nHarness(name = '{name}')\n"
+        )
+    };
+    let root = project(&[
+        ("types.star", HOUSINGS),
+        (
+            "box.star",
+            "load('types.star', 'Plug', 'Socket')\nx = io(Net)\nz = io(Net)\nm = Net('m')\n\
+             j = Socket('J', face = x, back = z)\nk = Socket('K', face = z, back = x)\n\
+             p = Plug('P', face = m, back = x)\nq = Socket('Q', face = m, back = z)\n",
+        ),
+        ("a.star", &harness("Plug", "Plug", "X1", "X2")),
+        ("a.layout.star", &wire("one", "two", "A")),
+        ("b.star", &harness("Socket", "Plug", "Y1", "Y2")),
+        ("b.layout.star", &wire("one", "two", "B")),
+        (
+            "plant.star",
+            "Box = Module('box.star')\nA = Module('a.star')\nB = Module('b.star')\n\
+             x, j, z = Net('x'), Net('j'), Net('z')\n\
+             Box('L', x = x, z = z)\nA('A', l = x, r = j)\nB('B', l = j, r = z)\n",
+        ),
+        ("plant.layout.star", "System(name = 'S')\n"),
+    ]);
+    let built = build(&root);
+    let found = system(&built);
+    // The plug and the receptacle mated inside the body are no connector it
+    // is reached at.
+    let body = found.bodies.iter().find(|b| b.path == "plant/L").unwrap();
+    assert_eq!(body.connectors, ["plant/L/J", "plant/L/K"]);
+    assert_eq!(found.joints.len(), 1, "{:?}", found.joints);
+    let joint = &found.joints[0];
+    assert_eq!(joint.id, "plant/A/X2+plant/B/Y1");
+    assert_eq!(joint.housings, ["plant/A/X2", "plant/B/Y1"]);
+    assert_eq!(joint.runs, ["plant/A", "plant/B"]);
+    // Each harness lands on the joint at the other's housing, and on the
+    // body at its connector.
+    assert_eq!(
+        lands(run(found, "plant/A")),
+        set(&["plant/L plant/L/J", "plant/A/X2+plant/B/Y1 plant/B/Y1"])
+    );
+    assert_eq!(
+        lands(run(found, "plant/B")),
+        set(&["plant/L plant/L/K", "plant/A/X2+plant/B/Y1 plant/A/X2"])
+    );
+    let plugs: Vec<_> = (run(found, "plant/A").lands.iter())
+        .map(|l| l.plug.clone())
+        .collect();
+    assert_eq!(
+        plugs,
+        [Some("plant/A/X2".into()), Some("plant/A/X1".into())]
+    );
+    assert!(
+        !(built.derived.findings.iter()).any(|f| f.check == pf_system::CHECK),
+        "nothing is lost"
+    );
+}

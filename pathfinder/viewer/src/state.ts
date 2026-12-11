@@ -249,8 +249,15 @@ export const FIRST_TAB = "first";
 export const sidebarTab = signal<{tab: string; on: string | null}>({tab: FIRST_TAB, on: null});
 /** What the sidebar's picture shows: the layout or the 3D. */
 export const pictureShows = signal<"layout" | "3d">("layout");
-/** The face of a part the reader chose, by part. */
+/** The side every part with sides is shown from, its Pinout table and its
+ * drawing together: the kind of its view, `mating-face` or `wire-entry`. */
+export const partSide = signal<string>("mating-face");
+/** The face of a part the reader chose, by part, where its faces are no
+ * sides: its domains, or a moulded cable's two ends. */
 export const faceChosen = signal<ReadonlyMap<string, string>>(new Map());
+/** Which of a part's models its 3D shows, by part: the part with what is
+ * fitted to it, the part alone, or one fitted part alone. */
+export const solidChosen = signal<ReadonlyMap<string, string>>(new Map());
 /** The rows whose node's other signals are listed under them, by row. */
 export const signalsListed = signal<ReadonlySet<string>>(new Set());
 /** The groups of a table the reader closed, by part and group. */

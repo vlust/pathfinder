@@ -757,6 +757,7 @@ pub fn along(model: &Model, placing: &Matrix, length: f64) -> Model {
     }
     Model {
         meshes,
+        coloured: model.coloured,
         problems: model.problems.clone(),
     }
 }
@@ -816,6 +817,7 @@ mod tests {
     fn view(meshes: Vec<Triangles>) -> FrontView {
         let model = Model {
             meshes,
+            coloured: true,
             problems: vec![],
         };
         front(&model, &transform::IDENTITY, &Detail::FINE).unwrap()
@@ -884,6 +886,7 @@ mod tests {
         ];
         let model = Model {
             meshes: vec![body],
+            coloured: true,
             problems: vec![],
         };
         let seen = front(&model, &placing, &Detail::FINE).unwrap();
@@ -922,6 +925,7 @@ mod tests {
     fn a_model_bought_by_length_is_cut_to_it_or_stretched_to_it() {
         let long = Model {
             meshes: vec![block(100.0, 35.0, 7.5)],
+            coloured: true,
             problems: vec![],
         };
         let extent = |m: &Model| {
@@ -963,6 +967,7 @@ mod tests {
         }
         let model = Model {
             meshes: vec![block(20.0, 20.0, 2.0), top, speck],
+            coloured: true,
             problems: vec![],
         };
         let lines = |detail: &Detail| {
@@ -1010,6 +1015,7 @@ mod tests {
         }
         let model = Model {
             meshes: vec![t],
+            coloured: true,
             problems: vec![],
         };
         let seen = front(&model, &transform::IDENTITY, &Detail::CALM).unwrap();
@@ -1028,6 +1034,7 @@ mod tests {
         ];
         let model = Model {
             meshes: vec![block(30.0, 20.0, 5.0)],
+            coloured: true,
             problems: vec![],
         };
         let seen = front(&model, &placing, &Detail::FINE).unwrap();

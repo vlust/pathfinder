@@ -40,10 +40,26 @@ pub(crate) fn snapshot(
             // A removed or temporarily unreadable file is a change too.
             fs::read(&path).map_err(|e| e.kind()).hash(&mut hash);
             files.insert(path, hash.finish());
+        } else if path
+            .extension()
+            .is_some_and(|ext| MODELS.iter().any(|model| ext.eq_ignore_ascii_case(model)))
+        {
+            // A model written again, a part's STEP from its generator, is a
+            // change: seen by its size and time, as the build's cache of
+            // models keys it, not read on every look.
+            let mut hash = DefaultHasher::new();
+            fs::metadata(&path)
+                .map(|m| (m.len(), m.modified().ok()))
+                .map_err(|e| e.kind())
+                .hash(&mut hash);
+            files.insert(path, hash.finish());
         }
     }
     Ok(())
 }
+
+/// The models a solid is read from: a change to one is a change to the build.
+const MODELS: [&str; 3] = ["stp", "step", "stl"];
 
 pub fn watch(watch: &Watch) -> Result<(), Box<dyn Error>> {
     let args = &watch.build;
