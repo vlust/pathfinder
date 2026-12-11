@@ -398,7 +398,7 @@ enum Command {
     Labels(Source),
     /// Print each system's cable list: every harness and cable at its top level
     Cables(Source),
-    /// Port the wiring a policy derives: write each sheet's .wiring.lock.json beside it
+    /// Port the wiring a policy derives: write each of the project's sheets' .wiring.lock.json beside it, never into a library
     Lock(Source),
     /// Write each board's Zener package beside its sheet, <sheet>.pcb/, for
     /// `pcb layout`; with --check, write nothing and fail on any file that

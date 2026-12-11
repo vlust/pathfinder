@@ -631,3 +631,67 @@ k3 = Card("K3")
     )
     .is_empty());
 }
+
+#[test]
+fn a_lock_is_written_beside_the_projects_sheets_and_never_into_a_library() {
+    // The same wired cabinet twice: once a module of a library the plant
+    // loads, once a sheet of the project's own built from that library.
+    let cabinet = r#""""A cabinet of one feeder."""
+load("types.star", "Block")
+Feeder = Module("feeder.star")
+mains = Net()
+motor = Net()
+x0 = Block("X0", p = mains)
+m1 = Feeder(name = "M1", supply = mains, motor = motor)
+"#;
+    let layout = r#""""How CAB is built."""
+load("@pf/colours.star", "WH")
+load("@pf/layout.star", "Panel", "Rail", "Row")
+load("@pf/wiring.star", "Star", "WiringPolicy"); load("@pf/generics.star", "TERMINAL_BLOCK")
+load("types.star", "Wire")
+Panel(Rail(Row(x0), Row(m1)))
+Cabinet(name = "CAB", wiring = WiringPolicy(conductor = Wire, default_gauge = mm2(1.5),
+    default_colour = WH, strategy = Star(hub = TERMINAL_BLOCK)))
+"#;
+    let from_library = |source: &str| {
+        (source.replace("\"types.star\"", "\"@lib/types.star\""))
+            .replace("\"feeder.star\"", "\"@lib/feeder.star\"")
+            .replace("name = \"CAB\"", "name = \"OWN\"")
+    };
+    let (own, own_layout) = (from_library(cabinet), from_library(layout));
+    let mut files: Vec<(String, &str)> = (FEEDER.iter())
+        .filter(|(name, _)| *name != "plant.star")
+        .map(|(name, source)| (format!("lib/{name}"), *source))
+        .collect();
+    files.extend([
+        ("lib/cabinet.star".to_owned(), cabinet),
+        ("lib/cabinet.layout.star".to_owned(), layout),
+        ("own.star".to_owned(), own.as_str()),
+        ("own.layout.star".to_owned(), own_layout.as_str()),
+        (
+            "plant.star".to_owned(),
+            "\"\"\"A plant.\"\"\"\nModule(\"@lib/cabinet.star\")(name = \"CAB\")\n\
+             Module(\"own.star\")(name = \"OWN\")\n",
+        ),
+    ]);
+    let files: Vec<(&str, &str)> = files.iter().map(|(n, s)| (n.as_str(), *s)).collect();
+    let root = project("lock-library", &files);
+    let library = root.join("lib").canonicalize().unwrap();
+    std::fs::write(
+        root.join("pathfinder.json"),
+        serde_json::json!({"libraries": {"lib": library}}).to_string(),
+    )
+    .unwrap();
+    let sheet = root.join("plant.star");
+    let written = pf_build::locks(&sheet, Default::default()).unwrap();
+    let files: Vec<_> = written.keys().cloned().collect();
+    assert_eq!(files, [root.join("own.wiring.lock.json")]);
+    for (file, lock) in written {
+        std::fs::write(file, serde_json::to_string(&lock).unwrap()).unwrap();
+    }
+    // The library's cabinet is still derived, and the project's is held.
+    let built = pf_build::load(&sheet, Default::default(), &[]).unwrap();
+    assert!(!(built.derived.findings.iter()).any(|f| f.check == "wiring-lock"));
+    assert!(!library.join("cabinet.wiring.lock.json").exists());
+    std::fs::remove_dir_all(root).unwrap();
+}
