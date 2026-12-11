@@ -104,6 +104,7 @@ pub mod navigation;
 pub mod sources;
 pub mod standard;
 mod terminations;
+pub mod timing;
 mod units;
 mod usage;
 pub use usage::{ends as usage_ends, makes_spans};

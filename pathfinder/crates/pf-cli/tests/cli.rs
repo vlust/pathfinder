@@ -4278,3 +4278,63 @@ fn pf_std_reads_and_watches_another_standard_library() {
         std::panic::resume_unwind(error);
     }
 }
+
+/// A second run reads back what the first worked out: a model's front view
+/// and the libraries, each kept by what it was made from. `PF_TIMES` shows
+/// which steps ran, so the test holds the second run to reading back.
+#[test]
+fn a_second_run_reads_back_the_views_and_libraries_the_first_worked_out() {
+    let project = Output::new();
+    let (root, cache) = (project.0.join("design"), project.0.join("cache"));
+    fs::create_dir_all(&root).unwrap();
+    fs::copy(fixture("step/2002-1204_HI.stp"), root.join("2002-1204.stp")).unwrap();
+    fs::write(
+        root.join("cabinet.star"),
+        r#"load("@pf/components.star", "ComponentType", "OnRail", "Solid"); load("@pf/generics.star", "FEED_THROUGH_TERMINAL_BLOCK")
+Block = ComponentType("t.Block", parent = FEED_THROUGH_TERMINAL_BLOCK, pins = {"p": ["1", "2"]}, nets = [["1", "2"]],
+    part = Part(width = mm(5.2), height = mm(48.45)),
+    solid = Solid("2002-1204.stp", right = (0, 0, 1), up = (1, 0, 0), origin = (mm(-28.55), mm(0), mm(0))),
+    mount = OnRail(mm(24)))
+feed = Net("FEED")
+Block("X1", p = feed)
+Block("X2", p = feed)
+"#,
+    )
+    .unwrap();
+    let times = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_pf"))
+            .args(args)
+            .env("PF_CACHE", &cache)
+            .env("PF_TIMES", "1")
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8(out.stdout).unwrap();
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        // Each step by name, with how many times it ran.
+        let steps: std::collections::BTreeMap<String, usize> = (stderr.lines())
+            .filter_map(|line| line.split_once(" ms  "))
+            .map(|(_, step)| match step.trim().split_once("  (") {
+                Some((name, runs)) => (name.to_owned(), runs.split(' ').next().unwrap().parse().unwrap()),
+                None => (step.trim().to_owned(), 1),
+            })
+            .collect();
+        (stdout, steps, stderr)
+    };
+    let check = ["check", "cabinet.star"];
+    let (first, ran, report) = times(&check);
+    assert_eq!(ran.get("front view"), Some(&1), "{report}");
+    assert_eq!(ran.get("model read"), Some(&1), "{report}");
+    let (second, ran, report) = times(&check);
+    assert_eq!(second, first, "the same answer");
+    assert_eq!(ran.get("front view"), Some(&0), "{report}");
+    assert_eq!(ran.get("model read"), None, "{report}");
+
+    let find = ["library", "find", "terminal"];
+    let (first, ran, report) = times(&find);
+    assert_eq!(ran.get("libraries read"), Some(&1), "{report}");
+    let (second, ran, report) = times(&find);
+    assert_eq!(second, first, "the same answer");
+    assert_eq!(ran.get("libraries read"), None, "{report}");
+    assert_eq!(ran.get("libraries read back"), Some(&1), "{report}");
+}

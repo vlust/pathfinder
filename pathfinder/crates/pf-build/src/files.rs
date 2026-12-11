@@ -631,6 +631,7 @@ fn see(
             held.insert(key.hex(), value);
         }
     }
+    use pf_eval::timing::{skipped, span};
     let kept_view = held(&VIEWS, &view_key).or_else(|| {
         let kept = cache::get("views", &view_key)?;
         let view: Result<pf_scene::FrontView, String> = serde_json::from_slice(&kept).ok()?;
@@ -650,7 +651,12 @@ fn see(
     };
     // The model, read from its file only where nothing kept it.
     let read = || {
-        kept_model().unwrap_or_else(|| {
+        if let Some(model) = kept_model() {
+            skipped("model read");
+            return model;
+        }
+        {
+            let _span = span("model read");
             let model = pf_scene::read_model(&solid.file, &bytes);
             let kept = match &model {
                 Ok(model) => [&[1u8][..], &model.to_bytes()].concat(),
@@ -659,12 +665,16 @@ fn see(
             cache::put("models", &model_key, &kept);
             hold(&MODELS, &model_key, model.clone());
             model
-        })
+        }
     };
     let view = match kept_view {
-        Some(view) => view,
+        Some(view) => {
+            skipped("front view");
+            view
+        }
         None => {
             let view = read().and_then(|model| {
+                let _span = span("front view");
                 let detail = pf_scene::Detail::named(&solid.detail).unwrap_or_default();
                 pf_scene::front(&model, &solid.placing(), &detail)
                     .ok_or_else(|| "the model has no faces".to_owned())

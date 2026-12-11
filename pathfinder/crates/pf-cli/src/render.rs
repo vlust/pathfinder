@@ -22,6 +22,7 @@ use std::{
 };
 
 use base64::Engine;
+use pf_eval::timing::span;
 use serde_json::{json, Value};
 
 /// What to draw, from which page, and where the pictures go.
@@ -51,7 +52,10 @@ pub struct Request<'a> {
 /// order they were drawn.
 pub fn render(request: &Request) -> Result<Vec<PathBuf>, Box<dyn Error>> {
     let browser = find_browser(request.browser)?;
+    let started = span("browser");
     let mut chrome = Chrome::launch(&browser, request.timeout)?;
+    drop(started);
+    let opening = span("page");
     let (width, height) = request.size;
     // The sidebar, the toolbar and the bottom bar stand round the drawing:
     // the page starts wider and taller than the picture by about what they
@@ -80,12 +84,14 @@ pub fn render(request: &Request) -> Result<Vec<PathBuf>, Box<dyn Error>> {
             format!("the viewer would not draw at {width}x{height}; try another --size").into(),
         );
     }
+    drop(opening);
     let asked = json!({"scope": request.scope, "views": request.views, "block": request.block});
     let plan = chrome.evaluate(&format!("pfRender.plan({asked})"), request.timeout)?;
     failed(&plan)?;
     let shots = plan["shots"].as_array().cloned().unwrap_or_default();
     let mut written = vec![];
     for shot in &shots {
+        let _shot = span("shot");
         let started = Instant::now();
         // A view can bring bars of its own (a schematic's domains, the 3D
         // view's notes), and a block needs a drawing as large as it is, so
@@ -119,7 +125,10 @@ pub fn render(request: &Request) -> Result<Vec<PathBuf>, Box<dyn Error>> {
             chrome.size(page.0.round() as u32, page.1.round() as u32)?;
         }
         let left = request.timeout.saturating_sub(started.elapsed());
-        let png = chrome.screenshot(&cut, left)?;
+        let png = {
+            let _span = span("picture");
+            chrome.screenshot(&cut, left)?
+        };
         let file = request.images.join(file_name(shot));
         if let Some(parent) = file.parent() {
             fs::create_dir_all(parent)?;

@@ -294,7 +294,15 @@ mod tests {
             assert!(!is_file(dir.join("b.star")));
             list(&dir).unwrap();
         });
-        assert_eq!(reads.len(), 3);
+        // A recording takes every look any thread takes while it is open,
+        // so another test's reads may stand in it as well: never too few.
+        for seen in [
+            format!("bytes {}", file.display()),
+            format!("is {}", dir.join("b.star").display()),
+            format!("listing {}", dir.display()),
+        ] {
+            assert!(reads.0.contains_key(&seen), "{seen} is noted");
+        }
         assert!(reads.hold());
         // The same bytes written again change nothing.
         std::fs::write(&file, "A = 1\n").unwrap();

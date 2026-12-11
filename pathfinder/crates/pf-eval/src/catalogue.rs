@@ -333,6 +333,7 @@ fn kept(
         project.to_string_lossy().as_bytes(),
         format!("{roots:?}").as_bytes(),
     ]);
+    let read_back = crate::timing::span("libraries read back");
     if let Some(kept) = (cache::get("catalogue", &key))
         .and_then(|bytes| serde_json::from_slice::<Kept>(&bytes).ok())
         .filter(|kept| kept.reads.hold())
@@ -347,6 +348,8 @@ fn kept(
         }
         return Ok(libraries);
     }
+    drop(read_back);
+    let _span = crate::timing::span("libraries read");
     let (libraries, reads) = cache::recording(read);
     let libraries = libraries?;
     let kept = Kept {

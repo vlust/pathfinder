@@ -515,8 +515,15 @@ fn build_against(build: &Build, previous: Option<&Built>) -> Result<Built, Box<d
     if previous.is_some_and(|old| old.design.root != built.design.root) {
         return Err("comparison requires designs with the same root instance".into());
     }
-    let json = serde_json::to_string_pretty(&built)? + "\n";
-    let html = pf_build::render_html_against(&built, previous)?;
+    let json = {
+        let _span = pf_eval::timing::span("design.json");
+        serde_json::to_string_pretty(&built)? + "\n"
+    };
+    let html = {
+        let _span = pf_eval::timing::span("index.html");
+        pf_build::render_html_against(&built, previous)?
+    };
+    let _span = pf_eval::timing::span("write");
     fs::create_dir_all(&build.output)?;
     // Rename complete files so HTTP polling never reads a partial JSON write.
     publish(&build.output.join("index.html"), &html)?;
@@ -977,7 +984,15 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
 }
 
 fn main() -> ExitCode {
-    match run() {
+    let ran = {
+        let _span = pf_eval::timing::span("pf");
+        run()
+    };
+    // Where the time went, after what the command said.
+    if let Some(report) = pf_eval::timing::report() {
+        eprint!("{report}");
+    }
+    match ran {
         Ok(code) => code,
         Err(error) => {
             eprintln!("error: {error}");

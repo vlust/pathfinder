@@ -30,6 +30,7 @@ use pf_aspects::{
     Termination,
 };
 use pf_cabinet::{Arrangement, Layout, LayoutError};
+use pf_eval::timing::span;
 use pf_eval::Diagnostic;
 use pf_harness::FormboardError;
 use pf_harness::Harness;
@@ -535,6 +536,7 @@ pub fn build_for(
     // Each cabinet in space, from its plate and its enclosure, and each
     // rack from its elevation.
     if wanted == Wanted::Everything {
+        let _span = span("scenes");
         scenes.extend(
             (arrangements.iter())
                 .map(|arranged| pf_cabinet::scene::cabinet(&design, arranged, &layouts.models)),
@@ -996,8 +998,14 @@ pub fn load_for(
             config,
             ..Default::default()
         };
-        let evaluated = pf_eval::evaluate_with_options(root, &options)?;
-        let mut layouts = layouts(&evaluated)?;
+        let evaluated = {
+            let _span = span("evaluate");
+            pf_eval::evaluate_with_options(root, &options)?
+        };
+        let mut layouts = {
+            let _span = span("layouts");
+            layouts(&evaluated)?
+        };
         // The project's own sheets; a library's is a leaf nobody opens. A
         // root given by its bare name, `plant.star`, has an empty folder,
         // which is where it is run.
@@ -1077,7 +1085,10 @@ pub fn load_for(
         }
         // Where each name in them is defined, and the files that leads to.
         let navigated = match everything {
-            true => pf_eval::navigation::files(&roots, &sheets),
+            true => {
+                let _span = span("sources");
+                pf_eval::navigation::files(&roots, &sheets)
+            }
             false => Default::default(),
         };
         for (label, read) in navigated {
@@ -1103,8 +1114,10 @@ pub fn load_for(
             sheet.names = names;
         }
         // Each part type's front view, from the model its solid names.
+        let _views = span("views");
         let (views, models, behind, unread) =
             files::views(&evaluated.design, &layouts.parts, &roots, root, everything);
+        drop(_views);
         layouts.views = views;
         layouts.models = models;
         layouts.behind = behind;
@@ -1118,7 +1131,10 @@ pub fn load_for(
         let name = file.file_name().unwrap_or_default().to_string_lossy();
         layouts.inputs.insert(name.into_owned(), input);
     }
-    let mut built = build_for(design, diagnostics, layouts, wanted)?;
+    let mut built = {
+        let _span = span("build");
+        build_for(design, diagnostics, layouts, wanted)?
+    };
     if everything {
         built.sources = sources;
     }
