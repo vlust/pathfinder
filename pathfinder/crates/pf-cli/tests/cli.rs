@@ -4387,3 +4387,35 @@ Block("X2", p = feed)
     assert_eq!(ran.get("libraries read"), None, "{report}");
     assert_eq!(ran.get("libraries read back"), Some(&1), "{report}");
 }
+
+#[test]
+fn the_library_measures_a_vendor_file_without_a_project() {
+    let out = Output::new();
+    fs::create_dir_all(&out.0).unwrap();
+    let file = out.0.join("part.stl");
+    fs::write(&file,"solid a\nfacet normal 0 0 1\nouter loop\nvertex -2 1 4\nvertex 10 1 4\nvertex 10 21 5\nendloop\nendfacet\nendsolid a\n").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_pf"))
+        .current_dir(&out.0)
+        .args([
+            "library",
+            "model",
+            "part.stl",
+            "--svg",
+            "views.svg",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["min"], json!([-2., 1., 4.]));
+    assert_eq!(report["size"], json!([12., 20., 1.]));
+    assert_eq!(report["triangles"], 1);
+    let svg = fs::read_to_string(out.0.join("views.svg")).unwrap();
+    assert!(svg.contains("-Z   right -X   up +Y"));
+    assert_eq!(svg.matches("<path ").count(), 6);
+}
