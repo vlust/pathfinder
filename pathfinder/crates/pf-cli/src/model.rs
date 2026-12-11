@@ -51,7 +51,7 @@ pub fn inspect(file: &Path, svg: Option<&Path>, json: bool) -> Result<(), Box<dy
     Ok(())
 }
 
-// Keep the six projections to one scale. Each row looks at opposite
+// Keep the six projections to one scale. Each column looks at opposite
 // faces, so the up axis stays put while both right and front reverse.
 fn projections(model: &Model, size: [f64; 3]) -> String {
     let mut svg = String::from(
