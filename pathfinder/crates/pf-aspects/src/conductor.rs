@@ -74,6 +74,10 @@ impl Conductor {
     }
 }
 
+/// The aspect a connection records the ends a sheet leaves free on purpose
+/// under, by end name; the evaluator writes it.
+pub const NOT_CONNECTED: &str = "pf.not_connected";
+
 fn end(
     connection: &Connection,
     name: &str,

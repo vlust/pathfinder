@@ -1280,6 +1280,12 @@ fn measure(design: &Design, conductors: &[Conductor], rack: &mut Rack) -> Vec<Fi
             at.dedup_by(|x, y| x.thing == y.thing);
             at
         };
+        // An end that lands on nothing, a lead that leaves the rack, one
+        // free on purpose or one the `open` check says is free, runs on
+        // outside it or nowhere: not this elevation's to estimate.
+        if conductor.a.lands.is_empty() || conductor.b.lands.is_empty() {
+            continue;
+        }
         let (mut ends_a, mut ends_b) = (end(&conductor.a), end(&conductor.b));
         if ends_a.len() != 1 || ends_b.len() != 1 {
             let (which, at) = if ends_a.len() != 1 {

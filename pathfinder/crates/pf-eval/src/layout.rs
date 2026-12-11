@@ -645,7 +645,13 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     /// a plain module, what its own layout sheet exposes of an assembly. A
     /// group of ports, `x10.face`, exposes those of it on an io net. A port,
     /// or a parameter over ports, exposes itself, and has to be on an io
-    /// net. A conductor or a cable exposes its free ends, as leads. A list of
+    /// net. A conductor or a cable exposes its free ends, as leads: a field
+    /// cable that leaves the cabinet says so once, `expose(w)`, with its
+    /// length, and its far ends are the outside's to land and finish, so
+    /// nothing is said of them here; the cable's own side, its gland, the
+    /// ports it lands on and its part, is checked as any other. Each lead
+    /// leaves on its net, which is an io, as every net the outside reaches
+    /// is: the sheet above lands it with `land(...)`. A list of
     /// parts is one group, as `Strip(...)` returns its own: the ports they
     /// have on an io net, whether each part has one or not. A part,
     /// module or group with nothing on an io net exposes nothing, and is an

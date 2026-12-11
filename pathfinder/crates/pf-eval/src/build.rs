@@ -45,7 +45,7 @@ use crate::values::NetValue;
 pub(crate) const CHOSEN: &str = "pf.chosen";
 
 /// The aspect a component's deliberately open ports are recorded under.
-pub(crate) const NOT_CONNECTED: &str = "pf.not_connected";
+pub(crate) const NOT_CONNECTED: &str = pf_aspects::NOT_CONNECTED;
 
 /// The aspect a module records, by io field, the port inside where the
 /// field enters it, when its sheet passes the field into several: the first
@@ -608,6 +608,9 @@ impl Build {
             (self.design.connections.iter())
                 .any(|c| c.id == *id && ((c.a == pf_ir::End::Free) != (c.b == pf_ir::End::Free)))
         };
+        // The cores of exposed cables that leave on a net no io is: where
+        // the statement is, the cable, the core and the net.
+        let mut off: Vec<(String, String, String, String)> = vec![];
         let exposed: Vec<(Exposed, String)> = (exposed.iter())
             .map(|(item, at)| match item {
                 Exposed::Cable(path, ids) => {
@@ -621,6 +624,18 @@ impl Build {
                             ),
                         ));
                     }
+                    // Every core that leaves on a net no io is: said once,
+                    // with every other cable's, below.
+                    for id in &with {
+                        let Some(record) = self.design.connections.iter().find(|c| c.id == *id) else {
+                            continue;
+                        };
+                        if !on_io(&record.net) {
+                            let shown =
+                                (record.designator.clone()).unwrap_or_else(|| record.name().to_owned());
+                            off.push((at.clone(), self.port_name(path), shown, self.net_name(&record.net)));
+                        }
+                    }
                     Ok(with
                         .into_iter()
                         .map(|id| (Exposed::Conductor(id), at.clone()))
@@ -632,6 +647,37 @@ impl Build {
             .into_iter()
             .flatten()
             .collect();
+        // Every cable that leaves on nets no io is, said at once at the
+        // first one's line: each net it carries out is one.
+        if let Some((at, ..)) = off.first() {
+            let mut cables: Vec<String> = off.iter().map(|(_, cable, ..)| cable.clone()).collect();
+            cables.dedup();
+            let mut nets: Vec<String> = vec![];
+            for (.., net) in &off {
+                if !nets.contains(net) {
+                    nets.push(net.clone());
+                }
+            }
+            let cores: Vec<String> = off.iter().map(|(_, _, core, net)| format!("{core} on {net}")).collect();
+            return Err(fail(
+                at,
+                format!(
+                    "{} {} {here} with {} free ends, and a net the outside reaches is an io of {here}, so \
+                     the sheet above passes it and lands the ends on it: {} {}. Declare {} an io in the \
+                     schematic, `name = io(Net)`, or of its net type, where it says `name = Net(...)`; a \
+                     sheet checked on its own gets a net for each, as its parent would pass one",
+                    and_list(&cables),
+                    if cables.len() == 1 { "leaves" } else { "leave" },
+                    if cables.len() == 1 { "its" } else { "their" },
+                    and_list(&cores),
+                    if cores.len() == 1 { "is not" } else { "are not" },
+                    match &nets[..] {
+                        [one] => format!("{one} as"),
+                        _ => format!("each of {}", and_list(&nets)),
+                    },
+                ),
+            ));
+        }
         let exposed = &exposed[..];
         // Every part exposed on no io net, said at once at the first's line:
         // each with the nets its ports are on, and what a sheet writes.
@@ -935,6 +981,15 @@ impl Build {
             .or_insert_with(|| serde_json::json!({}));
         lands[&key] = Value::String(port);
         Ok(())
+    }
+}
+
+/// Names in a sentence: `a`, `a and b`, `a, b and c`.
+fn and_list(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
     }
 }
 
@@ -1594,14 +1649,17 @@ impl Build {
             }
         }
         // Two leads that meet on a net of this module with no port between
-        // them: one from each of two children, say.
+        // them: one from each of two children, say. A lead of this module's
+        // own conductors leaves it, to where the sheet above lands it: it
+        // meets nothing here, though several share an io net, as the cores
+        // of two sensor cables carry one 0 V out.
         let owned: Vec<String> = (self.design.nets.iter())
             .filter(|n| n.owner == here)
             .map(|n| n.id.clone())
             .collect();
         for net in owned {
             let mut meeting = vec![];
-            for connection in &self.design.connections {
+            for connection in self.design.connections.iter().filter(|c| c.owner != here) {
                 let leaves = |end: &pf_ir::End| match end {
                     pf_ir::End::Io(field) => (self.design.instances.iter())
                         .find(|i| i.path == connection.owner)

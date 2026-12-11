@@ -1053,6 +1053,14 @@ pub fn arrange(
                     message,
                 ));
             };
+            // An end that lands on nothing, a lead the layout sheet exposes,
+            // runs on outside the cabinet, and one free on purpose, or one
+            // the `open` check says is free, runs nowhere: the conductor's
+            // length is its own, as stated, and not this layout's to
+            // estimate. Where the sheet above lands it, it is estimated there.
+            if conductor.a.lands.is_empty() || conductor.b.lands.is_empty() {
+                continue;
+            }
             let (ends_a, ends_b) = (end(&conductor.a), end(&conductor.b));
             let (a, b) = match (&ends_a[..], &ends_b[..]) {
                 ([a], [b]) => (a.clone(), b.clone()),

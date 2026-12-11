@@ -392,7 +392,7 @@ pub fn open(
     // NotConnected(): it may be meant, a screen cut back, so it is not known
     // to be wrong, and it is not known to be meant either.
     for connection in &design.connections {
-        let open = connection.aspects.get("pf.not_connected");
+        let open = connection.aspects.get(pf_aspects::NOT_CONNECTED);
         let meant = |side: &str| {
             open.and_then(|o| o.as_array())
                 .is_some_and(|o| o.iter().any(|e| e.as_str() == Some(side)))

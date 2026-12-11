@@ -320,6 +320,13 @@ pub fn terminate_locked(
             .filter_map(|pin| design.ports.iter().find(|p| p.id == *pin))
             .find(|p| landing_of(p).is_some());
         let governed = policies.contains_key(&conductor.owner);
+        // An end that lands on nothing is not this sheet's to finish: a
+        // lead the assembly exposes is finished where the sheet above lands
+        // it, one left free on purpose, NotConnected(...), by nobody, and
+        // one free by mistake is said free by the `open` check, once.
+        if at.lands.is_empty() {
+            continue;
+        }
         let message = match (landed, why.get(end)) {
             (Some(at), Some(reason)) => {
                 format!("{end} lands on {} and is not finished: {reason}", at.id)

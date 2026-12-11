@@ -230,3 +230,162 @@ fn a_gland_takes_a_cable_and_says_so_at_the_sheet_line() {
         "{error}"
     );
 }
+
+/// A cabinet whose field cable W2 leaves it through a gland, on nets `a`
+/// and `b` the schematic makes as `nets`, its layout sheet stating `far`
+/// about the cable's far ends; and, beside it, `plant`, a plant sheet and
+/// its layout sheet, for one that lands them.
+fn leaving(nets: &str, far: &str, plant: Option<(&str, &str)>) -> std::path::PathBuf {
+    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
+        "leaving-{}",
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        root.join("parts.star"),
+        format!(
+            "{PARTS}\nload('@pf/components.star', 'Attribute', 'ConductorType'); \
+             load('@pf/generics.star', 'CONDUCTOR')\n\
+             Hookup = ConductorType('t.Hookup', parent = CONDUCTOR, attributes = {{\
+             'colour': Attribute(str, default = 'BK'), 'gauge': Attribute(mm2, default = mm2(0.5))}})\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("cabinet.star"),
+        format!(
+            "load('parts.star', 'Block', 'Socket')\n{nets}\
+             x1 = Socket('X1', back1 = NotConnected(), back2 = NotConnected())\n\
+             x2 = Block('X2', p1 = a, p2 = a)\nx3 = Block('X3', p1 = b, p2 = b)\nx4 = Block('X4', p1 = a)\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("cabinet.layout.star"),
+        format!(
+            "load('parts.star', 'BOX', 'FIELD', 'GLAND_M20', 'Hookup')\n\
+             load('@pf/layout.star', 'Enclosure', 'Face', 'Gland', 'Panel', 'Rail', 'Row')\n\
+             load('@pf/wiring.star', 'WiringPolicy'); load('@pf/colours.star', 'BK')\n\
+             w2 = FIELD('W2', length = mm(10000), a1 = x2.p2, a2 = x3.p2)\n\
+             {far}\n\
+             Panel(Rail(Row(x2, x3, x4)))\n\
+             Enclosure(BOX, bottom = Face(Row(x1, Gland(GLAND_M20, w2))))\n\
+             Cabinet(name = 'CAB', wiring = WiringPolicy(conductor = Hookup, default_gauge = mm2(0.5), \
+             default_colour = BK))\n"
+        ),
+    )
+    .unwrap();
+    if let Some((sheet, layout)) = plant {
+        std::fs::write(root.join("plant.star"), sheet).unwrap();
+        std::fs::write(root.join("plant.layout.star"), layout).unwrap();
+    }
+    root
+}
+
+/// What a build says that is not a pass about W2's far ends, and whether
+/// it still says its near ends are not finished: the cabinet's side is
+/// checked as before.
+fn far_findings(root: &std::path::Path, sheet: &str) -> (Vec<(String, String)>, bool) {
+    let built = pf_build::load(&root.join(sheet), BTreeMap::new(), &[]).unwrap();
+    let open: Vec<(String, String)> = (built.derived.findings.into_iter())
+        .filter(|f| !matches!(f.outcome, Outcome::Pass | Outcome::NotApplicable))
+        .map(|f| (f.check, f.message))
+        .collect();
+    let near = open.iter().any(|(_, m)| m.contains("W2.1#a lands on") && m.contains("nothing says how it is finished"));
+    let far = (open.into_iter())
+        .filter(|(_, m)| ["W2.1#b", "W2.2#b", "W2/1, end b", "W2/2, end b"].iter().any(|end| m.contains(end)))
+        .collect();
+    (far, near)
+}
+
+#[test]
+fn a_cable_that_leaves_the_cabinet_says_so_once_and_its_far_ends_are_not_the_cabinets() {
+    let io = "a = io(Net)\nb = io(Net)\n";
+    // Exposed, on the cabinet's io: its far ends are leads the outside
+    // lands, and the cabinet says nothing of them, end by end; its gland
+    // is checked as before.
+    let root = leaving(io, "expose(w2)", None);
+    assert_eq!(far_findings(&root, "cabinet.star"), (vec![], true));
+    assert_eq!(
+        findings(&root, "gland")[0].message,
+        "W2 is 9 mm across, and G20 on the bottom clamps 6 mm to 12 mm"
+    );
+    // Two cores that carry one io net out, as two sensor cables carry the
+    // cabinet's 0 V, leave it apart: they do not meet in the cabinet.
+    let root = leaving("a = io(Net)\nb = a\n", "expose(w2)", None);
+    assert_eq!(far_findings(&root, "cabinet.star"), (vec![], true));
+    // Left free on purpose, end by end, the same: nothing per end.
+    let nets = "a = Net('A')\nb = Net('B')\n";
+    let root = leaving(nets, "NotConnected(w2.b1)\nNotConnected(w2.b2)", None);
+    assert_eq!(far_findings(&root, "cabinet.star"), (vec![], true));
+    // Before either, each far end is said free.
+    let root = leaving(nets, "", None);
+    let (said, _) = far_findings(&root, "cabinet.star");
+    assert_eq!(
+        said,
+        [
+            (
+                "open".to_owned(),
+                "W2/1, end b, is free: the sheet passes it nowhere; land it on a port, or say it is \
+                 free on purpose in the layout sheet, NotConnected(w.b1), w being the cable"
+                    .to_owned()
+            ),
+            (
+                "open".to_owned(),
+                "W2/2, end b, is free: the sheet passes it nowhere; land it on a port, or say it is \
+                 free on purpose in the layout sheet, NotConnected(w.b2), w being the cable"
+                    .to_owned()
+            ),
+        ]
+    );
+    // Exposed on nets the cabinet keeps inside: every one of them is said at
+    // once, at the line that exposes it.
+    let root = leaving(nets, "expose(w2)", None);
+    let error = pf_build::load(&root.join("cabinet.star"), BTreeMap::new(), &[])
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(error.contains("cabinet.layout.star:5"), "{error}");
+    assert!(
+        error.contains(
+            "W2 leaves cabinet with its free ends, and a net the outside reaches is an io of cabinet, so \
+             the sheet above passes it and lands the ends on it: W2/1 on A and W2/2 on B are not. Declare \
+             each of A and B an io in the schematic"
+        ),
+        "{error}"
+    );
+    // The same cabinet sheets, a module of a plant that lands the far ends
+    // on its motor: they land there.
+    let root = leaving(
+        io,
+        "expose(w2)",
+        Some((
+            "load('parts.star', 'Socket')\nCab = Module('cabinet.star')\na = Net('A')\nb = Net('B')\n\
+             cab = Cab(name = 'CAB', a = a, b = b)\nm1 = Socket('M1', back1 = a, back2 = b)\n",
+            "land(cab.w2.b1, m1.back1)\nland(cab.w2.b2, m1.back2)\nSystem(name = 'S')\n",
+        )),
+    );
+    let built = pf_build::load(&root.join("plant.star"), BTreeMap::new(), &[]).unwrap();
+    let conductors = pf_aspects::conductors(&built.design).unwrap();
+    let lands = |id: &str| {
+        (conductors.iter())
+            .find(|c| c.id == id)
+            .map(|c| c.b.lands.clone())
+            .unwrap_or_else(|| panic!("{conductors:?}"))
+    };
+    assert_eq!(lands("plant/CAB/connection:W2.1"), ["plant/M1:1"]);
+    assert_eq!(lands("plant/CAB/connection:W2.2"), ["plant/M1:2"]);
+    // Landed, they are the plant's to finish, and checked there as any end.
+    assert_eq!(
+        far_findings(&root, "plant.star"),
+        (
+            ["1", "2"]
+                .map(|n| (
+                    "termination".to_owned(),
+                    format!("plant/CAB/connection:W2.{n}#b lands on plant/M1:{n} and nothing says how it is finished")
+                ))
+                .to_vec(),
+            true
+        )
+    );
+}

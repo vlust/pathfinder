@@ -296,6 +296,14 @@ A module is one of two things to the layout above it:
   `expose(x0_l, x2_1)`; a group of ports, `expose(X1.face)`; one port,
   `expose(fuse.p1)`; a cable's leads, `expose(w1)`; a module, `expose(cab,
   skid)`. Expose the parts or ports the outside lands on, never a net.
+- A field cable that leaves the cabinet is one statement: `expose(w2)`.
+  Its far ends are the outside's: the cabinet reports nothing per core
+  there, and still checks its own side (the gland, the landing on its
+  terminals, the cable's part). Every net it carries out is an io of the
+  cabinet's schematic, `m1_u = io(AcL)`, so a plant sheet passes it and
+  lands the ends, `land(cab.w2.b1, m1.back1)`, with the cabinet sheet
+  unchanged; checked on its own, the cabinet gets a net for each io. A
+  net that is not an io is one error at the `expose` naming them all.
 
 A job that is fitted again is a plain module unless it is also one
 physical unit. A motor feeder is a function: its switchgear stands with the
