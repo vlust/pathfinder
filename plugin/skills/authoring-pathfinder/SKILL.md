@@ -302,11 +302,12 @@ A module is one of two things to the layout above it:
 - A field cable that leaves the cabinet is one statement: `expose(w2)`.
   Its far ends are the outside's: the cabinet reports nothing per core
   there, and still checks its own side (the gland, the landing on its
-  terminals, the cable's part). Every net it carries out is an io of the
-  cabinet's schematic, `m1_u = io(AcL)`, so a plant sheet passes it and
-  lands the ends, `land(cab.w2.b1, m1.back1)`, with the cabinet sheet
-  unchanged; checked on its own, the cabinet gets a net for each io. A
-  net that is not an io is one error at the `expose` naming them all.
+  terminals, the cable's part), whether the nets it carries out are io or
+  not: a cabinet sheet needs nothing more. A plant sheet that lands a far
+  end, `land(cab.w2.b1, m1.back1)`, needs that end's net to be an io of
+  the cabinet's schematic, `m1_u = io(AcL)`, passed the plant's net; one
+  that is not is an error at the `land` line, naming the end, its net and
+  what the cabinet's schematic declares.
 
 A job that is fitted again is a plain module unless it is also one
 physical unit. A motor feeder is a function: its switchgear stands with the

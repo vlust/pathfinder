@@ -338,19 +338,33 @@ fn a_cable_that_leaves_the_cabinet_says_so_once_and_its_far_ends_are_not_the_cab
             ),
         ]
     );
-    // Exposed on nets the cabinet keeps inside: every one of them is said at
-    // once, at the line that exposes it.
+    // Exposed on nets that are no io of the cabinet, the same: expose(w2)
+    // alone is all a cabinet checked on its own says of a cable that
+    // leaves it.
     let root = leaving(nets, "expose(w2)", None);
-    let error = pf_build::load(&root.join("cabinet.star"), BTreeMap::new(), &[])
+    assert_eq!(far_findings(&root, "cabinet.star"), (vec![], true));
+    // A sheet above that lands such an end is told, at its line, that the
+    // net is no io of the cabinet, and what the cabinet's schematic says.
+    let root = leaving(
+        nets,
+        "expose(w2)",
+        Some((
+            "load('parts.star', 'Socket')\nCab = Module('cabinet.star')\na = Net('A')\n\
+             cab = Cab(name = 'CAB')\nm1 = Socket('M1', back1 = a)\n",
+            "land(cab.w2.b1, m1.back1)\nSystem(name = 'S')\n",
+        )),
+    );
+    let error = pf_build::load(&root.join("plant.star"), BTreeMap::new(), &[])
         .err()
         .unwrap()
         .to_string();
-    assert!(error.contains("cabinet.layout.star:5"), "{error}");
+    assert!(error.contains("plant.layout.star:1"), "{error}");
     assert!(
         error.contains(
-            "W2 leaves cabinet with its free ends, and a net the outside reaches is an io of cabinet, so \
-             the sheet above passes it and lands the ends on it: W2/1 on A and W2/2 on B are not. Declare \
-             each of A and B an io in the schematic"
+            "W2/1, end b, leaves CAB on net A, which is no io of CAB: a sheet above reaches an \
+             assembly only through its io, and lands a lead only on the net it leaves on. Declare A an \
+             io in CAB's schematic, `name = io(Net)`, or of its net type, where it says \
+             `name = Net(...)`, and pass CAB the net the port is on"
         ),
         "{error}"
     );

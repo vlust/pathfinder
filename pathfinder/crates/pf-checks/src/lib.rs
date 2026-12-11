@@ -390,12 +390,15 @@ pub fn open(
     }
     // A conductor's end the sheet passed nowhere and did not mark
     // NotConnected(): it may be meant, a screen cut back, so it is not known
-    // to be wrong, and it is not known to be meant either.
+    // to be wrong, and it is not known to be meant either. One that leaves
+    // the assembly, a field cable's far end it exposes, is the outside's.
     for connection in &design.connections {
-        let open = connection.aspects.get(pf_aspects::NOT_CONNECTED);
         let meant = |side: &str| {
-            open.and_then(|o| o.as_array())
-                .is_some_and(|o| o.iter().any(|e| e.as_str() == Some(side)))
+            [pf_aspects::NOT_CONNECTED, pf_aspects::LEAVES].iter().any(|aspect| {
+                (connection.aspects.get(*aspect))
+                    .and_then(|o| o.as_array())
+                    .is_some_and(|o| o.iter().any(|e| e.as_str() == Some(side)))
+            })
         };
         for (end, side) in [(&connection.a, "a"), (&connection.b, "b")] {
             if *end != pf_ir::End::Free || meant(side) {

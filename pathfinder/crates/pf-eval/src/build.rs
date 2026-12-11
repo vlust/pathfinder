@@ -608,9 +608,10 @@ impl Build {
             (self.design.connections.iter())
                 .any(|c| c.id == *id && ((c.a == pf_ir::End::Free) != (c.b == pf_ir::End::Free)))
         };
-        // The cores of exposed cables that leave on a net no io is: where
-        // the statement is, the cable, the core and the net.
-        let mut off: Vec<(String, String, String, String)> = vec![];
+        // The cores of exposed cables that leave on a net no io is: they are
+        // the outside's, and a sheet above that lands one is told to make
+        // its net an io.
+        let mut leaving: Vec<String> = vec![];
         let exposed: Vec<(Exposed, String)> = (exposed.iter())
             .map(|(item, at)| match item {
                 Exposed::Cable(path, ids) => {
@@ -624,19 +625,11 @@ impl Build {
                             ),
                         ));
                     }
-                    // Every core that leaves on a net no io is: said once,
-                    // with every other cable's, below.
-                    for id in &with {
-                        let Some(record) = self.design.connections.iter().find(|c| c.id == *id) else {
-                            continue;
-                        };
-                        if !on_io(&record.net) {
-                            let shown =
-                                (record.designator.clone()).unwrap_or_else(|| record.name().to_owned());
-                            off.push((at.clone(), self.port_name(path), shown, self.net_name(&record.net)));
-                        }
-                    }
-                    Ok(with
+                    let (on, off): (Vec<String>, Vec<String>) = with.into_iter().partition(|id| {
+                        (self.design.connections.iter()).any(|c| c.id == *id && on_io(&c.net))
+                    });
+                    leaving.extend(off);
+                    Ok(on
                         .into_iter()
                         .map(|id| (Exposed::Conductor(id), at.clone()))
                         .collect())
@@ -647,37 +640,6 @@ impl Build {
             .into_iter()
             .flatten()
             .collect();
-        // Every cable that leaves on nets no io is, said at once at the
-        // first one's line: each net it carries out is one.
-        if let Some((at, ..)) = off.first() {
-            let mut cables: Vec<String> = off.iter().map(|(_, cable, ..)| cable.clone()).collect();
-            cables.dedup();
-            let mut nets: Vec<String> = vec![];
-            for (.., net) in &off {
-                if !nets.contains(net) {
-                    nets.push(net.clone());
-                }
-            }
-            let cores: Vec<String> = off.iter().map(|(_, _, core, net)| format!("{core} on {net}")).collect();
-            return Err(fail(
-                at,
-                format!(
-                    "{} {} {here} with {} free ends, and a net the outside reaches is an io of {here}, so \
-                     the sheet above passes it and lands the ends on it: {} {}. Declare {} an io in the \
-                     schematic, `name = io(Net)`, or of its net type, where it says `name = Net(...)`; a \
-                     sheet checked on its own gets a net for each, as its parent would pass one",
-                    and_list(&cables),
-                    if cables.len() == 1 { "leaves" } else { "leave" },
-                    if cables.len() == 1 { "its" } else { "their" },
-                    and_list(&cores),
-                    if cores.len() == 1 { "is not" } else { "are not" },
-                    match &nets[..] {
-                        [one] => format!("{one} as"),
-                        _ => format!("each of {}", and_list(&nets)),
-                    },
-                ),
-            ));
-        }
         let exposed = &exposed[..];
         // Every part exposed on no io net, said at once at the first's line:
         // each with the nets its ports are on, and what a sheet writes.
@@ -873,6 +835,21 @@ impl Build {
             self.place_end(&id, None, &To::Io(field))
                 .map_err(|e| fail(&at, e.to_string()))?;
         }
+        // They are exposed all the same: a sheet above reaches them, and is
+        // told where it lands one.
+        conductors.extend(leaving.iter().cloned());
+        for id in &leaving {
+            let key = self.place_end(id, None, &To::Open).expect("a free end, found above");
+            let (_, end) = key.rsplit_once('#').expect("an end key names its end");
+            let record = self.record_of(id);
+            match (record.aspects)
+                .entry(pf_aspects::LEAVES.to_owned())
+                .or_insert_with(|| serde_json::json!([]))
+            {
+                Value::Array(ends) => ends.push(end.into()),
+                _ => unreachable!("written only here, as a list"),
+            }
+        }
         Ok((ports, conductors))
     }
 }
@@ -905,14 +882,32 @@ impl Build {
             "{shown} is this sheet's own conductor: name the port it lands on as its end"
         );
         let ends = [&record.a, &record.b];
+        // The ends exposed on a net no io of the assembly is: the outside's,
+        // and no sheet above reaches them through an io.
+        let leaves = |end: usize| {
+            (record.aspects.get(pf_aspects::LEAVES))
+                .and_then(Value::as_array)
+                .is_some_and(|ends| ends.iter().any(|e| e.as_str() == Some(side(end))))
+        };
         let end = match which {
             Some(end) => end,
-            None => (ends.iter())
-                .position(|end| matches!(end, pf_ir::End::Io(_)))
+            None => (0..2)
+                .find(|&end| matches!(ends[end], pf_ir::End::Io(_)) || leaves(end))
                 .ok_or_else(|| anyhow::anyhow!("{shown} has no lead that leaves {owner}"))?,
         };
         let field = match ends[end] {
             pf_ir::End::Io(field) => field.clone(),
+            pf_ir::End::Free if leaves(end) => {
+                let inside = self.port_name(&owner);
+                let net = self.net_name(&record.net);
+                bail!(
+                    "{shown}, end {}, leaves {inside} on net {net}, which is no io of {inside}: a sheet above \
+                     reaches an assembly only through its io, and lands a lead only on the net it leaves \
+                     on. Declare {net} an io in {inside}'s schematic, `name = io(Net)`, or of its net \
+                     type, where it says `name = Net(...)`, and pass {inside} the net the port is on",
+                    side(end)
+                )
+            }
             pf_ir::End::Free => bail!(
                 "{shown} end {} is free inside {owner}, and not exposed: its layout sheet exposes it, expose(...), for the sheet above to land it",
                 side(end)
@@ -981,15 +976,6 @@ impl Build {
             .or_insert_with(|| serde_json::json!({}));
         lands[&key] = Value::String(port);
         Ok(())
-    }
-}
-
-/// Names in a sentence: `a`, `a and b`, `a, b and c`.
-fn and_list(names: &[String]) -> String {
-    match names {
-        [] => String::new(),
-        [one] => one.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
     }
 }
 

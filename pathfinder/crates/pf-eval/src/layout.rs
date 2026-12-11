@@ -649,9 +649,10 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     /// cable that leaves the cabinet says so once, `expose(w)`, with its
     /// length, and its far ends are the outside's to land and finish, so
     /// nothing is said of them here; the cable's own side, its gland, the
-    /// ports it lands on and its part, is checked as any other. Each lead
-    /// leaves on its net, which is an io, as every net the outside reaches
-    /// is: the sheet above lands it with `land(...)`. A list of
+    /// ports it lands on and its part, is checked as any other, whether
+    /// its nets are io or not. A sheet above lands a lead with `land(...)`
+    /// only where it leaves on an io net: the net is passed through the io,
+    /// and landing one on a net no io is, is an error at that line. A list of
     /// parts is one group, as `Strip(...)` returns its own: the ports they
     /// have on an io net, whether each part has one or not. A part,
     /// module or group with nothing on an io net exposes nothing, and is an

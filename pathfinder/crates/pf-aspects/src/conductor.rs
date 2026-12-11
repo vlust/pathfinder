@@ -78,6 +78,12 @@ impl Conductor {
 /// under, by end name; the evaluator writes it.
 pub const NOT_CONNECTED: &str = "pf.not_connected";
 
+/// The aspect a connection records the ends that leave its assembly on a
+/// net no io of it is under, by end name: a field cable's far ends,
+/// `expose(w)`. They are the outside's, and nothing is said of them where
+/// the cable is built; the evaluator writes it.
+pub const LEAVES: &str = "pf.leaves";
+
 fn end(
     connection: &Connection,
     name: &str,
