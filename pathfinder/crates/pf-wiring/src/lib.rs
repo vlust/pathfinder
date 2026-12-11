@@ -376,7 +376,7 @@ pub fn realize_locked(
     // What a point is: a mating face or not, the kind of part it is on, and
     // what it takes.
     let mut faces = BTreeSet::new();
-    let mut kinds: BTreeMap<&str, String> = BTreeMap::new();
+    let mut kinds: BTreeMap<&str, Part> = BTreeMap::new();
     for instance in &design.instances {
         if let Some(mating) = aspect::<Mating>(instance, "mating")? {
             for face in mating.faces {
@@ -388,9 +388,7 @@ pub fn realize_locked(
             }
         }
         if let Some(part) = aspect::<Part>(instance, "part")? {
-            if let Some(kind) = part.0.get("kind").and_then(Value::as_str) {
-                kinds.insert(instance.path.as_str(), kind.to_owned());
-            }
+            kinds.insert(instance.path.as_str(), part);
         }
     }
     let takes = |port: &Port| -> u32 {
@@ -852,7 +850,7 @@ pub fn realize_locked(
                     .filter(|part| match &policy.strategy {
                         Strategy::Star { hub } => kinds
                             .get(format!("{module}/{part}").as_str())
-                            .is_some_and(|kind| kind.contains(hub.as_str())),
+                            .is_some_and(|part| part.is(hub)),
                         Strategy::Chain => true,
                     })
                     .cloned()
@@ -876,7 +874,7 @@ pub fn realize_locked(
                         let instance = p.split_once(':').map_or(p.as_str(), |(i, _)| i);
                         kinds
                             .get(instance)
-                            .is_some_and(|kind| kind.contains(hub.as_str()))
+                            .is_some_and(|part| part.is(hub))
                     })
                 })
                 .max_by_key(|&k| (points[k].len(), std::cmp::Reverse(k))),

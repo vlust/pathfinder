@@ -11,7 +11,8 @@ net around it, from the points it leaves free, and derives nothing on a net
 whose stated conductors join it all. A mating face is joined by what mates
 with it; the rest of its net is wired from the connector's other side.
 
-    load("@pf/wiring.star", "Star", "TERMINAL_BLOCKS", "WiringPolicy", "Wired")
+    load("@pf/wiring.star", "Star", "WiringPolicy", "Wired")
+    load("@pf/generics.star", "TERMINAL_BLOCK")
     load("@pf/colours.star", "BK", "BU", "GNYE", "RD", "WH")
     load("@hardware/cables.star", "HookupWire")
 
@@ -21,7 +22,7 @@ with it; the rest of its net is wired from the connector's other side.
         default_gauge = mm2(0.5),
         colour = {Dc24: RD, Dc0: BU, Pe: GNYE, AcL: BK, AcN: BU},
         default_colour = WH,
-        strategy = Star(hub = TERMINAL_BLOCKS))
+        strategy = Star(hub = TERMINAL_BLOCK))
 
     # F2 feeds the valve block at 6 A: its branch is wired in 1 mm2.
     Wired(valves_24v, gauge = mm2(1))
@@ -35,30 +36,29 @@ sheet states is built as stated.
 """
 
 load("@pf/colours.star", _colour = "colour")
+load("@pf/components.star", "word_of")
+load("@pf/generics.star", "TERMINAL_BLOCK")
 
-"""The parts a star's hub is chosen among: terminal blocks of every kind,
-feed-through, ground and fuse, as their library's part kind says.
-"""
-TERMINAL_BLOCKS = {"pf": "part-kinds", "contains": "terminal-block"}
-
-def Star(hub = TERMINAL_BLOCKS):
+def Star(hub = TERMINAL_BLOCK):
     """Build a net as a star: one conductor from a hub to every other group of
     points on it.
 
     Args:
-      hub: the parts a hub is chosen among, `TERMINAL_BLOCKS`; the hub is
-        the group with one of them and the most free points, and without
-        one the groups are chained.
+      hub: the type a hub is chosen under, `TERMINAL_BLOCK` from
+        `@pf/generics.star`, which takes every part under it, feed-through,
+        PE, fuse and disconnect; the hub is the group with one of them and
+        the most free points, and without one the groups are chained.
 
     Examples:
 
     ```python
-    WiringPolicy(conductor = HookupWire, default_gauge = mm2(0.5), strategy = Star(hub = TERMINAL_BLOCKS))
+    WiringPolicy(conductor = HookupWire, default_gauge = mm2(0.5), strategy = Star(hub = TERMINAL_BLOCK))
     ```
     """
-    if type(hub) != "dict" or hub.get("pf") != "part-kinds":
-        fail("Star(hub = ...) takes the parts a hub is chosen among, such as TERMINAL_BLOCKS; got " + type(hub))
-    return {"kind": "star", "hub": hub["contains"]}
+    if type(hub) != "function":
+        fail("Star(hub = ...) takes the type a hub is chosen under, such as TERMINAL_BLOCK from @pf/generics.star; got " +
+             (repr(hub) if type(hub) == "string" else type(hub)))
+    return {"kind": "star", "hub": word_of(hub)}
 
 def Chain():
     """Build a net as a chain, from group to group in path order.

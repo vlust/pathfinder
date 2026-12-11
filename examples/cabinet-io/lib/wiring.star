@@ -8,7 +8,8 @@ and every cabinet follows.
 """
 load("//lib/interfaces.star", "Dc0", "Dc24", "Pe")
 load("@pf/colours.star", "BU", "GNYE", "RD", "WH")
-load("@pf/wiring.star", "Star", "TERMINAL_BLOCKS", "WiringPolicy")
+load("@pf/wiring.star", "Star", "WiringPolicy")
+load("@pf/generics.star", "TERMINAL_BLOCK")
 load("@hardware/cables.star", "HookupWire")
 
 ControlWiring = WiringPolicy(
@@ -18,4 +19,4 @@ ControlWiring = WiringPolicy(
     default_colour = WH,
     # A net that reaches several groups of points is wired as a star
     # from the terminal block with the most free points.
-    strategy = Star(hub = TERMINAL_BLOCKS))
+    strategy = Star(hub = TERMINAL_BLOCK))

@@ -15,41 +15,10 @@ Each value is written in the unit its source writes it in, `kA(10)`,
 `kW(5.5)`, `degC(40)`, and recorded so; a query reads it in another unit of
 its kind with the unit's `of`, `A.of(kA(10))`, and never changes it.
 
-The keys, the same for every maker:
-
-- `rated_current`, a quantity: the current a breaker, a fuse, a residual
-  current device, a terminal or a connector carries continuously, its In.
-- `rated_voltage`, records: its rated voltage, each with the kind of
-  current and the standard it is rated to where the source names them.
-- `insulation_voltage` (Ui) and `impulse_voltage` (Uimp), quantities.
-- `thermal_current`, a quantity: a switching device's conventional thermal
-  current, Ith.
-- `icn`, a quantity: a miniature breaker's rated short-circuit capacity
-  (IEC 60898-1). `icu`, records: its ultimate breaking capacity at each
-  voltage (IEC 60947-2). `icw`, records: the short-time withstand current
-  and how long. `conditional_short_circuit`, records: the current a
-  switching device withstands behind the protection named in `backup`.
-  `breaking_capacity`, records: a fuse's.
-- `utilisation`, records: what a contact switches in each utilisation
-  category (`category`, "AC-3", "AC-15", "DC-13", "AC-51"), at a voltage,
-  as a current, a power or both. A contactor's, a motor protection
-  switch's AC-3 motor power, a switch disconnector's, a relay's or a solid
-  state relay's contacts, a control device's contact element.
-- `setting`, a range: an adjustable overload's current. `settings`, a
-  list of quantities: the steps a selector offers. `trip_class`, an int.
-  `short_circuit_release`, a quantity: where the magnetic release trips.
-- `residual_current`, a quantity: a residual current device's IΔn.
-- `coil`, records: what a coil is driven with; `coil_pull_in` and
-  `coil_holding`, records: what it draws. `control`, records: a solid
-  state relay's control input, the same.
-- `supply`, records: what a device's own electronics, a lamp's or a
-  coil's, are fed with, and what they draw (`current`, `power`): at most,
-  or `typical = True` where the source gives a typical draw.
-- `input`, records: what a power supply, a transformer or a drive takes
-  from the line. `output`, records: what it gives; the nominal voltage,
-  and its range where it is set (`adjustable`).
-- `contact_rating`, records: a contact rated without a utilisation
-  category, a relay's or a signalling contact's.
+Each rating is an attribute value declared once, below in `RATINGS`, and
+every type of `@pf/generics.star` that has it includes it, so a key means the
+same, in the same shape, for every maker; `pf library show <type>` lists
+what the parts under a type state.
 
 The conditions a record takes beside its values, named alike everywhere:
 `standard`, `phases`, `per` ("pole", "input"), `ambient` (`degC(40)`),
@@ -58,16 +27,63 @@ The conditions a record takes beside its values, named alike everywhere:
 voltage to switch), `resistive`, `inrush`, `duration` (`s(1)`), `backup`,
 `state`.
 
-A module picks the first type of a list that fits, smallest first, and
+A query reads a part's type: `stated(TYPE, key)` its value, `rated(TYPE,
+key, ...)` the records of a rating that hold. A key no type above it
+declares stops the build at the query, naming the nearest; a value it
+declares that the part does not state, open or named in its datasheet's
+`unread`, stops it too, naming the part, for a query cannot judge what
+is not stated.
+
+A module picks the first type of a series that fits, smallest first, and
 says what it needs where none does:
 
 ```python
-load("@pf/ratings.star", "first_fitting", "part_of", "rated", "within")
-fits = lambda part: within(current, part["setting"])
-q1 = first_fitting([MS132_1_6, MS132_2_5, MS132_4_0], fits)
-contactors = rated(part_of(AF09Z_30_10_30), "utilisation", category = "AC-3", voltage = V(400))
+load("@pf/ratings.star", "first_fitting", "rated", "stated", "within")
+fits = lambda t: within(current, stated(t, "setting"))
+q1 = first_fitting(MS132, fits)
+contactors = rated(AF09Z_30_10_30, "utilisation", category = "AC-3", voltage = V(400))
 ```
 """
+
+load("@pf/components.star", "Attribute", "Range", "Ratings", "Steps", "closest", "declaration", _part_of = "part_of")
+
+def _rating(ty, doc):
+    return Attribute(ty, doc = doc)
+
+"""The ratings a part states, by name, each declared once in its shape:
+what every type that has a rating takes from here, `@pf/generics.star`."""
+RATINGS = {
+    "rated_current": _rating(A, "the current it carries continuously, its In: a breaker's, a fuse's, a residual " +
+                                "current device's, a terminal's or a connector's"),
+    "rated_voltage": _rating(Ratings, "its rated voltage, each with the kind of current and the standard it is " +
+                                      "rated to where the source names them"),
+    "insulation_voltage": _rating(V, "its rated insulation voltage, Ui"),
+    "impulse_voltage": _rating(V, "its rated impulse withstand voltage, Uimp"),
+    "thermal_current": _rating(A, "a switching device's conventional thermal current, Ith"),
+    "icn": _rating(A, "a miniature breaker's rated short-circuit capacity (IEC 60898-1)"),
+    "icu": _rating(Ratings, "its ultimate breaking capacity at each voltage (IEC 60947-2)"),
+    "icw": _rating(Ratings, "the short-time withstand current, and how long"),
+    "conditional_short_circuit": _rating(Ratings, "the current a switching device withstands behind the protection " +
+                                                  "named in each record's backup"),
+    "breaking_capacity": _rating(Ratings, "what a fuse breaks, at each voltage"),
+    "utilisation": _rating(Ratings, "what a contact switches in each utilisation category (category, \"AC-3\", " +
+                                    "\"AC-15\", \"DC-13\", \"AC-51\"), at a voltage, as a current, a power or both"),
+    "setting": _rating(Range(A), "an adjustable overload's current, the range it is set in"),
+    "settings": _rating(Steps(A), "the currents a selector offers, each a step"),
+    "trip_class": _rating(int, "an overload's trip class, 10 or 20"),
+    "short_circuit_release": _rating(A, "where the magnetic release trips"),
+    "residual_current": _rating(A, "a residual current device's rated residual current, IΔn"),
+    "coil": _rating(Ratings, "what a coil is driven with"),
+    "coil_pull_in": _rating(Ratings, "what a coil draws as it pulls in"),
+    "coil_holding": _rating(Ratings, "what a coil draws holding"),
+    "control": _rating(Ratings, "a solid-state device's control input: what it is driven with and draws"),
+    "supply": _rating(Ratings, "what a device's own electronics, a lamp or a coil are fed with, and what they " +
+                               "draw (current, power): at most, or typical = True where the source gives a typical draw"),
+    "input": _rating(Ratings, "what a supply, a transformer, a charger or a drive takes from the line"),
+    "output": _rating(Ratings, "what it gives: the nominal voltage, and its range where it is set (adjustable)"),
+    "contact_rating": _rating(Ratings, "a contact rated without a utilisation category: a relay's or a " +
+                                       "signalling contact's"),
+}
 
 # The quantities a record states beside its conditions, each by its kind.
 _QUANTITIES = {
@@ -257,14 +273,54 @@ def _holds(record, conditions):
             return False
     return True
 
+def _value(part, key, query):
+    """What a part's type states of `key`, read for a query: one its tree
+    declares, and its part states."""
+    if type(part) != "function":
+        fail("%s takes a part's type, such as MS132_2_5 or a type of a series; got %s" % (query, type(part)))
+    said = declaration(part, query)
+    field = said["fields"].get(key)
+    if field == None or field["sort"] != "value":
+        values = [name for name, one in said["fields"].items() if one["sort"] == "value"]
+        near = closest(key, values)
+        fail("%s: neither %s nor a type it is under declares %s%s; they declare %s" % (query, said["name"], key,
+            (", did you mean %s?" % near) if near != None else "", ", ".join(sorted(values))))
+    value = said["part"].get(key)
+    if value == None:
+        why = said["unread"].get(key)
+        fail(("%s: %s states no %s, which %s declares (%s)%s, so a query cannot judge it: read it into " +
+              "its library, or choose another part") % (query, said["name"], key, field["declared"], field["doc"],
+            ": its datasheet leaves it unread, %s" % why if why != None else ""))
+    return value
+
+def stated(part, key):
+    """The value a part's type states of `key`, as a query reads it: the
+    key is one a type above it declares, and the part states it. A key
+    none declares stops the build at the line, naming the nearest; a
+    declared value the part leaves open or names in its datasheet's
+    `unread` stops it too, naming the part and why.
+
+    Args:
+      part: the part's type, `MS132_2_5`.
+      key: the value, `setting`, `rated_current`, `curve`.
+
+    Examples:
+
+    ```python
+    within(A(1.9), stated(MS132_2_5, "setting"))
+    ```
+    """
+    return _value(part, key, "stated")
+
 def rated(part, key, **conditions):
     """The records of a part's rating `key` that hold under every
     condition given: a quantity is within the record's value or its range,
     `type = "AC"` takes an "AC/DC" record too, and any other condition is
-    the same. A part that states no such rating has none.
+    the same. The key is read as `stated` reads it: one a type above the
+    part declares, and the part states.
 
     Args:
-      part: the part, as `part_of(TYPE)` reads it.
+      part: the part's type, `AF09Z_30_10_30`.
       key: the rating, `utilisation`, `icu`, `coil`.
       **conditions: what each record must state: `category = "AC-3"`,
         `voltage = V(400)`, `type = "DC"`.
@@ -272,37 +328,20 @@ def rated(part, key, **conditions):
     Examples:
 
     ```python
-    ac3 = rated(part_of(AF09Z_30_10_30), "utilisation", category = "AC-3", voltage = V(400))
+    ac3 = rated(AF09Z_30_10_30, "utilisation", category = "AC-3", voltage = V(400))
     at_least(ac3[0]["current"], A(1.9))
     ```
     """
-    stated = part.get(key)
-    if stated == None:
-        return []
-    if type(stated) != "list":
-        fail("%s's %s is a quantity, not records; read it as part[%s]" % (part.get("designation", part.get("mpn", "the part")), key, repr(key)))
-    return [record for record in stated if _holds(record, conditions)]
+    value = _value(part, key, "rated")
+    if type(value) != "list":
+        fail("rated: %s's %s is a value, not records; read it with stated(%s, %r)" % (
+            declaration(part)["name"], key, declaration(part)["name"], key))
+    return [record for record in value if _holds(record, conditions)]
 
-def part_of(component_type):
-    """The part record every component of a library type carries, its
-    ratings among it: what a module reads to pick a type by.
-
-    Args:
-      component_type: a library's component type, `MS132_2_5`.
-
-    Examples:
-
-    ```python
-    part_of(MS132_2_5)["setting"]   # (A(1.6), A(2.5))
-    ```
-    """
-    if type(component_type) != "function":
-        fail("part_of takes a library's component type, such as MS132_2_5; got %s" % type(component_type))
-    described = component_type(None, describe = True)
-    part = described.get("aspects", {}).get("part")
-    if part == None:
-        fail("%s carries no part: nothing is bought by it" % described.get("name", "the type"))
-    return part
+"""The part record every component of a library type carries, its
+ratings among it: what a module reads to pick a type by; `part_of` of
+`@pf/components.star`, which this is."""
+part_of = _part_of
 
 def shown(value):
     """A quantity, a range or a rating in words, as an error or a purpose
@@ -332,24 +371,31 @@ def choose(what, given, types, fits, need):
     """The type a module makes for one of its parts: `given`, the sheet's
     choice, where it fits, else the first of `types` that fits; where none
     does, the build stops and says what the part needs. A described choice
-    always wins over the module's, and is checked as its own are.
+    always wins over the module's, and is checked as its own are; a
+    generic given is placed as it is, its part not chosen.
 
     Args:
       what: the part, as the error names it: `"Q1, the motor protection switch"`.
       given: the type the sheet chose, or None.
-      types: the module's own candidates, smallest first.
-      fits: a function of a part record, True where the part serves.
+      types: the module's own candidates, smallest first: a series a
+        library exports, so a part added to it is one more candidate.
+      fits: a function of a part's type, True where the part serves; it
+        reads the type with `stated` and `rated`.
       need: what serving means, in words: `"a setting range that holds 1.9 A"`.
 
     Examples:
 
     ```python
-    q1_type = choose("Q1, the motor protection switch", starter, [MS132_1_6, MS132_2_5],
-        lambda part: within(current, part["setting"]), "a setting range that holds %s A" % current.value)
+    q1_type = choose("Q1, the motor protection switch", starter, MS132,
+        lambda t: within(current, stated(t, "setting")), "a setting range that holds %s A" % current.value)
     ```
     """
+    # A generic given is placed as it is: its part is not chosen, so
+    # there is nothing to check yet, and the build says it is not chosen.
+    if given != None and "mpn" not in part_of(given):
+        return given
     if given != None:
-        if not fits(part_of(given)):
+        if not fits(given):
             fail("%s: %s was chosen and does not serve: it needs %s" % (what, _named(given), need))
         return given
     chosen = first_fitting(types, fits)
@@ -359,20 +405,20 @@ def choose(what, given, types, fits, need):
     return chosen
 
 def first_fitting(types, fits):
-    """The first of `types` whose part `fits` says yes to, or None: list
-    them smallest first, and the smallest that serves is chosen.
+    """The first of `types` that `fits` says yes to, or None: list them
+    smallest first, and the smallest that serves is chosen.
 
     Args:
-      types: library component types, in the order to try them.
-      fits: a function of a part record, `lambda part: ...`.
+      types: library component types, in the order to try them: a series.
+      fits: a function of a part's type, `lambda t: ...`.
 
     Examples:
 
     ```python
-    q1 = first_fitting([MS132_1_6, MS132_2_5], lambda part: within(A(1.9), part["setting"]))
+    q1 = first_fitting(MS132, lambda t: within(A(1.9), stated(t, "setting")))
     ```
     """
     for each in types:
-        if fits(part_of(each)):
+        if fits(each):
             return each
     return None

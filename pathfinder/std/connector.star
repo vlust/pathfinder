@@ -10,7 +10,7 @@ it takes. A contact is a termination type (`Crimp`), brought by the insert's
 landing where the connector comes with its contacts, or named in its forms
 where a sheet's builder buys them.
 
-A library family function puts them together for a sheet:
+A library function puts them together for a sheet:
 
     x10 = Rectangular("X10", housing = B10_BASE, insert = B10_F,
         face1 = field.valve_out, back1 = valve.out, ...)
@@ -28,7 +28,8 @@ A cavity whose back port is given `NotConnected()` is spare: it takes the
 contact its insert brings and the insert's sealing plug, and both are on
 the connector's bill as fitted there.
 """
-load("@pf/components.star", "ComponentType", "Pin")
+load("@pf/components.star", "ComponentType", "Part", "Pin", "part_of")
+load("@pf/generics.star", "CABLE_ASSEMBLY", "CONNECTOR")
 load("@pf/specs.star", "Mating", "face_id")
 load("@pf/representations.star", "insert_faces", "connector_faces")
 
@@ -81,11 +82,12 @@ def Insert(family, name, gender, cavities, landing, size = None, arrangement = N
       size: the insert size a housing takes, `B10`.
       arrangement: the cavity layout, which two inserts must share to mate,
         `11-35`.
-      part: its part record, where it is bought on its own; a connector
-        whose part number covers the whole states none.
+      part: its type, one with no ports under `CONTACT_INSERT`, where it is
+        bought on its own; a connector made of it is a child of it. A
+        connector whose part number covers the whole states none.
       datasheet: the page its figures came from.
-      spare: what goes in a cavity left spare, beside its contact: a part,
-        or a dict from a contact size to one, a sealing plug.
+      spare: what goes in a cavity left spare, beside its contact: a part's
+        type, or a dict from a contact size to one, a sealing plug.
       doc: what it is.
       outline: a rectangular insert's face, `(mm(...), mm(...))` across and
         up, which its cavities' positions are centred in.
@@ -97,7 +99,7 @@ def Insert(family, name, gender, cavities, landing, size = None, arrangement = N
     ```python
     B10_F = Insert("acme.B", "B10-F", "female",
         cavities = [Cavity(str(n)) for n in range(1, 11)] + [Cavity("PE")],
-        landing = SCREW, size = "B10", part = Part(kind = "contact-insert", mpn = "B10-F"))
+        landing = SCREW, size = "B10", part = B10_F_INSERT)
     ```
     """
     if gender not in ["male", "female"]:
@@ -120,6 +122,7 @@ def Insert(family, name, gender, cavities, landing, size = None, arrangement = N
     spares = {}
     if spare != None:
         spares = spare if type(spare) == "dict" and "kind" not in spare else {s: spare for s in sizes}
+        spares = {size: part_of(one, "%s: spare" % name) for size, one in spares.items()}
     if outline != None and (type(outline) not in ["list", "tuple"] or len(outline) != 2 or
                             not all([hasattr(v, "unit") and v.unit == "mm" for v in outline])):
         fail("%s: an insert's outline is (mm(...), mm(...))" % name)
@@ -141,7 +144,8 @@ def Housing(family, name, role, takes, style = None, part = None, datasheet = No
       takes: the insert sizes it takes, `["B10"]`.
       style: how it is fitted, as its maker says: `sleeve housing`, `panel
         mounting base`, `wall mounting flange`.
-      part: its part record, where it is bought on its own.
+      part: its type, one with no ports under `CONNECTOR_HOUSING`, where it
+        is bought on its own.
       datasheet: its page.
       shell: its metal shell meets the mating connector's shell: the
         connector has a `shell` port on its face, which mates.
@@ -160,7 +164,7 @@ def Housing(family, name, role, takes, style = None, part = None, datasheet = No
 
     ```python
     B10_BASE = Housing("acme.B", "B10-BASE", "receptacle",
-        takes = ["B10"], style = "panel mounting base", part = Part(kind = "connector-housing"))
+        takes = ["B10"], style = "panel mounting base", part = B10_BASE_HOUSING)
     ```
     """
     if role not in ["plug", "receptacle"]:
@@ -181,12 +185,12 @@ def _check(value, kind, what):
         fail("%s takes %s, such as a library's %s; got %s" % (what, "an " + kind if kind[0] in "aeiou" else "a " + kind,
              kind, type(value)))
 
-def configured(name, housing, insert, key = None, type_name = None, part = None, parts = [],
+def configured(name, housing, insert, key = None, type_name = None, parent = None, part = None, parts = [],
                purpose = None, tag = None, **given):
     """Make one connector from a housing and an insert, chosen by value.
 
-    The family function in a library calls this with what its sheet chose
-    and the part number it derives; a sheet calls the family function.
+    A library's connector function calls this with what its sheet chose
+    and the part number it derives; a sheet calls that function.
 
     Args:
       name: the connector's name.
@@ -196,9 +200,13 @@ def configured(name, housing, insert, key = None, type_name = None, part = None,
         only with the same.
       type_name: the type it is, `library.Name`; by default the family, the
         housing and the insert.
-      part: the connector's part record; by default the insert's.
+      parent: the connector's type, which it is a child of; by default
+        the insert's, else `CONNECTOR` of `@pf/generics.star`.
+      part: the values of the connector's part, `Part(mpn = ...)`, where
+        the family derives its part number.
       parts: parts bought with it and fitted to it, `{"role": ..., "part":
-        ...}`: a housing bought apart, a backshell.
+        ...}`, each part a type or a part record: a housing bought apart, a
+        backshell.
       purpose: what this one is for.
       tag: its tag on drawings.
       **given: a value per cavity, `face1 = ...`, `back1 = ...`, and
@@ -248,8 +256,8 @@ def configured(name, housing, insert, key = None, type_name = None, part = None,
         views = connector_faces(title, cavities, min(len(cavities), 4), keyed = False,
             mating_port = "face.", wire_port = "back.",
             source = "Grid in cavity order; the page states no cavity positions")
-    Type = ComponentType(title, pins = pins, nets = nets,
-        part = part if part != None else insert["part"],
+    parent = parent if parent != None else (insert["part"] if insert["part"] != None else CONNECTOR)
+    Type = ComponentType(title, parent = parent, part = part, pins = pins, nets = nets,
         datasheet = insert["datasheet"] or housing["datasheet"],
         representations = views,
         mating = Mating(face = face, family = insert["family"], role = role, key = key,
@@ -263,7 +271,7 @@ def configured(name, housing, insert, key = None, type_name = None, part = None,
         doc = "\n\n".join([d for d in [insert["doc"], housing["doc"]] if d]) or None)
     # A spare cavity takes its contact and a sealing plug, fitted at the
     # factory or the bench: the bill says which goes where.
-    fitted = list(parts)
+    fitted = [one | {"part": part_of(one["part"], "%s: parts" % name)} for one in parts]
     for c in insert["cavities"]:
         value = given.get("back" + c["id"])
         if type(value) != "not_connected":
@@ -275,7 +283,7 @@ def configured(name, housing, insert, key = None, type_name = None, part = None,
                 fitted.append({"role": role_name, "at": "back." + c["id"], "part": spare})
     return Type(name, purpose = purpose, tag = tag, fitted = fitted, **given)
 
-def cordset(type_name, ends, wires, length, part, doc = None, symbol = None):
+def cordset(type_name, ends, wires, length, part, parent = None, doc = None, symbol = None):
     """A cordset: a cable bought made, with a moulded connector at each end,
     as one part. Each end is a mating face; each wire joins a pin of one end
     to a pin of the other, as the part's own net. It is one line on the
@@ -287,7 +295,9 @@ def cordset(type_name, ends, wires, length, part, doc = None, symbol = None):
         a family's face helper makes them (`m12_face(..., prefix = "a.")`).
       wires: a pin of end a to the pin of end b its wire runs to.
       length: its stated length, `mm(...)`.
-      part: its part record.
+      part: its part's values, `Part(manufacturer = ..., mpn = ...)`.
+      parent: the type it is one of: `CABLE_ASSEMBLY` of
+        `@pf/generics.star` when it is left out, or a library's under it.
       doc: what it is.
       symbol: how a circuit diagram draws it. Each end's own drawings, where
         its face helper makes them, are the cordset's physical views.
@@ -297,7 +307,7 @@ def cordset(type_name, ends, wires, length, part, doc = None, symbol = None):
     ```python
     CORD = cordset("acme.CORD", ends = [m12_face("A", 5, "male", "plug", prefix = "a."),
         m12_face("A", 5, "female", "plug", prefix = "b.")], wires = {"1": "1"}, length = mm(1500),
-        part = Part(kind = "cordset", mpn = "CORD-M12-1.5"))
+        part = Part(mpn = "CORD-M12-1.5"))
     ```
     """
     if type(ends) != "list" or len(ends) != 2:
@@ -316,5 +326,11 @@ def cordset(type_name, ends, wires, length, part, doc = None, symbol = None):
     return ComponentType(type_name, pins = a["pins"] | b["pins"], nets = nets,
         mating = {"faces": faces}, symbol = symbol,
         representations = a.get("representations", []) + b.get("representations", []),
-        part = part | {"length": length, "moulded": True},
-        datasheet = part.get("datasheet"), doc = doc)
+        parent = parent if parent != None else CABLE_ASSEMBLY,
+        part = Part(**(_values(type_name, part) | {"length": length, "moulded": True})),
+        datasheet = _values(type_name, part).get("datasheet"), doc = doc)
+
+def _values(type_name, part):
+    if type(part) != "dict" or part.get("pf") != "part":
+        fail("%s: part takes Part(...), the cordset's values" % type_name)
+    return part["values"]

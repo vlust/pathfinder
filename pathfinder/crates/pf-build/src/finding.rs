@@ -1,11 +1,12 @@
 //! Finding a part in the libraries a project loads, read as an agent reads
 //! it: `pf library` says what there is by kind, `pf library find` lists
-//! what a search finds one line a type, best first, with each family's
-//! types together, and `pf library show` reads one type whole.
+//! what a search finds one line a type, best first, with the types one
+//! function made together, and `pf library show` reads one type whole.
 //!
-//! Everything here is derived from what each type states: its part's
-//! kind, maker and values, and the family the evaluator recorded it was
-//! made by (`made_by()`). A library writes nothing for it.
+//! Everything here is derived from what each type states: where it stands
+//! in the tree of types, its part's maker and values, and the function the
+//! evaluator recorded it was made by (`made_by()`). A library writes
+//! nothing for it.
 use std::collections::{BTreeMap, BTreeSet};
 
 use pf_eval::catalogue::{Defined, Generic, Library};
@@ -16,8 +17,9 @@ use serde_json::{json, Map, Value};
 #[derive(Debug, Default, Clone)]
 pub struct Query {
     pub words: Vec<String>,
-    /// A part's kind, `contactor`, or a word of one, `supply` for
-    /// `power-supply`; or what a library type is, `cable`, `interface`.
+    /// A word of the tree, `contactor`, or a type's name, `pf.Contactor3`:
+    /// every type and function under it; or what a library type is,
+    /// `cable`, `interface`, `function`.
     pub kinds: Vec<String>,
     /// A part's maker, or a part of the name, `phoenix`.
     pub makers: Vec<String>,
@@ -43,8 +45,11 @@ impl<'a> Entry<'a> {
         self.part()?.get(key)?.as_str()
     }
     /// Its part's kind, or what it is as a library type.
+    /// Its word: its part's, a function's the word of the type its types
+    /// are under, else what the catalogue says it is.
     fn kind(&self) -> &'a str {
-        self.field("kind")
+        (self.field("kind"))
+            .or_else(|| self.record()?.pointer("/maker/kinds")?.as_array()?.last()?.as_str())
             .unwrap_or_else(|| self.defined.kind.as_str())
     }
     fn at(&self) -> String {
@@ -73,8 +78,8 @@ impl<'a> Entry<'a> {
     }
     /// What a search reads, each with how much a word found there weighs:
     /// what it is, its kind, most, and its names and part number; its
-    /// maker, series, family and designation next, its values, its doc,
-    /// and where it is least.
+    /// maker, series, the function that made it and its designation next,
+    /// its values, its doc, and where it is least.
     fn searched(&self) -> Vec<(u32, String)> {
         let mut fields = vec![];
         let mut add = |weight, text: &str| {
@@ -92,7 +97,7 @@ impl<'a> Entry<'a> {
         add(6, self.field("designation").unwrap_or(""));
         add(6, self.field("manufacturer").unwrap_or(""));
         add(6, self.field("series").unwrap_or(""));
-        for generic in &self.defined.family {
+        for generic in &self.defined.made_by {
             add(6, &generic.name);
         }
         for (key, value) in self.part().into_iter().flatten() {
@@ -163,33 +168,62 @@ impl<'a> Entry<'a> {
                 None => lacks.push(word.as_str()),
             }
         }
-        if self.part().is_none() {
+        // What is no part weighs half, but for a function that makes the
+        // types of its parent: a sheet places what it makes.
+        if self.part().is_none() && self.record().and_then(|r| r.get("maker")).is_none() {
             score /= 2;
         }
         (score, lacks)
     }
+    /// The words of the tree it is under, the most general first: `part`,
+    /// `switchgear`, `contactor`; a function's, those of the type its
+    /// types are under. Empty for what is no part.
+    fn kinds(&self) -> Vec<&'a str> {
+        (self.part().and_then(|part| part.get("kinds")?.as_array()))
+            .or_else(|| self.record()?.pointer("/maker/kinds")?.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect()
+    }
+    /// The names of the types it is under and its own, from the root.
+    fn lineage(&self) -> Vec<&'a str> {
+        (self.record().and_then(|r| r.pointer("/type/lineage")?.as_array()))
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect()
+    }
+    /// Its type record's name, `pf.Contactor3`, which a child names as its
+    /// parent.
+    fn type_name(&self) -> Option<&'a str> {
+        self.record()?.pointer("/type/name")?.as_str()
+    }
+    /// Whether a search wants it: under each word or type the search
+    /// names, as the tree places it, and by each maker.
     fn wanted(&self, query: &Query) -> bool {
-        let kind = self.kind().to_lowercase();
+        let kinds = self.kinds();
+        let lineage = self.lineage();
         let kinds = query.kinds.iter().all(|wanted| {
-            let wanted = wanted.to_lowercase();
-            kind == wanted
-                || kind.split('-').any(|word| word == wanted)
-                || self.defined.kind.as_str() == wanted
+            let lower = wanted.to_lowercase();
+            kinds.iter().any(|kind| *kind == lower || kind.split('-').any(|word| word == lower))
+                || lineage.iter().any(|name| name.eq_ignore_ascii_case(wanted))
+                || self.defined.kind.as_str() == lower
         });
         let maker = self.field("manufacturer").unwrap_or("").to_lowercase();
         let makers = (query.makers.iter()).all(|wanted| maker.contains(&wanted.to_lowercase()));
         kinds && makers
     }
-    /// The family it is listed in: the functions that made it and its
+    /// The group it is listed in: the functions that made it and its
     /// kind, since one helper may make types of several kinds. None for a
     /// type made by no function of a library.
-    fn family(&self) -> Option<(&'a str, &'a [Generic], &'a str)> {
-        (!self.defined.family.is_empty())
-            .then(|| (self.library, self.defined.family.as_slice(), self.kind()))
+    fn group(&self) -> Option<(&'a str, &'a [Generic], &'a str)> {
+        (!self.defined.made_by.is_empty())
+            .then(|| (self.library, self.defined.made_by.as_slice(), self.kind()))
     }
 }
 
-/// A part's fields that say what it is rather than how its family's
+/// A part's fields that say what it is rather than how its group's
 /// members differ: shown on their own, never as a column.
 const IDENTITY: [&str; 8] = [
     "kind",
@@ -235,6 +269,18 @@ fn shown(value: &Value) -> Option<String> {
         Value::String(text) => Some(text.clone()),
         Value::Number(n) => Some(n.to_string()),
         Value::Bool(b) => Some(if *b { "yes" } else { "no" }.to_owned()),
+        // A rating in words, `AC-3 9 A 400 V AC`: its category, each
+        // quantity, the kind of current it holds on.
+        Value::Object(map) if map.get("type").and_then(Value::as_str).is_some_and(|t| t.contains("AC") || t.contains("DC")) => {
+            let mut words: Vec<String> = map.get("category").and_then(shown).into_iter().collect();
+            for (key, value) in map {
+                if !["type", "category", "pf"].contains(&key.as_str()) {
+                    words.push(shown(value)?);
+                }
+            }
+            words.push(map["type"].as_str()?.to_owned());
+            Some(words.join(" "))
+        }
         Value::Object(map) => {
             let number = map.get("value")?.as_f64()?;
             let unit = map.get("unit")?.as_str()?;
@@ -298,7 +344,7 @@ fn leading(text: &str) -> Option<f64> {
 }
 
 /// A part's values by dotted path, `spec.conductors.1.gauge`, each as a
-/// line shows it: what a family's members can differ in, however deep
+/// line shows it: what a group's types can differ in, however deep
 /// their part states it.
 fn leaves(part: Option<&Map<String, Value>>) -> BTreeMap<String, String> {
     fn walk(path: String, value: &Value, out: &mut BTreeMap<String, String>) {
@@ -329,7 +375,7 @@ fn leaves(part: Option<&Map<String, Value>>) -> BTreeMap<String, String> {
     out
 }
 
-/// What tells a family's members apart: each value whose text is not the
+/// What tells a group's types apart: each value whose text is not the
 /// same for all of them, those with most values first, a size after a
 /// rating, and a value nearer the top of the part before a deeper one;
 /// at most `most`.
@@ -372,7 +418,7 @@ fn differing(members: &[&Entry], most: usize) -> Vec<String> {
 }
 
 /// The words every member's doc begins with, cut at the last whole word:
-/// what the family is, `Contactor, three poles,`. None when that is no
+/// what the group is, `Contactor, three poles,`. None when that is no
 /// more than a word or two.
 fn shared_doc(members: &[&Entry]) -> Option<String> {
     let docs: Vec<String> = (members.iter())
@@ -478,27 +524,27 @@ pub fn overview(libraries: &[Library]) -> String {
     text
 }
 
-/// How many lines `find` aims to print: past it, the largest families are
+/// How many lines `find` aims to print: past it, the largest groups_of are
 /// shown by their range alone, and past that the least good are left out.
 const LINES: usize = 60;
 /// How many groups `find` lists however faintly they hold the words.
 const FIRST: usize = 5;
 /// How many partial matches `find` lists when no type holds every word.
 const PARTIAL: usize = 20;
-/// How many values tell a family's members apart on one line.
+/// How many values tell a group's types apart on one line.
 const COLUMNS: usize = 3;
 
 /// A group of what a search found: one type made by no function, or the
-/// types of one family that it found, with all of the family's types.
+/// types of one group that it found, with all of the group's types.
 struct Group<'a> {
     score: u32,
     found: Vec<&'a Entry<'a>>,
-    family: Vec<&'a Entry<'a>>,
+    members: Vec<&'a Entry<'a>>,
 }
 
-/// The types `query` finds, best first, one line a type, each family's
+/// The types `query` finds, best first, one line a type, each group's
 /// types together under one line that names it; see [`Query`]. A type
-/// holds a word when its names, part number, kind, maker, series, family,
+/// holds a word when its names, part number, kind, maker, series, the function that made it,
 /// values, mating face or doc hold it; a number and its unit are one word
 /// (`24v`). When no type holds every word, those that hold most of them,
 /// each with the words it lacks.
@@ -519,23 +565,23 @@ pub fn find(libraries: &[Library], query: &Query) -> String {
     if every.is_empty() {
         return partial(&scored, &words, query);
     }
-    // Each family with all its types, to show its range.
-    let mut families: BTreeMap<_, Vec<&Entry>> = BTreeMap::new();
+    // Each group with all its types, to show its range.
+    let mut groups_of: BTreeMap<_, Vec<&Entry>> = BTreeMap::new();
     for entry in &all {
-        if let Some(key) = entry.family() {
-            families.entry(key).or_default().push(entry);
+        if let Some(key) = entry.group() {
+            groups_of.entry(key).or_default().push(entry);
         }
     }
     let mut groups: Vec<Group> = vec![];
     let mut at: BTreeMap<_, usize> = BTreeMap::new();
     for (entry, score) in every {
-        match entry.family() {
+        match entry.group() {
             Some(key) => {
                 let i = *at.entry(key).or_insert_with(|| {
                     groups.push(Group {
                         score: 0,
                         found: vec![],
-                        family: families[&key].clone(),
+                        members: groups_of[&key].clone(),
                     });
                     groups.len() - 1
                 });
@@ -545,19 +591,19 @@ pub fn find(libraries: &[Library], query: &Query) -> String {
             None => groups.push(Group {
                 score,
                 found: vec![entry],
-                family: vec![entry],
+                members: vec![entry],
             }),
         }
     }
     // Best first; among equals, in the order the libraries list them and
-    // each file states them, a family where its function is.
+    // each file states them, a group where its function is.
     let libraries_at: BTreeMap<&str, usize> = (libraries.iter().enumerate())
         .map(|(i, l)| (l.name.as_str(), i))
         .collect();
     groups.sort_by_key(|g| {
         let first = g.found[0];
-        let line = match first.defined.family.last() {
-            Some(own) if g.family.len() > 1 => own.line,
+        let line = match first.defined.made_by.last() {
+            Some(own) if g.members.len() > 1 => own.line,
             _ => first.defined.line,
         };
         (
@@ -591,11 +637,11 @@ pub fn find(libraries: &[Library], query: &Query) -> String {
     let mut open: Vec<bool> = vec![true; groups.len()];
     let total =
         |open: &[bool]| -> usize { groups.iter().zip(open).map(|(g, o)| lines(g, *o)).sum() };
-    // Past the budget, the family with most types found is shown by its
-    // range, until it fits or every family is.
+    // Past the budget, the group with most types found is shown by its
+    // range, until it fits or every group is.
     while !query.all && total(&open) > LINES {
         let largest = (groups.iter().enumerate())
-            .filter(|(i, g)| open[*i] && g.family.len() > 1 && g.found.len() > 3)
+            .filter(|(i, g)| open[*i] && g.members.len() > 1 && g.found.len() > 3)
             .max_by_key(|(_, g)| g.found.len());
         match largest {
             Some((i, _)) => open[i] = false,
@@ -615,7 +661,7 @@ pub fn find(libraries: &[Library], query: &Query) -> String {
         text += &if group.found.len() == 1 {
             single(group.found[0]) + "\n"
         } else {
-            family(group, *open)
+            heading(group, *open)
         };
     }
     let more = |n: usize| format!("{n} more type{}", if n == 1 { "" } else { "s" });
@@ -662,30 +708,30 @@ fn single(entry: &Entry) -> String {
     .join("  ")
 }
 
-/// A family: one line that names it, the function that made it, where,
+/// A group: one line that names it, the function that made it, where,
 /// its kind, maker and series, how many types it has and what they share;
 /// then, open, a line of the values that tell them apart and one line a
 /// type found, or, closed, the range of those values.
-fn family(group: &Group, open: bool) -> String {
-    let first = group.family[0];
-    let made_by = &first.defined.family;
-    let own = made_by.last().expect("a family has a function");
+fn heading(group: &Group, open: bool) -> String {
+    let first = group.members[0];
+    let made_by = &first.defined.made_by;
+    let own = made_by.last().expect("a group has a function");
     let at = match own.line {
         Some(line) => format!("{}:{line}", own.file),
         None => own.file.clone(),
     };
     let names: Vec<&str> = made_by.iter().map(|g| g.name.as_str()).collect();
     let shared = |key: &str| {
-        let values: BTreeSet<Option<&str>> = group.family.iter().map(|m| m.field(key)).collect();
+        let values: BTreeSet<Option<&str>> = group.members.iter().map(|m| m.field(key)).collect();
         match values.into_iter().collect::<Vec<_>>()[..] {
             [Some(one)] => one.to_owned(),
             _ => String::new(),
         }
     };
-    let count = if group.found.len() == group.family.len() {
-        format!("{} types", group.family.len())
+    let count = if group.found.len() == group.members.len() {
+        format!("{} types", group.members.len())
     } else {
-        format!("{} of {} types", group.found.len(), group.family.len())
+        format!("{} of {} types", group.found.len(), group.members.len())
     };
     let mut head = vec![
         at,
@@ -698,7 +744,7 @@ fn family(group: &Group, open: bool) -> String {
             .join(" "),
         count,
     ];
-    if let Some(doc) = shared_doc(&group.family) {
+    if let Some(doc) = shared_doc(&group.members) {
         head.push(cut(&doc, 80));
     }
     let mut text = head
@@ -707,7 +753,7 @@ fn family(group: &Group, open: bool) -> String {
         .collect::<Vec<_>>()
         .join("  ")
         + "\n";
-    let columns = differing(&group.family, COLUMNS);
+    let columns = differing(&group.members, COLUMNS);
     let value = |entry: &Entry, key: &str| {
         leaves(entry.part())
             .remove(key)
@@ -717,7 +763,7 @@ fn family(group: &Group, open: bool) -> String {
         let ranges: Vec<String> = (columns.iter())
             .map(|key| {
                 let mut values: Vec<String> =
-                    (group.family.iter()).map(|m| value(m, key)).collect();
+                    (group.members.iter()).map(|m| value(m, key)).collect();
                 values.sort_by(|a, b| {
                     (leading(a), a)
                         .partial_cmp(&(leading(b), b))
@@ -848,9 +894,9 @@ fn partial(scored: &[(&Entry, u32, Vec<&str>)], words: &[String], query: &Query)
     text
 }
 
-/// One type whole, compact: where it is and how a sheet loads it, its
-/// family, its doc, its part's values, its datasheet and what that does
-/// not state, its ports by domain with their parameters, its own nets and
+/// One type whole, compact: where it is and how a sheet loads it, the
+/// function that made it, its doc, its part's values, its datasheet and
+/// what that does not state, its ports by domain with their parameters, its own nets and
 /// circuits, its attributes, what each terminal takes, its accessories,
 /// how it mates and how it is drawn. `name` is its name in its file, its
 /// type's name, its part number or its designation; every type it names
@@ -923,16 +969,16 @@ fn whole(entry: &Entry, all: &[Entry]) -> String {
     .collect::<Vec<_>>()
     .join("  ");
     text += "\n";
-    if let Some((library, generics, kind)) = entry.family() {
-        let own = generics.last().expect("a family has a function");
+    if let Some((library, generics, kind)) = entry.group() {
+        let own = generics.last().expect("a group has a function");
         let siblings: Vec<&str> = (all.iter())
-            .filter(|e| e.family() == Some((library, generics, kind)))
+            .filter(|e| e.group() == Some((library, generics, kind)))
             .filter(|e| !std::ptr::eq(e.defined, defined))
             .map(|e| e.defined.name.as_str())
             .collect();
         let names: Vec<&str> = generics.iter().map(|g| g.name.as_str()).collect();
         text += &format!(
-            "family  {}  {}{}  with {}\n",
+            "made by  {}  {}{}  with {}\n",
             names.join(" > "),
             own.file,
             own.line.map(|l| format!(":{l}")).unwrap_or_default(),
@@ -943,11 +989,57 @@ fn whole(entry: &Entry, all: &[Entry]) -> String {
             }
         );
     }
+    // Where it is in the tree: the types it is under, and those under it.
+    let ty = record.map(|r| &r["type"]).unwrap_or(&Value::Null);
+    let lineage: Vec<&str> = (ty["lineage"].as_array().into_iter().flatten())
+        .filter_map(Value::as_str)
+        .collect();
+    if lineage.len() > 1 {
+        text += &format!("under  {}\n", lineage[..lineage.len() - 1].join(" > "));
+    }
+    if let Some(name) = entry.type_name() {
+        let children: Vec<String> = (all.iter())
+            .filter(|e| e.record().and_then(|r| r.pointer("/type/parent")?.as_str()) == Some(name))
+            .map(|e| match e.record().and_then(|r| r.get("maker")) {
+                Some(_) => format!("{}(...)", e.defined.name),
+                None => e.defined.id.clone().unwrap_or(e.defined.name.clone()),
+            })
+            .collect();
+        if !children.is_empty() {
+            text += &format!("under it  {}\n", children.join(", "));
+        }
+    }
     if let Some(doc) = entry.doc() {
         text += "\n";
         for line in doc.lines() {
             text += line.trim_end();
             text += "\n";
+        }
+    }
+    // A function that makes types: how a sheet pastes it, and each of its
+    // parameters.
+    if let Some(maker) = record.and_then(|r| r.get("maker")) {
+        text += &format!(
+            "\nload(\"{}/{}\", \"{}\")\n{}\n",
+            entry.library,
+            entry.file,
+            defined.name,
+            maker["example"].as_str().unwrap_or_default()
+        );
+        let rows: Vec<Vec<String>> = (maker["parameters"].as_array().into_iter().flatten())
+            .map(|p| {
+                let default = (p["default"].as_str())
+                    .map(|d| format!(" = {d}"))
+                    .unwrap_or_default();
+                vec![
+                    format!("{}{default}", p["name"].as_str().unwrap_or_default()),
+                    p["doc"].as_str().unwrap_or_default().to_owned(),
+                ]
+            })
+            .collect();
+        if !rows.is_empty() {
+            text += "\nparameters\n";
+            text += &table(&rows, "  ");
         }
     }
     // A module's sheet, where a file exports it, and what the sheet takes.
@@ -974,12 +1066,11 @@ fn whole(entry: &Entry, all: &[Entry]) -> String {
             text += &table(&rows, "  ");
         }
     }
-    let ty = record.map(|r| &r["type"]).unwrap_or(&Value::Null);
     // The part's values, each on its line.
     if let Some(part) = entry.part() {
         let mut rows: Vec<Vec<String>> = vec![];
         for (key, value) in part {
-            if !["kind", "doc", "datasheet", "type"].contains(&key.as_str()) {
+            if !["kind", "kinds", "doc", "datasheet", "type"].contains(&key.as_str()) {
                 spread(key, value, &mut rows);
             }
         }
@@ -1007,6 +1098,28 @@ fn whole(entry: &Entry, all: &[Entry]) -> String {
         text += &table(&rows, "  ");
     }
     text += &ports(ty);
+    // What a call of it takes, exactly: its ports, the values it leaves
+    // open and its settings; what every part has is named once.
+    if let Some(takes) = record.and_then(|r| r["takes"].as_array()) {
+        let mut said = vec![];
+        let mut every = false;
+        for taken in takes {
+            let (Some(key), required) = (taken[0].as_str(), taken[1] == true) else {
+                continue;
+            };
+            if !required && ty["attributes"][key]["declared"] == "pf.Part" {
+                every = true;
+            } else {
+                said.push(format!("{key}{}", if required { " (required)" } else { "" }));
+            }
+        }
+        if every {
+            said.push("what every part has (pf library show pf.Part)".to_owned());
+        }
+        if !said.is_empty() {
+            text += &format!("takes  {}\n", said.join(", "));
+        }
+    }
     if let Some(nets) = ty["nets"].as_array() {
         let joined: Vec<String> = (nets.iter())
             .map(|net| {
@@ -1036,13 +1149,42 @@ fn whole(entry: &Entry, all: &[Entry]) -> String {
             .collect();
         text += &table(&rows, "  ");
     }
-    if let Some(attributes) = ty["attributes"].as_object() {
-        text += "attributes\n";
+    // Its attributes, values of the part, then its settings, values of one
+    // use: each with what declares it and, for a value, whether the type
+    // fixes it, leaves it to an instance or names it unread. What an
+    // orderable type leaves open that is required is a gap.
+    let orderable = entry.field("mpn").is_some();
+    let unread = ty["sourced"]["unread"].as_object();
+    for (sort, heading) in [("value", "attributes"), ("setting", "settings")] {
+        let Some(attributes) = ty["attributes"].as_object() else {
+            break;
+        };
         let rows: Vec<Vec<String>> = (attributes.iter())
+            .filter(|(_, attribute)| attribute["sort"].as_str().unwrap_or("value") == sort)
             .map(|(name, attribute)| {
                 let mut how = vec![attribute["type"].as_str().unwrap_or("").to_owned()];
                 if attribute["required"] == true {
                     how.push("required".to_owned());
+                }
+                if sort == "value" {
+                    let stated = entry.part().is_some_and(|part| part.contains_key(name));
+                    how.push(
+                        if stated {
+                            "fixed"
+                        } else if unread.is_some_and(|u| u.contains_key(name)) {
+                            "unread"
+                        } else if orderable && attribute["required"] == true {
+                            "a gap"
+                        } else {
+                            "open"
+                        }
+                        .to_owned(),
+                    );
+                }
+                if let Some(declared) = attribute["declared"].as_str() {
+                    if Some(declared) != entry.type_name() {
+                        how.push(format!("from {declared}"));
+                    }
                 }
                 if let Some(default) = shown(&attribute["default"]) {
                     how.push(format!("default {default}"));
@@ -1058,7 +1200,11 @@ fn whole(entry: &Entry, all: &[Entry]) -> String {
                 ]
             })
             .collect();
-        text += &table(&rows, "  ");
+        if !rows.is_empty() {
+            text += heading;
+            text += "\n";
+            text += &table(&rows, "  ");
+        }
     }
     text += &landings(ty);
     if let Some(accessories) = ty["accessories"].as_object() {
@@ -1340,7 +1486,7 @@ mod tests {
     use super::*;
     use pf_eval::catalogue::{File, Kind};
 
-    fn part(name: &str, line: u32, family: &[&str], part: Value) -> Defined {
+    fn part(name: &str, line: u32, made_by: &[&str], part: Value) -> Defined {
         Defined {
             name: name.to_owned(),
             kind: Kind::Component,
@@ -1348,7 +1494,7 @@ mod tests {
             line: Some(line),
             id: None,
             record: Some(json!({"aspects": {"part": part}, "type": {}})),
-            family: (family.iter())
+            made_by: (made_by.iter())
                 .map(|name| Generic {
                     name: (*name).to_owned(),
                     file: "@parts/wires.star".to_owned(),
@@ -1379,9 +1525,9 @@ mod tests {
     }
 
     #[test]
-    fn a_family_too_long_to_list_is_shown_by_its_range() {
+    fn a_group_too_long_to_list_is_shown_by_its_range() {
         // Seventy sizes of one wire, made by one helper: listed whole they
-        // pass the budget, so the family is one line and its range.
+        // pass the budget, so the group is one line and its range.
         let wires: Vec<Defined> = (1..=70)
             .map(|n| {
                 part(
@@ -1439,7 +1585,7 @@ mod tests {
     }
 
     #[test]
-    fn a_family_differs_in_values_however_deep_and_else_in_its_docs() {
+    fn a_group_differs_in_values_however_deep_and_else_in_its_docs() {
         // A wire's colour stated on it and on its one conductor is one
         // column; its gauge, only in its spec, is another.
         let wire = |name: &str, colour: &str, gauge: f64| {

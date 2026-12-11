@@ -1085,8 +1085,8 @@ views?: { [key in string]?: Array<SolidView> },
  */
 behind?: Array<Behind>, 
 /**
- * The other types of the family each lead the design uses was made
- * by, by the lead's type: what a build names where a lead its part
+ * The other types the function that made each lead the design uses
+ * makes, by the lead's type: what a build names where a lead its part
  * fixes does not reach. Input, like the parts the layouts name: as
  * their libraries defined them when the build read them.
  */
@@ -1150,7 +1150,7 @@ error?: string,
 line?: number, };
 
 /**
- * A function that made library types: a family of them.
+ * A function that made library types.
  */
 export type LibraryGeneric = { name: string, 
 /**
@@ -1190,11 +1190,11 @@ record?: JsonValue,
 /**
  * The functions that made it, the most general first: the helper or
  * generic its constructor was made by, then a helper that called that
- * one. The types one function made are a family; a library writes
- * nothing for it (`made_by()`). Empty for a type stated at a file's
- * top level.
+ * one. The types one function made are listed together; a library
+ * writes nothing for it (`made_by()`). Empty for a type stated at a
+ * file's top level.
  */
-family?: Array<LibraryGeneric>, };
+made_by?: Array<LibraryGeneric>, };
 
 /**
  * What a library type is.
@@ -2285,7 +2285,8 @@ face?: string, });
 export type Unlimited = "unlimited";
 
 /**
- * A type of a lead's family: what a sheet calls it, and its part.
+ * A type the function that made a lead makes: what a sheet calls it, and
+ * its part.
  */
 export type Variant = { name: string, part: JsonValue, };
 

@@ -6,29 +6,43 @@ description: How a part is chosen for a Pathfinder sheet from the libraries a pr
 # Finding a part
 
 A sheet calls a library's type by its name and never states an mpn
-(authoring-pathfinder, rule 4), so choosing a part is choosing a type. This
-skill is how to find it, read what it says, and check it fits before the
-sheet depends on it. When no library has it, `adding-parts` adds it.
+(authoring-pathfinder, rule 4), so choosing a part is choosing a type. Every
+type stands in one tree: std's generics (`@pf/generics.star`) at the top,
+`pf.Contactor` with the word `contactor`, under it the generic with ports
+`pf.Contactor3`, and under that each library's contactor with those ports.
+This skill is how to find a part in the tree, read what it says, and check
+it fits before the sheet depends on it. When no library has it,
+`adding-parts` adds it.
 
 ## The loop
 
 ```sh
+pf library show pf.Contactor3     # a type of the tree: what a call takes, its attributes, what is under it
+pf library find --kind pf.Contactor3 24v   # the parts under it, with words
 pf library build                  # every library evaluated into out/library.sqlite; prints its tables
 sqlite3 -header out/library.sqlite "SELECT ..."   # ask for the parts that fit
 pf library show <NAME|mpn>        # read the one or two candidates whole
 ```
 
+`show` of a type says where it stands (`under pf.Part > pf.Switchgear >
+pf.Contactor`), what is under it, and `takes`: exactly what a call of it
+passes, its ports, the values it leaves open and its settings. `find
+--kind` takes a word (`contactor`, `supply`) or a type's name and lists
+what is under it, generics and parts and the functions that make types
+(`connector(8, "male")`), each with the lines to paste.
+
 Build the database once a session, and again after a library changes.
-It holds what the checks read: values a helper computed, each family's
-members, the landing a terminal shares with others. Ask it for what the
-part must do, by kind (`SELECT kind, count(*) FROM types GROUP BY kind`
-lists them), maker, values (`json_extract(part, '$.width.value')`,
-lengths in mm, sizes in mm2, other quantities in V, A, W), the sizes a pin
-takes (`sizes`), the face it mates with (`faces`). A rating a library wrote
-as text, `"9 A"`, is text: `CAST(... AS REAL)` reads its number, `LIKE` its
-words. Then `show` the one or two rows that answer, for the `load(...)` line
-and what the record leaves unread. `pf library find <words>` is there for a
-name or an mpn. A library that keeps datasheets has the part's under
+It holds what the checks read: values a helper computed, the types one
+function made, the landing a terminal shares with others. Ask it for what
+the part must do, under a type (`t.path LIKE g.path || '/%'` with `g.type
+= 'pf.Contactor3'`), by maker, by
+values (`json_extract(part, '$.width.value')`, lengths in mm, sizes in mm2,
+other quantities in V, A, W; a rating is a list of records,
+`json_extract(part, '$.coil[0].voltage.value')`), the sizes a pin takes
+(`sizes`), the face it mates with (`faces`), each attribute a type declares
+and whether a part states it (`attributes`). Then `show` the one or two
+rows that answer, for the `load(...)` line and what the record leaves
+unread. A library that keeps datasheets has the part's under
 `<library>/datasheets/<mpn>/`; grep its `source.md` for a value the type
 does not carry.
 
@@ -54,8 +68,8 @@ weighing whole circuits that a module settles once.
 
 ### 1. Search before you choose, by what the part must do
 
-Query by kind and rating (`kind = 'contactor'`, a coil of `24 V DC`), by
-maker, and by mpn when one is in mind. Try the words the maker uses: a
+Query under the type whose ports the sheet wires (`pf.Contactor3`) and by
+rating (a coil of `24 V DC`), by maker, and by mpn when one is in mind. Try the words the maker uses: a
 type's doc and designation are the maker's. Prefer a type that is there:
 it was read against its datasheet, and other sheets use it.
 
@@ -100,7 +114,7 @@ sheet uses it:
 - **PE against the phase.** The protective conductor's size against the
   phase conductor's (IEC 60364-5-54: equal up to 16 mm², 16 mm² up to
   35 mm², half above), and a PE terminal that takes that size.
-- **Which contact sizes a connector family has.** Before a family is
+- **Which contact sizes a connector series has.** Before a series is
   chosen for power, find the insert arrangement that has the contact size
   the current needs (the umbilical's D38999 needed size 8), and that the
   library has its contacts and a sealing plug for every cavity size left
@@ -112,7 +126,22 @@ system had no neutral and so needed a transformer, PE sizes were stated by
 hand, and the D38999 needed size 8 contacts. Each forced a change late.
 **From:** #35, the motor station case study, Nov 2026.
 
-### 4. A missing part is added, not improvised
+### 4. Place the generic until the part is chosen
+
+Where no part is chosen yet, the sheet places the generic with the ports it
+wires, `Contactor3("K1", l1 = ..., A1 = coil, A2 = zero)`: it builds, the
+bill lists it as not chosen, and one finding says so. Choosing the part is
+then changing the name on that line to a library's type under it,
+`AF09Z_30_10_30("K1", ...)`. The line keeps its ports and settings; a value
+the generic left open and the part states (`rated_current`, `coil`) comes
+off the line, and the build names each one at that line.
+
+**Why:** a sheet written against the generic's ports holds while the part
+is open, and the part chosen later fits the same line; a type invented in
+the sheet would be read by no one.
+**From:** the library's tree of types, Dec 2026.
+
+### 5. A missing part is added, not improvised
 
 When no library has the part, use the `adding-parts` skill with its link or
 mpn. Do not write a type in the sheet, and do not choose a similar part

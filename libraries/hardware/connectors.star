@@ -10,7 +10,8 @@ insulation range say so.
 Replace this with a sourced family and its reviewed drawings before anything
 here is used to buy or build hardware.
 """
-load("@pf/components.star", "ComponentType")
+load("@pf/components.star", "ComponentType", "makes", "part_with")
+load("@pf/generics.star", "CONNECTOR", "CONTACT")
 load("@pf/representations.star", "connector_faces")
 load("@pf/specs.star", "Landing", "Mating", "face_id")
 load("@pf/terminations.star", "Crimp")
@@ -27,7 +28,7 @@ _STRAIGHT = {"1": "1", "2": "2", "3": "3", "4": "4"}
 """The family's crimp contact, for two listed sizes. The housing brings it:
 a sheet passes the conductor into the cavity, and the contact goes on the
 end and on the housing's bill."""
-DEMO_CONTACT = Crimp(Part(kind = "contact", family = FAMILY, spec = "demo-4 crimp contact"),
+DEMO_CONTACT = Crimp(part_with(CONTACT, series = FAMILY, spec = "demo-4 crimp contact"),
     gauge = [mm2(0.5), mm2(0.75)])
 
 def _contact(insulation):
@@ -42,6 +43,13 @@ def demo_housing(role, key = "A", contacts = CAVITIES, missing_contact = None,
     `face.N` is the mating end of cavity N's contact and `back.N` is its crimp
     end, joined by the contact's own net. Leaving a cavity out of `contacts`
     demonstrates a housing whose contact was never specified.
+
+    Args:
+      role: `plug` or `receptacle`.
+      key: its keying, `A` or `B`; two housings mate only in one key.
+      contacts: the cavities whose contact is installed.
+      missing_contact: a cavity whose contact is not specified.
+      insulation: the insulation diameters its contacts' barrels close over.
     """
     opposite = "receptacle" if role == "plug" else "plug"
     # What each installed contact takes is the landing of its crimp end. A
@@ -50,12 +58,12 @@ def demo_housing(role, key = "A", contacts = CAVITIES, missing_contact = None,
     installed = {"back." + cavity: _contact(insulation) if cavity != missing_contact else
                  Landing(source = _SOURCE + "; this cavity's contact is not specified")
                  for cavity in contacts}
-    return ComponentType("hardware.Demo4.%s.%s" % (role, key),
+    return ComponentType("hardware.Demo4.%s.%s" % (role, key), parent = CONNECTOR,
         pins = {
             "face1": "face.1", "face2": "face.2", "face3": "face.3", "face4": "face.4",
             "back1": "back.1", "back2": "back.2", "back3": "back.3", "back4": "back.4",
         },
-        part = Part(kind = "demo-4-" + role, key = key),
+        part = Part(key = key),
         # One net per contact, named after its cavity: the mating end and the
         # crimp end. The wire in a cavity is whatever shares a net with the
         # crimp end, so nothing else has to record it.
@@ -76,6 +84,8 @@ def demo_housing(role, key = "A", contacts = CAVITIES, missing_contact = None,
         two housings with the same contact count and opposite genders are not
         thereby compatible.
         """ % (role, FAMILY, key))
+
+demo_housing = makes(CONNECTOR, demo_housing, example = 'demo_housing("plug")("X1", back1 = w1.a1, face1 = mate.p1)')
 
 # Cavity 4's contact is deliberately unspecified: a housing can be bought
 # before its contacts are chosen, and the checks have to say so.

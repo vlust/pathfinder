@@ -26,7 +26,8 @@ measures the run and takes the shortest length sold that covers it. A
 stated length wins.
 """
 load("@pf/text.star", "clean")
-load("@pf/components.star", "datasheet_fields")
+load("@pf/components.star", "datasheet_fields", "declaration", "part_with")
+load("@pf/generics.star", "CABLE_ASSEMBLY")
 
 _LINK = net("network")
 
@@ -92,7 +93,7 @@ def _mm(value):
 def _shown(length):
     return ("%s m" % (length.value / 1000.0)) if length.value >= 1000 else ("%s mm" % length.value)
 
-def CordType(type_name, ends, category, shielded, sold, part, datasheet = None, doc = None):
+def CordType(type_name, ends, category, shielded, sold, part, parent = None, datasheet = None, doc = None):
     """Define a cord: a network cable bought made, with a plug moulded or
     fitted on each end, sold in the lengths its maker lists, each its own
     order number.
@@ -112,8 +113,11 @@ def CordType(type_name, ends, category, shielded, sold, part, datasheet = None, 
       shielded: it carries a screen from shell to shell.
       sold: each length it is sold in with its order number,
         `[(mm(500), "P-05"), (mm(1000), "P-10")]`.
-      part: what every length shares, `Part(kind = "patch-cord", ...)`;
-        each length adds its order number and its length.
+      part: what every length shares, `Part(manufacturer = ..., ...)`,
+        closed by its parent's attributes; each length adds its order
+        number and its length.
+      parent: the type it is one of: `CABLE_ASSEMBLY` of
+        `@pf/generics.star` when it is left out, or a library's under it.
       datasheet: the maker's page the lengths were read from, a link or
         `Datasheet(...)`.
       doc: what it is.
@@ -123,7 +127,7 @@ def CordType(type_name, ends, category, shielded, sold, part, datasheet = None, 
     ```python
     PATCH = CordType("acme.PATCH", ends = (RJ45, RJ45), category = CAT6A, shielded = True,
         sold = [(mm(500), "P-05"), (mm(1000), "P-10")],
-        part = Part(kind = "patch-cord", manufacturer = "Acme"))
+        part = Part(manufacturer = "Acme"))
     PATCH("W20", a1.x001, a2.p1, length = mm(1000))
     ```
     """
@@ -136,8 +140,11 @@ def CordType(type_name, ends, category, shielded, sold, part, datasheet = None, 
     grade = _of(category, "cable-category", "%s: category" % type_name, "a category, such as CAT5E or CAT6A")
     if type(shielded) != "bool":
         fail("%s: a cord is shielded or not, True or False" % type_name)
-    if type(part) != "dict" or "kind" not in part:
-        fail("%s: part is what every length shares, Part(kind = \"patch-cord\", ...)" % type_name)
+    if type(part) != "dict" or part.get("pf") != "part":
+        fail("%s: part is what every length shares, Part(manufacturer = ..., ...)" % type_name)
+    parent = parent if parent != None else CABLE_ASSEMBLY
+    values = part["values"]
+    part = part_with(parent, **values)
     if type(sold) != "list" or not sold:
         fail("%s: sold lists each length it is sold in with its order number, [(mm(500), \"...\")]" % type_name)
     lengths = []
@@ -152,12 +159,14 @@ def CordType(type_name, ends, category, shielded, sold, part, datasheet = None, 
     text = clean(doc)
     if doc != None and text == None:
         fail(type_name + ": doc must not be empty")
-    record = {"name": type_name, "by": "cord", "domain": "network",
+    record = {"name": type_name, "by": "cord", "domain": "network", "parent": declaration(parent)["name"],
+              "lineage": declaration(parent)["lineage"] + [type_name],
               "attributes": {"length": {"type": mm.kind, "default": None, "required": False, "allowed": None,
                                         "doc": "a length it is sold in; in a cabinet the layout's, rounded up"}},
               "cord": {"ends": faces, "category": grade, "shielded": shielded,
                        "sold": [{"length": {"value": length.value, "unit": "mm"},
-                                 "part": part | {"mpn": mpn, "length": length}} for length, mpn in lengths]}}
+                                 "part": part_with(parent, **(values | {"mpn": mpn, "length": length}))}
+                                for length, mpn in lengths]}}
     record.update(datasheet_fields(type_name, datasheet))
     if text != None:
         record["doc"] = text

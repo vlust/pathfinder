@@ -12,14 +12,18 @@
  * `version` says when the others changed. The page asks for the status
  * every second, so a part a session is writing appears as it is written.
  *
- * The catalogue at the left lists the types by file. The toolbar's views
+ * The catalogue at the left lists the types by where they stand in the
+ * tree of types: each type, a generic or a library's part, under the
+ * types it is a child of, and a function that makes types under theirs;
+ * what is in no tree, a module or a sheet, by its file. The toolbar's views
  * show the type chosen, each by the viewer's own module where it has one:
  * its symbols; its layout, the faces of a cabinet or harness part to scale
  * or a board part's footprint (`PFBoard`); in 3D its footprint's model
  * on its pads or, for a part no footprint carries, its solid (`PFScene`);
  * and its file (`PFSource`), at its lines. A view the type has
  * nothing for is dimmed. The sidebar is the inspector's: identity, then
- * the type's pins, documentation, part fields and datasheet.
+ * the type's pins, documentation, attributes and settings, part fields and
+ * datasheet.
  *
  * Add asks for a part to be added, from what the reader pastes: a link, a
  * part number, notes. Repair asks for the part shown to be read again. Each
@@ -29,8 +33,9 @@
  * request is a comment to an agent, so it is written and listed in the
  * viewer's comment dialogs.
  *
- * State is a mark beside a type, the same everywhere: amber where its
- * source does not state a value, a red outline where a bought part has no
+ * State is a mark beside a type, the same everywhere: a red dot where
+ * a part with a part number leaves open a value a type it is under requires (a
+ * gap), amber where its source does not state a value, a red outline where a bought part has no
  * datasheet, red where its file does not read, a green outline where the
  * day its values were read is recorded. The bottom bar counts the types
  * with each, and a count pressed lists only those.
@@ -74,12 +79,23 @@ interface LibraryRecord {
     doc?: string;
     datasheet?: string;
     sourced?: {read?: string; unread?: Record<string, string>};
+    /** The types it is under, the most general first, ending with itself. */
+    lineage?: string[];
+    attributes?: Record<string, LibraryAttribute | undefined>;
     ports?: Record<string, {domain?: string; parameter?: string; doc?: string} | undefined>;
     port_order?: string[];
     symbols?: Record<string, SymbolArt | undefined>;
     representations?: Record<string, ViewDef | undefined>;
   };
   aspects?: {part?: LibraryPart; presentation?: Presentation; footprint?: {file?: string}};
+}
+/** An attribute or setting a type takes, its own or a parent's. */
+interface LibraryAttribute {
+  sort?: "value" | "setting";
+  type?: string;
+  required?: boolean;
+  doc?: string;
+  declared?: string;
 }
 /** A file the server writes beside the page with a footprint's or a
  * solid's drawings, and whether a footprint carries a model; or why it
@@ -141,6 +157,7 @@ const VIEWS = [
 const TABS = [
   ["pins", "Pins"],
   ["documentation", "Documentation"],
+  ["attributes", "Attributes"],
   ["part", "Part"],
   ["datasheet", "Datasheet"],
 ];
@@ -180,8 +197,23 @@ const part = (type: LibraryType): LibraryPart => record(type).aspects?.part || {
 const made = (type: LibraryType) => [part(type).manufacturer, part(type).mpn].filter(Boolean).join(" ");
 const sourced = (type: LibraryType) => record(type).type?.sourced || {};
 const unread = (type: LibraryType) => Object.entries(sourced(type).unread || {});
+// What a type's attributes are: fixed where its part states them, unread
+// where its source does not, a gap where a part with a part number leaves
+// open one a type it is under requires, else open, for an instance to state.
+function attributeState(type: LibraryType, name: string, attribute: LibraryAttribute) {
+  if (attribute.sort === "setting") return "setting";
+  if (part(type)[name] !== undefined) return "fixed";
+  if (sourced(type).unread?.[name] !== undefined) return "unread";
+  if (part(type).mpn && attribute.required) return "gap";
+  return "open";
+}
+const gaps = (type: LibraryType) =>
+  Object.entries(record(type).type?.attributes || {}).filter(
+    ([name, attribute]) => attribute && attributeState(type, name, attribute) === "gap",
+  );
 // A type's one mark: what most needs a look, else that it was read.
-function state(type: LibraryType): "unread" | "missing" | "read" | "" {
+function state(type: LibraryType): "gap" | "unread" | "missing" | "read" | "" {
+  if (gaps(type).length) return "gap";
   if (unread(type).length) return "unread";
   // A part, `Part(...)`, has no type record of its own to hold one.
   const ty = record(type).type;
@@ -247,6 +279,12 @@ function matches(file: LibraryFile, type: LibraryType, words: string[]) {
     .toLowerCase();
   return words.every(word => text.includes(word));
 }
+// The types a type is under, the most general first; for what is in no
+// tree, its file.
+function branch(file: LibraryFile, type: LibraryType): string[] {
+  const lineage = record(type).type?.lineage;
+  return lineage?.length ? lineage.slice(0, -1) : [file.path];
+}
 function list() {
   const words = ($("filter") as HTMLInputElement).value.toLowerCase().split(/\s+/).filter(Boolean);
   const nav = $("list"),
@@ -255,28 +293,47 @@ function list() {
   let shown = 0,
     total = 0,
     current: HTMLButtonElement | null = null;
+  // A file that does not read stands first, by its path.
   for (const file of library!.files) {
-    const types = file.defines.filter(type => matches(file, type, words) && (!only || stateOf(file, type) === only));
     total += file.defines.length;
-    if (!types.length && !(file.error && !words.length && (!only || only === "failed"))) continue;
+    if (!file.error || words.length || (only && only !== "failed")) continue;
     const head = el("div", undefined, "file");
-    head.append(el("span", file.line ? `${file.path}:${file.line}` : file.path));
-    if (file.error) head.append(el("span", file.error, "error"));
+    head.append(el("span", file.line ? `${file.path}:${file.line}` : file.path), el("span", file.error, "error"));
     nav.append(head);
-    for (const type of types) {
-      shown++;
-      const row = el("button", undefined, "type");
-      row.type = "button";
-      row.dataset.kind = type.kind;
-      row.setAttribute("aria-current", String(key(file, type) === chosen));
-      row.append(square(stateOf(file, type)), el("span", type.name, "name"), el("span", part(type).mpn || "", "mpn"));
-      row.title = type.doc || "";
-      row.addEventListener("click", () => {
-        location.hash = encodeURIComponent(key(file, type));
-      });
-      nav.append(row);
-      if (key(file, type) === chosen) current = row;
+  }
+  // Then the types by the tree, the tree's types before the files'.
+  const found = library!.files
+    .flatMap(file => file.defines.map(type => ({file, type, under: branch(file, type)})))
+    .filter(({file, type}) => matches(file, type, words) && (!only || stateOf(file, type) === only))
+    .sort(
+      (a, b) =>
+        Number(!record(a.type).type?.lineage) - Number(!record(b.type).type?.lineage) ||
+        a.under.join("\u0000").localeCompare(b.under.join("\u0000")),
+    );
+  let above: string[] = [];
+  for (const {file, type, under} of found) {
+    // A heading for each type it is under that the row above is not.
+    const same = under.findIndex((name, i) => above[i] !== name);
+    for (let depth = same < 0 ? under.length : same; depth < under.length; depth++) {
+      const head = el("div", undefined, "file");
+      head.style.paddingLeft = `${16 + depth * 10}px`;
+      head.append(el("span", under[depth]));
+      nav.append(head);
     }
+    above = under;
+    shown++;
+    const row = el("button", undefined, "type");
+    row.type = "button";
+    row.dataset.kind = type.kind;
+    row.style.paddingLeft = `${16 + under.length * 10}px`;
+    row.setAttribute("aria-current", String(key(file, type) === chosen));
+    row.append(square(stateOf(file, type)), el("span", type.name, "name"), el("span", part(type).mpn || "", "mpn"));
+    row.title = type.doc || "";
+    row.addEventListener("click", () => {
+      location.hash = encodeURIComponent(key(file, type));
+    });
+    nav.append(row);
+    if (key(file, type) === chosen) current = row;
   }
   $("count").textContent = words.length || only ? `${shown} / ${total}` : String(total);
   return current;
@@ -422,8 +479,36 @@ const panels: Record<string, (type: LibraryType) => HTMLElement | null> = {
     if (!doc) return null;
     return block(null, ...doc.split(/\n\s*\n/).map(paragraph => el("p", paragraph.replace(/\s*\n\s*/g, " "))));
   },
+  // Each attribute and setting its type takes: what it is, whether its
+  // part fixes it, leaves it to an instance, names it unread or leaves a
+  // gap, and its doc; the type that declares it where that is a parent.
+  attributes(type) {
+    const ty = record(type).type || {},
+      own = ty.lineage?.[ty.lineage.length - 1];
+    const entries = Object.entries(ty.attributes || {}).filter((one): one is [string, LibraryAttribute] => !!one[1]);
+    if (!entries.length) return null;
+    const order = ["gap", "unread", "fixed", "open", "setting"];
+    entries.sort(
+      ([a, x], [b, y]) => order.indexOf(attributeState(type, a, x)) - order.indexOf(attributeState(type, b, y)),
+    );
+    return table(
+      ["Attribute", "State", "Description"],
+      entries.map(([name, attribute]) => {
+        const said = attributeState(type, name, attribute);
+        const cell = el("span");
+        if (said === "gap" || said === "unread") cell.append(square(said));
+        cell.append(
+          [attribute.type, attribute.required ? "required" : "", said === "fixed" ? value(part(type)[name]) : said]
+            .filter(Boolean)
+            .join(", "),
+        );
+        const from = attribute.declared && attribute.declared !== own ? ` (${attribute.declared})` : "";
+        return row([name, cell, {text: `${attribute.doc || ""}${from}`, prose: true}], said);
+      }),
+    );
+  },
   part(type) {
-    const entries = Object.entries(part(type)).filter(([name]) => !["doc", "datasheet"].includes(name));
+    const entries = Object.entries(part(type)).filter(([name]) => !["doc", "datasheet", "kinds"].includes(name));
     return entries.length
       ? table(
           ["Field", "Value"],
@@ -480,6 +565,7 @@ function sidebar(found: Found | null) {
     choice.setAttribute("aria-selected", String(one === shown));
     if (one.name === "datasheet" && ["unread", "missing"].includes(state(found.type)))
       choice.append(square(state(found.type)));
+    if (one.name === "attributes" && gaps(found.type).length) choice.append(square("gap"));
     choice.addEventListener("click", () => {
       tab = one.name;
       keep("pf-explorer-tab", tab);
@@ -807,7 +893,7 @@ function drawRequests() {
 // Beside each mark, how many types carry it; pressed, the list shows
 // only those.
 function counts() {
-  const tally = {read: 0, unread: 0, missing: 0, failed: 0};
+  const tally = {read: 0, gap: 0, unread: 0, missing: 0, failed: 0};
   for (const file of library!.files) {
     if (file.error) {
       tally.failed++;
@@ -820,6 +906,7 @@ function counts() {
   }
   const words: Record<string, string> = {
     read: "with the day their source was read",
+    gap: "leaving open a value a type they are under requires",
     unread: "with values their source does not state",
     missing: "bought parts with no datasheet",
     failed: "files that do not read",

@@ -489,11 +489,12 @@ test('Validation lists the scope findings, and a finding names the things it is 
   // requirements. Two are verified from the design; nothing computes a
   // voltage drop, so the third is open: a requirement nobody verified is
   // never shown as met. Beside them is what the cabinet's layout concluded,
-  // what the generic field devices' pins state (nothing), and the eight
-  // field-cable ends there, which nothing says how to finish.
+  // what the generic field devices' pins state (nothing), the eight
+  // field-cable ends there, which nothing says how to finish, and the ten
+  // generics placed whose part is not chosen yet.
   const {page,errors}=await open('cabinet-io');
   assert.equal(await page.locator('#count-fail').getAttribute('aria-label'),'0 failed');
-  assert.equal(await page.locator('#count-insufficient').getAttribute('aria-label'),'17 insufficient');
+  assert.equal(await page.locator('#count-insufficient').getAttribute('aria-label'),'27 insufficient');
   await view(page,'validation');
   assert.equal(await page.locator('[data-region="sidebar"]').isVisible(),true,'the sidebar keeps its place');
   assert.deepEqual(await page.locator('[data-finding-row]').filter({hasText:'no check engine'}).locator('.validation-outcome').allTextContents(),

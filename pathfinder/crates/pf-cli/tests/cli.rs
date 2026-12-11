@@ -1567,7 +1567,7 @@ fn watch_rebuilds_when_a_shared_library_changes() {
     .unwrap();
     let library = project.0.join("shared/parts.star");
     let definition = |kind: &str| {
-        format!("load(\"@pf/components.star\", \"ComponentType\")\nDevice = ComponentType(\"Device\", part = Part(kind = \"{kind}\"))")
+        format!("load(\"@pf/components.star\", \"ComponentType\")\nload(\"@pf/generics.star\", \"PART\")\nDevice = ComponentType(\"Device\", parent = PART, part = Part(designation = \"{kind}\"))")
     };
     fs::write(&library, definition("first")).unwrap();
     let source = project.0.join("assembly/plant.star");
@@ -1596,7 +1596,7 @@ fn watch_rebuilds_when_a_shared_library_changes() {
                     instance
                         .aspects
                         .get("part")
-                        .is_some_and(|part| part["kind"] == kind)
+                        .is_some_and(|part| part["designation"] == kind)
                 })
             })
     };
@@ -1631,7 +1631,7 @@ fn a_library_from_another_repository_is_pinned_to_a_commit() {
         String::from_utf8(out.stdout).unwrap().trim().to_owned()
     };
     let definition = |kind: &str| {
-        format!("load(\"@pf/components.star\", \"ComponentType\")\nDevice = ComponentType(\"Device\", part = Part(kind = \"{kind}\"))")
+        format!("load(\"@pf/components.star\", \"ComponentType\")\nload(\"@pf/generics.star\", \"PART\")\nDevice = ComponentType(\"Device\", parent = PART, part = Part(designation = \"{kind}\"))")
     };
     let commit = |kind: &str| {
         fs::write(repo.join("lib/parts.star"), definition(kind)).unwrap();
@@ -1813,14 +1813,14 @@ fn a_library_says_what_each_part_was_read_from_and_what_it_does_not_state() {
     .unwrap();
     fs::write(
         library.0.join("relays.star"),
-        r#"load("@pf/components.star", "ComponentType", "Datasheet")
-Relay = ComponentType("acme.Relay", pins = {"a1": "A1", "a2": "A2"},
-    part = Part(kind = "relay", manufacturer = "Acme", mpn = "R-24"),
+        r#"load("@pf/components.star", "ComponentType", "Datasheet"); load("@pf/generics.star", "FUSE", "RELAY")
+Relay = ComponentType("acme.Relay", parent = RELAY, pins = {"a1": "A1", "a2": "A2"},
+    part = Part(manufacturer = "Acme", mpn = "R-24"),
     datasheet = Datasheet("https://example.com/r-24", read = "2026-11-14",
         unread = {"height": "the page gives none"}),
     doc = "A relay.")
-Fuse = ComponentType("acme.Fuse", pins = ["1", "2"],
-    part = Part(kind = "fuse", manufacturer = "Acme", mpn = "F-3"), doc = "A fuse.")
+Fuse = ComponentType("acme.Fuse", parent = FUSE, pins = ["1", "2"],
+    part = Part(manufacturer = "Acme", mpn = "F-3"), doc = "A fuse.")
 "#,
     )
     .unwrap();
@@ -1868,10 +1868,7 @@ Fuse = ComponentType("acme.Fuse", pins = ["1", "2"],
     let text =
         String::from_utf8(pf(&["library", "find", "acme", "relay", "24vdc"]).stdout).unwrap();
     let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(
-        lines[0], "no type holds every word; 3 hold some of them:",
-        "{text}"
-    );
+    assert!(lines[0].starts_with("no type holds every word; "), "{text}");
     assert!(lines[1].ends_with("(lacks 24vdc)"), "{text}");
     assert!(lines[3].ends_with(", 24vdc)"), "{text}");
     let text = String::from_utf8(pf(&["library", "find", "xyzzy"]).stdout).unwrap();
@@ -1988,7 +1985,7 @@ fn a_project_builds_a_database_of_every_part_its_libraries_hold_as_evaluated() {
     // both, in AWG and in mm2; a resistor in kilohms.
     fs::write(
         library.0.join("blocks.star"),
-        r#"load("@pf/components.star", "ComponentType", "Datasheet")
+        r#"load("@pf/components.star", "ComponentType", "Datasheet"); load("@pf/generics.star", "RESISTOR", "TERMINAL_BLOCK")
 load("@pf/specs.star", "Form", "Landing")
 load("@pf/terminations.star", "Bare")
 
@@ -1996,8 +1993,8 @@ _POINT = Landing(gauge = [(awg(24), awg(12))],
     forms = [Form(Bare, stranding = "solid"), Form(Bare, stranding = "fine", gauge = [(mm2(0.5), mm2(2.5))])])
 
 def _block(mpn, width):
-    return ComponentType("acme.B" + mpn, pins = {"a": "1", "b": "2"},
-        part = Part(kind = "terminal-block", manufacturer = "Acme", mpn = mpn, width = mm(width)),
+    return ComponentType("acme.B" + mpn, parent = TERMINAL_BLOCK, pins = {"a": "1", "b": "2"},
+        part = Part(manufacturer = "Acme", mpn = mpn, width = mm(width)),
         datasheet = Datasheet("https://example.com/" + mpn, read = "2026-12-01",
             unread = {"depth": "the page gives none"}),
         landing = {"a": _POINT, "b": _POINT},
@@ -2005,9 +2002,19 @@ def _block(mpn, width):
 
 B5 = _block("B-5", 5.2)
 B8 = _block("B-8", 8.2)
-R1 = ComponentType("acme.R1", pins = ["1", "2"],
-    part = Part(kind = "resistor", manufacturer = "Acme", mpn = "R-1", resistance = kohm(14.7)),
+R1 = ComponentType("acme.R1", parent = RESISTOR, pins = ["1", "2"],
+    part = Part(manufacturer = "Acme", mpn = "R-1", value = kohm(14.7)),
     doc = "A resistor.")
+
+load("@pf/components.star", "makes")
+def block_of(width):
+    """A block `width` mm wide.
+
+    Args:
+      width: how wide, in mm.
+    """
+    return _block("B-%d" % width, width)
+block_of = makes(TERMINAL_BLOCK, block_of, example = 'block_of(6)("X1", a = l1, b = l2)')
 "#,
     )
     .unwrap();
@@ -2067,7 +2074,7 @@ R1 = ComponentType("acme.R1", pins = ["1", "2"],
     // A type is found by what the helper made of it, and loaded as it says.
     assert_eq!(
         rows(
-            "SELECT name, load, kind, maker, family, source, datasheet \
+            "SELECT name, load, kind, maker, made_by, source, datasheet \
              FROM types WHERE json_extract(part, '$.width.value') > 6"
         ),
         [
@@ -2077,8 +2084,8 @@ R1 = ComponentType("acme.R1", pins = ["1", "2"],
     // A quantity is in the unit of its kind, with what was written.
     assert_eq!(
         rows(
-            "SELECT json_extract(part, '$.resistance.value'), json_extract(part, '$.resistance.unit'), \
-             json_extract(part, '$.resistance.stated') FROM types WHERE name = 'R1'"
+            "SELECT json_extract(part, '$.value.value'), json_extract(part, '$.value.unit'), \
+             json_extract(part, '$.value.stated') FROM types WHERE name = 'R1'"
         ),
         ["14700|Ω|14.7 kΩ"]
     );
@@ -2114,6 +2121,74 @@ R1 = ComponentType("acme.R1", pins = ["1", "2"],
         rows("SELECT value, why FROM unread u JOIN types t ON t.id = u.type WHERE t.name = 'B5'"),
         ["depth|the page gives none"]
     );
+    // Every part under a generic, by the path of types it is under.
+    assert_eq!(
+        rows(
+            "SELECT t.name FROM types g JOIN types t ON t.path LIKE g.path || '/%' \
+             WHERE g.type = 'pf.TerminalBlock' AND t.mpn IS NOT NULL ORDER BY t.name"
+        ),
+        ["B5", "B8"]
+    );
+    // What a part states of each value its types declare, and who declares it.
+    assert_eq!(
+        rows(
+            "SELECT a.attribute, a.declared, a.state FROM attributes a JOIN types t ON t.id = a.type \
+             WHERE t.name = 'B5' AND a.sort = 'value' AND a.state != 'open' ORDER BY a.attribute"
+        ),
+        [
+            "depth|pf.Part|unread",
+            "manufacturer|pf.Part|fixed",
+            "mpn|pf.Part|fixed",
+            "width|pf.Part|fixed"
+        ]
+    );
+    // A function that makes types stands under the type its types are
+    // under, with each parameter and the call a sheet pastes.
+    assert_eq!(
+        rows("SELECT name, what, parent, kind, example FROM types WHERE what = 'function' AND source LIKE '@parts/%' AND example IS NOT NULL"),
+        ["block_of|function|pf.TerminalBlock|terminal-block|block_of(6)(\"X1\", a = l1, b = l2)"]
+    );
+    assert_eq!(
+        rows(
+            "SELECT p.parameter, p.doc FROM parameters p JOIN types t ON t.id = p.type \
+             WHERE t.name = 'block_of'"
+        ),
+        ["width|how wide, in mm."]
+    );
+    assert_eq!(
+        rows(&pf_build::database::UNDER.replace("?1", "'pf.TerminalBlock'"))
+            .iter()
+            .map(|r| r.split('|').nth(1).unwrap().to_owned())
+            .collect::<Vec<_>>(),
+        ["acme.BB-5", "acme.BB-8", "block_of"]
+    );
+    // `show` and `find` list it under that type, with the lines to paste.
+    let pf = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_pf"))
+            .args(args)
+            .current_dir(&library.0)
+            .output()
+            .unwrap();
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let text = pf(&["library", "show", "pf.TerminalBlock"]);
+    assert!(
+        text.lines().any(|l| l.starts_with("under it ") && l.contains("block_of(...)")),
+        "{text}"
+    );
+    let text = pf(&["library", "show", "block_of"]);
+    for line in [
+        "under  pf.Part > pf.TerminalBlock",
+        "load(\"@parts/blocks.star\", \"block_of\")",
+        "block_of(6)(\"X1\", a = l1, b = l2)",
+        "  width  how wide, in mm.",
+    ] {
+        assert!(text.lines().any(|l| l == line), "{line:?} in {text}");
+    }
+    let text = pf(&["library", "find", "--kind", "pf.TerminalBlock", "--maker", "acme"]);
+    assert!(text.contains("_block"), "{text}");
+    let text = pf(&["library", "find", "--kind", "pf.TerminalBlock", "block"]);
+    assert!(text.contains("  block_of  terminal-block  "), "{text}");
     assert_eq!(
         rows("SELECT library, file, line FROM unreadable"),
         ["@parts|bad.star|1"]
@@ -2131,33 +2206,34 @@ fn a_search_ranks_parts_groups_each_family_and_reads_one_type_whole() {
     .unwrap();
     fs::write(
         library.0.join("contactors.star"),
-        r#"load("@pf/components.star", "ComponentType", "Datasheet")
+        r#"load("@pf/components.star", "ComponentType", "Datasheet"); load("@pf/generics.star", "CONTACTOR", "END_COVER", "POWER_SUPPLY"); load("@pf/components.star", "part_with")
 load("@pf/specs.star", "Form", "Landing")
-load("@pf/terminations.star", "Bare")
+load("@pf/terminations.star", "Bare"); load("@pf/ratings.star", "AC", "DC")
 
 def _k(size, coil, current):
     code = "K%d-%s" % (size, coil.replace(" ", ""))
-    return ComponentType("acme." + code,
+    supply = DC(voltage = V(24)) if coil == "24 V DC" else AC(voltage = V(230))
+    return ComponentType("acme." + code, parent = CONTACTOR,
         pins = {"A1": "A1", "A2": "A2", "l1": "1", "t1": "2"},
-        part = Part(kind = "contactor", manufacturer = "Acme", mpn = code, series = "K",
-            coil = coil, rated_current = current, width = mm(45)),
+        part = Part(manufacturer = "Acme", mpn = code, series = "K",
+            coil = [supply], rated_current = A(current), width = mm(45)),
         datasheet = Datasheet("https://example.com/k", read = "2026-12-01",
             unread = {"depth": "the page gives none"}),
         landing = {"1": Landing(strip = (mm(8), mm(8)),
             forms = [Form(Bare, stranding = "solid", gauge = [(mm2(1), mm2(4))])])},
-        doc = "Contactor, three poles, %s at AC-3, %s coil." % (current, coil))
+        doc = "Contactor, three poles, %d A at AC-3, %s coil." % (current, coil))
 
-K18_230 = _k(18, "230 V AC", "18 A")
-K9_24 = _k(9, "24 V DC", "9 A")
-K18_24 = _k(18, "24 V DC", "18 A")
-K9_230 = _k(9, "230 V AC", "9 A")
-C1 = ComponentType("other.C1", pins = ["1", "2"],
-    part = Part(kind = "contactor", manufacturer = "Other", mpn = "C1"),
+K18_230 = _k(18, "230 V AC", 18)
+K9_24 = _k(9, "24 V DC", 9)
+K18_24 = _k(18, "24 V DC", 18)
+K9_230 = _k(9, "230 V AC", 9)
+C1 = ComponentType("other.C1", parent = CONTACTOR, pins = ["1", "2"],
+    part = Part(manufacturer = "Other", mpn = "C1"),
     doc = "A contactor of another maker.")
-PSU = ComponentType("acme.PSU", pins = {"p": "+", "m": "-"},
-    part = Part(kind = "power-supply", manufacturer = "Acme", mpn = "P-24", output = "24 V DC, 5 A"),
+PSU = ComponentType("acme.PSU", parent = POWER_SUPPLY, pins = {"p": "+", "m": "-"},
+    part = Part(manufacturer = "Acme", mpn = "P-24", output = [DC(voltage = V(24), current = A(5))]),
     doc = "Power supply, 24 V DC, 5 A.")
-COVER = Part(kind = "end-cover", manufacturer = "Acme", mpn = "EC-1")
+COVER = part_with(END_COVER, manufacturer = "Acme", mpn = "EC-1")
 
 def contactor_symbol():
     """How a contactor is drawn."""
@@ -2184,12 +2260,16 @@ def contactor_symbol():
     // what its types share, and a line a type with the values that tell
     // them apart, in the order of those values; what the helper's types
     // do not differ in is no column.
+    // The types of the tree it is under come first, the most general
+    // first: a sheet places them where no part is chosen yet.
     let text = pf(&["library", "find", "contactor"]);
     let lines: Vec<String> = text.lines().map(squeezed).collect();
-    assert_eq!(
-        lines[0], "@parts/contactors.star:5 _k contactor Acme K 4 types Contactor, three poles",
-        "{text}"
-    );
+    assert!(lines[0].starts_with("@pf/generics.star:"), "{text}");
+    assert!(lines[0].contains(" CONTACTOR contactor "), "{text}");
+    let at = (lines.iter())
+        .position(|l| l == "@parts/contactors.star:5 _k contactor Acme K 4 types Contactor, three poles")
+        .unwrap_or_else(|| panic!("{text}"));
+    let lines = &lines[at..];
     assert_eq!(lines[1], "coil rated_current", "{text}");
     assert_eq!(
         lines[2..6],
@@ -2203,15 +2283,11 @@ def contactor_symbol():
     );
     // A part of the kind sought before a function named for it.
     assert!(
-        lines[6].starts_with("@parts/contactors.star:21 C1 contactor Other C1"),
+        lines[6].starts_with("@parts/contactors.star:22 C1 contactor Other C1"),
         "{text}"
     );
-    assert!(
-        lines[7..]
-            .iter()
-            .any(|l| l.contains("contactor_symbol function")),
-        "{text}"
-    );
+    let all = pf(&["library", "find", "contactor", "--all"]);
+    assert!(all.contains("contactor_symbol  function"), "{all}");
 
     // A number and its unit are one word; a word may be in any value.
     let text = pf(&["library", "find", "24v"]);
@@ -2223,19 +2299,21 @@ def contactor_symbol():
     let text = pf(&["library", "find", "--kind", "contactor", "--maker", "other"]);
     assert_eq!(
         text,
-        "@parts/contactors.star:21  C1  contactor  Other C1  A contactor of another maker.\n"
+        "@parts/contactors.star:22  C1  contactor  Other C1  A contactor of another maker.\n"
     );
+    // A word of a kind finds it, and the generics under that word.
     let text = pf(&["library", "find", "--kind", "supply"]);
     assert!(
-        text.starts_with("@parts/contactors.star:24  PSU  power-supply"),
+        text.lines().any(|l| l.starts_with("@parts/contactors.star:25  PSU  power-supply")),
         "{text}"
     );
-    assert_eq!(text.lines().count(), 1, "{text}");
+    assert!(text.contains("PowerSupply1P  power-supply"), "{text}");
+    assert!(!text.contains("  contactor  "), "{text}");
     // A part, `Part(...)`, is found by its kind and maker like a type.
     let text = pf(&["library", "find", "cover", "acme"]);
     assert_eq!(
         text,
-        "@parts/contactors.star:27  COVER  end-cover  Acme EC-1  (no doc)\n"
+        "@parts/contactors.star:28  COVER  end-cover  Acme EC-1  (no doc)\n"
     );
 
     // One type whole: how a sheet loads it, its family, doc, values,
@@ -2247,8 +2325,8 @@ def contactor_symbol():
         lines[..3],
         [
             "K9_24 load(\"@parts/contactors.star\", \"K9_24\")",
-            "@parts/contactors.star:18 acme.K9-24VDC contactor Acme K9-24VDC",
-            "family _k @parts/contactors.star:5 with K18_230, K18_24, K9_230",
+            "@parts/contactors.star:19 acme.K9-24VDC contactor Acme K9-24VDC",
+            "made by _k @parts/contactors.star:5 with K18_230, K18_24, K9_230",
         ],
         "{text}"
     );
@@ -2294,7 +2372,7 @@ fn the_library_explorer_serves_one_library_and_follows_its_changes() {
     fs::write(library.0.join("datasheets/R-24/source.md"), "# R-24\n").unwrap();
     let relay = |unread: &str| {
         format!(
-            "load(\"@pf/components.star\", \"ComponentType\", \"Datasheet\")\nRelay = ComponentType(\"acme.Relay\", pins = [\"A1\", \"A2\"],\n    part = Part(kind = \"relay\", manufacturer = \"Acme\", mpn = \"R-24\"),\n    datasheet = Datasheet(\"https://example.com/r-24\", read = \"2026-11-14\", unread = {{{unread}}}))\n"
+            "load(\"@pf/components.star\", \"ComponentType\", \"Datasheet\")\nload(\"@pf/generics.star\", \"RELAY\")\nRelay = ComponentType(\"acme.Relay\", parent = RELAY, pins = [\"A1\", \"A2\"],\n    part = Part(manufacturer = \"Acme\", mpn = \"R-24\"),\n    datasheet = Datasheet(\"https://example.com/r-24\", read = \"2026-11-14\", unread = {{{unread}}}))\n"
         )
     };
     fs::write(library.0.join("relays.star"), relay("")).unwrap();
@@ -2586,7 +2664,7 @@ fn check_reports_what_it_could_not_conclude_and_never_calls_it_validated() {
         "{text}"
     );
     assert!(
-        text.contains("52 passed, 0 failed, 17 insufficient, 44 not applicable"),
+        text.contains("52 passed, 0 failed, 27 insufficient, 44 not applicable"),
         "{text}"
     );
     assert!(
@@ -2600,7 +2678,7 @@ fn check_reports_what_it_could_not_conclude_and_never_calls_it_validated() {
     let reviewed = cli(&["check"], &example("validation-review/plant.star"));
     let text = String::from_utf8(reviewed.stdout).unwrap();
     assert!(
-        text.contains("checks failed: 1 passed, 1 failed, 1 insufficient, 11 not applicable"),
+        text.contains("checks failed: 1 passed, 1 failed, 4 insufficient, 11 not applicable"),
         "{text}"
     );
     assert!(
@@ -2727,7 +2805,7 @@ fn findings_are_counted_by_check_and_outcome_before_those_asked_for() {
     let said = String::from_utf8_lossy(&unknown.stderr);
     assert!(
         said.contains(
-            "no finding is of check wirng; this design's checks are bond, conductor-length, fit,"
+            "no finding is of check wirng; this design's checks are bond, chosen, conductor-length, fit,"
         ),
         "{said}"
     );
@@ -3131,7 +3209,7 @@ fn a_harness_is_routed_on_the_formboard_beside_its_sheet() {
     assert_eq!(fit("4").message, "no contact is stated for cavity 4");
     let text = String::from_utf8(cli(&["check"], &source).stdout).unwrap();
     assert!(
-        text.contains("checks failed: 13 passed, 3 failed, 109 insufficient"),
+        text.contains("checks failed: 13 passed, 3 failed, 127 insufficient"),
         "{text}"
     );
     assert!(
@@ -3426,9 +3504,10 @@ fn a_length_nobody_stated_is_derived_from_the_layout_and_says_so() {
     let project = Output::new();
     fs::create_dir_all(&project.0).unwrap();
     let root = project.0.join("plant.star");
-    fs::write(&root, "load(\"@pf/components.star\", \"ConductorType\", \"ComponentType\", \"Attribute\")\n\
-        Block = ComponentType(\"t.Block\", pins = [\"p\"], part = Part(kind = \"block\", width = mm(10)), landing = {\"p\": {\"conductors\": 1}})\n\
-        Wire = ConductorType(\"t.Wire\", attributes = {\"length\": Attribute(mm)}, part = Part(kind = \"wire\"))\n\
+    fs::write(&root, "load(\"@pf/components.star\", \"ConductorType\", \"ComponentType\", \"Setting\")\n\
+        load(\"@pf/generics.star\", \"CONDUCTOR\", \"TERMINAL_BLOCK\")\n\
+        Block = ComponentType(\"t.Block\", parent = TERMINAL_BLOCK, pins = [\"p\"], part = Part(width = mm(10)), landing = {\"p\": {\"conductors\": 1}})\n\
+        Wire = ConductorType(\"t.Wire\", parent = CONDUCTOR, settings = {\"length\": Setting(mm)})\n\
         w1 = Net(\"W1\")\na = Block(\"A\", p = w1)\nb = Block(\"B\", p = w1)\n").unwrap();
     fs::write(
         project.0.join("plant.layout.star"),
@@ -3636,10 +3715,7 @@ fn pf_library_says_what_each_library_has_by_kind_and_who_makes_it() {
             .collect::<Vec<_>>()
             .join(" ")
     };
-    assert_eq!(
-        line("ethercat-bus-coupler"),
-        "ethercat-bus-coupler 1 Beckhoff"
-    );
+    assert_eq!(line("bus-coupler"), "bus-coupler 1 Beckhoff");
     assert!(line("interface").starts_with("interface "), "{text}");
     assert!(line("termination").starts_with("termination "), "{text}");
     // A line a kind, not a line a type.
@@ -4134,7 +4210,7 @@ fn pf_std_reads_and_watches_another_standard_library() {
     );
     let added = std_dir.join("added.star");
     let definition = |kind: &str| {
-        format!("load(\"@pf/components.star\", \"ComponentType\")\nDevice = ComponentType(\"Device\", part = Part(kind = \"{kind}\"))")
+        format!("load(\"@pf/components.star\", \"ComponentType\")\nload(\"@pf/generics.star\", \"PART\")\nDevice = ComponentType(\"Device\", parent = PART, part = Part(designation = \"{kind}\"))")
     };
     fs::write(&added, definition("first")).unwrap();
     let source = out.0.join("plant.star");
@@ -4178,7 +4254,7 @@ fn pf_std_reads_and_watches_another_standard_library() {
                     instance
                         .aspects
                         .get("part")
-                        .is_some_and(|part| part["kind"] == kind)
+                        .is_some_and(|part| part["designation"] == kind)
                 })
             })
     };

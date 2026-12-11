@@ -109,7 +109,14 @@
       "type": "hardware.CurrentInput",
       "aspects": {
         "part": {
-          "kind": "current-input-card"
+          "direction": "input",
+          "kind": "io-module",
+          "kinds": [
+            "part",
+            "automation",
+            "io-module"
+          ],
+          "signal": "analog"
         }
       }
     },
@@ -120,7 +127,14 @@
       "type": "hardware.DigitalOutput",
       "aspects": {
         "part": {
-          "kind": "digital-output-card"
+          "direction": "output",
+          "kind": "io-module",
+          "kinds": [
+            "part",
+            "automation",
+            "io-module"
+          ],
+          "signal": "digital"
         }
       }
     },
@@ -132,7 +146,14 @@
       "aspects": {
         "part": {
           "channels": 1,
-          "kind": "rtd-input-card"
+          "direction": "input",
+          "kind": "io-module",
+          "kinds": [
+            "part",
+            "automation",
+            "io-module"
+          ],
+          "signal": "rtd"
         }
       }
     },
@@ -143,7 +164,11 @@
       "type": "hardware.CabinetEnclosure",
       "aspects": {
         "part": {
-          "kind": "cabinet-enclosure"
+          "kind": "enclosure",
+          "kinds": [
+            "part",
+            "enclosure"
+          ]
         }
       }
     },
@@ -271,7 +296,12 @@
             "unit": "mm2",
             "value": 0.5
           },
-          "kind": "spring-terminal"
+          "kind": "feed-through-terminal-block",
+          "kinds": [
+            "part",
+            "terminal-block",
+            "feed-through-terminal-block"
+          ]
         },
         "presentation": {
           "symbol": {
@@ -299,7 +329,12 @@
             "unit": "mm2",
             "value": 0.5
           },
-          "kind": "spring-terminal"
+          "kind": "feed-through-terminal-block",
+          "kinds": [
+            "part",
+            "terminal-block",
+            "feed-through-terminal-block"
+          ]
         },
         "presentation": {
           "symbol": {
@@ -327,7 +362,12 @@
             "unit": "mm2",
             "value": 0.5
           },
-          "kind": "spring-terminal"
+          "kind": "feed-through-terminal-block",
+          "kinds": [
+            "part",
+            "terminal-block",
+            "feed-through-terminal-block"
+          ]
         },
         "presentation": {
           "symbol": {
@@ -355,7 +395,12 @@
             "unit": "mm2",
             "value": 0.5
           },
-          "kind": "spring-terminal"
+          "kind": "feed-through-terminal-block",
+          "kinds": [
+            "part",
+            "terminal-block",
+            "feed-through-terminal-block"
+          ]
         },
         "presentation": {
           "symbol": {
@@ -383,7 +428,12 @@
             "unit": "mm2",
             "value": 0.5
           },
-          "kind": "spring-terminal"
+          "kind": "feed-through-terminal-block",
+          "kinds": [
+            "part",
+            "terminal-block",
+            "feed-through-terminal-block"
+          ]
         },
         "presentation": {
           "symbol": {
@@ -411,7 +461,12 @@
             "unit": "mm2",
             "value": 0.5
           },
-          "kind": "spring-terminal"
+          "kind": "feed-through-terminal-block",
+          "kinds": [
+            "part",
+            "terminal-block",
+            "feed-through-terminal-block"
+          ]
         },
         "presentation": {
           "symbol": {
@@ -439,7 +494,12 @@
             "unit": "mm2",
             "value": 0.5
           },
-          "kind": "spring-terminal"
+          "kind": "feed-through-terminal-block",
+          "kinds": [
+            "part",
+            "terminal-block",
+            "feed-through-terminal-block"
+          ]
         },
         "presentation": {
           "symbol": {
@@ -467,7 +527,12 @@
             "unit": "mm2",
             "value": 0.5
           },
-          "kind": "spring-terminal"
+          "kind": "feed-through-terminal-block",
+          "kinds": [
+            "part",
+            "terminal-block",
+            "feed-through-terminal-block"
+          ]
         },
         "presentation": {
           "symbol": {
@@ -512,7 +577,11 @@
         },
         "part": {
           "gender": "female",
-          "kind": "connector"
+          "kind": "connector",
+          "kinds": [
+            "part",
+            "connector"
+          ]
         },
         "presentation": {
           "purpose": "female mating connector",
@@ -682,7 +751,11 @@
       "type": "hardware.Frame",
       "aspects": {
         "part": {
-          "kind": "stand-frame"
+          "kind": "enclosure",
+          "kinds": [
+            "part",
+            "enclosure"
+          ]
         }
       }
     },
@@ -697,6 +770,12 @@
       "aspects": {
         "part": {
           "kind": "solenoid-valve",
+          "kinds": [
+            "part",
+            "fluid-part",
+            "valve",
+            "solenoid-valve"
+          ],
           "normally": "closed"
         },
         "presentation": {
@@ -742,7 +821,13 @@
       },
       "aspects": {
         "part": {
-          "kind": "hand-valve"
+          "kind": "valve",
+          "kinds": [
+            "part",
+            "fluid-part",
+            "valve"
+          ],
+          "normally": "open"
         },
         "presentation": {
           "symbol": {
@@ -866,7 +951,11 @@
       "type": "hardware.JunctionEnclosure",
       "aspects": {
         "part": {
-          "kind": "junction-box"
+          "kind": "enclosure",
+          "kinds": [
+            "part",
+            "enclosure"
+          ]
         }
       }
     },
@@ -994,7 +1083,12 @@
             "unit": "mm2",
             "value": 0.5
           },
-          "kind": "spring-terminal"
+          "kind": "feed-through-terminal-block",
+          "kinds": [
+            "part",
+            "terminal-block",
+            "feed-through-terminal-block"
+          ]
         },
         "presentation": {
           "symbol": {
@@ -1022,7 +1116,12 @@
             "unit": "mm2",
             "value": 0.5
           },
-          "kind": "spring-terminal"
+          "kind": "feed-through-terminal-block",
+          "kinds": [
+            "part",
+            "terminal-block",
+            "feed-through-terminal-block"
+          ]
         },
         "presentation": {
           "symbol": {
@@ -1050,7 +1149,12 @@
             "unit": "mm2",
             "value": 0.5
           },
-          "kind": "spring-terminal"
+          "kind": "feed-through-terminal-block",
+          "kinds": [
+            "part",
+            "terminal-block",
+            "feed-through-terminal-block"
+          ]
         },
         "presentation": {
           "symbol": {
@@ -1078,7 +1182,12 @@
             "unit": "mm2",
             "value": 0.5
           },
-          "kind": "spring-terminal"
+          "kind": "feed-through-terminal-block",
+          "kinds": [
+            "part",
+            "terminal-block",
+            "feed-through-terminal-block"
+          ]
         },
         "presentation": {
           "symbol": {
@@ -1106,7 +1215,12 @@
             "unit": "mm2",
             "value": 0.5
           },
-          "kind": "spring-terminal"
+          "kind": "feed-through-terminal-block",
+          "kinds": [
+            "part",
+            "terminal-block",
+            "feed-through-terminal-block"
+          ]
         },
         "presentation": {
           "symbol": {
@@ -1134,7 +1248,12 @@
             "unit": "mm2",
             "value": 0.5
           },
-          "kind": "spring-terminal"
+          "kind": "feed-through-terminal-block",
+          "kinds": [
+            "part",
+            "terminal-block",
+            "feed-through-terminal-block"
+          ]
         },
         "presentation": {
           "symbol": {
@@ -1162,7 +1281,12 @@
             "unit": "mm2",
             "value": 0.5
           },
-          "kind": "spring-terminal"
+          "kind": "feed-through-terminal-block",
+          "kinds": [
+            "part",
+            "terminal-block",
+            "feed-through-terminal-block"
+          ]
         },
         "presentation": {
           "symbol": {
@@ -1190,7 +1314,12 @@
             "unit": "mm2",
             "value": 0.5
           },
-          "kind": "spring-terminal"
+          "kind": "feed-through-terminal-block",
+          "kinds": [
+            "part",
+            "terminal-block",
+            "feed-through-terminal-block"
+          ]
         },
         "presentation": {
           "symbol": {
@@ -1214,7 +1343,12 @@
       },
       "aspects": {
         "part": {
-          "kind": "regulator"
+          "kind": "valve",
+          "kinds": [
+            "part",
+            "fluid-part",
+            "valve"
+          ]
         },
         "presentation": {
           "symbol": {
@@ -1235,7 +1369,13 @@
       },
       "aspects": {
         "part": {
-          "kind": "pressure-transmitter"
+          "kind": "sensor",
+          "kinds": [
+            "part",
+            "instrument",
+            "sensor"
+          ],
+          "measures": "pressure"
         },
         "presentation": {
           "symbol": {
@@ -1263,7 +1403,12 @@
       },
       "aspects": {
         "part": {
-          "kind": "tank",
+          "kind": "vessel",
+          "kinds": [
+            "part",
+            "fluid-part",
+            "vessel"
+          ],
           "pn": {
             "unit": "bar",
             "value": 40
@@ -1289,7 +1434,14 @@
       },
       "aspects": {
         "part": {
-          "kind": "Pt100-probe"
+          "element": "Pt100",
+          "kind": "sensor",
+          "kinds": [
+            "part",
+            "instrument",
+            "sensor"
+          ],
+          "measures": "temperature"
         },
         "presentation": {
           "symbol": {
@@ -1329,6 +1481,12 @@
       "aspects": {
         "part": {
           "kind": "solenoid-valve",
+          "kinds": [
+            "part",
+            "fluid-part",
+            "valve",
+            "solenoid-valve"
+          ],
           "normally": "closed"
         },
         "presentation": {
@@ -1458,6 +1616,11 @@
           "colour_scheme": "DIN 47100",
           "doc": "A generic cable of 8 conductors, 0.5 mm2, numbered and coloured by DIN 47100.",
           "kind": "cable",
+          "kinds": [
+            "part",
+            "wiring",
+            "cable"
+          ],
           "spec": {
             "conductors": {
               "1": {
@@ -1571,7 +1734,11 @@
         },
         "part": {
           "gender": "male",
-          "kind": "connector"
+          "kind": "connector",
+          "kinds": [
+            "part",
+            "connector"
+          ]
         },
         "presentation": {
           "purpose": "male mating connector",
@@ -1750,6 +1917,11 @@
           "colour_scheme": "DIN 47100",
           "doc": "A generic cable of 2 conductors, 0.5 mm2, numbered and coloured by DIN 47100.",
           "kind": "cable",
+          "kinds": [
+            "part",
+            "wiring",
+            "cable"
+          ],
           "spec": {
             "conductors": {
               "1": {
@@ -1797,6 +1969,11 @@
           "colour_scheme": "DIN 47100",
           "doc": "A generic cable of 2 conductors, 0.5 mm2, numbered and coloured by DIN 47100.",
           "kind": "cable",
+          "kinds": [
+            "part",
+            "wiring",
+            "cable"
+          ],
           "spec": {
             "conductors": {
               "1": {
@@ -1844,6 +2021,11 @@
           "colour_scheme": "DIN 47100",
           "doc": "A generic cable of 2 conductors, 0.5 mm2, numbered and coloured by DIN 47100.",
           "kind": "cable",
+          "kinds": [
+            "part",
+            "wiring",
+            "cable"
+          ],
           "spec": {
             "conductors": {
               "1": {
@@ -1891,6 +2073,11 @@
           "colour_scheme": "DIN 47100",
           "doc": "A generic cable of 2 conductors, 0.5 mm2, numbered and coloured by DIN 47100.",
           "kind": "cable",
+          "kinds": [
+            "part",
+            "wiring",
+            "cable"
+          ],
           "spec": {
             "conductors": {
               "1": {
@@ -3259,6 +3446,12 @@
                 },
                 "insulated": true,
                 "kind": "ferrule",
+                "kinds": [
+                  "part",
+                  "wiring",
+                  "termination",
+                  "ferrule"
+                ],
                 "length": {
                   "unit": "mm",
                   "value": 8
@@ -3311,6 +3504,12 @@
                 },
                 "insulated": true,
                 "kind": "ferrule",
+                "kinds": [
+                  "part",
+                  "wiring",
+                  "termination",
+                  "ferrule"
+                ],
                 "length": {
                   "unit": "mm",
                   "value": 8
@@ -3363,6 +3562,12 @@
                 },
                 "insulated": true,
                 "kind": "ferrule",
+                "kinds": [
+                  "part",
+                  "wiring",
+                  "termination",
+                  "ferrule"
+                ],
                 "length": {
                   "unit": "mm",
                   "value": 8
@@ -3415,6 +3620,12 @@
                 },
                 "insulated": true,
                 "kind": "ferrule",
+                "kinds": [
+                  "part",
+                  "wiring",
+                  "termination",
+                  "ferrule"
+                ],
                 "length": {
                   "unit": "mm",
                   "value": 8
@@ -3467,6 +3678,12 @@
                 },
                 "insulated": true,
                 "kind": "ferrule",
+                "kinds": [
+                  "part",
+                  "wiring",
+                  "termination",
+                  "ferrule"
+                ],
                 "length": {
                   "unit": "mm",
                   "value": 8
@@ -3519,6 +3736,12 @@
                 },
                 "insulated": true,
                 "kind": "ferrule",
+                "kinds": [
+                  "part",
+                  "wiring",
+                  "termination",
+                  "ferrule"
+                ],
                 "length": {
                   "unit": "mm",
                   "value": 8
@@ -3571,6 +3794,12 @@
                 },
                 "insulated": true,
                 "kind": "ferrule",
+                "kinds": [
+                  "part",
+                  "wiring",
+                  "termination",
+                  "ferrule"
+                ],
                 "length": {
                   "unit": "mm",
                   "value": 8
@@ -3623,6 +3852,12 @@
                 },
                 "insulated": true,
                 "kind": "ferrule",
+                "kinds": [
+                  "part",
+                  "wiring",
+                  "termination",
+                  "ferrule"
+                ],
                 "length": {
                   "unit": "mm",
                   "value": 8
@@ -3668,6 +3903,11 @@
             "value": 6
           },
           "kind": "tube",
+          "kinds": [
+            "part",
+            "fluid-part",
+            "tube"
+          ],
           "pn": {
             "unit": "bar",
             "value": 250
@@ -3708,6 +3948,11 @@
             "value": 6
           },
           "kind": "tube",
+          "kinds": [
+            "part",
+            "fluid-part",
+            "tube"
+          ],
           "pn": {
             "unit": "bar",
             "value": 250
@@ -3748,6 +3993,11 @@
             "value": 6
           },
           "kind": "tube",
+          "kinds": [
+            "part",
+            "fluid-part",
+            "tube"
+          ],
           "pn": {
             "unit": "bar",
             "value": 40
@@ -3788,6 +4038,11 @@
             "value": 6
           },
           "kind": "tube",
+          "kinds": [
+            "part",
+            "fluid-part",
+            "tube"
+          ],
           "pn": {
             "unit": "bar",
             "value": 40
@@ -3828,6 +4083,11 @@
             "value": 6
           },
           "kind": "tube",
+          "kinds": [
+            "part",
+            "fluid-part",
+            "tube"
+          ],
           "pn": {
             "unit": "bar",
             "value": 40
@@ -3868,6 +4128,11 @@
             "value": 10
           },
           "kind": "tube",
+          "kinds": [
+            "part",
+            "fluid-part",
+            "tube"
+          ],
           "pn": {
             "unit": "bar",
             "value": 40
@@ -4230,10 +4495,25 @@
       "layout": "cabinet.layout.star"
     },
     "hardware.CabinetEnclosure": {
+      "attributes": {},
+      "lineage": [
+        "pf.Part",
+        "pf.Enclosure",
+        "hardware.CabinetEnclosure"
+      ],
+      "parent": "pf.Enclosure",
       "port_order": [],
       "ports": {}
     },
     "hardware.CurrentInput": {
+      "attributes": {},
+      "lineage": [
+        "pf.Part",
+        "pf.Automation",
+        "pf.IOModule",
+        "hardware.CurrentInput"
+      ],
+      "parent": "pf.IOModule",
       "port_order": [
         "1",
         "2"
@@ -4250,6 +4530,14 @@
       }
     },
     "hardware.DigitalOutput": {
+      "attributes": {},
+      "lineage": [
+        "pf.Part",
+        "pf.Automation",
+        "pf.IOModule",
+        "hardware.DigitalOutput"
+      ],
+      "parent": "pf.IOModule",
       "port_order": [
         "1",
         "2",
@@ -4278,24 +4566,45 @@
     "hardware.DinCable2x05": {
       "by": "conductor",
       "doc": "A generic cable of 2 conductors, 0.5 mm2, numbered and coloured by DIN 47100.",
+      "lineage": [
+        "pf.Part",
+        "pf.Wiring",
+        "pf.Cable",
+        "hardware.DinCable2x05"
+      ],
       "made_by": [
         {
           "file": "@hardware/cables.star",
           "name": "din_cable"
         }
-      ]
+      ],
+      "parent": "pf.Cable"
     },
     "hardware.DinCable8x05": {
       "by": "conductor",
       "doc": "A generic cable of 8 conductors, 0.5 mm2, numbered and coloured by DIN 47100.",
+      "lineage": [
+        "pf.Part",
+        "pf.Wiring",
+        "pf.Cable",
+        "hardware.DinCable8x05"
+      ],
       "made_by": [
         {
           "file": "@hardware/cables.star",
           "name": "din_cable"
         }
-      ]
+      ],
+      "parent": "pf.Cable"
     },
     "hardware.Frame": {
+      "attributes": {},
+      "lineage": [
+        "pf.Part",
+        "pf.Enclosure",
+        "hardware.Frame"
+      ],
+      "parent": "pf.Enclosure",
       "port_order": [],
       "ports": {}
     },
@@ -4303,9 +4612,20 @@
       "attributes": {
         "pressure": {
           "allowed": null,
+          "asked": true,
+          "declared": "hardware.GasSupply",
           "default": null,
           "doc": "",
           "required": true,
+          "shape": {
+            "quantity": "bar",
+            "shape": "quantity",
+            "unit": "bar",
+            "units": [
+              "bar"
+            ]
+          },
+          "sort": "setting",
           "type": "bar"
         }
       },
@@ -4348,18 +4668,14 @@
       }
     },
     "hardware.IsolationValve": {
-      "attributes": {
-        "normally": {
-          "allowed": [
-            "open",
-            "closed"
-          ],
-          "default": "open",
-          "doc": "the position the valve is fitted in",
-          "required": false,
-          "type": "string"
-        }
-      },
+      "attributes": {},
+      "lineage": [
+        "pf.Part",
+        "pf.FluidPart",
+        "pf.Valve",
+        "hardware.IsolationValve"
+      ],
+      "parent": "pf.Valve",
       "port_order": [
         "a",
         "b"
@@ -4412,10 +4728,18 @@
       }
     },
     "hardware.JunctionEnclosure": {
+      "attributes": {},
+      "lineage": [
+        "pf.Part",
+        "pf.Enclosure",
+        "hardware.JunctionEnclosure"
+      ],
+      "parent": "pf.Enclosure",
       "port_order": [],
       "ports": {}
     },
     "hardware.NormallyClosedSolenoid": {
+      "attributes": {},
       "circuits": {
         "coil": {
           "declared": "@hardware/interfaces.star:14:17-48",
@@ -4445,6 +4769,14 @@
           "source": "generic: no datasheet behind it"
         }
       },
+      "lineage": [
+        "pf.Part",
+        "pf.FluidPart",
+        "pf.Valve",
+        "pf.SolenoidValve",
+        "hardware.NormallyClosedSolenoid"
+      ],
+      "parent": "pf.SolenoidValve",
       "port_order": [
         "A1",
         "A2",
@@ -4546,12 +4878,30 @@
       "attributes": {
         "outlet_pressure": {
           "allowed": null,
+          "asked": true,
+          "declared": "hardware.PressureRegulator",
           "default": null,
           "doc": "",
           "required": true,
+          "shape": {
+            "quantity": "bar",
+            "shape": "quantity",
+            "unit": "bar",
+            "units": [
+              "bar"
+            ]
+          },
+          "sort": "setting",
           "type": "bar"
         }
       },
+      "lineage": [
+        "pf.Part",
+        "pf.FluidPart",
+        "pf.Valve",
+        "hardware.PressureRegulator"
+      ],
+      "parent": "pf.Valve",
       "port_order": [
         "inlet",
         "outlet"
@@ -4611,6 +4961,7 @@
       }
     },
     "hardware.PressureTransmitter": {
+      "attributes": {},
       "circuits": {
         "loop": {
           "declared": "@hardware/interfaces.star:12:11-38",
@@ -4638,6 +4989,13 @@
           "source": "generic: no datasheet behind it"
         }
       },
+      "lineage": [
+        "pf.Part",
+        "pf.Instrument",
+        "pf.Sensor",
+        "hardware.PressureTransmitter"
+      ],
+      "parent": "pf.Sensor",
       "port_order": [
         "1",
         "2",
@@ -4730,6 +5088,7 @@
       }
     },
     "hardware.Pt100Probe": {
+      "attributes": {},
       "circuits": {
         "rtd": {
           "declared": "@hardware/interfaces.star:10:12-39",
@@ -4758,6 +5117,13 @@
           "source": "generic: no datasheet behind it"
         }
       },
+      "lineage": [
+        "pf.Part",
+        "pf.Instrument",
+        "pf.Sensor",
+        "hardware.Pt100Probe"
+      ],
+      "parent": "pf.Sensor",
       "port_order": [
         "1",
         "2",
@@ -4841,6 +5207,14 @@
       }
     },
     "hardware.RtdInput1": {
+      "attributes": {},
+      "lineage": [
+        "pf.Part",
+        "pf.Automation",
+        "pf.IOModule",
+        "hardware.RtdInput1"
+      ],
+      "parent": "pf.IOModule",
       "port_order": [
         "1",
         "2"
@@ -4857,18 +5231,7 @@
       }
     },
     "hardware.SpringTerminal": {
-      "attributes": {
-        "gauge": {
-          "allowed": null,
-          "default": {
-            "unit": "mm2",
-            "value": 0.5
-          },
-          "doc": "",
-          "required": false,
-          "type": "mm2"
-        }
-      },
+      "attributes": {},
       "landing": {
         "a": {
           "conductors": 1,
@@ -4879,12 +5242,19 @@
           "source": "generic: no datasheet behind it"
         }
       },
+      "lineage": [
+        "pf.Part",
+        "pf.TerminalBlock",
+        "pf.FeedThroughTerminalBlock",
+        "hardware.SpringTerminal"
+      ],
       "nets": [
         [
           "a",
           "b"
         ]
       ],
+      "parent": "pf.FeedThroughTerminalBlock",
       "port_order": [
         "a",
         "b"
@@ -4929,26 +5299,14 @@
       }
     },
     "hardware.Tank1": {
-      "attributes": {
-        "pn": {
-          "allowed": null,
-          "default": {
-            "unit": "bar",
-            "value": 40
-          },
-          "doc": "",
-          "required": false,
-          "type": "bar"
-        },
-        "volume_l": {
-          "allowed": null,
-          "default": 50,
-          "doc": "",
-          "required": false,
-          "type": "int"
-        }
-      },
+      "attributes": {},
       "doc": "A pressure vessel: one volume reached through nozzles N1, N2 and N4.\n\nWhat is on one nozzle sees the pressure at the others, so an\ninstrument on N2 measures the tank. Each well is a pocket a probe\nreaches into and joins nothing.",
+      "lineage": [
+        "pf.Part",
+        "pf.FluidPart",
+        "pf.Vessel",
+        "hardware.Tank1"
+      ],
       "nets": [
         {
           "name": "volume",
@@ -4959,6 +5317,7 @@
           ]
         }
       ],
+      "parent": "pf.Vessel",
       "port_order": [
         "N1",
         "N2",
@@ -5025,33 +5384,34 @@
     },
     "hardware.Tube": {
       "attributes": {
-        "dn": {
-          "allowed": null,
-          "default": {
-            "unit": "DN",
-            "value": 6
-          },
-          "doc": "",
-          "required": false,
-          "type": "DN"
-        },
         "length": {
           "allowed": null,
+          "asked": true,
+          "declared": "hardware.Tube",
           "default": null,
           "doc": "",
           "required": true,
+          "shape": {
+            "quantity": "mm",
+            "shape": "quantity",
+            "unit": "mm",
+            "units": [
+              "mm"
+            ]
+          },
+          "sort": "setting",
           "type": "mm"
-        },
-        "pn": {
-          "allowed": null,
-          "default": null,
-          "doc": "",
-          "required": true,
-          "type": "bar"
         }
       },
       "by": "pipe",
-      "domain": "fluidic"
+      "domain": "fluidic",
+      "lineage": [
+        "pf.Part",
+        "pf.FluidPart",
+        "pf.Tube",
+        "hardware.Tube"
+      ],
+      "parent": "pf.Tube"
     },
     "hardware.VentBoundary": {
       "port_order": [
@@ -5131,7 +5491,13 @@
           "conductors": 1,
           "source": "generic: no datasheet behind it"
         }
-      }
+      },
+      "lineage": [
+        "pf.Part",
+        "pf.Connector",
+        "pf.Connector8"
+      ],
+      "parent": "pf.Connector"
     },
     "plant.star": {
       "doc": "Reduced GN2 stand: process equipment and physical wiring in one graph.\n\nGN2 -> HV-001 -> PR-100 -> FV-201 -> TK-100 -> VV-202 -> VENT\n                                      | PT-101 and TT-101 (plus extra probes)\n\nValves, the regulator, and tank declare ports, not unconditional continuity.\nOnly tubes, wires, terminals, and connector contacts join nodes.\n\nThe parameterised twin of stand-1, and the second of a pair: stand-1 is the\nexplicit sheet, written out first, and this is its abstraction, which pays for\nthe number of probes as a parameter with loops over the interface and its\nmaps. Both build to the same ports and nodes. `n_probes` (1 to 8) adds, per probe, a\nprobe and its field cable, two terminals in each strip, two harness lead\nends, a tank well and two RTD card pins, allocated by\n`field_allocation()` in `lib/interfaces.star`. Existing probes keep their\nidentities and their nodes, so a build with `--config n_probes=2 --against`\nthe default shows only the added hardware.\n\n`--config n_probes=2 --config CAB-1.n_terminals=8` reports the strip's\nshortage at its source line; 12 gives the ten allocated terminals and two\nspares.\n\nThis sheet says what the stand is and which ports share a net; how it is\nbuilt, the tubes, the field cables and where the harness's leads land, is\nplant.layout.star.",
@@ -7678,6 +8044,12 @@
             },
             "insulated": true,
             "kind": "ferrule",
+            "kinds": [
+              "part",
+              "wiring",
+              "termination",
+              "ferrule"
+            ],
             "length": {
               "unit": "mm",
               "value": 8
@@ -7703,6 +8075,12 @@
             },
             "insulated": true,
             "kind": "ferrule",
+            "kinds": [
+              "part",
+              "wiring",
+              "termination",
+              "ferrule"
+            ],
             "length": {
               "unit": "mm",
               "value": 8
@@ -7728,6 +8106,12 @@
             },
             "insulated": true,
             "kind": "ferrule",
+            "kinds": [
+              "part",
+              "wiring",
+              "termination",
+              "ferrule"
+            ],
             "length": {
               "unit": "mm",
               "value": 8
@@ -7753,6 +8137,12 @@
             },
             "insulated": true,
             "kind": "ferrule",
+            "kinds": [
+              "part",
+              "wiring",
+              "termination",
+              "ferrule"
+            ],
             "length": {
               "unit": "mm",
               "value": 8
@@ -7778,6 +8168,12 @@
             },
             "insulated": true,
             "kind": "ferrule",
+            "kinds": [
+              "part",
+              "wiring",
+              "termination",
+              "ferrule"
+            ],
             "length": {
               "unit": "mm",
               "value": 8
@@ -7803,6 +8199,12 @@
             },
             "insulated": true,
             "kind": "ferrule",
+            "kinds": [
+              "part",
+              "wiring",
+              "termination",
+              "ferrule"
+            ],
             "length": {
               "unit": "mm",
               "value": 8
@@ -7828,6 +8230,12 @@
             },
             "insulated": true,
             "kind": "ferrule",
+            "kinds": [
+              "part",
+              "wiring",
+              "termination",
+              "ferrule"
+            ],
             "length": {
               "unit": "mm",
               "value": 8
@@ -7853,6 +8261,12 @@
             },
             "insulated": true,
             "kind": "ferrule",
+            "kinds": [
+              "part",
+              "wiring",
+              "termination",
+              "ferrule"
+            ],
             "length": {
               "unit": "mm",
               "value": 8
@@ -10075,6 +10489,526 @@
         ],
         "domains": [
           "electrical"
+        ]
+      },
+      {
+        "id": "chosen:plant/CAB-1/A_AI",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/CAB-1/A_AI"
+        ],
+        "message": "plant/CAB-1/A_AI is an io-module, its part not chosen: put a library's part under hardware.CurrentInput in its place",
+        "coverage": [
+          "plant/CAB-1/A_AI"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "chosen:plant/CAB-1/A_DO",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/CAB-1/A_DO"
+        ],
+        "message": "plant/CAB-1/A_DO is an io-module, its part not chosen: put a library's part under hardware.DigitalOutput in its place",
+        "coverage": [
+          "plant/CAB-1/A_DO"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "chosen:plant/CAB-1/A_RTD",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/CAB-1/A_RTD"
+        ],
+        "message": "plant/CAB-1/A_RTD is an io-module, its part not chosen: put a library's part under hardware.RtdInput1 in its place",
+        "coverage": [
+          "plant/CAB-1/A_RTD"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "chosen:plant/CAB-1/ENCLOSURE",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/CAB-1/ENCLOSURE"
+        ],
+        "message": "plant/CAB-1/ENCLOSURE is an enclosure, its part not chosen: put a library's part under hardware.CabinetEnclosure in its place",
+        "coverage": [
+          "plant/CAB-1/ENCLOSURE"
+        ]
+      },
+      {
+        "id": "chosen:plant/CAB-1/X1/1",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/CAB-1/X1/1"
+        ],
+        "message": "plant/CAB-1/X1/1 is a feed-through-terminal-block, its part not chosen: put a library's part under hardware.SpringTerminal in its place",
+        "coverage": [
+          "plant/CAB-1/X1/1"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "chosen:plant/CAB-1/X1/2",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/CAB-1/X1/2"
+        ],
+        "message": "plant/CAB-1/X1/2 is a feed-through-terminal-block, its part not chosen: put a library's part under hardware.SpringTerminal in its place",
+        "coverage": [
+          "plant/CAB-1/X1/2"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "chosen:plant/CAB-1/X1/3",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/CAB-1/X1/3"
+        ],
+        "message": "plant/CAB-1/X1/3 is a feed-through-terminal-block, its part not chosen: put a library's part under hardware.SpringTerminal in its place",
+        "coverage": [
+          "plant/CAB-1/X1/3"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "chosen:plant/CAB-1/X1/4",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/CAB-1/X1/4"
+        ],
+        "message": "plant/CAB-1/X1/4 is a feed-through-terminal-block, its part not chosen: put a library's part under hardware.SpringTerminal in its place",
+        "coverage": [
+          "plant/CAB-1/X1/4"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "chosen:plant/CAB-1/X1/5",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/CAB-1/X1/5"
+        ],
+        "message": "plant/CAB-1/X1/5 is a feed-through-terminal-block, its part not chosen: put a library's part under hardware.SpringTerminal in its place",
+        "coverage": [
+          "plant/CAB-1/X1/5"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "chosen:plant/CAB-1/X1/6",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/CAB-1/X1/6"
+        ],
+        "message": "plant/CAB-1/X1/6 is a feed-through-terminal-block, its part not chosen: put a library's part under hardware.SpringTerminal in its place",
+        "coverage": [
+          "plant/CAB-1/X1/6"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "chosen:plant/CAB-1/X1/7",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/CAB-1/X1/7"
+        ],
+        "message": "plant/CAB-1/X1/7 is a feed-through-terminal-block, its part not chosen: put a library's part under hardware.SpringTerminal in its place",
+        "coverage": [
+          "plant/CAB-1/X1/7"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "chosen:plant/CAB-1/X1/8",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/CAB-1/X1/8"
+        ],
+        "message": "plant/CAB-1/X1/8 is a feed-through-terminal-block, its part not chosen: put a library's part under hardware.SpringTerminal in its place",
+        "coverage": [
+          "plant/CAB-1/X1/8"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "chosen:plant/CAB-1/X10",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/CAB-1/X10"
+        ],
+        "message": "plant/CAB-1/X10 is a connector, its part not chosen: put a library's part under pf.Connector8 in its place",
+        "coverage": [
+          "plant/CAB-1/X10"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "chosen:plant/FRAME",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/FRAME"
+        ],
+        "message": "plant/FRAME is an enclosure, its part not chosen: put a library's part under hardware.Frame in its place",
+        "coverage": [
+          "plant/FRAME"
+        ]
+      },
+      {
+        "id": "chosen:plant/FV-201",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/FV-201"
+        ],
+        "message": "plant/FV-201 is a solenoid-valve, its part not chosen: put a library's part under hardware.NormallyClosedSolenoid in its place",
+        "coverage": [
+          "plant/FV-201"
+        ],
+        "domains": [
+          "electrical",
+          "fluidic"
+        ]
+      },
+      {
+        "id": "chosen:plant/HV-001",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/HV-001"
+        ],
+        "message": "plant/HV-001 is a valve, its part not chosen: put a library's part under hardware.IsolationValve in its place",
+        "coverage": [
+          "plant/HV-001"
+        ],
+        "domains": [
+          "fluidic"
+        ]
+      },
+      {
+        "id": "chosen:plant/JB-1/ENCLOSURE",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/JB-1/ENCLOSURE"
+        ],
+        "message": "plant/JB-1/ENCLOSURE is an enclosure, its part not chosen: put a library's part under hardware.JunctionEnclosure in its place",
+        "coverage": [
+          "plant/JB-1/ENCLOSURE"
+        ]
+      },
+      {
+        "id": "chosen:plant/JB-1/X2/1",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/JB-1/X2/1"
+        ],
+        "message": "plant/JB-1/X2/1 is a feed-through-terminal-block, its part not chosen: put a library's part under hardware.SpringTerminal in its place",
+        "coverage": [
+          "plant/JB-1/X2/1"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "chosen:plant/JB-1/X2/2",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/JB-1/X2/2"
+        ],
+        "message": "plant/JB-1/X2/2 is a feed-through-terminal-block, its part not chosen: put a library's part under hardware.SpringTerminal in its place",
+        "coverage": [
+          "plant/JB-1/X2/2"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "chosen:plant/JB-1/X2/3",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/JB-1/X2/3"
+        ],
+        "message": "plant/JB-1/X2/3 is a feed-through-terminal-block, its part not chosen: put a library's part under hardware.SpringTerminal in its place",
+        "coverage": [
+          "plant/JB-1/X2/3"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "chosen:plant/JB-1/X2/4",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/JB-1/X2/4"
+        ],
+        "message": "plant/JB-1/X2/4 is a feed-through-terminal-block, its part not chosen: put a library's part under hardware.SpringTerminal in its place",
+        "coverage": [
+          "plant/JB-1/X2/4"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "chosen:plant/JB-1/X2/5",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/JB-1/X2/5"
+        ],
+        "message": "plant/JB-1/X2/5 is a feed-through-terminal-block, its part not chosen: put a library's part under hardware.SpringTerminal in its place",
+        "coverage": [
+          "plant/JB-1/X2/5"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "chosen:plant/JB-1/X2/6",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/JB-1/X2/6"
+        ],
+        "message": "plant/JB-1/X2/6 is a feed-through-terminal-block, its part not chosen: put a library's part under hardware.SpringTerminal in its place",
+        "coverage": [
+          "plant/JB-1/X2/6"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "chosen:plant/JB-1/X2/7",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/JB-1/X2/7"
+        ],
+        "message": "plant/JB-1/X2/7 is a feed-through-terminal-block, its part not chosen: put a library's part under hardware.SpringTerminal in its place",
+        "coverage": [
+          "plant/JB-1/X2/7"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "chosen:plant/JB-1/X2/8",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/JB-1/X2/8"
+        ],
+        "message": "plant/JB-1/X2/8 is a feed-through-terminal-block, its part not chosen: put a library's part under hardware.SpringTerminal in its place",
+        "coverage": [
+          "plant/JB-1/X2/8"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "chosen:plant/PR-100",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/PR-100"
+        ],
+        "message": "plant/PR-100 is a valve, its part not chosen: put a library's part under hardware.PressureRegulator in its place",
+        "coverage": [
+          "plant/PR-100"
+        ],
+        "domains": [
+          "fluidic"
+        ]
+      },
+      {
+        "id": "chosen:plant/PT-101",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/PT-101"
+        ],
+        "message": "plant/PT-101 is a sensor, its part not chosen: put a library's part under hardware.PressureTransmitter in its place",
+        "coverage": [
+          "plant/PT-101"
+        ],
+        "domains": [
+          "electrical",
+          "fluidic"
+        ]
+      },
+      {
+        "id": "chosen:plant/TK-100",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/TK-100"
+        ],
+        "message": "plant/TK-100 is a vessel, its part not chosen: put a library's part under hardware.Tank1 in its place",
+        "coverage": [
+          "plant/TK-100"
+        ],
+        "domains": [
+          "fluidic"
+        ]
+      },
+      {
+        "id": "chosen:plant/TT-101",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/TT-101"
+        ],
+        "message": "plant/TT-101 is a sensor, its part not chosen: put a library's part under hardware.Pt100Probe in its place",
+        "coverage": [
+          "plant/TT-101"
+        ],
+        "domains": [
+          "electrical",
+          "fluidic"
+        ]
+      },
+      {
+        "id": "chosen:plant/VV-202",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/VV-202"
+        ],
+        "message": "plant/VV-202 is a solenoid-valve, its part not chosen: put a library's part under hardware.NormallyClosedSolenoid in its place",
+        "coverage": [
+          "plant/VV-202"
+        ],
+        "domains": [
+          "electrical",
+          "fluidic"
+        ]
+      },
+      {
+        "id": "chosen:plant/W-FIELD-1/W1",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/W-FIELD-1/W1"
+        ],
+        "message": "plant/W-FIELD-1/W1 is a cable, its part not chosen: put a library's part under hardware.DinCable8x05 in its place",
+        "coverage": [
+          "plant/W-FIELD-1/W1"
+        ]
+      },
+      {
+        "id": "chosen:plant/W-FIELD-1/X1",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/W-FIELD-1/X1"
+        ],
+        "message": "plant/W-FIELD-1/X1 is a connector, its part not chosen: put a library's part under pf.Connector8 in its place",
+        "coverage": [
+          "plant/W-FIELD-1/X1"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "chosen:plant/W101",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/W101"
+        ],
+        "message": "plant/W101 is a cable, its part not chosen: put a library's part under hardware.DinCable2x05 in its place",
+        "coverage": [
+          "plant/W101"
+        ]
+      },
+      {
+        "id": "chosen:plant/W102",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/W102"
+        ],
+        "message": "plant/W102 is a cable, its part not chosen: put a library's part under hardware.DinCable2x05 in its place",
+        "coverage": [
+          "plant/W102"
+        ]
+      },
+      {
+        "id": "chosen:plant/W103",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/W103"
+        ],
+        "message": "plant/W103 is a cable, its part not chosen: put a library's part under hardware.DinCable2x05 in its place",
+        "coverage": [
+          "plant/W103"
+        ]
+      },
+      {
+        "id": "chosen:plant/W104",
+        "check": "chosen",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/W104"
+        ],
+        "message": "plant/W104 is a cable, its part not chosen: put a library's part under hardware.DinCable2x05 in its place",
+        "coverage": [
+          "plant/W104"
         ]
       },
       {

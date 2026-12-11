@@ -559,18 +559,19 @@ const BUILDS=[
     writeFileSync(join(solids,'parts.star'),[
       'load("@pf/components.star", "ComponentType", "OnRail", "Solid")',
       'load("@pf/representations.star", "terminal_face")',
-      'Block = ComponentType("t.Block", pins = {"p": ["1", "2"]}, nets = [["1", "2"]],',
-      '    part = Part(kind = "through-terminal-block", width = mm(5.2), height = mm(48.45)),',
+      'load("@pf/generics.star", "END_BRACKET", "FEED_THROUGH_TERMINAL_BLOCK", "WIRING_DUCT")',
+      'Block = ComponentType("t.Block", parent = FEED_THROUGH_TERMINAL_BLOCK, pins = {"p": ["1", "2"]}, nets = [["1", "2"]],',
+      '    part = Part(width = mm(5.2), height = mm(48.45)),',
       '    solid = Solid("2002-1204.stp", right = (0, 0, 1), up = (1, 0, 0), origin = (mm(-28.55), mm(0), mm(0))),',
       '    representations = [terminal_face("t.Block", ["1", "2"], (5.2, 48.45), columns = 1, radius = 2.6,',
       '        at = {"1": (2.6, 4.3), "2": (2.6, 44.15)})],',
       '    mount = OnRail(mm(24)))',
-      'Broken = ComponentType("t.Broken", pins = {"p": "1"},',
-      '    part = Part(kind = "through-terminal-block", width = mm(5.2), height = mm(48.45)),',
+      'Broken = ComponentType("t.Broken", parent = FEED_THROUGH_TERMINAL_BLOCK, pins = {"p": "1"},',
+      '    part = Part(width = mm(5.2), height = mm(48.45)),',
       '    solid = Solid("broken.stp"), mount = OnRail(mm(24)))',
-      'DUCT = Part(kind = "wiring-duct", width = mm(40), depth = mm(60), solid = Solid("duct.stp"))',
-      'END = Part(kind = "end-bracket", width = mm(5.2), height = mm(48.45),',
-      '    solid = Solid("2002-1204.stp", right = (0, 0, 1), up = (1, 0, 0), origin = (mm(-28.55), mm(0), mm(0))))'].join('\n'));
+      'DUCT = ComponentType("t.Duct", parent = WIRING_DUCT, part = Part(width = mm(40), depth = mm(60), solid = Solid("duct.stp")))',
+      'END = ComponentType("t.End", parent = END_BRACKET, part = Part(width = mm(5.2), height = mm(48.45),',
+      '    solid = Solid("2002-1204.stp", right = (0, 0, 1), up = (1, 0, 0), origin = (mm(-28.55), mm(0), mm(0)))))'].join('\n'));
     writeFileSync(join(solids,'cabinet.star'),'load("parts.star", "Block", "Broken")\nfeed = Net("FEED")\n'+
       'x1 = Block("X1", p = feed)\nx2 = Block("X2", p = feed)\nx3 = Broken("X3", p = feed)\n');
     writeFileSync(join(solids,'cabinet.layout.star'),'load("@pf/layout.star", "LayoutPolicy", "Panel", "Rail", "Row")\n'+

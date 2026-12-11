@@ -244,8 +244,8 @@ const BOX: &str = "x = io(Net)\ny = io(Net)\n\
     t = Component('T', type = TERMINAL, ports = {'1': x, '2': y})\n";
 /// A conductor type with a length.
 const TYPES: &str = r#"
-load("@pf/components.star", "ConductorType", "Attribute")
-Lead = ConductorType("test.Lead", attributes = {"length": Attribute(mm, required = True)})
+load("@pf/components.star", "ConductorType", "Attribute"); load("@pf/components.star", "Setting")
+Lead = ConductorType("test.Lead", settings = {"length": Setting(mm, required = True)})
 # A part a lead lands on, saying nothing of how it ends there.
 OPEN = {"name": "test.Open", "landing": {"1": {"conductors": 1}}}
 "#;

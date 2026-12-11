@@ -494,6 +494,8 @@ pub fn build(
     // Bonds open and are made once, rails state their potential, and every
     // exposed conductive part reaches protective earth.
     checked.extend(pf_checks::earthing(&design, &nodes).map_err(BuildError::Aspect)?);
+    // Each placed generic says its part is not chosen yet.
+    checked.extend(pf_checks::chosen(&design).map_err(BuildError::Aspect)?);
     checked.extend(routed);
     // What the sheet states about finishing ends, as checked when it was
     // resolved; and every termination, as recorded on the ends.
@@ -688,9 +690,9 @@ fn measure_cabinets(
     Ok((arrangements, findings))
 }
 
-/// A lead its part fixes that does not reach names the type of its family
-/// that does, the shortest, where its library has one; and says so where
-/// none of its family is long enough.
+/// A lead its part fixes that does not reach names the type made by the
+/// same function that does, the shortest, where its library has one; and
+/// says so where none of those is long enough.
 fn longer_leads(
     design: &Design,
     variants: &BTreeMap<String, Vec<files::Variant>>,
@@ -732,14 +734,14 @@ fn longer_leads(
             .min_by(|a, b| a.0.total_cmp(&b.0));
         finding.message += &match serves {
             Some((length, variant)) => format!(
-                "; {}, of its family, is {}{}",
+                "; {}, made by the same function, is {}{}",
                 variant.name,
                 pf_cabinet::mm(length),
                 (variant.part.get("included_with").and_then(Value::as_str))
                     .map_or(String::new(), |with| format!(", delivered with {with}"))
             ),
             None if family.is_empty() => continue,
-            None => "; no type of its family is long enough".to_owned(),
+            None => "; no type made by the same function is long enough".to_owned(),
         };
     }
     findings

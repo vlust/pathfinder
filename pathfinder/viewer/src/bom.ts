@@ -386,7 +386,7 @@ export function fields(part: Part): [string, string][] {
       for (const [inner, one] of Object.entries(item)) if (inner !== "pf") add(`${key} ${inner}`, one);
   };
   const keys = Object.keys(part)
-    .filter(key => !["manufacturer", "mpn", "doc", "datasheet", "solid"].includes(key))
+    .filter(key => !["manufacturer", "mpn", "doc", "datasheet", "solid", "kinds"].includes(key))
     .sort((a, b) => (FIRST.indexOf(a) + 1 || 99) - (FIRST.indexOf(b) + 1 || 99) || a.localeCompare(b));
   for (const key of keys) add(key, part[key]);
   return out;

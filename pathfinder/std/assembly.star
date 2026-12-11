@@ -396,31 +396,3 @@ def require(check, at, **params):
         fail("require needs at least one subject")
     aspect("requirements", {"check": check.strip(), "at": subjects} |
            ({"params": params} if params else {}), append = True)
-
-def Part(**fields):
-    """Purchased-part identity, as data: the `part` aspect of a component.
-
-    Only an instance with a part is counted on a bill of materials, once, and
-    the whole record is the grouping key. A part states its dimensions as the
-    datasheet gives them: `width` along a rail, `height` on the panel, `depth`
-    off it.
-
-    Mounting hardware a layout names, a rail, a duct, an end bracket, a
-    rack's panel, is a part record and no component type, and states its
-    maker's model as a field, `solid = Solid(...)`, in the same frame a
-    component type's does (`@pf/components.star`). A layout draws it as that
-    model seen from the front and a rack's 3D view stands it there; a rail
-    or a duct, bought by length, is its model cut to its length, or
-    stretched where the model is shorter.
-
-    Args:
-      **fields: the part's identity and data: `kind`, `manufacturer`, `mpn`,
-        `designation`, dimensions.
-
-    Examples:
-
-    ```python
-    Part(kind = "terminal", manufacturer = "Acme", mpn = "T-2.5", width = mm(5.2))
-    ```
-    """
-    return fields

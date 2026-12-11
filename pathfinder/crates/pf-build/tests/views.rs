@@ -26,18 +26,18 @@ fn project() -> std::path::PathBuf {
     std::fs::write(
         root.join("parts.star"),
         r#"
-load("@pf/components.star", "ComponentType", "OnRail", "Solid")
-Block = ComponentType("t.Block", pins = {"p": ["1", "2"]}, nets = [["1", "2"]],
-    part = Part(kind = "through-terminal-block", width = mm(5.2), height = mm(48.45)),
+load("@pf/components.star", "ComponentType", "OnRail", "Solid"); load("@pf/generics.star", "END_BRACKET", "FEED_THROUGH_TERMINAL_BLOCK", "WIRING_DUCT"); load("@pf/components.star", "part_with")
+Block = ComponentType("t.Block", parent = FEED_THROUGH_TERMINAL_BLOCK, pins = {"p": ["1", "2"]}, nets = [["1", "2"]],
+    part = Part(width = mm(5.2), height = mm(48.45)),
     solid = Solid("2002-1204.stp", right = (0, 0, 1), up = (1, 0, 0), origin = (mm(-28.55), mm(0), mm(0))),
     mount = OnRail(mm(24)))
-Broken = ComponentType("t.Broken", pins = {"p": "1"},
-    part = Part(kind = "through-terminal-block", width = mm(5.2), height = mm(48.45)),
+Broken = ComponentType("t.Broken", parent = FEED_THROUGH_TERMINAL_BLOCK, pins = {"p": "1"},
+    part = Part(width = mm(5.2), height = mm(48.45)),
     solid = Solid("broken.stp"), mount = OnRail(mm(24)))
 # Mounting hardware that states its model: a duct bought by length, and an
 # end bracket (WAGO's block, standing in for one).
-DUCT = Part(kind = "wiring-duct", width = mm(40), depth = mm(60), solid = Solid("duct.stp"))
-END = Part(kind = "end-bracket", width = mm(5.2), height = mm(48.45),
+DUCT = part_with(WIRING_DUCT, width = mm(40), depth = mm(60), solid = Solid("duct.stp"))
+END = part_with(END_BRACKET, width = mm(5.2), height = mm(48.45),
     solid = Solid("2002-1204.stp", right = (0, 0, 1), up = (1, 0, 0), origin = (mm(-28.55), mm(0), mm(0))))
 "#,
     )
@@ -115,9 +115,9 @@ fn rack() -> std::path::PathBuf {
     let root = project();
     std::fs::write(
         root.join("cabinet.layout.star"),
-        "load(\"@pf/layout.star\", \"Rail\", \"Row\")\nload(\"@pf/rack.star\", \"Elevation\", \"U\", \"Unit\")\n\
-         Elevation(Part(kind = \"rack\", units = 12, depth = mm(400)),\n\
-             front = [Unit(U(5), Part(kind = \"rack-din-panel\", units = 3, rails = [mm(66)]), Rail(Row(x1, x2, x3, ends = None)))])\n\
+        "load(\"@pf/layout.star\", \"Rail\", \"Row\")\nload(\"@pf/rack.star\", \"Elevation\", \"U\", \"Unit\"); load(\"@pf/components.star\", \"part_with\"); load(\"@pf/generics.star\", \"ENCLOSURE\", \"RACK_PANEL\")\n\
+         Elevation(part_with(ENCLOSURE, units = 12, depth = mm(400)),\n\
+             front = [Unit(U(5), part_with(RACK_PANEL, units = 3, rails = [mm(66)]), Rail(Row(x1, x2, x3, ends = None)))])\n\
          Rack(name = \"R\")\n",
     )
     .unwrap();
@@ -189,9 +189,9 @@ fn rack_with_hardware() -> std::path::PathBuf {
     std::fs::write(
         root.join("cabinet.layout.star"),
         "load(\"@pf/layout.star\", \"LayoutPolicy\", \"Rail\", \"Row\")\n\
-         load(\"@pf/rack.star\", \"Elevation\", \"U\", \"Unit\")\nload(\"parts.star\", \"DUCT\", \"END\")\n\
-         Elevation(Part(kind = \"rack\", units = 12, depth = mm(400)),\n\
-             front = [Unit(U(2), Part(kind = \"rack-panel\", units = 8), Rail(Row(x1, x2, x3)))])\n\
+         load(\"@pf/rack.star\", \"Elevation\", \"U\", \"Unit\")\nload(\"parts.star\", \"DUCT\", \"END\"); load(\"@pf/components.star\", \"part_with\"); load(\"@pf/generics.star\", \"ENCLOSURE\", \"RACK_PANEL\")\n\
+         Elevation(part_with(ENCLOSURE, units = 12, depth = mm(400)),\n\
+             front = [Unit(U(2), part_with(RACK_PANEL, units = 8), Rail(Row(x1, x2, x3)))])\n\
          Rack(name = \"R\", layout = LayoutPolicy(duct = DUCT, end = END))\n",
     )
     .unwrap();
@@ -244,9 +244,10 @@ fn cabinet_in_enclosure() -> std::path::PathBuf {
     std::fs::write(
         root.join("parts.star"),
         parts
-            + "Lamp = ComponentType(\"t.Lamp\", pins = {\"p\": \"1\"},\n\
-               \x20   part = Part(kind = \"indicator\", width = mm(30), height = mm(30)))\n\
-               BOX = Part(kind = \"enclosure\", width = mm(300), height = mm(400), depth = mm(150))\n",
+            + "load(\"@pf/generics.star\", \"ENCLOSURE\", \"INDICATOR_LIGHT\")\n\
+               Lamp = ComponentType(\"t.Lamp\", parent = INDICATOR_LIGHT, pins = {\"p\": \"1\"},\n\
+               \x20   part = Part(width = mm(30), height = mm(30)))\n\
+               BOX = ComponentType(\"t.Box\", parent = ENCLOSURE, part = Part(width = mm(300), height = mm(400), depth = mm(150)))\n",
     )
     .unwrap();
     std::fs::write(

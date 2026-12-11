@@ -31,7 +31,8 @@ Every type below is `Termination(form, ...)` with its form filled in:
 `bare`, `ferrule`, `twin-ferrule`, `crimp`, `lug`. A landing names these
 types as values, in its forms or as the contact a connector brings.
 """
-load("@pf/assembly.star", "Part")
+load("@pf/components.star", "part_of", "part_with")
+load("@pf/generics.star", "FERRULE", "LUG")
 
 def _size(size, label):
     if not hasattr(size, "unit") or size.unit not in ["mm2", "AWG"]:
@@ -44,7 +45,8 @@ def Ferrule(size, length, **part):
     Args:
       size: the conductor cross-section it is for, `mm2(0.5)`.
       length: its sleeve length, the one a clamp's strip length asks for.
-      **part: what else its part record says: `standard`, `insulated`, `mpn`.
+      **part: what else its part record says, each an attribute `FERRULE`
+        of `@pf/generics.star` declares: `standard`, `insulated`, `mpn`.
 
     Examples:
 
@@ -54,7 +56,7 @@ def Ferrule(size, length, **part):
     ```
     """
     _size(size, "a ferrule's size")
-    return Termination("ferrule", gauge = [size], parts = [Part(kind = "ferrule",
+    return Termination("ferrule", gauge = [size], parts = [part_with(FERRULE,
         gauge = size, length = length, spec = "%s %s" % (size.value, size.unit), **part)])
 
 def TwinFerrule(size, length, **part):
@@ -76,43 +78,46 @@ def TwinFerrule(size, length, **part):
     ```
     """
     _size(size, "a twin ferrule's size")
-    return Termination("twin-ferrule", takes = 2, gauge = [size], parts = [Part(kind = "twin-ferrule",
-        gauge = size, length = length, spec = "2 x %s %s" % (size.value, size.unit), **part)])
+    return Termination("twin-ferrule", takes = 2, gauge = [size], parts = [part_with(FERRULE,
+        conductors = 2, gauge = size, length = length, spec = "2 x %s %s" % (size.value, size.unit), **part)])
 
 def Crimp(*parts, gauge = []):
     """A crimp contact type, and its seal or whatever is crimped with it,
     on one end.
 
     Args:
-      *parts: the contact and what is crimped with it, each a `Part(...)`.
+      *parts: the contact and what is crimped with it, each a library's
+        type with no ports under `CONTACT` or `SEALING_PLUG`, or a record
+        `part_with(...)` makes.
       gauge: the conductor sizes the contact is for, each a size or a
         `(from, to)` range in one unit.
 
     Examples:
 
     ```python
-    CONTACT_M8 = Crimp(Part(kind = "contact", mpn = "1-1"), gauge = [(awg(26), awg(22))])
+    CONTACT_M8 = Crimp(part_with(CONTACT, mpn = "1-1"), gauge = [(awg(26), awg(22))])
     Wire("W1", CONTACT_M8(x1.c1), k1.in1)
     ```
     """
-    return Termination("crimp", parts = list(parts), gauge = gauge)
+    return Termination("crimp", parts = [part_of(one, "Crimp") for one in parts], gauge = gauge)
 
 def Lug(part, gauge = []):
     """A ring or fork lug type, on one end.
 
     Args:
-      part: the lug, a `Part(...)`.
+      part: the lug, a library's type with no ports under `LUG`, or a
+        record `part_with(...)` makes.
       gauge: the conductor sizes it is for, each a size or a `(from, to)`
         range in one unit.
 
     Examples:
 
     ```python
-    RING_LUG_M5 = Lug(Part(kind = "ring-lug", spec = "M5"), gauge = [(mm2(0.1), mm2(0.5))])
+    RING_LUG_M5 = Lug(part_with(LUG, shape = "ring", stud = "M5"), gauge = [(mm2(0.1), mm2(0.5))])
     Wire("W-PE", RING_LUG_M5(stud.PE), x1.pe)
     ```
     """
-    return Termination("lug", parts = [part], gauge = gauge)
+    return Termination("lug", parts = [part_of(part, "Lug")], gauge = gauge)
 
 def RingLug(stud, gauge, **part):
     """A ring lug type for a stud or screw: the thread it goes on, and the
@@ -146,7 +151,7 @@ def RingLug(stud, gauge, **part):
     number = int(stud.value) if stud.value == int(stud.value) else stud.value
     thread = "M%s" % number
     span = "%s mm2" % sizes[0].value if len(sizes) == 1 else "%s to %s %s" % (sizes[0].value, sizes[1].value, sizes[0].unit)
-    return Lug(Part(**({"kind": "ring-lug", "stud": thread, "spec": "%s, %s" % (thread, span)} | part)),
+    return Lug(part_with(LUG, **({"shape": "ring", "stud": thread, "spec": "%s, %s" % (thread, span)} | part)),
                gauge = [gauge])
 
 """Nothing on the end, on purpose: stripped and landed as it is, as a solid

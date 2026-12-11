@@ -496,8 +496,16 @@ pub fn bom(built: &Built) -> serde_json::Value {
                 })).collect();
                 // What is made rather than bought is its own list: a
                 // workshop makes it from its source, and nobody orders it.
+                // A placed generic is listed with the values its sheet gave
+                // and marked not yet chosen: nobody can order it as it is.
+                let items = items.into_iter().map(|mut item| {
+                    let part = &item["part"];
+                    if part.get("kinds").is_some() && !part["mpn"].is_string() && part.get("made").is_none() {
+                        item["chosen"] = serde_json::json!(false);
+                    }
+                    item
+                });
                 let (made, bought): (Vec<_>, Vec<_>) = items
-                    .into_iter()
                     .partition(|item| item["part"].get("made").is_some());
                 let mut bill = serde_json::json!({"assembly": assembly, "items": bought});
                 if !made.is_empty() {
@@ -510,9 +518,12 @@ pub fn bom(built: &Built) -> serde_json::Value {
 }
 
 /// One library checked as its explorer shows it: every file reads, and per
-/// type what it was read from. A file that cannot be read fails the check;
-/// a bought part with no datasheet and a value its source does not state
-/// are listed, since each is a fact about the part to settle, not an error.
+/// type what it was read from. A file that cannot be read fails the check,
+/// as a word it introduces that another type introduces under another
+/// parent does; a bought part with no datasheet, a value its source does
+/// not state and a gap, a value a type it is under requires that it neither
+/// states nor names unread, are listed, since each is a fact about the
+/// part to settle, not an error.
 /// Then each sheet in its `tests/` is built as `pf check` builds it, the
 /// small designs that show a library's modules serve: one that does not
 /// build, or whose checks fail, fails the check, and what its checks could
@@ -527,6 +538,17 @@ pub fn check_library(
     let library = pf_eval::catalogue::named(project, which)?;
     let mut text = String::new();
     let (mut types, mut sheets, mut dated, mut unread, mut failed) = (0, 0, 0, 0, 0);
+    let mut gaps = 0;
+    // A word names one place in the tree across what the project loads with it.
+    let mut loaded = pf_eval::catalogue::libraries(project)?;
+    loaded.retain(|l| l.root != library.root);
+    loaded.push(library.clone());
+    let clashing: Vec<String> = (crate::database::clashes(&loaded).into_iter())
+        .filter(|clash| clash.contains(&format!("at {}/", library.name)))
+        .collect();
+    for clash in &clashing {
+        text += &format!("{clash}\n");
+    }
     for file in &library.files {
         if let Some(error) = &file.error {
             failed += 1;
@@ -563,7 +585,8 @@ pub fn check_library(
             if ty["sourced"]["read"].is_string() {
                 dated += 1;
             }
-            if let Some(values) = ty["sourced"]["unread"].as_object() {
+            let unstated = ty["sourced"]["unread"].as_object();
+            if let Some(values) = unstated {
                 for (value, why) in values {
                     unread += 1;
                     text += &format!(
@@ -571,6 +594,26 @@ pub fn check_library(
                         defined.name,
                         why.as_str().unwrap_or("")
                     );
+                }
+            }
+            // What a type it is under requires of every part, neither stated nor
+            // named unread: a gap, until its datasheet is read for it.
+            if bought {
+                let part = &record["aspects"]["part"];
+                for (name, attribute) in ty["attributes"].as_object().into_iter().flatten() {
+                    if attribute["sort"] == "value"
+                        && attribute["required"] == true
+                        && part.get(name).is_none()
+                        && !unstated.is_some_and(|u| u.contains_key(name))
+                    {
+                        gaps += 1;
+                        text += &format!(
+                            "{at}: {}: states no {name}, which every {} states ({}): read it, or name it unread\n",
+                            defined.name,
+                            attribute["declared"].as_str().unwrap_or("type it is under"),
+                            attribute["doc"].as_str().unwrap_or("")
+                        );
+                    }
                 }
             }
         }
@@ -600,9 +643,14 @@ pub fn check_library(
             (tested + 1, broken + usize::from(!passed))
         });
     text += &format!(
-        "{}: {} files, {types} types, {sheets} with a datasheet, {dated} with the day it was read, {unread} values unread{}{}\n",
+        "{}: {} files, {types} types, {sheets} with a datasheet, {dated} with the day it was read, {unread} values unread, {gaps} gaps{}{}{}\n",
         library.name,
         library.files.len(),
+        if clashing.is_empty() {
+            String::new()
+        } else {
+            format!(", {} words introduced twice", clashing.len())
+        },
         if failed > 0 {
             format!(", {failed} files cannot be read")
         } else {
@@ -614,7 +662,7 @@ pub fn check_library(
             (n, broken) => format!(", {broken} of {n} test sheets fail"),
         }
     );
-    Ok((text, failed == 0 && broken == 0))
+    Ok((text, failed == 0 && broken == 0 && clashing.is_empty()))
 }
 
 /// The root sheets of a library's `tests/`, sorted: each `.star` there but

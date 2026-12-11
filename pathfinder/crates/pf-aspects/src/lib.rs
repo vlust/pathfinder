@@ -167,6 +167,28 @@ impl Part {
     pub fn kind(&self) -> Option<&str> {
         self.0.get("kind")?.as_str()
     }
+
+    /// Whether the part is under the type that introduces `word`: its
+    /// `kinds`, the words of its type's tree from the root down, name it.
+    /// A part with no type in the tree is under none.
+    pub fn is(&self, word: &str) -> bool {
+        (self.0.get("kinds").and_then(Value::as_array))
+            .is_some_and(|kinds| kinds.iter().any(|k| k.as_str() == Some(word)))
+    }
+
+    /// Whether the part is chosen: it names the part number it is ordered
+    /// by, or what it is made from. A generic's part names neither until a
+    /// library's part takes its place.
+    pub fn chosen(&self) -> bool {
+        self.0.get("mpn").and_then(Value::as_str).is_some() || self.0.contains_key("made")
+    }
+}
+
+/// Whether a part record, as a design or a type carries it, is under the
+/// type that introduces `word`. See [`Part::is`].
+pub fn part_is(part: &Value, word: &str) -> bool {
+    (part.get("kinds").and_then(Value::as_array))
+        .is_some_and(|kinds| kinds.iter().any(|k| k.as_str() == Some(word)))
 }
 
 impl TryFrom<&Value> for Part {

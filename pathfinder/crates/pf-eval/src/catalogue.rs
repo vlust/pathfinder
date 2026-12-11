@@ -7,19 +7,21 @@
 //! (`describe = True`, as every `ComponentType` and `CableType` constructor
 //! can) is a component, a conductor or a cable; a `Module(...)` is a module;
 //! an `interface(...)` an interface; a `Termination(...)` type a
-//! termination; a record with a `kind` a part; any other public function
-//! with a doc is a function a sheet calls, such as a family that makes a type
-//! from values (`D38999(...)`, `din_cable(4)`). A sheet
-//! in a library, one that declares `config` or `io`, is itself a module.
+//! termination; a record with a `kind` a part; a function that makes types,
+//! `makes(CABLE, din_cable, ...)`, a function under the type its types are
+//! under, with its parameters and an example call; any other public
+//! function with a doc is a function a sheet calls. A sheet in a library,
+//! one that declares `config` or `io`, is itself a module.
 //! Anything else, a helper with no doc or a table, is not listed.
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
-use starlark::docs::{DocItem, DocMember};
+use starlark::docs::{DocItem, DocMember, DocString};
 use starlark::syntax::ast::{AssignTargetP, Expr, Stmt};
 use starlark::syntax::{AstModule, Dialect};
 use std::collections::BTreeMap;
 
+use starlark::values::dict::DictRef;
 use starlark::values::{OwnedFrozenValue, ValueLike};
 
 use crate::build::Build;
@@ -85,15 +87,15 @@ pub struct Defined {
     pub record: Option<serde_json::Value>,
     /// The functions that made it, the most general first: the helper or
     /// generic its constructor was made by, then a helper that called that
-    /// one. The types one function made are a family; a library writes
-    /// nothing for it (`made_by()`). Empty for a type stated at a file's
-    /// top level.
+    /// one. The types one function made are listed together; a library
+    /// writes nothing for it (`made_by()`). Empty for a type stated at a
+    /// file's top level.
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     #[ts(optional, as = "Option<_>")]
-    pub family: Vec<Generic>,
+    pub made_by: Vec<Generic>,
 }
 
-/// A function that made library types: a family of them.
+/// A function that made library types.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, ts_rs::TS)]
 #[ts(rename = "LibraryGeneric")]
 pub struct Generic {
@@ -159,12 +161,12 @@ pub fn libraries(project: &Path) -> Result<Vec<Library>, EvalError> {
         .collect())
 }
 
-/// The types of one family: those the functions `made_by` names made, as
-/// `made_by()` recorded them for one of its types, outermost first, each
+/// The types one function made: those the functions `made_by` names made,
+/// as `made_by()` recorded them for one of its types, outermost first, each
 /// `{"name": ..., "file": ...}`. Read from the files those functions are in,
 /// as a sheet at `origin` loads them, so a build can name a sibling of a
 /// type the sheet uses, a longer lead. Empty for a type no function made.
-pub fn family(origin: &Path, made_by: &serde_json::Value) -> Result<Vec<Defined>, EvalError> {
+pub fn siblings(origin: &Path, made_by: &serde_json::Value) -> Result<Vec<Defined>, EvalError> {
     let chain: Vec<(String, String)> = (made_by.as_array().into_iter().flatten())
         .filter_map(|f| {
             Some((
@@ -185,7 +187,7 @@ pub fn family(origin: &Path, made_by: &serde_json::Value) -> Result<Vec<Defined>
     let build =
         Build::new("library", "library").map_err(|e| EvalError::new("library", e.to_string()))?;
     let store = Store::new(build, roots, Default::default(), &origin.to_string_lossy())?;
-    // The family as the catalogue records it: the most general first.
+    // The functions as the catalogue records them: the most general first.
     let wanted: Vec<(String, String)> = chain.iter().rev().cloned().collect();
     let mut files: Vec<&str> = chain.iter().map(|(_, file)| file.as_str()).collect();
     files.dedup();
@@ -195,7 +197,7 @@ pub fn family(origin: &Path, made_by: &serde_json::Value) -> Result<Vec<Defined>
             .map_err(|e| EvalError::new(file, e.to_string()))?;
         let root = path.parent().unwrap_or(&path).to_owned();
         found.extend(read(&store, &root, &path).defines.into_iter().filter(|d| {
-            let made: Vec<(String, String)> = (d.family.iter())
+            let made: Vec<(String, String)> = (d.made_by.iter())
                 .map(|g| (g.name.clone(), g.file.clone()))
                 .collect();
             made == wanted
@@ -397,7 +399,7 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
                 line: None,
                 id: None,
                 record: Some(sheet_record(store, path)),
-                family: vec![],
+                made_by: vec![],
             }],
             error: None,
             line: None,
@@ -445,7 +447,7 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
                         .map(|module| sheet_record(store, &module.path)),
                     _ => None,
                 },
-                family: vec![],
+                made_by: vec![],
             });
         }
     }
@@ -456,6 +458,13 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
         .map(|d| d.name.as_str())
         .collect();
     let mut said = described(store, path, &constructors);
+    // A function that makes types says so when asked, and gives the
+    // function whose doc and parameters the listing shows.
+    let makers: Vec<&str> = (said.iter())
+        .filter(|(_, described)| described["pf"] == "maker")
+        .map(|(name, _)| name.as_str())
+        .collect();
+    let functions = functions(store, path, &makers);
     let mut defs = Defs::default();
     defines.retain_mut(|defined| {
         if defined.kind != Kind::Component {
@@ -464,8 +473,29 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
         let Some(described) = said.get_mut(&defined.name) else {
             return false;
         };
-        // A cable's type record carries its family too, for a build; the
-        // listing says it once, as the family.
+        if described["pf"] == "maker" {
+            let function = functions.get(&defined.name).cloned().unwrap_or_default();
+            let mut lineage = described["lineage"].clone();
+            if let Some(names) = lineage.as_array_mut() {
+                names.push(defined.name.clone().into());
+            }
+            defined.kind = Kind::Function;
+            defined.doc = (function["doc"].as_str())
+                .and_then(first_line)
+                .or(defined.doc.take());
+            defined.record = Some(serde_json::json!({
+                "type": {"parent": described["parent"], "lineage": lineage},
+                "maker": {
+                    "kinds": described["kinds"],
+                    "example": described["example"],
+                    "doc": function["doc"],
+                    "parameters": function["parameters"],
+                },
+            }));
+            return true;
+        }
+        // A cable's type record carries the function that made it too, for a
+        // build; the listing says it once, as its maker.
         if let Some(ty) = described.get_mut("type").and_then(|t| t.as_object_mut()) {
             ty.remove("made_by");
         }
@@ -478,7 +508,7 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
                     ))
                 })
                 .collect();
-            defined.family = (made.into_iter().rev())
+            defined.made_by = (made.into_iter().rev())
                 .map(|(name, file)| Generic {
                     line: defs.line(store, &file, &name),
                     name,
@@ -486,11 +516,14 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
                 })
                 .collect();
         }
+        let cable = (described.as_object_mut())
+            .and_then(|d| d.remove("makes"))
+            .is_some_and(|m| m == "cable");
         let by = described["type"]["by"].as_str();
-        defined.kind = if matches!(by, Some("conductor" | "pipe")) && described["kind"] != "cable" {
-            Kind::Conductor
-        } else if described["kind"] == "cable" {
+        defined.kind = if cable {
             Kind::Cable
+        } else if matches!(by, Some("conductor" | "pipe")) {
+            Kind::Conductor
         } else {
             Kind::Component
         };
@@ -707,4 +740,79 @@ fn described(store: &Store, path: &Path, names: &[&str]) -> BTreeMap<String, ser
         .and_then(|value| value.value().to_json_value().ok())
         .and_then(|json| serde_json::from_value(json).ok())
         .unwrap_or_default()
+}
+
+/// The function each `makes(...)` a file defines wraps, by name: its doc
+/// and its parameters, each with its doc and default, as its docstring
+/// states them. Evaluated as `described` is, asking each for its function.
+fn functions(store: &Store, path: &Path, names: &[&str]) -> BTreeMap<String, serde_json::Value> {
+    let mut found = BTreeMap::new();
+    if names.is_empty() {
+        return found;
+    }
+    let label = store.roots.label(path);
+    let aliases: Vec<String> = (names.iter().enumerate())
+        .map(|(i, name)| format!("_{i} = {name:?}"))
+        .collect();
+    let calls: Vec<String> = (names.iter().enumerate())
+        .map(|(i, name)| format!("{name:?}: _{i}(None, describe = \"function\")"))
+        .collect();
+    let source = format!(
+        "load({label:?}, {})\nfunctions = {{{}}}\n",
+        aliases.join(", "),
+        calls.join(", ")
+    );
+    let snippet = store.roots.project_root.join("_pf_library_functions.star");
+    let Ok(module) = store.evaluate_library_source(&snippet, source, "pf library") else {
+        return found;
+    };
+    let Ok(functions) = module.get("functions") else {
+        return found;
+    };
+    let Some(dict) = DictRef::from_value(functions.value()) else {
+        return found;
+    };
+    let said = |docs: &Option<DocString>| {
+        docs.as_ref().map(|d| match &d.details {
+            Some(details) => format!("{}\n\n{details}", d.summary),
+            None => d.summary.clone(),
+        })
+    };
+    for (name, function) in dict.iter() {
+        let (Some(name), DocItem::Member(DocMember::Function(doc))) =
+            (name.unpack_str(), function.documentation())
+        else {
+            continue;
+        };
+        let params = &doc.params;
+        let parameters: Vec<serde_json::Value> = (params.pos_only.iter())
+            .chain(&params.pos_or_named)
+            .chain(&params.args)
+            .chain(&params.named_only)
+            .chain(&params.kwargs)
+            .map(|p| {
+                serde_json::json!({
+                    "name": p.name,
+                    "doc": p.docs.as_ref().map(|d| match &d.details {
+                        Some(details) => format!("{} {details}", d.summary),
+                        None => d.summary.clone(),
+                    }),
+                    "default": p.default_value,
+                })
+            })
+            .collect();
+        // The doc's own text, without the parameters it lists apart.
+        let doc_text = said(&doc.docs).map(|text| {
+            text.split("\nArgs:")
+                .next()
+                .unwrap_or_default()
+                .trim_end()
+                .to_owned()
+        });
+        found.insert(
+            name.to_owned(),
+            serde_json::json!({"doc": doc_text, "parameters": parameters}),
+        );
+    }
+    found
 }

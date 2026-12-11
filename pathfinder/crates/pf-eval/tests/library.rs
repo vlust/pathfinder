@@ -74,13 +74,13 @@ fn node_of(design: &Design, port: &str) -> Vec<String> {
 }
 
 const DEVICE: &str = r#"
-load("@pf/components.star", "ComponentType", "Pin", "Attribute")
-Device = ComponentType("test.Device", pins = {
+load("@pf/components.star", "ComponentType", "Pin", "Attribute"); load("@pf/generics.star", "PART")
+Device = ComponentType("test.Device", parent = PART, pins = {
     "p": Pin("1", required = True, doc = "Supply pin"),
     "n": "2",
     "spare": Pin("3", optional = True),
 }, ports = ["service"], attributes = {"rating": Attribute(int, default = 24)},
-    nets = [["1", "2"]], part = Part(kind = "device"), part_attributes = {"rating": "rating"},
+    nets = [["1", "2"]],
     datasheet = "https://example.com/device.pdf",
     doc = """A device.
 
@@ -98,31 +98,41 @@ fn a_component_type_is_one_record_and_each_instance_one_component() {
          Device(\"D2\", p = source, rating = 48)"
     ));
     assert_eq!(graph.instances.len(), 3, "no wrapper module is introduced");
+    let device = &graph.types["test.Device"];
     assert_eq!(
-        graph.types["test.Device"],
+        device["ports"],
         json!({
-            "ports": {
-                "1": {"domain": "electrical", "parameter": "p", "required": true, "doc": "Supply pin"},
-                "2": {"domain": "electrical", "parameter": "n"},
-                "3": {"domain": "electrical", "parameter": "spare", "optional": true},
-                "service": {"domain": "fluidic"},
-            },
-            // The order the type declares its pins in, which a map keyed by
-            // name does not keep.
-            "port_order": ["1", "2", "3", "service"],
-            "nets": [["1", "2"]],
-            "attributes": {"rating": {"type": "int", "default": 24, "required": false, "allowed": null, "doc": ""}},
-            "datasheet": "https://example.com/device.pdf",
-            "doc": "A device.\n\nWith two paragraphs.",
+            "1": {"domain": "electrical", "parameter": "p", "required": true, "doc": "Supply pin"},
+            "2": {"domain": "electrical", "parameter": "n"},
+            "3": {"domain": "electrical", "parameter": "spare", "optional": true},
+            "service": {"domain": "fluidic"},
         })
     );
+    // The order the type declares its pins in, which a map keyed by name
+    // does not keep.
+    assert_eq!(device["port_order"], json!(["1", "2", "3", "service"]));
+    assert_eq!(device["nets"], json!([["1", "2"]]));
+    // Where it stands in the tree, and each attribute it declares itself:
+    // what the types it is under declare is theirs, in the library's
+    // database, not in every design.
+    assert_eq!(device["parent"], "pf.Part");
+    assert_eq!(device["lineage"], json!(["pf.Part", "test.Device"]));
+    assert_eq!(device["attributes"]["rating"]["default"], 24);
+    assert_eq!(device["attributes"]["rating"]["declared"], "test.Device");
+    assert_eq!(device["attributes"]["rating"]["sort"], "value");
+    assert!(device["attributes"].get("manufacturer").is_none());
+    assert_eq!(device["datasheet"], "https://example.com/device.pdf");
+    assert_eq!(device["doc"], "A device.\n\nWith two paragraphs.");
     let d1 = graph.instance("plant/D1").unwrap();
     assert_eq!(d1.ty.as_deref(), Some("test.Device"));
     assert_eq!(
         d1.attributes,
         serde_json::from_value(json!({"rating": 24, "tag": "K-1"})).unwrap()
     );
-    assert_eq!(d1.aspects["part"], json!({"kind": "device", "rating": 24}));
+    assert_eq!(
+        d1.aspects["part"],
+        json!({"kind": "part", "kinds": ["part"], "rating": 24})
+    );
     assert_eq!(d1.aspects["presentation"], json!({"purpose": "Spare"}));
     let d2 = graph.instance("plant/D2").unwrap();
     assert_eq!(d2.aspects["part"]["rating"], 48);
@@ -188,13 +198,13 @@ fn parameters_reject_typos_conflicts_missing_connections_and_wrong_domains() {
         (
             "Device(\"D\", pp = source, nn = source)",
             "test.Device: unknown parameters pp, nn; it takes pins p (marked 1, required), n (marked \
-             2), spare (marked 3, optional); ports service; attributes rating; and name, tag, purpose \
+             2), spare (marked 3, optional); ports service; values it leaves open rating, what every part has (pf library show pf.Part); and name, tag, purpose \
              and fitted",
         ),
         (
             "Device(\"D\")",
             "test.Device: missing required pin p (marked 1); it takes pins p (marked 1, required), n \
-             (marked 2), spare (marked 3, optional); ports service; attributes rating; and name, tag, \
+             (marked 2), spare (marked 3, optional); ports service; values it leaves open rating, what every part has (pf library show pf.Part); and name, tag, \
              purpose and fitted",
         ),
         (
@@ -240,14 +250,16 @@ fn parameters_reject_typos_conflicts_missing_connections_and_wrong_domains() {
         assert!(at.contains("plant.star:"), "{call}: {at}");
     }
     let load =
-        "load(\"@pf/components.star\", \"ComponentType\", \"Pin\", \"Port\", \"Attribute\")\n";
+        "load(\"@pf/components.star\", \"ComponentType\", \"Pin\", \"Port\", \"Attribute\", \"Setting\")\nload(\"@pf/generics.star\", \"PART\")\n";
     for (definition, expected) in [
         ("ComponentType(\"D\", pins = {\"p\": \"1\", \"1\": \"1\"})", "D: pins p and 1 are both marked \"1\", and a marking names one pin"),
         ("ComponentType(\"D\", pins = {\"p\": \"1\", \"physical_p\": \"p\"})", "parameter p shadows the pin p"),
         ("ComponentType(\"D\", pins = {\"name\": \"1\"})", "conflicting parameter name"),
         ("ComponentType(\"D\", pins = {\"a.b\": \"1\"})", "conflicting parameter a.b"),
         ("ComponentType(\"D\", pins = {\"for\": \"1\"})", "conflicting parameter for"),
-        ("ComponentType(\"D\", pins = {\"rating\": \"1\"}, attributes = {\"rating\": Attribute(int)})", "conflicting parameter rating"),
+        // A setting is the call's, so a port cannot take its name; a value
+        // the part states can, as a coil port takes the coil's.
+        ("ComponentType(\"D\", parent = PART, pins = {\"rating\": \"1\"}, settings = {\"rating\": Setting(int)})", "conflicting parameter rating"),
         ("ComponentType(\"D\", pins = {\"a\": Port(\"1\")})", "pins holds electrical places; \"a\" is declared for another domain"),
         ("ComponentType(\"D\", pins = {\"a\": 1})", "pin \"a\" is a marking, a list of markings, Pin(...) or a circuit"),
         ("ComponentType(\"D\", pins = \"1\")", "pins is a list of markings or a dictionary of parameters"),
@@ -262,10 +274,9 @@ fn parameters_reject_typos_conflicts_missing_connections_and_wrong_domains() {
         ("ComponentType(\"D\", pins = [\"a\", \"b\"], nets = [{\"ports\": [\"a\", \"b\"], \"when\": 1}])", "a record with ports and a name"),
         ("ComponentType(\"D\", ports = [\"a\", \"b\"], states = {\"open\": True})", "extra named parameter"),
         ("ComponentType(\"D\", pins = [\"a\"], links = [])", "extra named parameter"),
-        ("ComponentType(\"D\", attributes = {\"tag\": Attribute(str)})", "reserved component attribute: tag"),
-        ("ComponentType(\"D\", attributes = {\"n\": Attribute(int, default = \"x\")})", "attribute default does not match int"),
+        ("ComponentType(\"D\", parent = PART, attributes = {\"tag\": Attribute(str)})", "D: \"tag\" cannot be the name of an attribute or a setting"),
+        ("ComponentType(\"D\", parent = PART, attributes = {\"n\": Attribute(int, default = \"x\")})", "attribute default does not match int"),
         ("ComponentType(\"D\", datasheet = \"ftp://x\")", "datasheet must be an HTTP(S) URL"),
-        ("ComponentType(\"D\", part_attributes = {\"a\": \"a\"})", "part_attributes requires a part dictionary"),
         ("ComponentType(\"D\", aspects = {\"cooling\": {}})", "needs a namespaced name"),
         ("ComponentType(\" \")", "component type needs a name"),
     ] {
@@ -624,7 +635,7 @@ fn a_connector_is_one_component_with_a_net_per_contact_and_mates_by_wiring() {
     assert_eq!(x10.attributes["gender"], "female");
     assert_eq!(
         x10.aspects["part"],
-        json!({"kind": "connector", "gender": "female"})
+        json!({"kind": "connector", "kinds": ["part", "connector"], "gender": "female"})
     );
     assert_eq!(graph.instance("plant/X1").unwrap().attributes["tag"], "P1");
     let mating: Mating = aspect(x10, "mating").unwrap().unwrap();
@@ -662,13 +673,13 @@ fn a_connector_is_one_component_with_a_net_per_contact_and_mates_by_wiring() {
 }
 
 const CABLES: &str = r#"
-load("@pf/harness.star", "CableType", "Conductor")
+load("@pf/harness.star", "CableType", "Conductor"); load("@pf/generics.star", "CONDUCTOR")
 Pair = CableType("test.Pair",
     conductors = {"1": Conductor("WHBU", awg(24)), "2": Conductor("BUWH", awg(24), insulation = mm(1.2))},
     pairs = {"P1": ["1", "2"]},
     screens = {"S": {"encloses": ["1", "2"], "layers": ["foil"], "drain": "D", "drain_gauge": awg(24)}},
-    jacket = "PVC", part = {"manufacturer": "Acme", "mpn": "P-2"}, datasheet = "https://example.com/p2.pdf")
-Wire = CableType("test.Wire", conductors = {"1": Conductor("RD", mm2(0.5), insulation = mm(1.6))}, part = {"kind": "conductor"})
+    jacket = "PVC", part = Part(manufacturer = "Acme", mpn = "P-2"), datasheet = "https://example.com/p2.pdf")
+Wire = CableType("test.Wire", parent = CONDUCTOR, conductors = {"1": Conductor("RD", mm2(0.5), insulation = mm(1.6))})
 load("@pf/specs.star", "Landing")
 def Open(name, ports, **given):
     return Component(name, type = {"name": "test.Open(%s)" % ", ".join(sorted(ports)), "landing": {p: Landing() for p in ports}}, ports = ports, **given)
@@ -834,10 +845,10 @@ fn a_module_states_requirements_and_nobody_passes_one_unchecked() {
 fn the_mating_helpers_write_the_aspect_and_drop_what_the_contact_net_already_says() {
     let graph = build(
         r#"
-load("@pf/components.star", "ComponentType")
+load("@pf/components.star", "ComponentType"); load("@pf/generics.star", "CONTACT"); load("@pf/components.star", "part_with")
 load("@pf/specs.star", "Form", "Landing", "Mating", "UNLIMITED", "face_id")
 load("@pf/terminations.star", "Crimp")
-CONTACT = Crimp(Part(kind = "contact"), gauge = [mm2(0.5), (awg(24), awg(20))])
+CONTACT = Crimp(part_with(CONTACT), gauge = [mm2(0.5), (awg(24), awg(20))])
 def housing(role, key):
     return ComponentType("test.H.%s.%s" % (role, key),
         pins = {"face1": "face.1", "back1": "back.1"},
@@ -1336,19 +1347,19 @@ fn a_library_type_knows_the_functions_that_made_it() {
     .unwrap();
     std::fs::write(
         root.join("parts/relays.star"),
-        r#"load("@pf/components.star", "ComponentType")
+        r#"load("@pf/components.star", "ComponentType"); load("@pf/generics.star", "RELAY")
 load("@pf/harness.star", "CableType", "Conductor")
 
 def _relay(coil, poles):
-    return ComponentType("acme.R" + coil, pins = ["A1", "A2"],
-        part = Part(kind = "relay", manufacturer = "Acme", coil = coil, poles = poles))
+    return ComponentType("acme.R" + coil, parent = RELAY, pins = ["A1", "A2"],
+        part = Part(manufacturer = "Acme", contacts = "%d CO" % poles))
 
 def _dc(volts):
     return _relay("%d V DC" % volts, 2)
 
 R230 = _relay("230 V AC", 1)
 R24 = _dc(24)
-Single = ComponentType("acme.Single", pins = ["1", "2"], part = Part(kind = "relay"))
+Single = ComponentType("acme.Single", parent = RELAY, pins = ["1", "2"])
 
 def _cable(cores):
     return CableType("acme.Cable%d" % cores,
@@ -1367,7 +1378,7 @@ TWO = _cable(2)
             .find(|d| d.name == name)
             .unwrap_or_else(|| panic!("{name} is listed"));
         assert!(defined.record.as_ref().unwrap().get("made_by").is_none());
-        (defined.family.iter())
+        (defined.made_by.iter())
             .map(|g| (g.name.clone(), g.file.clone(), g.line))
             .collect()
     };
@@ -1389,28 +1400,27 @@ TWO = _cable(2)
 fn a_module_picks_a_part_by_its_ratings() {
     let graph = build(
         r#"
-load("@pf/components.star", "ComponentType")
-load("@pf/ratings.star", "AC", "DC", "at_least", "first_fitting", "part_of", "rated", "within")
+load("@pf/components.star", "ComponentType"); load("@pf/generics.star", "MOTOR_PROTECTION_SWITCH")
+load("@pf/ratings.star", "AC", "DC", "at_least", "first_fitting", "rated", "stated", "within")
 def _starter(code, low, high):
-    return ComponentType("t." + code, pins = ["1L1", "2T1"],
-        part = Part(kind = "motor-protection-switch", mpn = code, setting = (A(low), A(high)),
+    return ComponentType("t." + code, parent = MOTOR_PROTECTION_SWITCH, pins = ["1L1", "2T1"],
+        part = Part(mpn = code, setting = (A(low), A(high)),
             icu = [AC(current = kA(100), voltage = V(400)), AC(current = kA(10), voltage = V(690))],
             utilisation = [AC(category = "AC-3", power = kW(0.75), voltage = V(400)),
                            DC(category = "DC-13", current = A(1), voltage = V(24))]))
 SMALL = _starter("SMALL", 1.0, 1.6)
 LARGE = _starter("LARGE", 1600, 2500)
-MIDDLE = ComponentType("t.MIDDLE", pins = ["1L1", "2T1"],
-    part = Part(kind = "motor-protection-switch", mpn = "MIDDLE", setting = (mA(1600), mA(2500))))
-picked = first_fitting([SMALL, MIDDLE], lambda part: within(A(1.9), part["setting"]))
+MIDDLE = ComponentType("t.MIDDLE", parent = MOTOR_PROTECTION_SWITCH, pins = ["1L1", "2T1"],
+    part = Part(mpn = "MIDDLE", setting = (mA(1600), mA(2500))))
+picked = first_fitting([SMALL, MIDDLE], lambda part: within(A(1.9), stated(part, "setting")))
 Component("Q", attributes = {
-    "picked": part_of(picked)["mpn"],
-    "none": first_fitting([SMALL], lambda part: within(A(1.9), part["setting"])) == None,
+    "picked": stated(picked, "mpn"),
+    "none": first_fitting([SMALL], lambda part: within(A(1.9), stated(part, "setting"))) == None,
     "mixed": within(A(1.9), (mA(1600), A(2.5))),
-    "icu": len(rated(part_of(SMALL), "icu", voltage = V(400))),
-    "icu_enough": at_least(rated(part_of(SMALL), "icu", voltage = V(400))[0]["current"], A(6000)),
-    "ac3": rated(part_of(SMALL), "utilisation", category = "AC-3", type = "AC")[0]["power"],
-    "dc": len(rated(part_of(SMALL), "utilisation", type = "DC")),
-    "unrated": rated(part_of(MIDDLE), "icu"),
+    "icu": len(rated(SMALL, "icu", voltage = V(400))),
+    "icu_enough": at_least(rated(SMALL, "icu", voltage = V(400))[0]["current"], A(6000)),
+    "ac3": rated(SMALL, "utilisation", category = "AC-3", type = "AC")[0]["power"],
+    "dc": len(rated(SMALL, "utilisation", type = "DC")),
 })
 "#,
     );
@@ -1422,7 +1432,6 @@ Component("Q", attributes = {
     assert_eq!(q["icu_enough"], true);
     assert_eq!(q["ac3"], json!({"value": 0.75, "unit": "kW"}));
     assert_eq!(q["dc"], 1);
-    assert_eq!(q["unrated"], json!([]));
     let rating =
         |body: &str| format!("load(\"@pf/ratings.star\", \"AC\", \"part_of\")\nx = {body}\n");
     let at = fails(
@@ -1433,8 +1442,31 @@ Component("Q", attributes = {
     fails(&rating("AC(current = (A(2), A(1)))"), "the larger first");
     fails(
         &rating("part_of(\"MS132\")"),
-        "part_of takes a library's component type",
+        "part takes a part's type",
     );
+}
+
+/// A query reads a value a type in the tree declares: a key none declares
+/// fails, naming the closest; one declared and not stated, or left unread,
+/// is no answer, named with the part.
+#[test]
+fn a_query_reads_a_declared_value_and_names_one_not_stated() {
+    let sheet = |query: &str| {
+        format!(
+            r#"
+load("@pf/components.star", "ComponentType", "Datasheet"); load("@pf/generics.star", "MOTOR_PROTECTION_SWITCH")
+load("@pf/ratings.star", "rated", "stated")
+SMALL = ComponentType("t.SMALL", parent = MOTOR_PROTECTION_SWITCH, pins = ["1"],
+    part = Part(mpn = "S-1", setting = (A(1), A(1.6))),
+    datasheet = Datasheet("https://example.com/s1", unread = {{"icu": "the page states none"}}))
+x = {query}
+"#
+        )
+    };
+    fails(&sheet("stated(SMALL, \"settting\")"), "declares settting, did you mean setting?");
+    fails(&sheet("rated(SMALL, \"icu\")"), "t.SMALL states no icu");
+    fails(&sheet("rated(SMALL, \"icu\")"), "its datasheet leaves it unread, the page states none");
+    fails(&sheet("stated(SMALL, \"trip_class\")"), "t.SMALL states no trip_class");
 }
 
 #[test]
@@ -1442,13 +1474,13 @@ fn a_module_keeps_the_part_a_sheet_chose_where_it_serves_and_says_what_is_needed
     let sheet = |given: &str, current: &str| {
         format!(
             r#"
-load("@pf/components.star", "ComponentType")
-load("@pf/ratings.star", "choose", "part_of", "within")
-SMALL = ComponentType("t.SMALL", pins = ["1"], part = Part(kind = "starter", designation = "S-1", setting = (A(1), A(1.6))))
-LARGE = ComponentType("t.LARGE", pins = ["1"], part = Part(kind = "starter", designation = "L-1", setting = (A(1.6), A(2.5))))
-chosen = choose("Q1, the starter", {given}, [SMALL, LARGE], lambda part: within(A({current}), part["setting"]),
+load("@pf/components.star", "ComponentType"); load("@pf/generics.star", "MOTOR_PROTECTION_SWITCH")
+load("@pf/ratings.star", "choose", "stated", "within")
+SMALL = ComponentType("t.SMALL", parent = MOTOR_PROTECTION_SWITCH, pins = ["1"], part = Part(mpn = "S-1", designation = "S-1", setting = (A(1), A(1.6))))
+LARGE = ComponentType("t.LARGE", parent = MOTOR_PROTECTION_SWITCH, pins = ["1"], part = Part(mpn = "L-1", designation = "L-1", setting = (A(1.6), A(2.5))))
+chosen = choose("Q1, the starter", {given}, [SMALL, LARGE], lambda part: within(A({current}), stated(part, "setting")),
     "a setting range that holds {current} A")
-Component("Q", attributes = {{"chosen": part_of(chosen)["designation"]}})
+Component("Q", attributes = {{"chosen": stated(chosen, "designation")}})
 "#
         )
     };
@@ -1486,5 +1518,89 @@ fn a_quantity_a_range_and_a_rating_are_shown_in_words() {
     assert_eq!(
         shown("AC(category = \"AC-3\", current = A(9), voltage = V(400))"),
         "9 A 400 V AC AC-3"
+    );
+}
+
+/// A call takes its ports, the values its type leaves open and its
+/// settings: a value the part states is no parameter, even stated as it
+/// is, and the error says so at the line.
+#[test]
+fn a_value_the_part_states_is_no_parameter_of_a_call() {
+    let at = fails(
+        "load(\"@pf/generics.star\", \"Contactor3\")\nContactor3(\"K1\", poles = 3)\n",
+        "pf.Contactor3 has no parameter poles: the part states it itself (3). Remove it from this line.",
+    );
+    assert!(at.contains("plant.star:2"), "{at}");
+    // A library's part: its own values, and what its datasheet leaves open.
+    let part = "load(\"@pf/generics.star\", \"Contactor3\")\nload(\"@pf/components.star\", \"ComponentType\")\n\
+                K = ComponentType(\"t.K\", parent = Contactor3, part = Part(mpn = \"K-1\", rated_current = A(9)))\n";
+    fails(
+        &format!("{part}K(\"K1\", rated_current = A(9))\n"),
+        "t.K has no parameter rated_current: the part states it itself (9 A). Remove it from this line.",
+    );
+    fails(
+        &format!("{part}K(\"K1\", thermal_current = A(20))\n"),
+        "t.K has no parameter thermal_current: it is one part, K-1, and a value its part leaves open is its datasheet's",
+    );
+    fails(
+        &format!("{part}K(\"K1\", mpn = \"K-2\")\n"),
+        "t.K has no parameter mpn: the part states it itself (\"K-1\"). Remove it from this line.",
+    );
+    // A generic takes what it leaves open, and its settings.
+    let graph = build(
+        "load(\"@pf/generics.star\", \"MotorProtectionSwitch3\")\n\
+         MotorProtectionSwitch3(\"Q1\", set = A(1.9), setting = (A(1.6), A(2.5)))\n",
+    );
+    let q1 = graph.instance("plant/Q1").unwrap();
+    assert_eq!(q1.attributes["set"], json!({"value": 1.9, "unit": "A"}));
+    assert_eq!(q1.aspects["part"]["poles"], 3);
+}
+
+/// A child's value wins over its parent's: a part under a three-pole
+/// generic may state what the generic states otherwise.
+#[test]
+fn a_childs_value_wins_over_its_parents() {
+    let graph = build(
+        "load(\"@pf/generics.star\", \"Relay1CO\")\nload(\"@pf/components.star\", \"ComponentType\")\n\
+         R = ComponentType(\"t.R\", parent = Relay1CO, part = Part(mpn = \"R-2\", contacts = \"1 CO, gold-plated\"))\n\
+         R(\"K1\")\nRelay1CO(\"K2\")\n",
+    );
+    assert_eq!(
+        graph.instance("plant/K1").unwrap().aspects["part"]["contacts"],
+        "1 CO, gold-plated"
+    );
+    assert_eq!(
+        graph.instance("plant/K2").unwrap().aspects["part"]["contacts"],
+        "1 CO"
+    );
+    assert_eq!(
+        graph.types["t.R"]["lineage"],
+        json!(["pf.Part", "pf.Switchgear", "pf.Relay", "pf.Relay1CO", "t.R"])
+    );
+}
+
+/// A line written for a generic builds with a library's part under it in
+/// its place, as far as its ports and settings go; the values the part
+/// states are taken off the line, and the error names each.
+#[test]
+fn a_line_written_for_a_parent_builds_with_its_child() {
+    let types = "load(\"@pf/generics.star\", \"MotorProtectionSwitch3\")\nload(\"@pf/components.star\", \"ComponentType\")\n\
+                 Q = ComponentType(\"t.Q\", parent = MotorProtectionSwitch3, part = Part(mpn = \"Q-1\", setting = (A(1.6), A(2.5))))\n\
+                 l1, t1 = Net(\"L1\"), Net(\"T1\")\n";
+    let line = |ty: &str, more: &str| format!("{types}q1 = {ty}(\"Q1\", l1 = l1, t1 = t1, set = A(1.9){more})\n");
+    for ty in ["MotorProtectionSwitch3", "Q"] {
+        let graph = build(&line(ty, ""));
+        let q1 = graph.instance("plant/Q1").unwrap();
+        assert_eq!(q1.attributes["set"], json!({"value": 1.9, "unit": "A"}));
+        let marked: Vec<&str> = (graph.ports.iter())
+            .filter(|p| p.instance == "plant/Q1")
+            .map(|p| p.name.as_str())
+            .collect();
+        assert_eq!(marked, ["1L1", "2T1", "3L2", "4T2", "5L3", "6T3"]);
+    }
+    build(&line("MotorProtectionSwitch3", ", setting = (A(1.6), A(2.5))"));
+    fails(
+        &line("Q", ", setting = (A(1.6), A(2.5))"),
+        "t.Q has no parameter setting: the part states it itself ((1.6 A, 2.5 A)). Remove it from this line.",
     );
 }

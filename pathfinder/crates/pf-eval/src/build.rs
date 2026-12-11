@@ -401,8 +401,15 @@ impl Build {
 
     /// Register a library record once. One name is one record: a second
     /// definition has to say the same thing.
-    pub fn declare_type(&mut self, name: &str, record: Value) -> anyhow::Result<()> {
+    ///
+    /// The design keeps the attributes the type declares itself: what its
+    /// parents declare is theirs, and the library's database has the whole
+    /// table (`pf library show`).
+    pub fn declare_type(&mut self, name: &str, mut record: Value) -> anyhow::Result<()> {
         ensure!(!name.trim().is_empty(), "a type needs a name");
+        if let Some(attributes) = record.get_mut("attributes").and_then(Value::as_object_mut) {
+            attributes.retain(|_, field| field.get("declared").is_none_or(|by| by == name));
+        }
         match self.design.types.get(name) {
             Some(existing) if *existing != record => {
                 bail!("type {name:?} is defined twice, with different records")

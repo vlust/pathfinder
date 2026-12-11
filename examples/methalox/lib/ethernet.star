@@ -2,6 +2,7 @@
 carry: the wall feedthrough and the two EtherCAT cables, each read from its
 maker's data sheet, cited above it."""
 load("@pf/components.star", "ComponentType", "Jack")
+load("@pf/generics.star", "PANEL_CONNECTOR")
 load("@pf/network.star", "CAT5", "CordType", "M12_D", "M8_A", "RJ45")
 
 # Source: Weidmüller's data sheet for 8901620000,
@@ -13,7 +14,7 @@ load("@pf/network.star", "CAT5", "CordType", "M12_D", "M8_A", "RJ45")
 # 13.8 mm apart. The thread and nut are on the M12 end, so the M12 socket
 # is outside the wall and the RJ45 inside; the drawing says so, not the
 # text. The sockets carry no marking, so each jack is marked as its face.
-IE_M12_ADAP_S = ComponentType("weidmueller.IE-M12-ADAP-S",
+IE_M12_ADAP_S = ComponentType("weidmueller.IE-M12-ADAP-S", parent = PANEL_CONNECTOR,
     jacks = {
         "outside": Jack("M12", face = M12_D, shielded = True, doc = "outside the wall, for a field cord"),
         "inside": Jack("RJ45", face = RJ45, shielded = True, doc = "inside, for a patch cord"),
@@ -21,7 +22,7 @@ IE_M12_ADAP_S = ComponentType("weidmueller.IE-M12-ADAP-S",
     # Straight through: the link outside and the link inside are one
     # network, as a terminal's two points are one node.
     nets = [["M12", "RJ45"]],
-    part = Part(kind = "panel-feedthrough", manufacturer = "Weidmüller", mpn = "8901620000",
+    part = Part(manufacturer = "Weidmüller", mpn = "8901620000",
         designation = "IE-M12-ADAP S", category = "Cat.5", protection = "IP67",
         hole = mm(16), flats = mm(13.8), width = mm(23), height = mm(24.6), depth = mm(48.2),
         front = (mm(23), mm(24.6))),
@@ -51,7 +52,7 @@ ZK1090_9191 = CordType("beckhoff.ZK1090-9191", ends = (RJ45, RJ45), category = C
         (3.5, None), (4.0, None), (5.0, None), (5.5, None), (6.0, None), (7.0, None), (8.0, None), (9.0, None),
         (10.0, None), (12.0, None), (13.0, None), (15.0, None), (20.0, None), (25.0, None), (30.0, None),
         (35.0, None), (40.0, None), (45.0, None), (50.0, None)]),
-    part = Part(kind = "patch-cord", manufacturer = "Beckhoff", designation = "ZK1090-9191-0xxx",
+    part = Part(manufacturer = "Beckhoff", designation = "ZK1090-9191-0xxx",
         category = "Cat.5", jacket = "PUR, green", diameter = mm(5.9)),
     datasheet = "https://download.beckhoff.com/download/Document/io/accessories/zk1090-9191-0xxx_en.pdf",
     doc = """Industrial Ethernet/EtherCAT patch cable, Cat.5, PUR, 4 x 2 x AWG26,
@@ -69,7 +70,7 @@ ZK1090_3161 = CordType("beckhoff.ZK1090-3161", ends = (M8_A, M12_D), category = 
     sold = _sold("ZK1090-3161", [(0.17, "ZK1090-3161-0001")] + [(metres, None) for metres in [
         0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 1.0, 1.5, 1.6, 2.0, 2.5, 3.0, 3.5, 4.0, 5.0, 7.0, 7.5, 8.0, 8.5, 9.0,
         10.0, 11.0, 12.0, 15.0, 18.0, 20.0, 22.0, 25.0, 30.0, 35.0, 50.0]]),
-    part = Part(kind = "patch-cord", manufacturer = "Beckhoff", designation = "ZK1090-3161-0xxx",
+    part = Part(manufacturer = "Beckhoff", designation = "ZK1090-3161-0xxx",
         category = "Cat.5", jacket = "PUR, green", diameter = mm(5.4)),
     datasheet = "https://download.beckhoff.com/download/Document/io/accessories/zk1090-3161-0xxx_en.pdf",
     doc = """EtherCAT cable, PUR, AWG26, drag-chain suitable: an M8 A-coded plug,

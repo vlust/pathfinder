@@ -14,7 +14,8 @@ stacks, and `pf-cabinet` derives every millimetre.
 load("@pf/colours.star", "BK", "BU", "GNYE", "RD", "WH")
 load("@pf/layout.star", "Duct", "Gap", "LayoutPolicy", "Rail", "Row")
 load("@pf/rack.star", "Elevation", "Stack", "U", "Unit")
-load("@pf/wiring.star", "Star", "TERMINAL_BLOCKS", "WiringPolicy")
+load("@pf/wiring.star", "Star", "WiringPolicy")
+load("@pf/generics.star", "TERMINAL_BLOCK")
 load("@hardware/cables.star", "HookupWire")
 load("@hardware/phoenix.star", "CD_40X60_CUS", "CLIPFIX_35")
 load("//hardware.star", "DIN_PANEL_4U", "RACK_24U_600", "SHELF_1U")
@@ -32,7 +33,7 @@ Wiring = WiringPolicy(
     default_gauge = mm2(0.75),
     colour = {Dc24: RD, Dc0: BU, Pe: GNYE, AcL: BK, AcN: BU},
     default_colour = WH,
-    strategy = Star(hub = TERMINAL_BLOCKS))
+    strategy = Star(hub = TERMINAL_BLOCK))
 
 # --- Stated wires ----------------------------------------------------------------
 # The fuse feeds the +24 V distribution with one heavier wire.

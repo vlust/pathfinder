@@ -325,8 +325,7 @@ pub fn labels(
                         || aspect::<Part>(i, "part")
                             .ok()
                             .flatten()
-                            .and_then(|p| p.kind().map(|k| k.contains("splice")))
-                            .unwrap_or(false)
+                            .is_some_and(|p| p.is("splice"))
                 });
                 if !onto {
                     continue;

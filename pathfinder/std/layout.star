@@ -24,7 +24,7 @@ part the description leaves out is reported, and is not placed anywhere.
 parts screwed to the plate itself. `Rail` lists one rail from the left, and
 `OnPlate` one band of the plate from the left. A `Row` is parts standing
 together; on a rail it is closed by the policy's end brackets at the ends
-`ends` names (`BOTH`, `LEFT`, `RIGHT` or None) and by its family's end
+`ends` names (`BOTH`, `LEFT`, `RIGHT` or None) and by its series' end
 cover where the library names one. A `Gap` inside a `Rail` or an `OnPlate`
 is space along it; a `Gap` in the `Panel` is space between what is above
 and what is below. The policy runs a duct above every rail and band and
@@ -35,17 +35,27 @@ wins: it is what someone pinned, and the build checks it against the
 and a door handle `Through` the switch it operates.
 """
 
+load("@pf/components.star", "declaration", "part_is", "part_of")
+load("@pf/generics.star", "DOOR_HANDLE", "ENCLOSURE", "HANDLE_SHAFT", "WIRING_DUCT")
+
 def _mm(value, label):
     if not hasattr(value, "unit") or value.unit != "mm" or value.value < 0:
         fail("%s must be a length such as mm(10)" % label)
     return {"value": value.value, "unit": "mm"}
 
+def _hardware(value, label):
+    """The part record of mounting hardware a layout names: a library's
+    type with no ports, a rail, a duct, a gland. A type with ports is
+    placed by an instance of it, never by its type."""
+    if type(value) == "function" and declaration(value, label)["places"]:
+        fail("%s takes mounting hardware, a library's type with no ports; %s has ports, so an instance of it is placed" % (
+            label, declaration(value)["name"]))
+    return part_of(value, label)
+
 def _part(value, label):
     if value == None:
         return None
-    if type(value) != "dict" or "kind" not in value:
-        fail("%s takes a part record from a library, `Part(...)`" % label)
-    return value
+    return _hardware(value, label)
 
 def LayoutPolicy(rail = None, duct = None, end = None, gap = mm(10), clearance = mm(10),
                  margin = mm(30), spare = 0.0):
@@ -125,8 +135,9 @@ def Duct(part):
     Unit(U(20), DIN_PANEL_3U, Duct(CD_25X40), Rail(Row(x1, x2)))
     ```
     """
-    if type(part) != "dict" or "kind" not in part or "pf" in part:
-        fail("Duct takes a wiring duct's part from a library, `Part(kind = \"wiring-duct\", ...)`")
+    part = _hardware(part, "Duct")
+    if not part_is(part, WIRING_DUCT):
+        fail("Duct takes a wiring duct's type from a library, one under WIRING_DUCT of @pf/generics.star; got a %s" % part["kind"])
     if "width" not in part:
         fail("Duct takes a part that states its width; %s states none" % part.get("designation", part["kind"]))
     return {"pf": "duct", "duct": part}
@@ -165,10 +176,10 @@ def _parts(items, into):
             fail("a door handle placed Through(...) its switch stands where the shaft meets the door, in the Face itself, not in a Row")
         elif type(item) in ["component", "module_instance"]:
             into.append(item)
-        elif type(item) == "dict" and "kind" in item:
+        elif type(item) == "function" or (type(item) == "dict" and "kinds" in item):
             # Mounting hardware with no connectivity, a gland: placed on a
             # face, billed with the assembly, never an instance.
-            into.append({"part": item})
+            into.append({"part": _hardware(item, "Row")})
         else:
             fail("Row takes components, modules, a library's part such as a gland, or lists of them; got " + type(item))
     return into
@@ -227,8 +238,7 @@ def Gland(part, cable):
     Enclosure(a1, bottom = Face(Row(Gland(SZ_2843_200, w5), Gland(SKINTOP_ST_M12, w10))))
     ```
     """
-    if type(part) != "dict" or "kind" not in part or "pf" in part:
-        fail("Gland takes the gland, a library's part such as SKINTOP_ST_M12; got " + type(part))
+    part = _hardware(part, "Gland")
     _whole(cable)
     if type(cable) not in ["cable", "component"]:
         fail("Gland takes the cable that passes it, a cable the layout sheet states, w5 = ...(\"W5\", ...); got " + type(cable))
@@ -259,7 +269,7 @@ def Face(*items):
     ```python
     Face(Row(start_button, ready_lamp))
     Face(Row(x10, x11), Gap(mm(20)), Row(GLAND_M20))
-    Face(Through(q0, DOOR_HANDLE), Row(s1, h1))
+    Face(Through(q0, HANDLE), Row(s1, h1))
     ```
     """
     rows = []
@@ -298,21 +308,24 @@ def Through(switch, handle, shaft = None):
     Examples:
 
     ```python
-    Enclosure(ENCLOSURE_600X600X210, door = Face(Through(q0, DOOR_HANDLE), Row(s1, h1)))
-    Through(q0, DOOR_HANDLE, shaft = SHAFT_200)
+    Enclosure(ENCLOSURE_600X600X210, door = Face(Through(q0, HANDLE), Row(s1, h1)))
+    Through(q0, HANDLE, shaft = SHAFT_200)
     ```
     """
     _whole(switch)
     if type(switch) != "component":
         fail("Through takes the switch the handle turns, a component on the plate; got " + type(switch))
-    if type(handle) != "dict" or "kind" not in handle or "pf" in handle:
-        fail("Through takes the handle, a library's `Part(kind = \"door-handle\", shaft = Shaft(...), ...)`; got " + type(handle))
+    handle = _hardware(handle, "Through's handle")
+    if not part_is(handle, DOOR_HANDLE):
+        fail("Through takes the handle, a library's type under DOOR_HANDLE of @pf/generics.star that states shaft = Shaft(...); got a " +
+             handle["kind"])
     if type(handle.get("shaft")) != "dict" or handle["shaft"].get("pf") != "shaft":
         fail("%s states no shaft = Shaft(...): where a shaft enters it is not known" % handle.get("designation", handle.get("mpn", handle["kind"])))
     through = {"switch": switch, "handle": handle}
     if shaft != None:
-        if type(shaft) != "dict" or "kind" not in shaft or "length" not in shaft:
-            fail("Through's shaft is a library's part with a length, such as SHAFT_160; got " + type(shaft))
+        shaft = _hardware(shaft, "Through's shaft")
+        if not part_is(shaft, HANDLE_SHAFT) or "length" not in shaft:
+            fail("Through's shaft is a library's type under HANDLE_SHAFT that states its length, such as SHAFT_160; got a " + shaft["kind"])
         through["shaft"] = shaft
     return {"pf": "through", "through": through}
 
@@ -350,19 +363,21 @@ def Enclosure(part, door = None, back = None, left = None, right = None, top = N
     Examples:
 
     ```python
-    Enclosure(ENCLOSURE_600X600X210, door = Face(Through(q0, DOOR_HANDLE), Row(s1, h1)),
+    Enclosure(ENCLOSURE_600X600X210, door = Face(Through(q0, HANDLE), Row(s1, h1)),
         bottom = Face(Row(x10, Gap(mm(24)), x11)))
     Enclosure(a1, door = Face(Row(s1, h1)))
     ```
     """
     layout_only("Enclosure(...) says how the cabinet is built")
     _whole(part)
-    if type(part) == "function":
+    if type(part) == "function" and declaration(part, "Enclosure")["places"]:
         fail(("Enclosure takes the cabinet's enclosure made in the schematic, where its earth studs are put " +
               "on PE, a1 = ENCLOSURE_600X600X210(\"A1\", body = pe, door = pe, ...), and here Enclosure(a1, ...); " +
               "it is given the component type"))
-    if type(part) != "component" and (type(part) != "dict" or "kind" not in part):
-        fail("Enclosure takes the cabinet's enclosure, a component such as a1, or the enclosure's part from a library, `Part(kind = \"enclosure\", ...)`")
+    if type(part) != "component":
+        part = _hardware(part, "Enclosure")
+        if not part_is(part, ENCLOSURE):
+            fail("Enclosure takes the cabinet's enclosure, a component such as a1, or an enclosure's type from a library, one under ENCLOSURE of @pf/generics.star; got a " + part["kind"])
     faces = {}
     subjects = []
     for name, face in [("door", door), ("back", back), ("left", left), ("right", right), ("top", top),

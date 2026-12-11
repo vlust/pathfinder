@@ -18,7 +18,8 @@ so the two blocks are one place for the PE conductors to land.
 """
 load("@pf/colours.star", "BK", "BU", "GNYE", "RD", "WH")
 load("@pf/layout.star", "Gap", "LayoutPolicy", "Panel", "RIGHT", "Rail", "Row")
-load("@pf/wiring.star", "Star", "TERMINAL_BLOCKS", "Wired", "WiringPolicy")
+load("@pf/wiring.star", "Star", "Wired", "WiringPolicy")
+load("@pf/generics.star", "TERMINAL_BLOCK")
 load("@hardware/cables.star", "HookupWire")
 load("@hardware/phoenix.star", "CD_40X60_CUS", "CLIPFIX_35", "NS_35_7_5_PERF")
 load("//interfaces.star", "AcL", "AcN", "Dc0", "Dc24", "Pe")
@@ -44,7 +45,7 @@ Wiring = WiringPolicy(
     default_gauge = mm2(0.75),
     colour = {Dc24: RD, Dc0: BU, Pe: GNYE, AcL: BK, AcN: BU},
     default_colour = WH,
-    strategy = Star(hub = TERMINAL_BLOCKS))
+    strategy = Star(hub = TERMINAL_BLOCK))
 
 # --- Nets wired heavier than their class ---------------------------------------
 # G1's 5 A reaches the fuse unfused: the wire the policy derives there is

@@ -18,24 +18,24 @@ fn project(name: &str, files: &[(&str, &str)]) -> PathBuf {
 }
 
 const TYPES: &str = r#"
-load("@pf/components.star", "Attribute", "ComponentType", "ConductorType", "Jack")
+load("@pf/components.star", "Attribute", "ComponentType", "ConductorType", "Jack"); load("@pf/generics.star", "BUS_COUPLER", "CONDUCTOR", "CONTROLLER", "PANEL_CONNECTOR")
 load("@pf/network.star", "CAT5E", "CordType", "FAST_ETHERNET", "M12_D", "RJ45")
-Controller = ComponentType("t.Controller", jacks = {"x1": Jack("X1", face = RJ45, speed = FAST_ETHERNET)},
-    part = Part(kind = "controller", width = mm(50), height = mm(100)))
-Coupler = ComponentType("t.Coupler",
+Controller = ComponentType("t.Controller", parent = CONTROLLER, jacks = {"x1": Jack("X1", face = RJ45, speed = FAST_ETHERNET)},
+    part = Part(width = mm(50), height = mm(100)))
+Coupler = ComponentType("t.Coupler", parent = BUS_COUPLER,
     jacks = {"x1": Jack("X1", face = RJ45, speed = FAST_ETHERNET), "x2": Jack("X2", face = RJ45, speed = FAST_ETHERNET)},
-    part = Part(kind = "coupler", width = mm(44), height = mm(100)))
+    part = Part(width = mm(44), height = mm(100)))
 Patch = CordType("t.Patch", ends = (RJ45, RJ45), category = CAT5E, shielded = True,
     sold = [(mm(500), "P-05"), (mm(1000), "P-10")],
-    part = Part(kind = "patch-cord", manufacturer = "Acme"))
-Feedthrough = ComponentType("t.Feedthrough",
+    part = Part(manufacturer = "Acme"))
+Feedthrough = ComponentType("t.Feedthrough", parent = PANEL_CONNECTOR,
     jacks = {"outside": Jack("M12", face = M12_D), "inside": Jack("RJ45", face = RJ45)},
-    nets = [["M12", "RJ45"]], part = Part(kind = "panel-feedthrough", width = mm(23), height = mm(25)))
+    nets = [["M12", "RJ45"]], part = Part(width = mm(23), height = mm(25)))
 Box = ComponentType("t.Box", jacks = {"x40": Jack("X40", face = M12_D)})
 Field = CordType("t.Field", ends = (M12_D, M12_D), category = CAT5E, shielded = True,
     sold = [(mm(5000), "F-50"), (mm(10000), "F-100")],
-    part = Part(kind = "patch-cord", manufacturer = "Acme"))
-Wire = ConductorType("t.Wire", part = {"kind": "conductor"},
+    part = Part(manufacturer = "Acme"))
+Wire = ConductorType("t.Wire", parent = CONDUCTOR,
     attributes = {"colour": Attribute(str, required = True), "gauge": Attribute(mm2, required = True)})
 "#;
 
@@ -99,7 +99,7 @@ Cabinet(name = "CAB", wiring = WiringPolicy(conductor = Wire, default_gauge = mm
         .find(|a| a["assembly"] == "plant/CAB")
         .unwrap();
     let cord = (cab["items"].as_array().unwrap().iter())
-        .find(|item| item["part"]["kind"] == "patch-cord")
+        .find(|item| item["part"]["kind"] == "cable-assembly")
         .unwrap();
     assert_eq!(cord["part"]["mpn"], "P-05");
     assert_eq!(cord["quantity"], 1);

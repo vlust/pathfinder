@@ -201,20 +201,20 @@ const FEEDER: [(&str, &str); 4] = [
     (
         "types.star",
         r#"
-load("@pf/components.star", "Attribute", "ComponentType", "ConductorType")
+load("@pf/components.star", "Attribute", "ComponentType", "ConductorType"); load("@pf/generics.star", "CONDUCTOR", "CONTACTOR", "FEED_THROUGH_TERMINAL_BLOCK"); load("@pf/generics.star", "END_COVER", "MOTOR_PROTECTION_SWITCH"); load("@pf/components.star", "part_with")
 load("@pf/specs.star", "Landing", "UNLIMITED")
 point = Landing(gauge = [(mm2(0.25), mm2(4))], insulation = UNLIMITED)
-Switch = ComponentType("t.Switch", pins = {"l": "1", "t": "2"},
-    part = Part(kind = "motor protection switch", width = mm(45), height = mm(90)),
+Switch = ComponentType("t.Switch", parent = MOTOR_PROTECTION_SWITCH, pins = {"l": "1", "t": "2"},
+    part = Part(width = mm(45), height = mm(90)),
     landing = {"l": point, "t": point})
-Contactor = ComponentType("t.Contactor", pins = {"a": "1", "b": "2"},
-    part = Part(kind = "contactor", width = mm(45), height = mm(80)),
+Contactor = ComponentType("t.Contactor", parent = CONTACTOR, pins = {"a": "1", "b": "2"},
+    part = Part(width = mm(45), height = mm(80)),
     landing = {"a": point, "b": point})
-Block = ComponentType("t.Block", pins = {"p1": "1", "p2": "2", "p": ["1", "2"]}, nets = [["1", "2"]],
-    part = Part(kind = "through-terminal-block", width = mm(5), height = mm(60)),
-    accessories = {"end-cover": Part(kind = "end cover", width = mm(2))},
+Block = ComponentType("t.Block", parent = FEED_THROUGH_TERMINAL_BLOCK, pins = {"p1": "1", "p2": "2", "p": ["1", "2"]}, nets = [["1", "2"]],
+    part = Part(width = mm(5), height = mm(60)),
+    accessories = {"end-cover": part_with(END_COVER, width = mm(2))},
     landing = {"p1": point, "p2": point})
-Wire = ConductorType("t.Wire", part = {"kind": "conductor"},
+Wire = ConductorType("t.Wire", parent = CONDUCTOR,
     attributes = {"colour": Attribute(str, required = True), "gauge": Attribute(mm2, required = True)})
 "#,
     ),
@@ -277,13 +277,13 @@ m2 = Feeder(name = "M2", supply = mains, motor = motor2)
     let layout = r#""""How CAB is built."""
 load("@pf/colours.star", "BK", "WH")
 load("@pf/layout.star", "Panel", "Rail", "Row")
-load("@pf/wiring.star", "Star", "TERMINAL_BLOCKS", "WiringPolicy")
+load("@pf/wiring.star", "Star", "WiringPolicy"); load("@pf/generics.star", "TERMINAL_BLOCK")
 load("types.star", "Wire")
 Wire("W1", m1.q1.t, m1.k1.a, colour = BK, gauge = mm2(2.5))
 Wire("W2", m2.q1.t, m2.k1.a, colour = BK, gauge = mm2(2.5))
 Panel(Rail(Row(x0), Row(m1.q1, m1.k1, m2.q1, m2.k1), Row(m1.x1, m2.x1)))
 Cabinet(name = "CAB", wiring = WiringPolicy(conductor = Wire, default_gauge = mm2(1.5),
-    default_colour = WH, strategy = Star(hub = TERMINAL_BLOCKS)))
+    default_colour = WH, strategy = Star(hub = TERMINAL_BLOCK)))
 "#;
     let mut files: Vec<(&str, &str)> = (FEEDER.iter().copied())
         .filter(|(name, _)| *name != "feeder.layout.star")
@@ -317,11 +317,11 @@ m2 = Feeder(name = "M2", supply = mains, motor = motor2)
     let layout = r#""""How CAB is built."""
 load("@pf/colours.star", "BK", "WH")
 load("@pf/layout.star", "Panel", "Rail", "Row")
-load("@pf/wiring.star", "Star", "TERMINAL_BLOCKS", "WiringPolicy")
+load("@pf/wiring.star", "Star", "WiringPolicy"); load("@pf/generics.star", "TERMINAL_BLOCK")
 load("types.star", "Wire")
 Panel(Rail(Row(x0), Row(m1, m2)))
 Cabinet(name = "CAB", wiring = WiringPolicy(conductor = Wire, default_gauge = mm2(1.5),
-    default_colour = WH, strategy = Star(hub = TERMINAL_BLOCKS)))
+    default_colour = WH, strategy = Star(hub = TERMINAL_BLOCK)))
 "#;
     let mut files = FEEDER.to_vec();
     files.extend([("cabinet.star", cabinet), ("cabinet.layout.star", layout)]);
@@ -399,11 +399,11 @@ Cabinet(name = "CAB", wiring = WiringPolicy(conductor = Wire, default_gauge = mm
 #[test]
 fn a_part_screwed_to_the_plate_is_placed_by_the_panel_and_a_pinned_file_is_held_to_it() {
     let types = r#"
-load("@pf/components.star", "ComponentType", "OnWall")
-Block = ComponentType("t.Block", pins = {"p": "1"},
-    part = Part(kind = "through-terminal-block", width = mm(5), height = mm(60)))
-Transformer = ComponentType("t.Transformer", pins = {"p": "1"},
-    part = Part(kind = "control transformer", width = mm(80), height = mm(90)), mount = OnWall())
+load("@pf/components.star", "ComponentType", "OnWall"); load("@pf/generics.star", "FEED_THROUGH_TERMINAL_BLOCK"); load("@pf/generics.star", "TRANSFORMER")
+Block = ComponentType("t.Block", parent = FEED_THROUGH_TERMINAL_BLOCK, pins = {"p": "1"},
+    part = Part(width = mm(5), height = mm(60)))
+Transformer = ComponentType("t.Transformer", parent = TRANSFORMER, pins = {"p": "1"},
+    part = Part(width = mm(80), height = mm(90)), mount = OnWall())
 "#;
     let cabinet = r#""""A cabinet with a transformer."""
 load("types.star", "Block", "Transformer")
@@ -465,14 +465,14 @@ Cabinet(name = "CAB")
 #[test]
 fn a_panel_past_the_plate_says_by_how_much_what_adds_up_and_what_to_change() {
     let types = r#"
-load("@pf/components.star", "ComponentType", "OnWall")
-Block = ComponentType("t.Block", pins = {"p": "1"},
-    part = Part(kind = "through-terminal-block", width = mm(5), height = mm(60)))
-Contactor = ComponentType("t.Contactor", pins = {"a": "1"},
-    part = Part(kind = "contactor", width = mm(45), height = mm(80)))
-Transformer = ComponentType("t.Transformer", pins = {"p": "1"},
-    part = Part(kind = "control transformer", width = mm(180), height = mm(90)), mount = OnWall())
-DUCT = Part(kind = "wiring duct", width = mm(60), height = mm(60))
+load("@pf/components.star", "ComponentType", "OnWall"); load("@pf/generics.star", "CONTACTOR", "FEED_THROUGH_TERMINAL_BLOCK"); load("@pf/generics.star", "TRANSFORMER", "WIRING_DUCT"); load("@pf/components.star", "part_with")
+Block = ComponentType("t.Block", parent = FEED_THROUGH_TERMINAL_BLOCK, pins = {"p": "1"},
+    part = Part(width = mm(5), height = mm(60)))
+Contactor = ComponentType("t.Contactor", parent = CONTACTOR, pins = {"a": "1"},
+    part = Part(width = mm(45), height = mm(80)))
+Transformer = ComponentType("t.Transformer", parent = TRANSFORMER, pins = {"p": "1"},
+    part = Part(width = mm(180), height = mm(90)), mount = OnWall())
+DUCT = part_with(WIRING_DUCT, width = mm(60), height = mm(60))
 "#;
     let cabinet = r#""""A cabinet too tall for its plate."""
 load("types.star", "Block", "Contactor", "Transformer")

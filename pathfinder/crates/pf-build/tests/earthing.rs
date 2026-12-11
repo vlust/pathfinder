@@ -10,30 +10,30 @@ use pf_ir::Design;
 /// door have earth studs, a contactor whose heatsink has an earth screw,
 /// and a wire.
 const PARTS: &str = r#"
-load("@pf/components.star", "Attribute", "ComponentType", "ConductorType", "Pin")
+load("@pf/components.star", "Attribute", "ComponentType", "ConductorType", "Pin"); load("@pf/generics.star", "CONDUCTOR", "DISCONNECT_TERMINAL_BLOCK", "ENCLOSURE", "FEED_THROUGH_TERMINAL_BLOCK", "MOUNTING_PLATE", "PE_TERMINAL_BLOCK", "SOLID_STATE_CONTACTOR"); load("@pf/components.star", "part_with")
 load("@pf/specs.star", "Landing", "UNLIMITED")
 load("@pf/wiring.star", "Star", "WiringPolicy")
 load("@pf/colours.star", "BU", "GNYE", "WH")
 
 point = Landing(gauge = [(mm2(0.25), mm2(4))], insulation = UNLIMITED)
-Block = ComponentType("t.Block", pins = {"p1": "1", "p2": "2", "p": ["1", "2"]},
-    nets = [["1", "2"]], part = Part(kind = "through-terminal-block", width = mm(5)),
+Block = ComponentType("t.Block", parent = FEED_THROUGH_TERMINAL_BLOCK, pins = {"p1": "1", "p2": "2", "p": ["1", "2"]},
+    nets = [["1", "2"]], part = Part(width = mm(5)),
     landing = {"p1": point, "p2": point})
-Earth = ComponentType("t.Earth", pins = {"p1": "1", "p2": "2", "p": ["1", "2"],
+Earth = ComponentType("t.Earth", parent = PE_TERMINAL_BLOCK, pins = {"p1": "1", "p2": "2", "p": ["1", "2"],
     "rail": Pin("rail", optional = True)}, nets = [["1", "2", "rail"]], foot = "rail",
-    part = Part(kind = "ground-terminal-block", width = mm(5)), landing = {"p1": point, "p2": point})
-Disconnect = ComponentType("t.Disconnect", pins = {"p1": "1", "p2": "2"}, opens = [("1", "2")],
-    part = Part(kind = "disconnect-terminal-block", width = mm(5)), landing = {"p1": point, "p2": point})
-Box = ComponentType("t.Box", pins = {"body": Pin("PE1", earths = "body"),
+    part = Part(width = mm(5)), landing = {"p1": point, "p2": point})
+Disconnect = ComponentType("t.Disconnect", parent = DISCONNECT_TERMINAL_BLOCK, pins = {"p1": "1", "p2": "2"}, opens = [("1", "2")],
+    part = Part(width = mm(5)), landing = {"p1": point, "p2": point})
+Box = ComponentType("t.Box", parent = ENCLOSURE, pins = {"body": Pin("PE1", earths = "body"),
     "door": Pin("PE2", earths = "door")},
-    part = Part(kind = "enclosure", width = mm(400), height = mm(400), depth = mm(200),
-        mounting_panel = Part(kind = "mounting-plate", width = mm(350), height = mm(360))),
+    part = Part(width = mm(400), height = mm(400), depth = mm(200),
+        mounting_panel = part_with(MOUNTING_PLATE, width = mm(350), height = mm(360))),
     landing = {"body": point, "door": point})
-Contactor = ComponentType("t.Contactor", pins = {"a1": "A1", "a2": "A2",
+Contactor = ComponentType("t.Contactor", parent = SOLID_STATE_CONTACTOR, pins = {"a1": "A1", "a2": "A2",
     "pe": Pin("PE", optional = True, earths = "heatsink")},
-    part = Part(kind = "solid-state-contactor", width = mm(20)),
+    part = Part(width = mm(20)),
     landing = {"a1": point, "a2": point, "pe": point})
-Wire = ConductorType("t.Wire", part = {"kind": "conductor"},
+Wire = ConductorType("t.Wire", parent = CONDUCTOR,
     attributes = {"colour": Attribute(str, required = True), "gauge": Attribute(mm2, required = True)})
 Dc0 = net(Net, netclass = "dc0v")
 Pe = net(Net, netclass = "pe")

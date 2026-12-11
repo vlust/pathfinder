@@ -256,34 +256,36 @@ struct Library {
 #[derive(Subcommand)]
 enum LibraryCommand {
     /// Print the types of every library the project can load that hold
-    /// every word, best first, one line a type: each family's types
-    /// together under one line, with the values that tell them apart. A
-    /// word is found in a type's names, part number, kind, maker, series,
-    /// family, values, mating face or doc; `24v` finds `24 V`. When none
-    /// holds every word, those that hold most, with the words each lacks
+    /// every word, best first, one line a type: the types one function
+    /// made together under one line, with the values that tell them apart.
+    /// A word is found in a type's names, part number, the words of the
+    /// types it is under, maker, series, the function that made it, values,
+    /// mating face or doc; `24v` finds `24 V`. When none holds every word,
+    /// those that hold most, with the words each lacks
     Find {
         /// Words to search for: an MPN, a maker, a kind, a rating such as 24v
         #[arg(required_unless_present_any = ["kind", "maker"])]
         words: Vec<String>,
-        /// Only parts of this kind, `contactor`, or with this word in their
-        /// kind, `supply`; or library types of this kind, `cable`. `pf
-        /// library` lists the kinds
+        /// Only types under the type with this word, `contactor`, or with
+        /// this word in its word, `supply`, or under this type,
+        /// `pf.Contactor3`
         #[arg(long)]
         kind: Vec<String>,
         /// Only parts whose maker's name holds this, `abb`
         #[arg(long)]
         maker: Vec<String>,
-        /// Every type that holds the words, however faintly, each family
-        /// with its types
+        /// Every type that holds the words, however faintly, the types one
+        /// function made under it
         #[arg(long)]
         all: bool,
         /// The project's directory; the current one by default
         #[arg(long, default_value = ".")]
         project: PathBuf,
     },
-    /// Print one type whole: where it is and how a sheet loads it, its
-    /// family, doc, part values, datasheet and what it leaves unread, its
-    /// ports with their parameters, attributes, landings and how it mates
+    /// Print one type whole: where it is and how a sheet loads it, the
+    /// types it is under and those under it, doc, part values, datasheet
+    /// and what it leaves unread, its ports, what a call takes, attributes,
+    /// landings and how it mates
     Show {
         /// Its name in its file, its type's name, its part number or its
         /// designation
@@ -872,12 +874,16 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             for unreadable in &written.unreadable {
                 println!("not read, its types are missing: {unreadable}");
             }
+            let ask = |query: &str| query.replace("?1", "'pf.TerminalBlock'");
             println!(
                 "\nAsk it with sqlite3; built again, it holds the libraries as they are then.\n\n{}\n\
-                 sqlite3 -header {} \"\n{}\"",
+                 sqlite3 -header {} \"\n{}\"\n\nEvery part under a generic, and what they state of each of its \
+                 attributes:\n\n{}\n\n{}",
                 pf_build::database::SCHEMA,
                 path.display(),
-                pf_build::database::EXAMPLE
+                pf_build::database::EXAMPLE,
+                ask(pf_build::database::UNDER),
+                ask(pf_build::database::STATED),
             );
         }
         Command::Library(Library {

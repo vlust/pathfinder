@@ -3,8 +3,8 @@
 //! by one. `pf library build` writes it.
 //!
 //! It holds what evaluating each library gives, the values the checks
-//! read, not its source: a value a helper computed, a family's member, a
-//! landing defined once for many terminals. The tables are fixed and the
+//! read, not its source: a value a helper computed, one of the types a
+//! function made, a landing defined once for many terminals. The tables are fixed and the
 //! records open, so a library that states a new value needs no new
 //! column: it is in `part` or `record`, read with `json_extract`.
 //!
@@ -41,13 +41,20 @@ CREATE TABLE types (
   type TEXT,                 -- what a design calls it: its type name, a sheet's path
   what TEXT,                 -- component, conductor, cable, part, termination,
                              -- module, interface or function
-  kind TEXT,                 -- its part's kind: contactor, terminal, wire, ...
+  kind TEXT,                 -- the nearest word its type is under: contactor
+  parent TEXT,               -- the type it is a child of: pf.Contactor3; a
+                             -- function's, the type its types are under
+  path TEXT,                 -- its type's ancestors and itself, from the root:
+                             -- pf.Part/pf.Switchgear/pf.Contactor/abb.AF09;
+                             -- under a type g: path LIKE g.path || '/%'
+  introduces TEXT,           -- the word the type introduces: contactor
   maker TEXT,
   mpn TEXT,
   designation TEXT,
   series TEXT,
-  family TEXT,               -- the library function that made it and its siblings
-  family_source TEXT,        -- where that function is: @parts/abb.star:12
+  made_by TEXT,              -- the library function that made it and its siblings
+  made_by_source TEXT,       -- where that function is: @parts/abb.star:12
+  example TEXT,              -- a function's call as a sheet writes it
   source TEXT,               -- the line that defines it: @parts/abb.star:40
   datasheet TEXT,
   doc TEXT,
@@ -66,6 +73,13 @@ CREATE TABLE ports (
   doc TEXT,
   conductors INTEGER,        -- the most conductors it takes, when it lands any
   landing JSON               -- what it takes, whole: forms, termination types, strip
+);
+CREATE TABLE parameters (
+  -- Each parameter of a function that makes types, in its order.
+  type INTEGER REFERENCES types(id),
+  parameter TEXT,
+  doc TEXT,
+  \"default\" TEXT         -- its default as written, none when it has none
 );
 CREATE TABLE sizes (
   -- Each conductor size a port takes, a row per way an end is finished.
@@ -91,18 +105,50 @@ CREATE TABLE unread (
   type INTEGER REFERENCES types(id),
   value TEXT, why TEXT
 );
+CREATE TABLE attributes (
+  -- Each attribute and setting a type takes, its own and its parents'.
+  type INTEGER REFERENCES types(id),
+  attribute TEXT,
+  sort TEXT,                 -- value, a value of the part; or setting, one of a use
+  shape TEXT,                -- quantity, range, steps, pair, ratings, string, ...
+  unit TEXT,                 -- a quantity's unit, as it is declared: A
+  required INTEGER,          -- 1 when every part under its declaring type states it
+  doc TEXT,
+  declared TEXT,             -- the type that declares it: pf.Contactor
+  state TEXT                 -- fixed, its part states it; unread, its datasheet
+                             -- was not read for it; open, it states neither
+);
 CREATE INDEX types_kind ON types(kind);
+CREATE INDEX types_path ON types(path);
+CREATE INDEX attributes_type ON attributes(type);
 CREATE INDEX types_mpn ON types(mpn);
 CREATE INDEX ports_type ON ports(type);
 CREATE INDEX sizes_type ON sizes(type);
 ";
 
-/// A query that shows how the tables are read, printed with the schema.
+/// A query that shows how the tables are read, printed with the schema:
+/// the parts under a generic, its sub-generics' too, that take a ferrule
+/// of 2.5 mm2.
 pub const EXAMPLE: &str = "\
 SELECT t.source, t.name, t.mpn, json_extract(t.part, '$.width.value') AS width_mm
-FROM types t JOIN sizes s ON s.type = t.id
-WHERE t.kind LIKE '%terminal-block%' AND s.termination = 'ferrule' AND 2.5 BETWEEN s.min AND s.max
+FROM types g JOIN types t ON t.path LIKE g.path || '/%' JOIN sizes s ON s.type = t.id
+WHERE g.type = 'pf.TerminalBlock' AND t.mpn IS NOT NULL
+  AND s.termination = 'ferrule' AND 2.5 BETWEEN s.min AND s.max
 GROUP BY t.id ORDER BY width_mm;";
+
+/// The queries a type is read by: every part and function under it, and
+/// what its parts state of each attribute it declares. `?1` is the type's
+/// name, `pf.TerminalBlock`.
+pub const UNDER: &str = "\
+SELECT t.source, coalesce(t.type, t.name), t.what, t.kind, t.maker, t.mpn, t.example
+FROM types g JOIN types t ON t.path LIKE g.path || '/%'
+WHERE g.type = ?1 AND (t.mpn IS NOT NULL OR t.what = 'function') ORDER BY t.path;";
+pub const STATED: &str = "\
+SELECT a.attribute, a.required, SUM(a.state = 'fixed') AS fixed, SUM(a.state = 'unread') AS unread,
+  SUM(a.state = 'open') AS open
+FROM types g JOIN types t ON t.path LIKE g.path || '/%' JOIN attributes a ON a.type = t.id
+WHERE g.type = ?1 AND t.mpn IS NOT NULL AND a.sort = 'value'
+GROUP BY a.attribute ORDER BY a.required DESC, open DESC;";
 
 /// Where a project's database is: `out/library.sqlite` beside the
 /// `pathfinder.json` it is a project by, where a build writes and nothing
@@ -120,9 +166,55 @@ pub struct Written {
     pub unreadable: Vec<String>,
 }
 
+/// Each word two types introduce under different parents, said once:
+/// a word names one place in the tree across every library a project
+/// loads, so `Part::is` asks one question of it.
+pub fn clashes(libraries: &[Library]) -> Vec<String> {
+    let mut brought: std::collections::BTreeMap<&str, Vec<(String, &str, String)>> =
+        Default::default();
+    for library in libraries {
+        for file in &library.files {
+            for defined in &file.defines {
+                let Some(ty) = defined.record.as_ref().map(|r| &r["type"]) else {
+                    continue;
+                };
+                if let (Some(word), Some(name)) = (ty["kind"].as_str(), ty["name"].as_str()) {
+                    let at = match defined.line {
+                        Some(line) => format!("{}/{}:{line}", library.name, file.path),
+                        None => format!("{}/{}", library.name, file.path),
+                    };
+                    let parent = ty["parent"].as_str().unwrap_or("no parent").to_owned();
+                    brought.entry(word).or_default().push((at, name, parent));
+                }
+            }
+        }
+    }
+    let mut said = vec![];
+    for (word, types) in brought {
+        let parents: std::collections::BTreeSet<&str> =
+            types.iter().map(|(_, _, p)| p.as_str()).collect();
+        if parents.len() > 1 {
+            let each: Vec<String> = (types.iter())
+                .map(|(at, name, parent)| format!("{name} under {parent} at {at}"))
+                .collect();
+            said.push(format!(
+                "the word {word:?} is introduced twice, {}: a word names one place in the tree; \
+                 give one of them another word, or put it under the other",
+                each.join(" and ")
+            ));
+        }
+    }
+    said
+}
+
 /// Write the database of `libraries` to `path`, replacing it whole: it is
 /// written beside and moved into place, so a query never reads half of it.
+/// A word two types introduce under different parents stops it.
 pub fn write(libraries: &[Library], path: &Path) -> Result<Written, Box<dyn Error>> {
+    let clashing = clashes(libraries);
+    if !clashing.is_empty() {
+        return Err(clashing.join("\n").into());
+    }
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -186,31 +278,40 @@ fn insert(
         (Kind::Module, None, Some(id)) => format!("Module({id:?})"),
         _ => format!("load(\"{library}/{file}\", {:?})", defined.name),
     };
-    let family = defined.family.last();
+    let made_by = defined.made_by.last();
     let json_text = |value: &Value| (!value.is_null()).then(|| value.to_string());
+    // Where it stands in the tree: its ancestors' names and its own.
+    let path = (ty["lineage"].as_array())
+        .map(|names| names.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("/"));
     tx.execute(
-        "INSERT INTO types (name, load, type, what, kind, maker, mpn, designation, series, \
-         family, family_source, source, datasheet, doc, part, record) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+        "INSERT INTO types (name, load, type, what, kind, parent, path, introduces, maker, mpn, \
+         designation, series, made_by, made_by_source, example, source, datasheet, doc, part, record) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
         params![
             defined.name,
             load,
             defined.id,
             defined.kind.as_str(),
-            text(&part["kind"]),
+            // A function's types are under its parent: its word is theirs.
+            text(&part["kind"]).or_else(|| record["maker"]["kinds"].as_array()?.last()?.as_str().map(str::to_owned)),
+            text(&ty["parent"]),
+            path,
+            text(&ty["kind"]),
             text(&part["manufacturer"]),
             text(&part["mpn"]),
             text(&part["designation"]),
             text(&part["series"]),
-            family.map(|f| f.name.clone()),
-            family.map(|f| match f.line {
+            made_by.map(|f| f.name.clone()),
+            made_by.map(|f| match f.line {
                 Some(line) => format!("{}:{line}", f.file),
                 None => f.file.clone(),
             }),
+            text(&record["maker"]["example"]),
             source,
             text(&ty["datasheet"]).or_else(|| text(&part["datasheet"])),
             text(&ty["doc"])
                 .or_else(|| text(&part["doc"]))
+                .or_else(|| text(&record["maker"]["doc"]))
                 .or_else(|| defined.doc.clone()),
             json_text(part),
             json_text(&record),
@@ -218,6 +319,17 @@ fn insert(
     )?;
     let id = tx.last_insert_rowid();
     ports(tx, id, &raw["type"])?;
+    for parameter in raw["maker"]["parameters"].as_array().into_iter().flatten() {
+        tx.execute(
+            "INSERT INTO parameters VALUES (?1, ?2, ?3, ?4)",
+            params![
+                id,
+                text(&parameter["name"]),
+                text(&parameter["doc"]),
+                text(&parameter["default"])
+            ],
+        )?;
+    }
     let aspects = &record["aspects"];
     let mut faces = vec![];
     if aspects["mating"].is_object() {
@@ -242,10 +354,35 @@ fn insert(
             ],
         )?;
     }
-    for (value, why) in ty["sourced"]["unread"].as_object().into_iter().flatten() {
+    let unread = ty["sourced"]["unread"].as_object();
+    for (value, why) in unread.into_iter().flatten() {
         tx.execute(
             "INSERT INTO unread VALUES (?1, ?2, ?3)",
             params![id, value, why.as_str().unwrap_or_default()],
+        )?;
+    }
+    for (name, attribute) in raw["type"]["attributes"].as_object().into_iter().flatten() {
+        let state = if part.get(name).is_some() {
+            "fixed"
+        } else if unread.is_some_and(|u| u.contains_key(name)) {
+            "unread"
+        } else {
+            "open"
+        };
+        let shape = &attribute["shape"];
+        tx.execute(
+            "INSERT INTO attributes VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                id,
+                name,
+                text(&attribute["sort"]),
+                text(&shape["shape"]),
+                text(&shape["unit"]),
+                attribute["required"] == true,
+                text(&attribute["doc"]),
+                text(&attribute["declared"]),
+                state,
+            ],
         )?;
     }
     Ok(())

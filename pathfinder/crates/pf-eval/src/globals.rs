@@ -1050,8 +1050,8 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         };
         for part in &parts {
             ensure!(
-                part.get("kind").is_some_and(serde_json::Value::is_string),
-                "a termination part is a part record with a kind, such as Part(kind = \"ferrule\", ...)"
+                part.get("kinds").is_some_and(serde_json::Value::is_array),
+                "a termination part is a part of a type in the tree: a library's type, or part_with(FERRULE, ...) of @pf/generics.star"
             );
         }
         let mut sizes = vec![];
@@ -1264,11 +1264,12 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     }
 
     /// The functions a type's definer was called through, outermost first:
-    /// each one's name and the file its body is in, up to the first whose
-    /// body is the standard library's. A library type made by a helper,
-    /// `_af(9, "11", ...)`, was made by `_af`, and the types one helper
-    /// makes are a family; a helper that calls another, `_hd` calling
-    /// `_terminal`, makes a family within that one's. Empty for a type
+    /// each one's name and the file its body is in, leaving out those whose
+    /// body is the standard library's, a type's constructor or `makes`. A
+    /// library type made by a helper, `_af(9, "11", ...)`, was made by
+    /// `_af`, and the types one helper makes are listed together; a helper
+    /// that calls another, `_hd` calling `_terminal`, makes a group within
+    /// that one's. Empty for a type
     /// stated at a file's top level. `ComponentType`, `ConductorType`,
     /// `CableType` and `CordType` read it, so a library writes nothing for it;
     /// a sheet never needs it.
@@ -1289,9 +1290,12 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             let Some(body) = next.location.as_ref() else {
                 break;
             };
+            // Std's own frames, a type's constructor or `makes`, which
+            // calls the function a library wraps, made nothing of a
+            // library's.
             let file = std::path::Path::new(body.filename());
             if canonical(file).starts_with(&std_root) {
-                break;
+                continue;
             }
             chain.push(serde_json::json!({
                 "name": frame.name,

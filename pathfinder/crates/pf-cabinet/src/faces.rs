@@ -881,7 +881,7 @@ pub fn enclosure(
                             .into_iter()
                             .flatten()
                             .filter_map(|f| f.get("part"))
-                            .find(|p| p.get("kind").and_then(Value::as_str) == Some("handle-shaft"))
+                            .find(|p| pf_aspects::part_is(p, "handle-shaft"))
                             .cloned();
                         let distance = [outside[0] - e.out, outside[1] - e.out];
                         let (outcome, message, _, _) = match fitted {

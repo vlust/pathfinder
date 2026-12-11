@@ -18,7 +18,7 @@ is across their run, as the catalogue gives it.
   cabinet layout names: the NS 35 rail, the CD wiring duct, the CLIPFIX end
   bracket and the D-ST end cover. Sourced 2026-11-14.
 """
-load("@pf/components.star", "ComponentType", "Pin")
+load("@pf/components.star", "ComponentType", "Pin", "part_of")
 load("@pf/representations.star", "connector_faces", "terminal_face")
 load("@pf/specs.star", "Form", "Landing", "Mating", "UNLIMITED", "face_id")
 load("@pf/terminations.star", "Bare", "Crimp")
@@ -27,6 +27,8 @@ load("@hardware/ferrules.star", "FERRULES", "TWIN_FERRULES")
 load("@hardware/m12.star", "m12_face", "m12_symbol")
 load("@pf/connector.star", "cordset")
 load("@pf/symbols.star", "EarthTerminalBlock", "Fuse", "Lamp", "PushButton", "TerminalBlock", "converter")
+load("@pf/generics.star", "BATTERY_CHARGER", "CABLE_GLAND", "CONNECTOR", "DIN_RAIL", "ENCLOSURE", "END_BRACKET", "END_COVER", "FEED_THROUGH_TERMINAL_BLOCK", "FUSE_TERMINAL_BLOCK", "INDICATOR_LIGHT", "JUMPER", "MOUNTING_PLATE", "PE_TERMINAL_BLOCK", "POWER_SUPPLY", "PUSH_BUTTON", "RELAY", "SIGNAL_TOWER_BASE", "SIGNAL_TOWER_ELEMENT", "WIRING_DUCT")
+load("@pf/ratings.star", "AC", "ACDC", "DC", "Rating")
 
 _FAMILY = "phoenix.COMBICON-MSTB-2.5-5.08-4"
 _CAVITIES = ["1", "2", "3", "4"]
@@ -57,12 +59,12 @@ _FORMS = [
 
 def _housing(mpn, role, url, size):
     opposite = "receptacle" if role == "plug" else "plug"
-    return ComponentType("phoenix." + mpn,
+    return ComponentType("phoenix." + mpn, parent = CONNECTOR,
         pins = {"face" + c: "face." + c for c in _CAVITIES} |
                {"back" + c: "back." + c for c in _CAVITIES},
         # The page's [w] x [h] x [l]: across the row, its height, and its
         # length along the mating direction.
-        part = Part(kind = "pluggable-terminal", manufacturer = "Phoenix Contact", mpn = mpn,
+        part = Part(manufacturer = "Phoenix Contact", mpn = mpn,
             colour = "green", width = mm(size[0]), height = mm(size[1]), depth = mm(size[2])),
         datasheet = url,
         nets = [{"name": c, "ports": ["face." + c, "back." + c]} for c in _CAVITIES],
@@ -115,24 +117,27 @@ def _pt_point(url):
 
 # Source: https://www.phoenixcontact.com/en-pc/products/end-cover-d-st-25-3030417
 # The end cover the PT 2,5 page lists among its accessories.
-D_ST_2_5 = Part(kind = "end-cover", manufacturer = "Phoenix Contact", mpn = "3030417",
+D_ST_2_5 = ComponentType("phoenix.D_ST_2_5", parent = END_COVER, datasheet = _page("end-cover-d-st-25-3030417"),
+    part = Part(manufacturer = "Phoenix Contact", mpn = "3030417",
     designation = "D-ST 2,5", colour = "gray", width = mm(2.2), height = mm(48.6),
-    depth = mm(29.1), datasheet = _page("end-cover-d-st-25-3030417"))
+    depth = mm(29.1), datasheet = _page("end-cover-d-st-25-3030417")))
 
-def _pt(mpn, item, slug, kind, colour, height, doc, rail_foot = False):
+def _pt(mpn, item, slug, parent, colour, height, doc, rail_foot = False):
     """A two-point PT 2,5 block: two push-in points on one node, and the
     function shaft an FBS bridge plugs into, which a bridge takes by mounting
     and no wire lands on.
 
     A sheet reaches each point, `p1` and `p2`, where the block is a
     feed-through with a net on each side; or both at once, `p`, where it is
-    a distribution block and its points are interchangeable."""
+    a distribution block and its points are interchangeable. It is a
+    child of `parent`, the generic block a sheet places before the part is
+    chosen."""
     url = _page(slug)
-    return ComponentType("phoenix." + mpn.replace(" ", "_").replace(",", "_").replace("-", "_"),
+    return ComponentType("phoenix." + mpn.replace(" ", "_").replace(",", "_").replace("-", "_"), parent = parent,
         pins = {"p1": "1", "p2": "2", "p": ["1", "2"],
                 "bridge": Pin("bridge", optional = True)} |
                ({"rail": Pin("rail", optional = True)} if rail_foot else {}),
-        part = Part(kind = kind, manufacturer = "Phoenix Contact", mpn = item, designation = mpn,
+        part = Part(manufacturer = "Phoenix Contact", mpn = item, designation = mpn,
             series = "PT", colour = colour, width = mm(5.2), height = mm(height), depth = mm(35.3)),
         datasheet = url,
         nets = [["1", "2", "bridge"] + (["rail"] if rail_foot else [])],
@@ -155,7 +160,7 @@ def _pt(mpn, item, slug, kind, colour, height, doc, rail_foot = False):
         doc = doc)
 
 PT_2_5 = _pt("PT 2,5", "3209510", "feed-through-terminal-block-pt-25-3209510",
-    "feed-through-terminal-block", "gray", 48.6,
+    FEED_THROUGH_TERMINAL_BLOCK, "gray", 48.6,
     doc = """Feed-through terminal block, push-in, 2.5 mm², 5.2 mm wide, gray.
 
     Two points on one node. Nominal 800 V and 24 A at 2.5 mm², 30 A with
@@ -164,7 +169,7 @@ PT_2_5 = _pt("PT 2,5", "3209510", "feed-through-terminal-block-pt-25-3209510",
     """)
 
 PT_2_5_BU = _pt("PT 2,5 BU", "3209523", "feed-through-terminal-block-pt-25-bu-3209523",
-    "feed-through-terminal-block", "blue", 48.5,
+    FEED_THROUGH_TERMINAL_BLOCK, "blue", 48.5,
     doc = """Feed-through terminal block, push-in, 2.5 mm², 5.2 mm wide, blue.
 
     The blue PT 2,5: the same ratings and connection data as the gray one, in
@@ -172,7 +177,7 @@ PT_2_5_BU = _pt("PT 2,5 BU", "3209523", "feed-through-terminal-block-pt-25-bu-32
     """)
 
 PT_2_5_PE = _pt("PT 2,5-PE", "3209536", "ground-modular-terminal-block-pt-25-pe-3209536",
-    "ground-terminal-block", "green-yellow", 48.5, rail_foot = True,
+    PE_TERMINAL_BLOCK, "green-yellow", 48.5, rail_foot = True,
     doc = """Protective conductor terminal block, push-in, 2.5 mm², 5.2 mm wide, green-yellow.
 
     Its foot bonds it to the DIN rail it snaps onto, the `rail` pin: a rail
@@ -194,9 +199,9 @@ _HESI_POINT = Landing(
         Form(Bare, stranding = "fine", gauge = [(mm2(0.2), mm2(4))]),
     ],
     source = _HESI)
-PT_4_HESI = ComponentType("phoenix.PT_4_HESI_5X20",
+PT_4_HESI = ComponentType("phoenix.PT_4_HESI_5X20", parent = FUSE_TERMINAL_BLOCK,
     pins = {"p1": "1", "p2": "2"},
-    part = Part(kind = "fuse-terminal-block", manufacturer = "Phoenix Contact", mpn = "3211861",
+    part = Part(manufacturer = "Phoenix Contact", mpn = "3211861",
         designation = "PT 4-HESI (5X20)", series = "PT", colour = "black", fuse = "G / 5 x 20",
         width = mm(6.2), height = mm(55.9), depth = mm(63.4)),
     datasheet = _HESI,
@@ -221,9 +226,9 @@ PT_4_HESI = ComponentType("phoenix.PT_4_HESI_5X20",
 def _fbs(positions, item, slug, width):
     url = _page(slug)
     names = [str(i + 1) for i in range(positions)]
-    return ComponentType("phoenix.FBS_%d_5" % positions,
+    return ComponentType("phoenix.FBS_%d_5" % positions, parent = JUMPER,
         pins = {"p" + n: n for n in names},
-        part = Part(kind = "plug-in-bridge", manufacturer = "Phoenix Contact", mpn = item,
+        part = Part(manufacturer = "Phoenix Contact", mpn = item,
             designation = "FBS %d-5" % positions, positions = positions, pitch = mm(5.2),
             colour = "red", width = mm(width)),
         datasheet = url,
@@ -258,13 +263,13 @@ _RSC_POINT = Landing(
         Form(TWIN_FERRULES, stranding = "fine", gauge = [(mm2(0.5), mm2(1.5))]),
     ],
     source = _RSC)
-PLC_RSC_24DC_21 = ComponentType("phoenix.PLC_RSC_24DC_21",
+PLC_RSC_24DC_21 = ComponentType("phoenix.PLC_RSC_24DC_21", parent = RELAY,
     pins = {"A1": Pin("A1", doc = "coil, 24 V DC, polarised"), "A2": Pin("A2", doc = "coil, 24 V DC, polarised"),
             "c11": Pin("11", doc = "changeover contact, common"), "c12": Pin("12", doc = "normally closed"),
             "c14": Pin("14", doc = "normally open")},
-    part = Part(kind = "relay-module", manufacturer = "Phoenix Contact", mpn = "2966171",
+    part = Part(manufacturer = "Phoenix Contact", mpn = "2966171",
         designation = "PLC-RSC- 24DC/21", series = "PLC-INTERFACE", contacts = "1 CO",
-        coil = "24 V DC", colour = "gray", width = mm(6.2), height = mm(80), depth = mm(94)),
+        coil = [DC(voltage = V(24))], colour = "gray", width = mm(6.2), height = mm(80), depth = mm(94)),
     datasheet = _RSC,
     landing = {pin: _RSC_POINT for pin in ["A1", "A2", "c11", "c12", "c14"]},
     doc = """Relay module: PLC-BSC basic terminal block with screw connection and a
@@ -300,15 +305,15 @@ _QUINT_SIGNAL = Landing(
     strip = (mm(8), mm(8)),
     forms = [Form(Bare, stranding = "solid"), Form(FERRULES, stranding = "fine", gauge = [(mm2(0.2), mm2(1.5))])],
     source = _QUINT)
-QUINT4_PS_1AC_24DC_5 = ComponentType("phoenix.QUINT4_PS_1AC_24DC_5",
+QUINT4_PS_1AC_24DC_5 = ComponentType("phoenix.QUINT4_PS_1AC_24DC_5", parent = POWER_SUPPLY,
     pins = {"L": Pin("L", doc = "input line, 100 to 240 V AC"), "N": Pin("N", doc = "input neutral"),
             "PE": Pin("PE", doc = "protective earth"),
             "p": Pin("+", doc = "output +, 24 V DC, adjustable 24 to 29.5 V"), "n": Pin("-", doc = "output -"),
             "ok13": Pin("13", optional = True, doc = "floating signal relay, reports the output"),
             "ok14": Pin("14", optional = True, doc = "floating signal relay, reports the output")},
-    part = Part(kind = "power-supply", manufacturer = "Phoenix Contact", mpn = "2904600",
+    part = Part(manufacturer = "Phoenix Contact", mpn = "2904600",
         designation = "QUINT4-PS/1AC/24DC/5", series = "QUINT POWER",
-        output = "24 V DC / 5 A", width = mm(36), height = mm(130), depth = mm(125)),
+        output = [DC(voltage = V(24), current = A(5))], width = mm(36), height = mm(130), depth = mm(125)),
     datasheet = _QUINT,
     landing = {"L": _QUINT_POWER, "N": _QUINT_POWER, "PE": _QUINT_POWER,
                "p": _QUINT_POWER, "n": _QUINT_POWER, "ok13": _QUINT_SIGNAL, "ok14": _QUINT_SIGNAL},
@@ -332,22 +337,25 @@ QUINT4_PS_1AC_24DC_5 = ComponentType("phoenix.QUINT4_PS_1AC_24DC_5",
 # layout names each, places it, and bills it to its assembly.
 
 # Source: https://www.phoenixcontact.com/en-pc/products/din-rail-perforated-ns-35-75-perf-2000mm-0801733
-NS_35_7_5_PERF = Part(kind = "din-rail", manufacturer = "Phoenix Contact", mpn = "0801733",
+NS_35_7_5_PERF = ComponentType("phoenix.NS_35_7_5_PERF", parent = DIN_RAIL, datasheet = _page("din-rail-perforated-ns-35-75-perf-2000mm-0801733"),
+    part = Part(manufacturer = "Phoenix Contact", mpn = "0801733",
     designation = "NS 35/ 7,5 PERF 2000MM", profile = "35 x 7.5, perforated",
     width = mm(35), depth = mm(7.5), stock_length = mm(2000),
-    datasheet = _page("din-rail-perforated-ns-35-75-perf-2000mm-0801733"))
+    datasheet = _page("din-rail-perforated-ns-35-75-perf-2000mm-0801733")))
 
 # Source: https://www.phoenixcontact.com/en-pc/products/cable-duct-cd-40x60-cus-3240389
 # The catalogue's height, 60 mm, is how far the duct stands off the plate.
-CD_40X60_CUS = Part(kind = "wiring-duct", manufacturer = "Phoenix Contact", mpn = "3240389",
+CD_40X60_CUS = ComponentType("phoenix.CD_40X60_CUS", parent = WIRING_DUCT, datasheet = _page("cable-duct-cd-40x60-cus-3240389"),
+    part = Part(manufacturer = "Phoenix Contact", mpn = "3240389",
     designation = "CD 40X60 CUS", colour = "gray", material = "PVC", cover = True,
     cut_to_length = True, width = mm(40), depth = mm(60),
-    datasheet = _page("cable-duct-cd-40x60-cus-3240389"))
+    datasheet = _page("cable-duct-cd-40x60-cus-3240389")))
 
 # Source: https://www.phoenixcontact.com/en-pc/products/end-clamp-clipfix-35-3022218
-CLIPFIX_35 = Part(kind = "end-bracket", manufacturer = "Phoenix Contact", mpn = "3022218",
+CLIPFIX_35 = ComponentType("phoenix.CLIPFIX_35", parent = END_BRACKET, datasheet = _page("end-clamp-clipfix-35-3022218"),
+    part = Part(manufacturer = "Phoenix Contact", mpn = "3022218",
     designation = "CLIPFIX 35", colour = "gray", width = mm(9.5), height = mm(54.6),
-    depth = mm(33.5), datasheet = _page("end-clamp-clipfix-35-3022218"))
+    depth = mm(33.5), datasheet = _page("end-clamp-clipfix-35-3022218")))
 
 # --- Station parts, read 19 Nov 2026 -----------------------------------------------
 
@@ -365,14 +373,14 @@ _CHARGER_POINT = Landing(gauge = [(mm2(0.2), mm2(2.5))], insulation = UNLIMITED,
     forms = [Form(Bare, stranding = "solid"), Form(FERRULES, stranding = "fine", gauge = [(mm2(0.25), mm2(2.5))]),
              Form(Bare, stranding = "fine")],
     source = _CHARGER)
-QUINT4_CHARGER_1AC_24DC_10 = ComponentType("phoenix.QUINT4_CHARGER_1AC_24DC_10",
+QUINT4_CHARGER_1AC_24DC_10 = ComponentType("phoenix.QUINT4_CHARGER_1AC_24DC_10", parent = BATTERY_CHARGER,
     pins = {"L": Pin("L", doc = "input line, point 1.1"), "N": Pin("N", doc = "input neutral, point 1.2"),
             "PE": Pin("PE", doc = "protective earth, point 1.3"),
             "bat_p": Pin("+", doc = "output/battery +, 19.2 to 28.6 V DC, 10 A, point 4.1"),
             "bat_n": Pin("-", doc = "output/battery -, point 4.2"),
             "lin": Pin("LIN", optional = True, doc = "battery communication (LIN), point 4.3")},
-    part = Part(kind = "battery-charger", manufacturer = "Phoenix Contact", mpn = "2907990",
-        designation = "QUINT4-CHARGER/1AC/24DC/10", output = "19.2 to 28.6 V DC, 10 A",
+    part = Part(manufacturer = "Phoenix Contact", mpn = "2907990",
+        designation = "QUINT4-CHARGER/1AC/24DC/10", output = [DC(voltage = (V(19.2), V(28.6)), current = A(10))],
         width = mm(60), height = mm(130), depth = mm(126), datasheet = _CHARGER),
     datasheet = _CHARGER,
     landing = {pin: _CHARGER_POINT for pin in ["L", "N", "PE", "bat_p", "bat_n", "lin"]},
@@ -387,9 +395,10 @@ QUINT4_CHARGER_1AC_24DC_10 = ComponentType("phoenix.QUINT4_CHARGER_1AC_24DC_10",
 # Source: https://www.phoenixcontact.com/en-pc/products/mounting-plate-ae-mp-sh-600x600-0161988
 # The mounting plate the 600 x 600 enclosures list: 544 x 544 mm, 2 mm thick,
 # fixed at four 8.5 mm holes 530 mm apart.
-AE_MP_SH_600X600 = Part(kind = "mounting-plate", manufacturer = "Phoenix Contact", mpn = "0161988",
+AE_MP_SH_600X600 = ComponentType("phoenix.AE_MP_SH_600X600", parent = MOUNTING_PLATE, datasheet = _page("mounting-plate-ae-mp-sh-600x600-0161988"),
+    part = Part(manufacturer = "Phoenix Contact", mpn = "0161988",
     designation = "AE MP SH 600X600", width = mm(544), height = mm(544), thickness = mm(2),
-    datasheet = _page("mounting-plate-ae-mp-sh-600x600-0161988"))
+    datasheet = _page("mounting-plate-ae-mp-sh-600x600-0161988")))
 
 # Source: https://www.phoenixcontact.com/en-pc/products/junction-box-c-s6-a-600x600x210-0899105
 # The enclosure's scope of supply includes its mounting panel, the plate above.
@@ -397,17 +406,19 @@ AE_MP_SH_600X600 = Part(kind = "mounting-plate", manufacturer = "Phoenix Contact
 # lock), a mounting panel and external M12 grounding bolts. The page states
 # no mounting panel size and no wall thickness beyond "max. material
 # thickness 2 mm".
-C_S6_A_600X600X210 = Part(kind = "enclosure", manufacturer = "Phoenix Contact", mpn = "0899105",
+C_S6_A_600X600X210 = ComponentType("phoenix.C_S6_A_600X600X210", parent = ENCLOSURE, datasheet = _page("junction-box-c-s6-a-600x600x210-0899105"),
+    part = Part(manufacturer = "Phoenix Contact", mpn = "0899105",
     designation = "C S6 A 600X600X210", material = "stainless steel 316L", protection = "IP66",
     width = mm(600), height = mm(600), depth = mm(210), door = "hinged, quarter turn lock",
-    mounting_panel = AE_MP_SH_600X600, datasheet = _page("junction-box-c-s6-a-600x600x210-0899105"))
+    mounting_panel = part_of(AE_MP_SH_600X600), datasheet = _page("junction-box-c-s6-a-600x600x210-0899105")))
 
 # Source: https://www.phoenixcontact.com/en-pc/products/cable-gland-g-ins-m20-s68n-pnes-bk-1411133
 # M20 x 1.5, hole 20.1 to 20.2 mm, cable 6 to 12 mm, IP66/IP68, PA, wrench 24 mm.
-G_INS_M20 = Part(kind = "cable-gland", manufacturer = "Phoenix Contact", mpn = "1411133",
+G_INS_M20 = ComponentType("phoenix.G_INS_M20", parent = CABLE_GLAND, datasheet = _page("cable-gland-g-ins-m20-s68n-pnes-bk-1411133"),
+    part = Part(manufacturer = "Phoenix Contact", mpn = "1411133",
     designation = "G-INS-M20-S68N-PNES-BK", thread = "M20 x 1.5", hole = mm(20.2),
     cable = (mm(6), mm(12)), across_corners = mm(27.8), length = mm(42), front = (mm(27.8), mm(27.8)),
-    datasheet = _page("cable-gland-g-ins-m20-s68n-pnes-bk-1411133"))
+    datasheet = _page("cable-gland-g-ins-m20-s68n-pnes-bk-1411133")))
 
 # The PHT22 operators: push-in, 0.5 to 2.5 mm² rigid, 0.5 to 1.5 mm² flexible,
 # two of one size in a twin ferrule 0.5 to 1.5 mm² (the lamp) or 2.5 mm²
@@ -423,9 +434,9 @@ def _pht22_point(url, twin):
         source = url)
 
 _BUTTON = _page("button-pht22-fr-gn-pt10-1108217")
-PHT22_FR_GN_PT10 = ComponentType("phoenix.PHT22_FR_GN_PT10",
+PHT22_FR_GN_PT10 = ComponentType("phoenix.PHT22_FR_GN_PT10", parent = PUSH_BUTTON,
     pins = {"a": "13", "b": "14"},
-    part = Part(kind = "push-button", manufacturer = "Phoenix Contact", mpn = "1108217",
+    part = Part(manufacturer = "Phoenix Contact", mpn = "1108217",
         designation = "PHT22-FR-GN/PT10", colour = "green", contacts = "1 NO",
         width = mm(30), height = mm(46), depth = mm(47.9), hole = mm(22.3), front = mm(30), datasheet = _BUTTON),
     datasheet = _BUTTON,
@@ -440,10 +451,10 @@ PHT22_FR_GN_PT10 = ComponentType("phoenix.PHT22_FR_GN_PT10",
     """)
 
 _LAMP = _page("led-light-pht22-pl-gn-1109037")
-PHT22_PL_GN = ComponentType("phoenix.PHT22_PL_GN",
+PHT22_PL_GN = ComponentType("phoenix.PHT22_PL_GN", parent = INDICATOR_LIGHT,
     pins = {"a": "X1", "b": "X2"},
-    part = Part(kind = "indicator-light", manufacturer = "Phoenix Contact", mpn = "1109037",
-        designation = "PHT22-PL-GN", colour = "green", current = "25 mA max.",
+    part = Part(manufacturer = "Phoenix Contact", mpn = "1109037",
+        designation = "PHT22-PL-GN", colour = "green", supply = [Rating(current = mA(25), limit = "at most")],
         width = mm(30), height = mm(30), depth = mm(47.9), hole = mm(22.3), front = mm(30), datasheet = _LAMP),
     datasheet = _LAMP,
     landing = {"a": _pht22_point(_LAMP, mm2(1.5)), "b": _pht22_point(_LAMP, mm2(1.5))},
@@ -470,14 +481,13 @@ PHT22_PL_GN = ComponentType("phoenix.PHT22_PL_GN",
 # places at the top, right, bottom and left, so which pin each place is
 # depends on how the figure is turned, and it does not say.
 _TOWER_FACE = m12_face("A", 5, "male", "receptacle")
-PSD_S_50_CE_M12_5P = ComponentType("phoenix.PSD_S_50_CE_M12_5P",
+PSD_S_50_CE_M12_5P = ComponentType("phoenix.PSD_S_50_CE_M12_5P", parent = SIGNAL_TOWER_BASE,
     pins = _TOWER_FACE["pins"],
     mating = _TOWER_FACE["mating"],
     representations = _TOWER_FACE["representations"],
     symbol = m12_symbol([_TOWER_FACE], wired = False),
-    part = Part(kind = "signal-tower-base", manufacturer = "Phoenix Contact", mpn = "1018853",
-        designation = "PSD-S 50 CE-M12-5P", height = mm(90), diameter = mm(50),
-        pinout = "by face position only, data sheet figure 1", datasheet = _page("connection-element-psd-s-50-ce-m12-5p-1018853")),
+    part = Part(manufacturer = "Phoenix Contact", mpn = "1018853",
+        designation = "PSD-S 50 CE-M12-5P", height = mm(90), front = mm(50), datasheet = _page("connection-element-psd-s-50-ce-m12-5p-1018853")),
     datasheet = _page("connection-element-psd-s-50-ce-m12-5p-1018853"),
     doc = """Signal tower connection element with an M12 5-pin connection, for up to four elements.
 
@@ -487,13 +497,15 @@ PSD_S_50_CE_M12_5P = ComponentType("phoenix.PSD_S_50_CE_M12_5P",
     """)
 
 """PSD-S OE LED GN, 2700119: a green LED signal element, 24 V AC/DC, 25 mA."""
-PSD_S_OE_LED_GN = Part(kind = "signal-element", manufacturer = "Phoenix Contact", mpn = "2700119",
-    designation = "PSD-S OE LED GN", colour = "green", voltage = "24 V AC/DC", current = "25 mA typ.",
-    datasheet = _page("optical-element-psd-s-oe-led-gn-2700119"))
+PSD_S_OE_LED_GN = ComponentType("phoenix.PSD_S_OE_LED_GN", parent = SIGNAL_TOWER_ELEMENT, datasheet = _page("optical-element-psd-s-oe-led-gn-2700119"),
+    part = Part(manufacturer = "Phoenix Contact", mpn = "2700119",
+    designation = "PSD-S OE LED GN", colour = "green", supply = [ACDC(voltage = V(24), current = mA(25), value = "typical")],
+    datasheet = _page("optical-element-psd-s-oe-led-gn-2700119")))
 """PSD-S OE LED RD, 2700107: a red LED signal element, 24 V AC/DC, 35 mA."""
-PSD_S_OE_LED_RD = Part(kind = "signal-element", manufacturer = "Phoenix Contact", mpn = "2700107",
-    designation = "PSD-S OE LED RD", colour = "red", voltage = "24 V AC/DC", current = "35 mA typ.",
-    datasheet = _page("optical-element-psd-s-oe-led-rd-2700107"))
+PSD_S_OE_LED_RD = ComponentType("phoenix.PSD_S_OE_LED_RD", parent = SIGNAL_TOWER_ELEMENT, datasheet = _page("optical-element-psd-s-oe-led-rd-2700107"),
+    part = Part(manufacturer = "Phoenix Contact", mpn = "2700107",
+    designation = "PSD-S OE LED RD", colour = "red", supply = [ACDC(voltage = V(24), current = mA(35), value = "typical")],
+    datasheet = _page("optical-element-psd-s-oe-led-rd-2700107")))
 
 # Source: https://www.phoenixcontact.com/en-pc/products/sensor-actuator-cable-sac-5p-m12ms-15-pur-m12fs-1681606
 # M12 5-pin A-coded plug to an M12 5-pin A-coded socket, 1.5 m PUR, 5 x 0.34
@@ -504,8 +516,9 @@ SAC_5P_M12MS_15_PUR_M12FS = cordset("phoenix.SAC_5P_M12MS_15_PUR_M12FS",
     ends = [_SAC_5P_A, _SAC_5P_B], symbol = m12_symbol([_SAC_5P_A, _SAC_5P_B]),
     wires = {"1": "1", "2": "2", "3": "3", "4": "4", "5": "5"},
     length = mm(1500),
-    part = Part(kind = "cordset", manufacturer = "Phoenix Contact", mpn = "1681606",
-        designation = "SAC-5P-M12MS/1,5-PUR/M12FS", conductors = "5 x 0.34 mm2", rated = "60 V DC, 4 A",
+    part = Part(manufacturer = "Phoenix Contact", mpn = "1681606",
+        designation = "SAC-5P-M12MS/1,5-PUR/M12FS", conductors = "5 x 0.34 mm2",
+        rated_voltage = [DC(voltage = V(60))], rated_current = A(4),
         datasheet = _page("sensor-actuator-cable-sac-5p-m12ms-15-pur-m12fs-1681606")),
     doc = "A straight M12 5-pin cordset, plug to socket, 1.5 m: bought made, on no cut list.")
 
@@ -529,8 +542,8 @@ SAC_3P_M12MS_50_PUR = CableType("phoenix.SAC_3P_M12MS_50_PUR",
                   "3": Conductor("BU", mm2(0.34), insulation = mm(1.27), stranding = "fine"),
                   "4": Conductor("BK", mm2(0.34), insulation = mm(1.27), stranding = "fine")},
     jacket = "PUR", diameter = mm(3.85), moulded = True,
-    part = {"manufacturer": "Phoenix Contact", "mpn": "1668030", "designation": "SAC-3P-M12MS/5,0-PUR",
-            "length": mm(5000)},
+    part = Part(manufacturer = "Phoenix Contact", mpn = "1668030", designation = "SAC-3P-M12MS/5,0-PUR",
+                length = mm(5000)),
     datasheet = _page("sensor-actuator-cable-sac-3p-m12ms-50-pur-1668030"),
     doc = """An M12 3-pin plug moulded onto 5 m of cable with a free end: bought made, at its length.""")
 
@@ -554,8 +567,8 @@ SAC_3P_50_PUR_M12FS = CableType("phoenix.SAC_3P_50_PUR_M12FS",
                   "3": Conductor("BU", mm2(0.34), insulation = mm(1.27), stranding = "fine"),
                   "4": Conductor("BK", mm2(0.34), insulation = mm(1.27), stranding = "fine")},
     jacket = "PUR", diameter = mm(3.85), moulded = True,
-    part = {"manufacturer": "Phoenix Contact", "mpn": "1683510", "designation": "SAC-3P- 5,0-PUR/M12FS",
-            "length": mm(5000)},
+    part = Part(manufacturer = "Phoenix Contact", mpn = "1683510", designation = "SAC-3P- 5,0-PUR/M12FS",
+            length = mm(5000)),
     datasheet = _page("sensor-actuator-cable-sac-3p-50-pur-m12fs-1683510"),
     doc = """An M12 3-pin socket moulded onto 5 m of cable with a free end: bought made, at its length.""")
 
@@ -573,7 +586,7 @@ SAC_4P_186_075 = CableType("phoenix.SAC_4P_186_075",
                   "3": Conductor("BU", mm2(0.75), insulation = mm(1.75), stranding = "fine"),
                   "4": Conductor("BK", mm2(0.75), insulation = mm(1.75), stranding = "fine")},
     jacket = "PUR", diameter = mm(5.9),
-    part = {"manufacturer": "Phoenix Contact", "mpn": "1457461", "designation": "SAC-4P-100,0-186/0,75"},
+    part = Part(manufacturer = "Phoenix Contact", mpn = "1457461", designation = "SAC-4P-100,0-186/0,75"),
     datasheet = _page("cable-reel-sac-4p-1000-186-075-1457461"),
     doc = """Four-core PUR cable by the meter, 4 x 0.75 mm², unscreened, 5.9 mm.
 

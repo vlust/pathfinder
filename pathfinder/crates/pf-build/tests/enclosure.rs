@@ -12,38 +12,38 @@ static NEXT: AtomicUsize = AtomicUsize::new(0);
 /// one function, so the three are a family; terminal blocks; and an
 /// enclosure that takes a plate ordered apart.
 const PARTS: &str = r#"
-load("@pf/components.star", "ComponentType")
+load("@pf/components.star", "ComponentType"); load("@pf/generics.star", "CABLE_GLAND", "ENCLOSURE", "FEED_THROUGH_TERMINAL_BLOCK", "MOUNTING_PLATE", "PANEL_CONNECTOR"); load("@pf/components.star", "part_with")
 load("@pf/specs.star", "Landing", "UNLIMITED")
 load("@pf/harness.star", "CableType", "Conductor")
 
 point = Landing(gauge = [(mm2(0.25), mm2(4))], insulation = UNLIMITED)
-Socket = ComponentType("t.Socket", pins = {"back1": "1", "back2": "2"},
-    part = Part(kind = "panel-connector", width = mm(18), height = mm(18)),
+Socket = ComponentType("t.Socket", parent = PANEL_CONNECTOR, pins = {"back1": "1", "back2": "2"},
+    part = Part(width = mm(18), height = mm(18)),
     landing = {"back1": point, "back2": point})
-Block = ComponentType("t.Block", pins = {"p1": "1", "p2": "2"}, nets = [["1", "2"]],
-    part = Part(kind = "through-terminal-block", width = mm(5), height = mm(40)),
+Block = ComponentType("t.Block", parent = FEED_THROUGH_TERMINAL_BLOCK, pins = {"p1": "1", "p2": "2"}, nets = [["1", "2"]],
+    part = Part(width = mm(5), height = mm(40)),
     landing = {"p1": point, "p2": point})
 
 def _leads(length):
     return CableType("t.Leads_%d" % length,
         conductors = {"1": Conductor("BN", mm2(0.25)), "2": Conductor("WH", mm2(0.25))},
-        moulded = True, part = {"included_with": "SOCKET-%d" % length, "length": mm(length)})
+        moulded = True, part = Part(included_with = "SOCKET-%d" % length, length = mm(length)))
 
 LEADS_200 = _leads(200)
 LEADS_500 = _leads(500)
 LEADS_1000 = _leads(1000)
 LEADS_100 = CableType("t.Leads_100",
     conductors = {"1": Conductor("BN", mm2(0.25)), "2": Conductor("WH", mm2(0.25))},
-    moulded = True, part = {"length": mm(100)})
+    moulded = True, part = Part(length = mm(100)))
 
 # A field cable and two glands, one that clamps it and one too small.
 FIELD = CableType("t.Field",
     conductors = {"1": Conductor("BN", mm2(0.5)), "2": Conductor("WH", mm2(0.5))}, diameter = mm(9))
-GLAND_M20 = Part(kind = "cable-gland", mpn = "G20", cable = (mm(6), mm(12)), front = (mm(24), mm(24)))
-GLAND_M12 = Part(kind = "cable-gland", mpn = "G12", cable = (mm(3.5), mm(7)), front = (mm(15), mm(15)))
+GLAND_M20 = part_with(CABLE_GLAND, mpn = "G20", cable = (mm(6), mm(12)), front = (mm(24), mm(24)))
+GLAND_M12 = part_with(CABLE_GLAND, mpn = "G12", cable = (mm(3.5), mm(7)), front = (mm(15), mm(15)))
 
-BOX = Part(kind = "enclosure", width = mm(400), height = mm(600), depth = mm(200),
-    mounting_panel = Part(kind = "mounting-plate", mpn = "PLATE-1", width = mm(350), height = mm(550)))
+BOX = part_with(ENCLOSURE, width = mm(400), height = mm(600), depth = mm(200),
+    mounting_panel = part_with(MOUNTING_PLATE, mpn = "PLATE-1", width = mm(350), height = mm(550)))
 "#;
 
 /// A cabinet of a socket on the enclosure's bottom whose two wires land on
@@ -103,7 +103,7 @@ fn a_lead_its_part_fixes_is_held_to_its_run_and_names_the_one_of_its_family_that
             .map(|f| (f.outcome, f.message))
             .collect()
     };
-    // Too short: by how much, and the shortest of its family that reaches,
+    // Too short: by how much, and the shortest its function makes that reaches,
     // which is not the 500 mm one.
     assert_eq!(
         said("LEADS_200"),
@@ -111,14 +111,14 @@ fn a_lead_its_part_fixes_is_held_to_its_run_and_names_the_one_of_its_family_that
             (
                 Outcome::Fail,
                 "W1/1 is a 200 mm lead, as its part states, and has 724.5 mm to cover between X1 \
-                 and X2: 524.5 mm short; LEADS_1000, of its family, is 1000 mm, delivered with \
+                 and X2: 524.5 mm short; LEADS_1000, made by the same function, is 1000 mm, delivered with \
                  SOCKET-1000"
                     .to_owned()
             ),
             (
                 Outcome::Fail,
                 "W1/2 is a 200 mm lead, as its part states, and has 729.5 mm to cover between X1 \
-                 and X3: 529.5 mm short; LEADS_1000, of its family, is 1000 mm, delivered with \
+                 and X3: 529.5 mm short; LEADS_1000, made by the same function, is 1000 mm, delivered with \
                  SOCKET-1000"
                     .to_owned()
             ),

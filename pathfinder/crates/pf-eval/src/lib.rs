@@ -493,6 +493,21 @@ pub fn library_values(
                 format!("{module} has no {name:?}; it has {}", names.join(", ")),
             )
         })?;
+        // A part's type is its part record, as a sheet's `part_of` reads
+        // it: the rail or duct a layout file names.
+        let value = if value.value().get_type() == "function" {
+            let source = format!(
+                "load(\"@pf/components.star\", \"part_of\")\nload({module:?}, _named = {name:?})\n\
+                 part = part_of(_named, {reference:?})\n"
+            );
+            let snippet = store.roots.project_root.join("_pf_library_value.star");
+            store
+                .evaluate_library_source(&snippet, source, reference)?
+                .get("part")
+                .map_err(|_| EvalError::new(reference, format!("{name} is no part's type")))?
+        } else {
+            value
+        };
         let json = globals::metadata(value.value(), 0, false)
             .map_err(|e| EvalError::new(reference, format!("{name} is not data: {e}")))?;
         values.insert(reference.clone(), json);

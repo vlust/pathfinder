@@ -105,7 +105,9 @@ fn panel(layout: &str) -> Project {
         (
             "cabinet.layout.star",
             &format!(
-                "load(\"@pf/layout.star\", \"Duct\", \"Gap\", \"OnPlate\", \"Panel\", \"Rail\", \"Row\", \"RIGHT\")\n{layout}\nCabinet(name = \"CAB-1\")\n"
+                "load(\"@pf/layout.star\", \"Duct\", \"Gap\", \"OnPlate\", \"Panel\", \"Rail\", \"Row\", \"RIGHT\"); \
+                 load(\"@pf/components.star\", \"part_with\"); \
+                 load(\"@pf/generics.star\", \"DOOR_HANDLE\", \"ENCLOSURE\", \"WIRING_DUCT\")\n{layout}\nCabinet(name = \"CAB-1\")\n"
             ),
         ),
     ])
@@ -145,7 +147,7 @@ fn a_part_screwed_to_the_plate_takes_a_place_in_the_panels_order() {
 #[test]
 fn a_duct_takes_a_place_in_the_panels_order() {
     let design = panel(
-        "Panel(Rail(Row(x1)), Duct(Part(kind = \"wiring-duct\", width = mm(40))), Rail(Row(x2)))",
+        "Panel(Rail(Row(x1)), Duct(part_with(WIRING_DUCT, width = mm(40))), Rail(Row(x2)))",
     )
     .design();
     let stated = &design.instance("plant/CAB-1").unwrap().aspects["requirements"][0];
@@ -154,10 +156,10 @@ fn a_duct_takes_a_place_in_the_panels_order() {
         serde_json::json!({"value": 40, "unit": "mm"})
     );
     panel("Panel(Rail(Row(x1)),\n    Duct(x2))").fails(
-        "Duct takes a wiring duct's part from a library",
+        "Duct takes a part's type",
         "cabinet.layout.star:3",
     );
-    panel("Panel(Rail(Row(x1)),\n    Duct(Part(kind = \"wiring-duct\")))").fails(
+    panel("Panel(Rail(Row(x1)),\n    Duct(part_with(WIRING_DUCT)))").fails(
         "Duct takes a part that states its width",
         "cabinet.layout.star:3",
     );
@@ -167,8 +169,8 @@ fn a_duct_takes_a_place_in_the_panels_order() {
 /// which start at line 6.
 const DOOR: &str = "load(\"@pf/layout.star\", \"Enclosure\", \"Face\", \"Through\")
 load(\"@pf/components.star\", \"Shaft\")
-BOX = Part(kind = \"enclosure\", width = mm(400), height = mm(400), depth = mm(200))
-H65 = Part(kind = \"door-handle\", mpn = \"H65\", shaft = Shaft(at = (mm(32.5), mm(32.5)), size = mm(6), overlap = (mm(31), mm(48))))
+BOX = part_with(ENCLOSURE, width = mm(400), height = mm(400), depth = mm(200))
+H65 = part_with(DOOR_HANDLE, mpn = \"H65\", shaft = Shaft(at = (mm(32.5), mm(32.5)), size = mm(6), overlap = (mm(31), mm(48))))
 ";
 
 #[test]
@@ -209,7 +211,7 @@ fn a_handle_stands_through_its_switch_and_a_gap_spaces_a_row_on_a_face() {
         7,
     );
     fails(
-        "Enclosure(BOX, door = Face(\n    Through(x1, Part(kind = \"door-handle\", mpn = \"H0\"))))",
+        "Enclosure(BOX, door = Face(\n    Through(x1, part_with(DOOR_HANDLE, mpn = \"H0\"))))",
         "H0 states no shaft = Shaft(...)",
         8,
     );
@@ -410,7 +412,7 @@ fn a_file_a_layout_sheet_loads_is_neither_sheet_s() {
 /// A library: a wire, a pipe, a two-conductor cable, a ferrule, and parts a
 /// conductor lands on.
 const TYPES: &str = r#"
-load("@pf/components.star", "Attribute", "ComponentType", "ConductorType")
+load("@pf/components.star", "Attribute", "ComponentType", "ConductorType"); load("@pf/generics.star", "CONDUCTOR")
 load("@pf/harness.star", "CableType", "Conductor")
 load("@pf/specs.star", "Landing", "UNLIMITED")
 load("@pf/terminations.star", "Ferrule", "TwinFerrule")
@@ -419,7 +421,7 @@ Block = ComponentType("t.Block", pins = {"p1": "1", "p2": "2", "p": ["1", "2"]},
     nets = [["1", "2"]], landing = {"p1": point, "p2": point})
 Face = ComponentType("t.Face", pins = ["1"])
 Plug = ComponentType("t.Plug", pins = ["face.1", "face.2"])
-Wire = ConductorType("t.Wire", attributes = {"gauge": Attribute(mm2, default = mm2(0.75))})
+Wire = ConductorType("t.Wire", parent = CONDUCTOR, attributes = {"gauge": Attribute(mm2, default = mm2(0.75))})
 Pipe = ConductorType("t.Pipe", domain = Line)
 Pair = CableType("t.Pair", conductors = {"1": Conductor("WH", mm2(0.5)), "2": Conductor("BN", mm2(0.5))})
 FERRULE_075 = Ferrule(size = mm2(0.75), length = mm(8))

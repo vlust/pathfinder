@@ -6,19 +6,19 @@ use serde_json::json;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const TYPES: &str = r#"
-load("@pf/components.star", "Attribute", "ConductorType", "ComponentType")
+load("@pf/components.star", "Attribute", "ConductorType", "ComponentType"); load("@pf/generics.star", "CONTACT", "LUG"); load("@pf/components.star", "part_with"); load("@pf/generics.star", "CONDUCTOR")
 load("@pf/terminations.star", "Bare", "Crimp", "Ferrule", "TwinFerrule", "Lug", "RingLug")
 load("@pf/specs.star", "Landing")
-Wire = ConductorType("t.Wire", attributes = {"gauge": Attribute(mm2, default = mm2(0.5))})
-Thin = ConductorType("t.Thin", attributes = {"gauge": Attribute(awg, default = awg(24))})
+Wire = ConductorType("t.Wire", parent = CONDUCTOR, attributes = {"gauge": Attribute(mm2, default = mm2(0.5))})
+Thin = ConductorType("t.Thin", parent = CONDUCTOR, attributes = {"gauge": Attribute(awg, default = awg(24))})
 FERRULE_05 = Ferrule(size = mm2(0.5), length = mm(8))
 TWIN_FERRULE_05 = TwinFerrule(size = mm2(0.5), length = mm(8))
-RING = Lug(Part(kind = "ring-lug"), gauge = [(awg(26), awg(22))])
+RING = Lug(part_with(LUG), gauge = [(awg(26), awg(22))])
 RING_M5 = RingLug(stud = mm(5), gauge = (mm2(0.5), mm2(1)))
 def Open(name, ports, **given):
     return Component(name, type = {"name": "test.Open(%s)" % ", ".join(sorted(ports)), "landing": {p: Landing() for p in ports}}, ports = ports, **given)
 Plain = ComponentType("t.Plain", pins = ["p"])
-CONTACT = Crimp(Part(kind = "contact", mpn = "C-1"), gauge = [mm2(0.5)])
+CONTACT = Crimp(part_with(CONTACT, mpn = "C-1"), gauge = [mm2(0.5)])
 Housing = ComponentType("t.Housing", pins = ["c"], landing = {"c": Landing(contact = CONTACT)})
 "#;
 
@@ -87,7 +87,7 @@ fn a_termination_on_the_port_an_end_lands_on_is_recorded_on_that_end_with_its_pa
         w.aspects["terminations"],
         json!({
             "a": {"at": "plant/X:1", "form": "ferrule", "module": "plant", "origin": "authored",
-                  "parts": [{"kind": "ferrule", "gauge": {"value": 0.5, "unit": "mm2"},
+                  "parts": [{"kind": "ferrule", "kinds": ["part", "wiring", "termination", "ferrule"], "gauge": {"value": 0.5, "unit": "mm2"},
                              "length": {"value": 8, "unit": "mm"}, "spec": "0.5 mm2"}]},
             "b": {"at": "plant/Y:1", "form": "bare", "module": "plant", "origin": "authored"},
         })
@@ -133,7 +133,8 @@ fn a_ring_lug_of_no_maker_is_named_by_its_stud_and_the_sizes_it_takes() {
     let design = design(XYZ, "Wire('W', RING_M5(x['1']), y['1'])\n");
     assert_eq!(
         design.connections[0].aspects["terminations"]["a"]["parts"],
-        json!([{"kind": "ring-lug", "stud": "M5", "spec": "M5, 0.5 to 1 mm2"}])
+        json!([{"kind": "lug", "kinds": ["part", "wiring", "termination", "lug"], "shape": "ring",
+                "stud": "M5", "spec": "M5, 0.5 to 1 mm2"}])
     );
     fails(
         XYZ,

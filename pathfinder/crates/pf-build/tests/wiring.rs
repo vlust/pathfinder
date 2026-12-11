@@ -8,18 +8,18 @@ use pf_wiring::{realize, restore, TOOL};
 /// A library of two parts and a conductor: a two-point terminal block, a
 /// card with two points, and a wire; and a cabinet that wires by `strategy`.
 const PARTS: &str = r#"
-load("@pf/components.star", "Attribute", "ComponentType", "ConductorType", "Pin")
+load("@pf/components.star", "Attribute", "ComponentType", "ConductorType", "Pin"); load("@pf/generics.star", "CONDUCTOR", "FEED_THROUGH_TERMINAL_BLOCK")
 load("@pf/specs.star", "Landing", "Mating", "UNLIMITED")
 load("@pf/wiring.star", "Chain", "Star", "WiringPolicy")
 load("@pf/colours.star", "RD", "WH")
 
 point = Landing(gauge = [(mm2(0.25), mm2(4))], insulation = UNLIMITED)
-Block = ComponentType("t.Block", pins = {"p1": "1", "p2": "2"},
-    nets = [["1", "2"]], part = Part(kind = "through-terminal-block"),
+Block = ComponentType("t.Block", parent = FEED_THROUGH_TERMINAL_BLOCK, pins = {"p1": "1", "p2": "2"},
+    nets = [["1", "2"]],
     landing = {"p1": point, "p2": point})
 Card = ComponentType("t.Card", pins = ["a", "b"],
     landing = {"a": point, "b": point})
-Wire = ConductorType("t.Wire", part = {"kind": "conductor"},
+Wire = ConductorType("t.Wire", parent = CONDUCTOR,
     attributes = {"colour": Attribute(str, required = True), "gauge": Attribute(mm2, required = True)})
 Dc24 = net(Net, netclass = "dc24v")
 "#;
@@ -380,19 +380,19 @@ Card("K1", a = rail)
 
 /// Two distribution blocks bridged into one rail: each offers a parameter
 /// over both clamps beside one for each, and a slot a bridge is mounted in.
-const RAIL: &str = r#"
-Bus = ComponentType("t.Bus", pins = {"p1": "1", "p2": "2",
+const RAIL: &str = r#"load("@pf/generics.star", "FEED_THROUGH_TERMINAL_BLOCK", "JUMPER", "PANEL_CONNECTOR", "PE_TERMINAL_BLOCK")
+Bus = ComponentType("t.Bus", parent = FEED_THROUGH_TERMINAL_BLOCK, pins = {"p1": "1", "p2": "2",
     "p": ["1", "2"], "bridge": Pin("bridge", optional = True)},
     nets = [["1", "2", "bridge"]], construction = ["bridge"],
-    part = Part(kind = "through-terminal-block"), landing = {"p1": point, "p2": point})
-Bridge = ComponentType("t.Bridge", pins = ["a", "b"], nets = [["a", "b"]],
-    construction = ["a", "b"], part = Part(kind = "bridge"))
-Ground = ComponentType("t.Ground", pins = {"p1": "1", "p2": "2",
+    landing = {"p1": point, "p2": point})
+Bridge = ComponentType("t.Bridge", parent = JUMPER, pins = ["a", "b"], nets = [["a", "b"]],
+    construction = ["a", "b"])
+Ground = ComponentType("t.Ground", parent = PE_TERMINAL_BLOCK, pins = {"p1": "1", "p2": "2",
     "foot": Pin("foot", optional = True)}, nets = [["1", "2", "foot"]], construction = ["foot"],
-    part = Part(kind = "ground-terminal-block"), landing = {"p1": point, "p2": point})
-Socket = ComponentType("t.Socket", pins = {"face1": "face.1", "back1": "back.1"},
+    landing = {"p1": point, "p2": point})
+Socket = ComponentType("t.Socket", parent = PANEL_CONNECTOR, pins = {"face1": "face.1", "back1": "back.1"},
     nets = [["face.1", "back.1"]], mating = Mating(face = ["face.1"], family = "t", role = "receptacle",
-    cavities = ["1"]), part = Part(kind = "panel-connector"), landing = {"back1": point})
+    cavities = ["1"]), landing = {"back1": point})
 "#;
 
 #[test]

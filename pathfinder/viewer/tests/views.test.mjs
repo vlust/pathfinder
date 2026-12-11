@@ -501,10 +501,10 @@ test('the identity has four unlabelled lines at the same place for every kind of
   // A part's type is its kind and the product it is; an assembly's, its
   // kind and its sheet.
   assert.deepEqual(text('plant/VEHICLE/AV-1/J1'),['J1','Connector · D38999/20FC98PN','plant / VEHICLE / AV-1','LOX tank']);
-  assert.deepEqual(text('plant/VEHICLE/PT-101'),['PT-101','Pressure transmitter · Druck UNIK5000F','plant / VEHICLE','LOX tank pressure']);
-  assert.deepEqual(text('plant/STATION/CAB-1/K4'),['K4','Analog input terminal · Beckhoff EL3054','plant / STATION / CAB-1','PT-301 and PT-302 loops']);
-  assert.deepEqual(text('plant/VEHICLE/FV-101'),['FV-101','Cryogenic valve · Moog 54X135','plant / VEHICLE','LOX fill valve']);
-  assert.deepEqual(text('plant/VEHICLE/TK-101'),['TK-101','Tank','plant / VEHICLE','LOX tank']);
+  assert.deepEqual(text('plant/VEHICLE/PT-101'),['PT-101','Sensor · Druck UNIK5000F','plant / VEHICLE','LOX tank pressure']);
+  assert.deepEqual(text('plant/STATION/CAB-1/K4'),['K4','Io module · Beckhoff EL3054','plant / STATION / CAB-1','PT-301 and PT-302 loops']);
+  assert.deepEqual(text('plant/VEHICLE/FV-101'),['FV-101','Solenoid valve · Moog 54X135','plant / VEHICLE','LOX fill valve']);
+  assert.deepEqual(text('plant/VEHICLE/TK-101'),['TK-101','Vessel','plant / VEHICLE','LOX tank']);
   assert.deepEqual(text('plant/VEHICLE/AV-1'),['AV-1','Avionics box · vehicle/avionics.star','plant / VEHICLE','']);
   assert.equal(text('plant/STATION/CAB-1')[1],'Control cabinet · station/cabinet.star');
   assert.equal(await page.locator('#identity .identity-kind').count(),0,'an assembly\'s kind is its type, not a tag');

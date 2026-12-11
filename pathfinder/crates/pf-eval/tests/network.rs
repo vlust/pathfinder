@@ -71,7 +71,7 @@ Server = ComponentType("t.Server", jacks = {"x1": Jack("X1", face = RJ45, speed 
 Terminal = ComponentType("t.Terminal", pins = ["1"])
 Patch = CordType("t.Patch", ends = (RJ45, RJ45), category = CAT5E, shielded = True,
     sold = [(mm(1000), "P-10"), (mm(500), "P-05"), (mm(2000), "P-20")],
-    part = Part(kind = "patch-cord", manufacturer = "Acme"))
+    part = Part(manufacturer = "Acme"))
 "#;
 
 /// A plant of one cabinet, whose schematic is `schematic` below the

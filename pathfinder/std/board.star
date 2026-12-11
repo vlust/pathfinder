@@ -17,9 +17,12 @@ quantity is written in the unit an engineer says it in, `kohm(14.7)`,
 choice is a name this file exports: a chip size, `CHIP_0603`, a
 dielectric, `X7R`, a diode's package, `DO_214AA`, a colour of light,
 `GREEN`; one it does not export is a name Starlark does not know. A test
-point says what it is, `RoundPad(mm(1.5))`. A manufacturer's part is a
-type of a library, made with `Bought`, and a sheet calls it by its part
-number: `TVS36("D1", a = gnd, k = bus)`.
+point says what it is, `RoundPad(mm(1.5))`. A generic placed is a part
+not chosen yet, and the build says so. A manufacturer's part is a child
+of the generic in a library, its values stated (`ComponentType("acme.TVS36",
+parent = Tvs, part = Part(manufacturer = "Acme", mpn = "TVS-36A", ...))`),
+and takes the generic's sheet line in its place: `TVS36("D1", a = gnd, k =
+bus)`.
 
 A part states its schematic symbol as it states its footprint, as a file:
 `KicadSymbol(...)`, a KiCad symbol whose pin numbers are its pins'
@@ -38,7 +41,8 @@ c1 = Capacitor("C1", value = nF(100), package = CHIP_0805, voltage = V(100), die
 tp1 = TestPoint("TP1", shape = RoundPad(mm(1.5)), p1 = bus)
 ```
 """
-load("@pf/components.star", "Attribute", "Choice", "ComponentType", "Pin")
+load("@pf/components.star", "Attribute", "Choice", "ComponentType", "Part", "Pin", "Setting")
+load("@pf/generics.star", "CAPACITOR", "CRYSTAL", "DIODE", "FERRITE_BEAD", "INDUCTOR", "LED", "PIN_HEADER", "RESISTOR")
 load("@pf/drawing.star", "symbol", "symbol_by")
 
 def Footprint(file):
@@ -57,9 +61,9 @@ def Footprint(file):
     Examples:
 
     ```python
-    Transceiver = ComponentType("acme.RS485",
+    Transceiver = ComponentType("acme.RS485", parent = IC,
         pins = {"r": "1", "re": "2", "de": "3", "d": "4", "gnd": "5", "a": "6", "b": "7", "vcc": "8"},
-        part = Part(kind = "RS-485 transceiver", manufacturer = "Acme", mpn = "RS485-S8"),
+        part = Part(function = "RS-485 transceiver", manufacturer = "Acme", mpn = "RS485-S8"),
         footprint = Footprint("footprints/SOIC-8_3.9x4.9mm_P1.27mm.kicad_mod"))
     ```
     """
@@ -472,36 +476,21 @@ def _choice(doc, allowed, default = None, required = False):
 def _quantity(unit, doc, required = False):
     return Attribute(unit, required = required, doc = doc)
 
-# What every generic that a manufacturer's part can be chosen for takes; Zener
-# names the part from them when both are given. A sheet does not give them:
-# `Bought` does, for a library's type of one part.
-_SOURCED = {
-    "mpn": Attribute(str, doc = "the manufacturer's part number"),
-    "manufacturer": Attribute(str, doc = "who makes it"),
-}
-
-# The fields a bill groups a generic part by, from its attributes.
-_BILLED = {"value": "value", "tolerance": "tolerance", "package": "package", "mpn": "mpn", "manufacturer": "manufacturer"}
-
 _TOLERANCE = _quantity(percent, "the tolerance of its value")
 
 _CHIP = [CHIP_0201, CHIP_0402, CHIP_0603, CHIP_0805, CHIP_1206, CHIP_1210, CHIP_2010, CHIP_2512]
 
-# Each generic part's definition, kept beside its type so that `Bought`
-# makes a manufacturer's part of it.
-_GENERICS = []
-
-def _generic(type_name, pins, attributes, module, io, configs, symbol, shown, part = None, billed = {}, args = {},
-             nets = {}, tolerances = {}, doc = None):
-    billed = {field: name for field, name in billed.items() if name in attributes}
-    spec = {"name": type_name, "pins": pins, "attributes": attributes, "part": part, "billed": billed,
-            "module": module, "io": io, "configs": configs, "args": args, "nets": nets, "tolerances": tolerances,
-            "symbol": symbol, "shown": shown}
-    made = ComponentType(type_name, pins = pins, attributes = attributes, part = part, part_attributes = billed,
-        footprint = Generic(module, pins = io, configs = configs, args = args, nets = nets, tolerances = tolerances),
+# A generic part of a board: a type under its word's, `RESISTOR`, whose instances state
+# its values, which land in each one's part, and which Zener makes from
+# them. A manufacturer's part is a child of it that states them, and names
+# its manufacturer and part number, which Zener is given where the
+# generic takes them: `ComponentType("acme.TVS36", parent = Tvs, part =
+# Part(manufacturer = "Acme", mpn = "TVS-36A", package = DO_214AA, ...))`.
+def _generic(type_name, pins, attributes, module, io, configs, symbol, shown, parent = None, part = None, args = {},
+             nets = {}, tolerances = {}, settings = {}, doc = None):
+    return ComponentType(type_name, parent = parent, pins = pins, attributes = attributes, settings = settings,
+        part = part, footprint = Generic(module, pins = io, configs = configs, args = args, nets = nets, tolerances = tolerances),
         symbol = symbol, shown = shown, doc = doc)
-    _GENERICS.append((made, spec))
-    return made
 
 """A chip resistor, Zener's `@stdlib/generics/Resistor.zen`.
 
@@ -530,8 +519,8 @@ Resistor = _generic("pf.Resistor",
         "package": _choice("the chip size", _CHIP, default = CHIP_0603),
         "voltage": _quantity(V, "the maximum operating voltage"),
         "power": _quantity(W, "the maximum power it dissipates"),
-    } | _SOURCED,
-    part = Part(kind = "resistor"), billed = _BILLED,
+    },
+    parent = RESISTOR,
     symbol = KicadSymbol(_DEVICE + "R_Small.kicad_sym"), shown = ["value", "tolerance"],
     module = "@stdlib/generics/Resistor.zen", io = {"1": "P1", "2": "P2"},
     configs = ["value", "package", "voltage", "power", "mpn", "manufacturer"], tolerances = {"value": "tolerance"},
@@ -568,8 +557,8 @@ Capacitor = _generic("pf.Capacitor",
         "voltage": _quantity(V, "the rated voltage"),
         "dielectric": _choice("the dielectric", [C0G, NP0, X5R, X7R, X7S, X7T, Y5V, Z5U]),
         "esr": _quantity(ohm, "the equivalent series resistance"),
-    } | _SOURCED,
-    part = Part(kind = "capacitor"), billed = _BILLED | {"voltage": "voltage", "dielectric": "dielectric"},
+    },
+    parent = CAPACITOR,
     symbol = KicadSymbol(_DEVICE + "C_Small.kicad_sym"), shown = ["value", "voltage", "dielectric"],
     module = "@stdlib/generics/Capacitor.zen", io = {"1": "P1", "2": "P2"},
     configs = ["value", "package", "voltage", "dielectric", "esr", "mpn", "manufacturer"],
@@ -602,8 +591,8 @@ Inductor = _generic("pf.Inductor",
         "package": _choice("the chip size", _CHIP, required = True),
         "current": _quantity(A, "the maximum rated current"),
         "dcr": _quantity(ohm, "the DC resistance"),
-    } | _SOURCED,
-    part = Part(kind = "inductor"), billed = _BILLED,
+    },
+    parent = INDUCTOR,
     symbol = KicadSymbol(_DEVICE + "L_Small.kicad_sym"), shown = ["value", "current"],
     module = "@stdlib/generics/Inductor.zen", io = {"1": "P1", "2": "P2"},
     configs = ["value", "package", "current", "dcr", "mpn", "manufacturer"], tolerances = {"value": "tolerance"},
@@ -636,8 +625,8 @@ FerriteBead = _generic("pf.FerriteBead",
         "package": _choice("the chip size", _CHIP, required = True),
         "current": _quantity(A, "the maximum rated current"),
         "dcr": _quantity(ohm, "the DC resistance"),
-    } | _SOURCED,
-    part = Part(kind = "ferrite bead"), billed = _BILLED,
+    },
+    parent = FERRITE_BEAD,
     symbol = KicadSymbol(_DEVICE + "FerriteBead_Small.kicad_sym"), shown = ["value", "frequency"],
     module = "@stdlib/generics/FerriteBead.zen", io = {"1": "P1", "2": "P2"},
     configs = ["value", "frequency", "package", "current", "dcr", "mpn", "manufacturer"],
@@ -669,8 +658,8 @@ Led = _generic("pf.Led",
         "package": _choice("the chip size", _CHIP + [CHIP_1812], required = True),
         "forward_voltage": _quantity(V, "the forward voltage drop"),
         "forward_current": _quantity(A, "the typical forward current"),
-    } | _SOURCED,
-    part = Part(kind = "LED"), billed = {"color": "color", "package": "package", "mpn": "mpn", "manufacturer": "manufacturer"},
+    },
+    parent = LED,
     # Zener's generic draws an LED in the colour of its light; yellow-green
     # is drawn green.
     symbol = symbol_by("color", [(colour, KicadSymbol(_DEVICE + "LED_Small_Filled.kicad_sym", name = "LED_Small_Filled_" + drawn))
@@ -712,8 +701,7 @@ Rectifier = _generic("pf.Rectifier",
         "forward_current": _quantity(A, "the continuous average forward current"),
         "forward_voltage": _quantity(V, "the maximum forward voltage drop"),
     },
-    part = Part(kind = "rectifier"),
-    billed = {"package": "package", "technology": "technology", "reverse_voltage": "reverse_voltage"},
+    parent = DIODE, part = Part(function = "rectifier"),
     symbol = symbol_by("technology", [(PN, KicadSymbol(_DEVICE + "D_Small.kicad_sym")),
                                       (SCHOTTKY, KicadSymbol(_DEVICE + "D_Schottky_Small.kicad_sym"))]),
     shown = ["reverse_voltage", "forward_current"],
@@ -746,8 +734,7 @@ Zener = _generic("pf.Zener",
         "zener_voltage": _quantity(V, "the nominal reverse breakdown voltage", required = True),
         "power": _quantity(W, "the minimum power it dissipates"),
     },
-    part = Part(kind = "zener diode"),
-    billed = {"package": "package", "zener_voltage": "zener_voltage", "power": "power"},
+    parent = DIODE, part = Part(function = "zener"),
     symbol = KicadSymbol(_DEVICE + "D_Zener_Small.kicad_sym"), shown = ["zener_voltage"],
     module = "@stdlib/generics/Zener.zen", io = {"1": "K", "2": "A"},
     configs = ["package", "zener_voltage", "power"],
@@ -759,13 +746,10 @@ _TVS = {
     "reverse_clamping_voltage": _quantity(V, "the clamping voltage it may have, at most"),
     "peak_pulse_power": _quantity(W, "the minimum peak pulse power"),
     "capacitance": _quantity(pF, "the diode capacitance at 0 V and 1 MHz"),
-} | _SOURCED
+}
 
 _TVS_CONFIGS = ["package", "reverse_standoff_voltage", "reverse_clamping_voltage", "peak_pulse_power",
                 "capacitance", "mpn", "manufacturer"]
-
-_TVS_BILLED = {"package": "package", "reverse_standoff_voltage": "reverse_standoff_voltage",
-               "mpn": "mpn", "manufacturer": "manufacturer"}
 
 """A unidirectional TVS diode, Zener's `@stdlib/generics/Tvs.zen`. Pad 1 is
 its cathode. Zener takes its anode as ground: the net it is on becomes a
@@ -792,7 +776,7 @@ d4 = Tvs("D4", reverse_standoff_voltage = V(24), a = gnd, k = vin)
 Tvs = _generic("pf.Tvs",
     pins = {"a": "2", "k": "1"},
     attributes = _TVS,
-    part = Part(kind = "TVS diode", direction = "unidirectional"), billed = _TVS_BILLED,
+    parent = DIODE, part = Part(function = "TVS", direction = "unidirectional"),
     # Zener's generic draws a TVS one way as a zener diode.
     symbol = KicadSymbol(_DEVICE + "D_Zener_Small.kicad_sym"), shown = ["reverse_standoff_voltage", "peak_pulse_power"],
     module = "@stdlib/generics/Tvs.zen", io = {"1": "K", "2": "A"},
@@ -823,7 +807,7 @@ d5 = BidirectionalTvs("D5", reverse_standoff_voltage = V(12), a1 = rs485_a, a2 =
 BidirectionalTvs = _generic("pf.BidirectionalTvs",
     pins = {"a1": "1", "a2": "2"},
     attributes = _TVS,
-    part = Part(kind = "TVS diode", direction = "bidirectional"), billed = _TVS_BILLED,
+    parent = DIODE, part = Part(function = "TVS", direction = "bidirectional"),
     symbol = KicadSymbol(_DEVICE + "D_TVS_Small.kicad_sym"), shown = ["reverse_standoff_voltage", "peak_pulse_power"],
     module = "@stdlib/generics/Tvs.zen", io = {"1": "A", "2": "K"},
     configs = _TVS_CONFIGS, args = {"direction": "Bidirectional"},
@@ -833,11 +817,9 @@ _CRYSTAL = {
     "frequency": _quantity(MHz, "the frequency", required = True),
     "load_capacitance": _quantity(pF, "the load capacitance of its oscillator circuit"),
     "esr": _quantity(ohm, "the equivalent series resistance"),
-} | _SOURCED
+}
 
 _CRYSTAL_CONFIGS = ["frequency", "package", "load_capacitance", "esr", "mpn", "manufacturer"]
-
-_CRYSTAL_BILLED = {"frequency": "frequency", "package": "package", "mpn": "mpn", "manufacturer": "manufacturer"}
 
 """A two-pin quartz crystal, Zener's `@stdlib/generics/Crystal.zen` in a
 two-pad package.
@@ -864,7 +846,7 @@ Crystal = _generic("pf.Crystal",
         "package": _choice("the package", [XTAL_2012_2PIN, XTAL_3215_2PIN, XTAL_5032_2PIN, XTAL_0603_2PIN],
             required = True),
     },
-    part = Part(kind = "crystal"), billed = _CRYSTAL_BILLED,
+    parent = CRYSTAL,
     symbol = KicadSymbol(_DEVICE + "Crystal_Small.kicad_sym"), shown = ["frequency", "load_capacitance"],
     module = "@stdlib/generics/Crystal.zen", io = {"1": "XIN", "2": "XOUT"},
     configs = _CRYSTAL_CONFIGS,
@@ -897,7 +879,7 @@ CrystalGnd = _generic("pf.CrystalGnd",
         "package": _choice("the package", [XTAL_3225_4PIN, XTAL_2520_4PIN, XTAL_2016_4PIN, XTAL_1210_4PIN,
             XTAL_0603_4PIN], required = True),
     },
-    part = Part(kind = "crystal"), billed = _CRYSTAL_BILLED,
+    parent = CRYSTAL,
     symbol = KicadSymbol(_DEVICE + "Crystal_GND24_Small.kicad_sym"), shown = ["frequency", "load_capacitance"],
     module = "@stdlib/generics/Crystal.zen", io = {"1": "XIN", "2": "GND", "3": "XOUT", "4": "GND"},
     configs = _CRYSTAL_CONFIGS,
@@ -925,9 +907,10 @@ tp1 = TestPoint("TP1", shape = RoundPad(mm(1)), p1 = sense)
 """
 TestPoint = _generic("pf.TestPoint",
     pins = {"p1": "1"},
-    attributes = {
-        "shape": Attribute(dict, required = True, doc = "what it is: a pad, a loop, a bridge or a plated hole"),
+    settings = {
+        "shape": Setting(dict, required = True, doc = "what it is: a pad, a loop, a bridge or a plated hole"),
     },
+    attributes = {},
     module = "@stdlib/generics/TestPoint.zen", io = {"1": "P1"}, configs = {"shape": "variant"},
     symbol = KicadSymbol("@pf/symbols/Connector/TestPoint_Small.kicad_sym"), shown = [],
     doc = "A test point, made by Zener's generic TestPoint.")
@@ -953,11 +936,12 @@ h1 = MountingHole("H1", thread = M3, p1 = gnd)
 """
 MountingHole = _generic("pf.MountingHole",
     pins = {"p1": Pin("1", optional = True, doc = "the plated pad, often on ground")},
-    attributes = {
-        "thread": _choice("the screw it takes", [M2, M2_5, M3, M4, M5, M6, M8], required = True),
-        "standard": _choice("the screw head's standard", [DIN965, ISO14580], default = DIN965),
-        "plating": _choice("where the hole is plated", [TOP_BOTTOM, TOP_ONLY, VIA], default = TOP_BOTTOM),
+    settings = {
+        "thread": Setting(Choice, required = True, allowed = [M2, M2_5, M3, M4, M5, M6, M8], doc = "the screw it takes"),
+        "standard": Setting(Choice, default = DIN965, allowed = [DIN965, ISO14580], doc = "the screw head's standard"),
+        "plating": Setting(Choice, default = TOP_BOTTOM, allowed = [TOP_BOTTOM, TOP_ONLY, VIA], doc = "where the hole is plated"),
     },
+    attributes = {},
     module = "@stdlib/generics/MountingHole.zen", io = {"1": "P1"},
     # Zener draws a hole with no plating without its pad; every hole
     # offered here is plated.
@@ -977,11 +961,10 @@ def _header(pins, rows):
     count, as `connector(n, gender)` makes one, since a type lists its
     pins."""
     count = pins * rows
-    return ComponentType("pf.PinHeader%dx%s" % (rows, ("0" if pins < 10 else "") + str(pins)),
+    return ComponentType("pf.PinHeader%dx%s" % (rows, ("0" if pins < 10 else "") + str(pins)), parent = PIN_HEADER,
         pins = {"p%d" % i: str(i) for i in range(1, count + 1)},
         attributes = _HEADER,
-        part = Part(kind = "pin header", contacts = "%d x %d" % (rows, pins)),
-        part_attributes = {"mount": "mount", "pitch": "pitch", "orientation": "orientation", "gender": "gender"},
+        part = Part(contacts = "%d x %d" % (rows, pins)),
         footprint = Generic("@stdlib/generics/PinHeader.zen",
             pins = {str(i): "P%d" % i for i in range(1, count + 1)},
             configs = ["mount", "pitch", "orientation", "gender"],
@@ -1033,71 +1016,3 @@ def PinHeader(name, pins, rows = 1, mount = SMD, pitch = mm(2.54), orientation =
         fail("%s: there is no horizontal 1.27 mm socket" % name)
     values = {"mount": mount, "pitch": pitch, "orientation": orientation, "gender": gender}
     return _header(pins, rows)(name, tag = tag, purpose = purpose, **(contacts | values))
-
-# --- Bought parts -------------------------------------------------------------
-
-def Bought(generic, type_name, part, datasheet = None, doc = None, **values):
-    """A manufacturer's part that a generic part makes: a library's type for
-    one part number, with its values the datasheet's.
-
-    A sheet calls it by its name and its pins, `TVS36("D1", a = gnd, k =
-    bus)`, and states none of its values, so a sheet never names a part
-    number. The values are checked as the generic checks a sheet's; the
-    part names the manufacturer and the part number, which Zener is given
-    where the generic takes them, and takes the generic's kind where it
-    states none.
-
-    Args:
-      generic: the generic part of this file it is: `Tvs`.
-      type_name: the type's name, `library.Name`.
-      part: `Part(manufacturer = ..., mpn = ...)`, and whatever else the
-        bill should say.
-      datasheet: an http(s) link to the manufacturer's page.
-      doc: what it is, from its datasheet.
-      **values: the generic's values for this part, `package = DO_214AA,
-        reverse_standoff_voltage = V(36)`.
-
-    Examples:
-
-    ```python
-    TVS36 = Bought(Tvs, "acme.TVS36", part = Part(manufacturer = "Acme", mpn = "TVS-36A"),
-        package = DO_214AA, reverse_standoff_voltage = V(36), peak_pulse_power = W(600))
-    ```
-    """
-    specs = [spec for made, spec in _GENERICS if made == generic]
-    if not specs:
-        fail("%s: Bought makes a part of a generic of @pf/board.star, such as Tvs" % type_name)
-    spec = specs[0]
-    if spec["part"] == None:
-        fail("%s: %s is not bought" % (type_name, spec["name"]))
-    if type(part) != "dict" or type(part.get("manufacturer")) != "string" or type(part.get("mpn")) != "string":
-        fail("%s: a bought part names its manufacturer and part number, Part(manufacturer = ..., mpn = ...)" % type_name)
-    attributes = {}
-    for key, value in values.items():
-        declared = spec["attributes"].get(key)
-        if declared == None or key in _SOURCED:
-            fail("%s: %s takes no %s" % (type_name, spec["name"], key))
-        if declared["allowed"] != None and value not in declared["allowed"]:
-            fail("%s: %s is not allowed for %s" % (type_name, key, spec["name"]))
-        attributes[key] = Attribute(declared["type"], default = value, allowed = [value], doc = declared["doc"])
-    for key, declared in spec["attributes"].items():
-        if declared["required"] and key not in values:
-            fail("%s: a %s states its %s" % (type_name, spec["name"], key))
-    for key in _SOURCED:
-        if key in spec["attributes"]:
-            attributes[key] = Attribute(str, default = part[key], allowed = [part[key]], doc = _SOURCED[key]["doc"])
-    configs = spec["configs"]
-    if type(configs) == "list":
-        configs = {name: name for name in configs}
-    # Drawn as the generic draws it; a choice of drawing the part does not
-    # make takes the generic's first.
-    drawn = spec["symbol"]
-    if type(drawn) == "dict" and drawn.get("pf") == "symbol-by" and drawn["attribute"] not in attributes:
-        drawn = drawn["choices"][0][1]
-    return ComponentType(type_name, pins = spec["pins"], attributes = attributes, part = spec["part"] | part,
-        symbol = drawn, shown = ["mpn"] if "mpn" in attributes else [name for name in spec["shown"] if name in attributes],
-        part_attributes = {field: key for field, key in spec["billed"].items() if key in attributes and field not in part},
-        footprint = Generic(spec["module"], pins = spec["io"], args = spec["args"], nets = spec["nets"],
-            configs = {key: name for key, name in configs.items() if key in attributes},
-            tolerances = {name: key for name, key in spec["tolerances"].items() if key in attributes}),
-        datasheet = datasheet, doc = doc)

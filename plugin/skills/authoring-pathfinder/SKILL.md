@@ -98,6 +98,14 @@ tp1 = TestPoint("TP1", shape = RoundPad(mm(1.5)), p1 = bus)
 d1 = SMBJ36A("D1", a = gnd, k = fused)
 ```
 
+Where the part is not chosen yet, the line calls the generic with the
+ports it wires, `Contactor3("K1", l1 = ..., A1 = coil, A2 = zero)`: it
+builds, and the part is billed and reported as not chosen until a library's
+type under it takes its place on the same line. A call passes exactly its
+ports, the values the type leaves open and its settings, as `pf library
+show <type>` lists them under `takes`; a value the part states itself is no
+parameter, and the build says so at the line.
+
 A string in a sheet is a name being given, a purpose, a tag or a
 docstring; `a_sheet_names_nothing_in_a_string` holds `examples/methalox` and
 `examples/explicit-panel` to it.
@@ -477,8 +485,8 @@ stands in the P&ID's arrangement.
 
 ## Open, not yet confirmed by the owner
 
-- Rule 1 is about design sheets. A library type that is a family by
-  definition, such as a connector with n contacts, may loop: there the loop is
+- Rule 1 is about design sheets. A library function that makes a type for
+  each count, such as a connector with n contacts, may loop: there the loop is
   the definition.
 
 ## Changing this file

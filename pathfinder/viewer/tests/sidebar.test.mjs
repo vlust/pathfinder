@@ -125,7 +125,7 @@ test('every selection shows the same three zones, and its tabs always in their o
   }
   // A part with no findings has its Findings tab dimmed and uncounted; one
   // with findings counts them beside its name.
-  await pick(page,'plant/VEHICLE/TK-101');
+  await pick(page,'plant/VEHICLE/QD-101');
   const count=()=>page.locator('#tab-bar .tab[data-tab="Findings"] .tab-count').allTextContents();
   assert.deepEqual(await count(),[]);
   assert((await sidebar(page)).dimmed.includes('Findings'));
@@ -207,7 +207,7 @@ test('a dimmed tab is pressed to an empty panel, and the chosen tab carries over
   // something where there are none, and is chosen again where there are.
   await pick(page,'plant/VEHICLE/AV-1/J1');
   await page.locator('#tab-bar .tab[data-tab="Findings"]').click();
-  await pick(page,'plant/VEHICLE/TK-101');
+  await pick(page,'plant/VEHICLE/QD-101');
   assert.equal((await sidebar(page)).shown,'Pinout');
   await pick(page,'plant/VEHICLE/PT-101');
   assert.equal((await sidebar(page)).shown,'Findings');

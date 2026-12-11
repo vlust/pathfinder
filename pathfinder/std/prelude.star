@@ -10,10 +10,10 @@ This file and what it loads are evaluated with the builtins alone.
 """
 load("@pf/assembly.star", _Board = "Board", _Cabinet = "Cabinet", _Harness = "Harness", _Rack = "Rack",
      _Strip = "Strip", _Skid = "Skid", _System = "System", _Presentation = "Presentation", _Function = "Function", _Bond = "Bond",
-     _require = "require", _Part = "Part",
+     _require = "require",
      _OVERVIEW = "OVERVIEW", _ELECTRICAL = "ELECTRICAL", _FLUIDIC = "FLUIDIC", _NETWORK = "NETWORK",
      _BOX = "BOX", _FRAME = "FRAME", _CONNECTION = "CONNECTION")
-load("@pf/components.star", _Channel = "Channel")
+load("@pf/components.star", _Channel = "Channel", _Part = "Part")
 
 # The domains as net types: a type where one is declared (`io(Net)`, a
 # port, an interface field), a constructor where one is made (`pe = Net()`).
@@ -54,7 +54,7 @@ Bond = _Bond
 require = _require
 """State a channel this module reads or drives over its nets; see `Channel`."""
 Channel = _Channel
-"""Purchased-part identity; see `Part`."""
+"""The values of a part, as its type states them; see `Part`."""
 Part = _Part
 
 # What `Presentation` takes for its lens and its draw, beside it.

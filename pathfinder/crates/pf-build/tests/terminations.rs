@@ -8,7 +8,7 @@ use pf_wiring::{realize, terminate};
 /// A clamp that takes one conductor: bare if solid, a ferrule if fine, two
 /// in a twin ferrule, in that order. A wire of either stranding.
 const PARTS: &str = r#"
-load("@pf/components.star", "Attribute", "ComponentType", "ConductorType", "Pin")
+load("@pf/components.star", "Attribute", "ComponentType", "ConductorType", "Pin"); load("@pf/generics.star", "CONDUCTOR", "FEED_THROUGH_TERMINAL_BLOCK")
 load("@pf/specs.star", "Form", "Landing", "UNLIMITED")
 load("@pf/wiring.star", "Star", "WiringPolicy")
 load("@pf/colours.star", "WH")
@@ -21,15 +21,15 @@ point = Landing(gauge = [(mm2(0.25), mm2(4))], insulation = UNLIMITED, forms = [
     Form(SINGLE, stranding = "fine"),
     Form(TWIN, gauge = [(mm2(0.5), mm2(1))]),
 ])
-Block = ComponentType("t.Block", pins = {"p1": "1", "p2": "2"},
-    nets = [["1", "2"]], part = Part(kind = "through-terminal-block"),
+Block = ComponentType("t.Block", parent = FEED_THROUGH_TERMINAL_BLOCK, pins = {"p1": "1", "p2": "2"},
+    nets = [["1", "2"]],
     landing = {"p1": point, "p2": point})
 Card = ComponentType("t.Card", pins = ["a", "b"],
     landing = {"a": point, "b": point})
-Wire = ConductorType("t.Wire", part = {"kind": "conductor"}, attributes = {
+Wire = ConductorType("t.Wire", parent = CONDUCTOR, attributes = {
     "colour": Attribute(str, default = "WH"), "gauge": Attribute(mm2, default = mm2(0.5)),
     "stranding": Attribute(str, default = "fine")})
-SolidWire = ConductorType("t.SolidWire", part = {"kind": "conductor"}, attributes = {
+SolidWire = ConductorType("t.SolidWire", parent = CONDUCTOR, attributes = {
     "colour": Attribute(str, default = "WH"), "gauge": Attribute(mm2, default = mm2(0.5)),
     "stranding": Attribute(str, default = "solid")})
 Policy = WiringPolicy(conductor = Wire, default_gauge = mm2(0.5), default_colour = WH)
@@ -195,7 +195,7 @@ Cabinet(name = "CAB", wiring = Policy)
     assert_eq!(
         w1.aspects["terminations"]["a"],
         serde_json::json!({"at": "plant/X1:1", "form": "ferrule", "module": "plant",
-            "origin": "authored", "parts": [{"kind": "ferrule", "gauge": {"value": 0.5, "unit": "mm2"},
+            "origin": "authored", "parts": [{"kind": "ferrule", "kinds": ["part", "wiring", "termination", "ferrule"], "gauge": {"value": 0.5, "unit": "mm2"},
             "length": {"value": 8, "unit": "mm"}, "spec": "0.5 mm2"}]})
     );
     // Bare on purpose stands where the policy would have chosen a ferrule.
@@ -385,6 +385,8 @@ fn every_net_short_of_points_is_said_at_once_with_all_that_takes_its_conductors(
     let built = pf_build::load(&plant, Default::default(), &[]).unwrap();
     let checks: Vec<&str> = (built.derived.findings.iter())
         .filter(|f| f.outcome != Outcome::Pass && f.outcome != Outcome::NotApplicable)
+        // The blocks are the generic's, not chosen; that is said apart.
+        .filter(|f| f.check != "chosen")
         .map(|f| f.check.as_str())
         .collect();
     assert_eq!(checks, ["wiring"; 3], "{:?}", built.derived.findings);
@@ -538,8 +540,8 @@ b = Net("b")
 x1 = Plug("X1", a = a, b = b)
 x2 = Plug("X2", a = a, b = b)
 "#,
-        r#"
-Thin = ConductorType("t.Thin", part = {"kind": "conductor"}, attributes = {
+        r#"load("@pf/generics.star", "CONDUCTOR")
+Thin = ConductorType("t.Thin", parent = CONDUCTOR, attributes = {
     "gauge": Attribute(awg, default = awg(24)), "stranding": Attribute(str, default = "fine")})
 Wire("W1", x1.a, x2.a)
 Thin("W2", x1.b, x2.b)
@@ -617,8 +619,8 @@ x2 = Clamp("X2", a = b)
 #[test]
 fn a_contact_the_connector_brings_goes_on_every_end_and_on_the_connectors_bill() {
     let mut design = sheets(
-        r#"
-CONTACT = Crimp(Part(kind = "contact", mpn = "C-1"), gauge = [mm2(0.5)])
+        r#"load("@pf/generics.star", "CONTACT"); load("@pf/components.star", "part_with")
+CONTACT = Crimp(part_with(CONTACT, mpn = "C-1"), gauge = [mm2(0.5)])
 Housing = ComponentType("t.Housing", pins = ["c1", "c2"],
     landing = {"c1": Landing(contact = CONTACT), "c2": Landing(contact = CONTACT)})
 a = Net("a")

@@ -18,14 +18,219 @@ _LINK = net("network")
 def _type_name(ty):
     """What a type is called in a type's record and in an error: a unit by
     its kind, `resistance`, or by its own unit where it is a kind alone,
-    `mm`."""
+    `mm`; a shape of quantities by its kind and the shape, `current range`."""
+    return _shape_name(shape_of(ty))
+
+def _shape_name(shape):
+    if shape["shape"] == "quantity":
+        return shape["quantity"]
+    if shape["shape"] in ["range", "steps", "pair"]:
+        return "%s %s" % (shape["quantity"], shape["shape"])
+    if shape["shape"] == "record":
+        return shape["record"]
+    if shape["shape"] == "any":
+        return " or ".join([_shape_name(one) for one in shape["of"]])
+    return shape["shape"]
+
+def _quantities(name, unit):
+    if type(unit) != "unit":
+        fail("%s takes a unit, such as %s(A); got %s" % (name, name, type(unit)))
+    return {"pf": "shape", "shape": name.lower(), "unit": unit}
+
+def Range(unit):
+    """An attribute's shape: a `(min, max)` pair of quantities of `unit`'s
+    kind, in one unit, the smaller first: an adjustable overload's setting,
+    a part's operating temperature.
+
+    Args:
+      unit: a unit of the kind, `A`; every unit of its kind is taken.
+
+    Examples:
+
+    ```python
+    "setting": Attribute(Range(A), doc = "an adjustable overload's current")
+    ```
+    """
+    return _quantities("Range", unit)
+
+def Steps(unit):
+    """An attribute's shape: a list of quantities of `unit`'s kind, the
+    steps a selector offers.
+
+    Args:
+      unit: a unit of the kind, `A`.
+
+    Examples:
+
+    ```python
+    "settings": Attribute(Steps(A), doc = "the currents a selector offers")
+    ```
+    """
+    return _quantities("Steps", unit)
+
+def Pair(unit):
+    """An attribute's shape: two quantities of `unit`'s kind that are no
+    range, a width and a height, in either order: a cut-out, a front.
+
+    Args:
+      unit: a unit of the kind, `mm`.
+
+    Examples:
+
+    ```python
+    "cutout": Attribute(Pair(mm), doc = "the hole it needs, width by height")
+    ```
+    """
+    return _quantities("Pair", unit)
+
+"""An attribute's shape: a list of `Rating` records (`@pf/ratings.star`),
+a rating that holds under conditions: `Attribute(Ratings, doc = ...)`."""
+Ratings = {"pf": "shape", "shape": "ratings"}
+
+def shape_of(ty):
+    """What an attribute takes, as data a record and a query can read:
+    `{"shape": "quantity", "quantity": "current", "unit": "A", "units":
+    [...]}`, `{"shape": "range", ...}`, `{"shape": "ratings"}`,
+    `{"shape": "string"}`, `{"shape": "record", "record": "solid"}`, or
+    `{"shape": "any", "of": [...]}` for a list of shapes, any of which is
+    taken. `Attribute` states it as its `shape`.
+
+    Args:
+      ty: what `Attribute` takes as its type.
+
+    Examples:
+
+    ```python
+    shape_of(Range(A))["shape"]   # "range"
+    ```
+    """
     if type(ty) == "unit":
-        return ty.kind
+        return {"shape": "quantity", "quantity": ty.kind, "unit": ty.unit, "units": list(ty.units)}
+    if type(ty) == "list":
+        if len(ty) < 2:
+            fail("an attribute of several shapes lists two or more, [mm, Pair(mm)]")
+        return {"shape": "any", "of": [shape_of(one) for one in ty]}
+    if type(ty) == "dict" and ty.get("pf") == "shape":
+        if ty["shape"] == "ratings":
+            return {"shape": "ratings"}
+        unit = ty["unit"]
+        return {"shape": ty["shape"], "quantity": unit.kind, "unit": unit.unit, "units": list(unit.units)}
     for constructor, name in [(str, "string"), (int, "int"), (float, "float"),
                               (bool, "bool"), (list, "list"), (dict, "dict"), (Choice, "choice")]:
         if ty == constructor:
-            return name
-    fail("unsupported attribute type")
+            return {"shape": name}
+    for constructor, name in _RECORDS:
+        if ty == constructor:
+            return {"shape": "record", "record": name}
+    fail("unsupported attribute type %r: it takes str, int, float, bool, list, dict, Choice, a unit, " % (ty,) +
+         "Range(unit), Steps(unit), Pair(unit), Ratings, Solid, Shaft, Made, Datasheet, or a list of them")
+
+def _is_quantity(value, shape):
+    return (hasattr(value, "unit") and hasattr(value, "value") and value.unit in shape["units"] and
+            type(value.value) in ["int", "float"])
+
+def shape_fits(shape, value):
+    """Whether `value` is of `shape`, as `shape_of` gives it: what a part's
+    value and an instance's attribute are checked by.
+
+    Args:
+      shape: an attribute's shape.
+      value: the value.
+
+    Examples:
+
+    ```python
+    shape_fits(shape_of(Range(A)), (A(1), A(2.5)))   # True
+    ```
+    """
+    kind = shape["shape"]
+    if kind == "quantity":
+        return _is_quantity(value, shape)
+    if kind in ["range", "pair"]:
+        if type(value) not in ["tuple", "list"] or len(value) != 2 or not all([_is_quantity(end, shape) for end in value]):
+            return False
+        # The smaller first: in AWG the smaller wire has the larger number.
+        return kind == "pair" or (value[0].unit == value[1].unit and
+                                  (value[0].value >= value[1].value if value[0].unit == "AWG" else
+                                   value[0].value <= value[1].value))
+    if kind == "steps":
+        return type(value) in ["tuple", "list"] and len(value) > 0 and all([_is_quantity(one, shape) for one in value])
+    if kind == "ratings":
+        return type(value) == "list" and len(value) > 0 and all([type(one) == "dict" and len(one) > 0 for one in value])
+    if kind == "choice":
+        return _is_choice(value)
+    if kind == "record":
+        if shape["record"] == "datasheet" and type(value) == "string":
+            return value.startswith("https://") or value.startswith("http://")
+        return type(value) == "dict" and value.get("pf") == shape["record"]
+    if kind == "any":
+        return any([shape_fits(one, value) for one in shape["of"]])
+    return type(value) == kind
+
+def shape_said(shape):
+    """What a shape takes, in words, for an error: `a quantity in A, kA or
+    mA`, `a list of Rating records, [AC(...)]`.
+
+    Args:
+      shape: an attribute's shape, as `shape_of` gives it.
+
+    Examples:
+
+    ```python
+    fail("rated_current takes " + shape_said(shape_of(A)))
+    ```
+    """
+    kind = shape["shape"]
+    units = " or ".join(shape.get("units", []))
+    if kind == "quantity":
+        return "a quantity in %s, %s(1)" % (units, shape["unit"])
+    if kind == "range":
+        return "a (min, max) range in one of %s, the smaller first, (%s(1), %s(2)), (awg(26), awg(20))" % (units, shape["unit"], shape["unit"])
+    if kind == "pair":
+        return "two quantities in %s, (%s(1), %s(2))" % (units, shape["unit"], shape["unit"])
+    if kind == "steps":
+        return "a list of quantities in %s, [%s(1), %s(2)]" % (units, shape["unit"], shape["unit"])
+    if kind == "ratings":
+        return "a list of Rating records, [AC(current = A(16), voltage = V(400))]"
+    if kind == "record":
+        return {"solid": "Solid(...)", "shaft": "Shaft(...)", "made": "Made(...)",
+                "datasheet": "an http(s) link or Datasheet(...)"}[shape["record"]]
+    if kind == "any":
+        return " or ".join([shape_said(one) for one in shape["of"]])
+    if kind == "choice":
+        return "a choice"
+    return {"string": "a string", "int": "an int", "float": "a float", "bool": "True or False",
+            "list": "a list", "dict": "a dictionary"}[kind]
+
+def shape_takes(kind_shape, shape):
+    """Whether an attribute of `shape` gives what one of `kind_shape`
+    takes: an instance's attribute that a part's kind declares lands in its
+    part, so it has to be of the kind's shape. A choice gives a string, as
+    the design records it; a quantity, any unit of its kind.
+
+    Args:
+      kind_shape: the shape the kind declares.
+      shape: the instance attribute's shape.
+
+    Examples:
+
+    ```python
+    shape_takes(shape_of(str), shape_of(Choice))   # True
+    ```
+    """
+    if kind_shape["shape"] == "any":
+        return any([shape_takes(one, shape) for one in kind_shape["of"]])
+    if shape["shape"] == "any":
+        return all([shape_takes(kind_shape, one) for one in shape["of"]])
+    if shape["shape"] == "choice":
+        return kind_shape["shape"] in ["string", "choice"]
+    if kind_shape["shape"] != shape["shape"]:
+        return False
+    if "quantity" in shape:
+        return shape["quantity"] == kind_shape["quantity"]
+    if shape["shape"] == "record":
+        return shape["record"] == kind_shape["record"]
+    return True
 
 def _copy(value):
     if type(value) == "dict":
@@ -38,12 +243,7 @@ def _is_choice(value):
     return type(value) == "dict" and value.get("pf") == "choice"
 
 def _matches(ty, value):
-    if type(ty) == "unit":
-        return (hasattr(value, "unit") and hasattr(value, "value") and value.unit in ty.units and
-                type(value.value) in ["int", "float"])
-    if ty == Choice:
-        return _is_choice(value)
-    return type(value) == _type_name(ty)
+    return shape_fits(shape_of(ty), value)
 
 def _shown(value):
     """A value as a sheet reads it, in an error: a choice by its name, a
@@ -52,6 +252,9 @@ def _shown(value):
         return value["text"]
     if hasattr(value, "unit") and hasattr(value, "value"):
         return "%s %s" % (value.value, value.unit)
+    if type(value) in ["tuple", "list"]:
+        shown = ", ".join([_shown(v) for v in value])
+        return "(%s)" % shown if type(value) == "tuple" else "[%s]" % shown
     return repr(value)
 
 def _recorded(value):
@@ -83,32 +286,10 @@ def Choice(kind, text):
         fail("a choice is a kind and its text, both nonempty strings")
     return {"pf": "choice", "kind": kind, "text": text}
 
-def Attribute(ty, default = None, required = False, allowed = None, doc = ""):
-    """Declare one attribute of a component type: its type, and what an
-    instance may or must give.
-
-    A type's attributes are closed: an instance call with a name the type does
-    not declare is an error, and so is a value of the wrong type, a missing
-    required one, or one outside `allowed`. Lists and dicts are accepted, their
-    contents unchecked. Passing None explicitly is refused.
-
-    Args:
-      ty: `str`, `int`, `float`, `bool`, `list`, `dict`, a unit, which
-        stands for every quantity of its kind (`Attribute(ohm)` takes
-        `kohm(14.7)`), or `Choice`, whose `allowed` lists the choices.
-      default: the value an instance has when it gives none.
-      required: an instance has to give one; it cannot also have a default.
-      allowed: the only values it may take.
-      doc: what the attribute means, shown with the type.
-
-    Examples:
-
-    ```python
-    attributes = {"rating": Attribute(int, required = True),
-                  "finish": Attribute(str, default = "tin", allowed = ["tin", "silver"]),
-                  "resistance": Attribute(ohm, required = True)}
-    ```
-    """
+def _declared(sort, ty, default, required, allowed, doc):
+    shape = shape_of(ty)
+    if type(required) != "bool" or type(doc) != "string":
+        fail("%s's required is True or False and its doc a string" % ("a setting" if sort == "setting" else "an attribute"))
     if ty == Choice and allowed == None:
         fail("an attribute of choices lists the ones it takes in allowed")
     if default != None and not _matches(ty, default):
@@ -119,7 +300,76 @@ def Attribute(ty, default = None, required = False, allowed = None, doc = ""):
         fail("allowed values must match the attribute type")
     if allowed != None and default != None and default not in allowed:
         fail("attribute default is not allowed")
-    return {"type": ty, "default": default, "required": required, "allowed": allowed, "doc": doc}
+    return {"sort": sort, "type": ty, "shape": shape, "default": default, "required": required, "allowed": allowed,
+            "doc": doc}
+
+def Attribute(ty, default = None, required = False, allowed = None, doc = ""):
+    """Declare a value of the part: what is bought, which a type states in
+    `part = Part(...)` or, a generic that names no part number, leaves to
+    each instance.
+
+    A type takes every attribute its parents declare, and its part's values
+    are closed by them: `Part(...)` with a name no one of them declares, or
+    a value of the wrong shape, stops the build at the type, naming the
+    nearest attribute. A required one that a type with a part number
+    neither states nor names in its datasheet's `unread` is a gap `pf
+    library check` lists; the build goes on. An instance of a generic
+    states what the generic leaves open, and its value lands in that
+    instance's part; an instance may state a value its type fixes only as
+    the type fixes it. What each instance sets and is never bought, a
+    motor starter's setting, a tube's cut length, is a `Setting`.
+
+    Args:
+      ty: `str`, `int`, `float`, `bool`, `list`, `dict`; a unit, which
+        stands for every quantity of its kind (`Attribute(ohm)` takes
+        `kohm(14.7)`); `Range(unit)`, a `(min, max)` pair of them;
+        `Steps(unit)`, a list of them; `Pair(unit)`, two that are no range;
+        `Ratings`, a list of `Rating` records; `Solid`, `Shaft`, `Made` or
+        `Datasheet`, the record each makes; `Choice`, whose `allowed` lists
+        the choices; or a list of these, any of which it takes.
+      default: the value an instance of a generic has when it states none,
+        a chip size.
+      required: a part of it states it; it cannot also have a default.
+      allowed: the only values it may take.
+      doc: what the value means, shown with the type.
+
+    Examples:
+
+    ```python
+    attributes = {"resistance": Attribute(ohm, required = True, doc = "its resistance"),
+                  "setting": Attribute(Range(A), doc = "the overload's adjustable current"),
+                  "finish": Attribute(str, allowed = ["tin", "silver"], doc = "its contacts' plating")}
+    ```
+    """
+    return _declared("value", ty, default, required, allowed, doc)
+
+def Setting(ty, default = None, required = False, allowed = None, doc = ""):
+    """Declare a setting of a use: what each instance sets and is never
+    part of what is bought, a motor starter's overload set to its motor, a
+    tube's cut length, a chosen probe count. An instance states it, and it
+    stays the instance's alone, among its attributes.
+
+    A type's settings are closed: an instance call with a name the type and
+    its parents do not declare is an error, and so is a value of the wrong
+    type, a missing required one, or one outside `allowed`. Lists and dicts
+    are accepted, their contents unchecked. Passing None explicitly is
+    refused.
+
+    Args:
+      ty: what it takes, as `Attribute` says.
+      default: the value an instance has when it gives none.
+      required: an instance has to give one; it cannot also have a default.
+      allowed: the only values it may take.
+      doc: what the setting means, shown with the type.
+
+    Examples:
+
+    ```python
+    settings = {"set": Setting(A, required = True, doc = "the overload's current, its motor's rated current"),
+                "length": Setting(mm, doc = "the length it is cut to")}
+    ```
+    """
+    return _declared("setting", ty, default, required, allowed, doc)
 
 # Python/Starlark keywords and constructor metadata cannot be port parameters.
 _RESERVED = ["name", "pins", "ports", "jacks", "nets", "tag", "purpose", "datasheet", "part", "attributes",
@@ -492,13 +742,18 @@ _CONNECTS = ["net", "port", "parameter", "conductor", "conductor_end", "terminat
 def _connects(value, domain):
     return type(value) in _CONNECTS and (type(value) == "parameter" or value.domain == domain)
 
-def _schema(attributes):
+def _entry(field):
+    """One attribute as a type's record writes it."""
     def record(value):
         if type(value) == "list":
             return [_recorded(one) for one in value]
         return _recorded(value)
-    return {key: {k: record(v) for k, v in value.items() if k != "type"} | {"type": _type_name(value["type"])}
-            for key, value in attributes.items()}
+    return {k: record(v) for k, v in field.items() if k not in ["type", "entry"]} | {"type": _type_name(field["type"])}
+
+def _schema(attributes):
+    """Each attribute as a type's record writes it: written once where it
+    is declared, and shared by every child that keeps it."""
+    return {key: value["entry"] if "entry" in value else _entry(value) for key, value in attributes.items()}
 
 def _expected(field):
     """What an attribute takes, for an error: a quantity by its kind and
@@ -508,9 +763,11 @@ def _expected(field):
         return "a quantity in %s" % " or ".join(ty.units)
     if ty == Choice:
         return "one of " + ", ".join([_shown(one) for one in field["allowed"]])
-    return _type_name(ty)
+    if field["shape"]["shape"] in ["string", "int", "float", "bool", "list", "dict"]:
+        return _type_name(ty)
+    return shape_said(field["shape"])
 
-def _signature(parameters, several, circuits, attributes, declared_ports):
+def _signature(parameters, several, circuits, stated_by_instance, declared_ports):
     """What a call of a type takes, for an error that has to say: each port
     parameter by name with its marking, whether it must or may be left
     open, each circuit, each attribute, and the markings only `pins = {...}`
@@ -542,9 +799,18 @@ def _signature(parameters, several, circuits, attributes, declared_ports):
         left = [m for m, d in declared_ports.items() if d == domain and m not in reached]
         if left:
             said.append("%s = {...} for %s" % (keyword, ", ".join(left)))
-    if attributes:
-        said.append("attributes " + ", ".join([key + (" (required)" if field["required"] else "")
-                                               for key, field in attributes.items()]))
+    # What every part has, its maker and its size, is named once, not
+    # listed: the root of the tree declares it, and `pf library show` shows it.
+    named = [key + (" (required)" if field["required"] else "") for key, field in stated_by_instance.items()
+             if field["sort"] == "value" and (field["required"] or field.get("declared") != "pf.Part")]
+    every = [key for key, field in stated_by_instance.items()
+             if field["sort"] == "value" and not field["required"] and field.get("declared") == "pf.Part"]
+    if named or every:
+        said.append("values it leaves open " + ", ".join(named + (["what every part has (pf library show pf.Part)"] if every else [])))
+    settings = [key + (" (required)" if field["required"] else "") for key, field in stated_by_instance.items()
+                if field["sort"] == "setting"]
+    if settings:
+        said.append("settings " + ", ".join(settings))
     if not said:
         return "no parameter but name, tag, purpose and fitted"
     return "; ".join(said) + "; and name, tag, purpose and fitted"
@@ -710,7 +976,7 @@ def Solid(file, right = (1, 0, 0), up = (0, 1, 0), origin = (mm(0), mm(0), mm(0)
     # its origin on the rail's centre line, 36.2 mm above its bottom.
     INPUTS = ComponentType("acme.INPUTS8",
         pins = {...},
-        part = Part(kind = "digital-input-terminal", width = mm(12), height = mm(100)),
+        part = Part(kind = IO_MODULE, signal = "digital", direction = "input", channels = 8, width = mm(12), height = mm(100)),
         solid = Solid("solids/inputs8.stp", right = (0, 0, 1), up = (1, 0, 0),
                       origin = (mm(-36.2), mm(0), mm(0))),
         mount = OnRail(mm(36.2)))
@@ -745,7 +1011,7 @@ def Made(source, process):
     Examples:
 
     ```python
-    DIN_CLIP = Part(kind = "din-clip", width = mm(12), height = mm(40), depth = mm(10),
+    DIN_CLIP = Part(kind = BRACKET, width = mm(12), height = mm(40), depth = mm(10),
         made = Made("//mechanical/din-clip.scad", process = "3D print, PETG"),
         solid = Solid("//mechanical/din-clip.stl"))
     ```
@@ -765,7 +1031,7 @@ def Fitted(part, role, at = None, offset = (mm(0), mm(0), mm(0)), right = (1, 0,
     has it; given to one component, `fitted = [...]`, that one does.
 
     Args:
-      part: the fitted part's record, from a library; a `solid` in it is
+      part: the fitted part's type, from a library; a `solid` in it is
         drawn where it is placed.
       role: what it is to its host, in words: `"rail holder"`.
       at: the host's port it is fitted at, where it is one: a contact in a
@@ -781,8 +1047,7 @@ def Fitted(part, role, at = None, offset = (mm(0), mm(0), mm(0)), right = (1, 0,
         fitted = [Fitted(SHUNT_HOLDER, role = "rail holder", offset = (mm(0), mm(-10), mm(0)))])
     ```
     """
-    if type(part) != "dict" or "kind" not in part:
-        fail("Fitted takes a part record from a library")
+    part = part_of(part, "Fitted")
     if type(role) != "string" or not role.strip():
         fail("Fitted needs the role the part has, such as \"rail holder\"")
     right, up = _direction(right, "right"), _direction(up, "up")
@@ -806,7 +1071,7 @@ def Mechanical(name, part, mount = None, purpose = None):
 
     Args:
       name: what the sheet calls it, `H1`.
-      part: its record, from a library: what it is, its size, and where it
+      part: its type, from a library, one with no ports: its size, and where it
         has one, its `solid` and how it is `made`.
       mount: what carries it, `OnRail(...)` or `OnWall()`, for one on a rail
         or a plate.
@@ -818,8 +1083,7 @@ def Mechanical(name, part, mount = None, purpose = None):
     h1 = Mechanical("H1", part = SCOPE_STAND, purpose = "stand for M1 and M2")
     ```
     """
-    if type(part) != "dict" or "kind" not in part:
-        fail("Mechanical takes a part record from a library, such as SCOPE_STAND")
+    part = part_of(part, "Mechanical")
     aspects = {"part": {key: value for key, value in part.items() if key != "solid"}}
     solid = part.get("solid")
     if solid != None:
@@ -908,9 +1172,9 @@ def Shaft(at, axis = (0, 0, 1), size = None, overlap = None):
 
     ```python
     SWITCH_25A = ComponentType("acme.SWITCH_25A", ...,
-        part = Part(kind = "switch-disconnector", ...,
+        part = Part(kind = SWITCH_DISCONNECTOR, ...,
             shaft = Shaft(at = (mm(17.5), mm(34), mm(56.15)), size = mm(6))))
-    DOOR_HANDLE = Part(kind = "door-handle", ..., width = mm(65), height = mm(65),
+    HANDLE = Part(kind = DOOR_HANDLE, ..., width = mm(65), height = mm(65),
         shaft = Shaft(at = (mm(32.5), mm(32.5)), size = mm(6), overlap = (mm(31), mm(48))),
         shafts = [SHAFT_120, SHAFT_160, SHAFT_250])
     ```
@@ -967,6 +1231,260 @@ def Datasheet(url, read = None, unread = {}):
         fail("Datasheet: unread maps each value the source does not state to why: {\"height\": \"the page gives no height\"}")
     return {"pf": "datasheet", "url": url, "read": read, "unread": dict(unread)}
 
+# The records an attribute can take, by the function that makes each.
+_RECORDS = [(Solid, "solid"), (Shaft, "shaft"), (Made, "made"), (Datasheet, "datasheet")]
+
+_LETTERS = "abcdefghijklmnopqrstuvwxyz"
+
+def _kind_word(word):
+    return (type(word) == "string" and bool(word) and word[0] in _LETTERS and word[-1] != "-" and
+            all([c in _LETTERS + "0123456789-" for c in word.elems()]) and "--" not in word)
+
+def _distance(a, b):
+    """How many letters change one name into another."""
+    row = list(range(len(b) + 1))
+    for i in range(1, len(a) + 1):
+        last, row[0] = row[0], i
+        for j in range(1, len(b) + 1):
+            last, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, last + (0 if a[i - 1] == b[j - 1] else 1))
+    return row[len(b)]
+
+def closest(name, names):
+    """The one of `names` nearest `name` as written, where one is near
+    enough to be what was meant, else None: what an error names.
+
+    Args:
+      name: the name written.
+      names: the names that would have been taken.
+
+    Examples:
+
+    ```python
+    closest("rated_curent", ["rated_current", "rated_voltage"])   # "rated_current"
+    ```
+    """
+    best = None
+    for one in sorted(names):
+        far = _distance(name, one)
+        if far <= max(2, len(name) // 3) and (best == None or far < best[0]):
+            best = (far, one)
+    return best[1] if best != None else None
+
+def Part(**values):
+    """The values of a part, as a type states them:
+    `ComponentType(..., part = Part(manufacturer = ..., mpn = ..., ...))`.
+
+    What a part may state is its type's: the attributes the type and its
+    parents declare, each in its shape. A name none of them declares, or a
+    value of another shape, stops the build at the type, naming the nearest
+    attribute. What a part is comes from its type too: the record a design
+    carries keeps `kind`, the nearest word the tree gives it, and `kinds`,
+    the words from the root down; a type says a word only where the tree
+    introduces it, `ComponentType(..., kind = "contactor")`.
+
+    A part states its dimensions as the datasheet gives them: `width` along
+    a rail, `height` on the panel, `depth` off it. Mounting hardware a
+    layout names, a rail, a duct, an end bracket, a rack's panel, is a type
+    with no ports, and states its maker's model as a value, `solid =
+    Solid(...)`.
+
+    Args:
+      **values: what it states: `manufacturer`, `mpn`, `designation`,
+        dimensions, ratings.
+
+    Examples:
+
+    ```python
+    Part(manufacturer = "Acme", mpn = "T-2.5", width = mm(5.2), rated_current = A(24))
+    ```
+    """
+    if "kind" in values or "kinds" in values:
+        word = values.get("kind")
+        generic = word.upper().replace("-", "_") if type(word) == "string" else "CONTACTOR"
+        fail(("Part: what a part is, is its type's: ComponentType(..., parent = %s, part = Part(...)), " +
+              "a generic of @pf/generics.star (pf library show %s) or a library's type under one; a type " +
+              "that introduces a word of its own says ComponentType(..., parent = ..., kind = %r)") % (
+            generic, word if type(word) == "string" else "contactor", word if type(word) == "string" else "word"))
+    for key, value in values.items():
+        if value == None:
+            fail("Part: %s cannot be None; leave out what the source does not state, and name it in its datasheet's unread" % key)
+    return {"pf": "part", "values": dict(values)}
+
+def declaration(value, what = "parent"):
+    """What a type says of every part and instance of it, as its children
+    inherit it: its ports with their parameters, its attributes and
+    settings, its part's values, the words it is known by and its
+    ancestors, and its drawing. `ComponentType(..., parent = ...)` reads
+    it; so does what takes a type to ask what it is.
+
+    Args:
+      value: a type, as `ComponentType` returns it.
+      what: what the value was given as, for the error.
+
+    Examples:
+
+    ```python
+    declaration(CONTACTOR)["kinds"]   # ["part", "switchgear", "contactor"]
+    ```
+    """
+    said = value(None, describe = "declaration") if type(value) == "function" else None
+    if type(said) != "dict" or said.get("pf") != "declaration":
+        fail("%s takes a type, such as CONTACTOR from @pf/generics.star or a library's; got %s" % (
+            what, "a " + type(value) if type(value) != "function" else "a function that is no component type"))
+    return said
+
+def word_of(value):
+    """The word a type is known by: the nearest one its tree gives it,
+    `"contactor"` for every contactor's type.
+
+    Args:
+      value: a type.
+
+    Examples:
+
+    ```python
+    word_of(TERMINAL_BLOCK)   # "terminal-block"
+    ```
+    """
+    kinds = declaration(value, "word_of")["kinds"]
+    if not kinds:
+        fail("word_of: %s stands outside the tree of types; it has no parent" % declaration(value)["name"])
+    return kinds[-1]
+
+def part_of(value, what = "part"):
+    """The part record a type gives each part of it: what a layout, a rack
+    or a termination takes from a library's type with no ports, a rail, a
+    duct, a ferrule. A part record itself, as a design carries it, is taken
+    as it is.
+
+    Args:
+      value: a type with a part, or a part record with its `kinds`.
+      what: what the value was given as, for the error.
+
+    Examples:
+
+    ```python
+    part_of(TS35_RAIL)["width"]
+    ```
+    """
+    if type(value) == "dict" and "kind" in value and "kinds" in value:
+        return value
+    if type(value) == "function":
+        described = value(None, describe = True)
+        part = described.get("aspects", {}).get("part") if type(described) == "dict" else None
+        if type(part) == "dict" and "kinds" in part:
+            return part
+    fail("%s takes a part's type, ComponentType(..., parent = ..., part = Part(...)), a library's or a generic of @pf/generics.star; got %s" % (
+        what, ("a record with no kinds, %s" % value.get("kind")) if type(value) == "dict" else type(value)))
+
+def _closed(type_name, attributes, base, values):
+    """A part's values: `base`, the ones its parents state, with `values`
+    stated over them, each an attribute the type declares, in its shape and
+    among what it allows. A child's value wins over its parent's: a part
+    under a generic that states two poles may have three."""
+    stated = dict(base)
+    for key, value in values.items():
+        field = attributes.get(key)
+        if field == None or field["sort"] != "value":
+            near = closest(key, [name for name, one in attributes.items() if one["sort"] == "value"])
+            fail("%s: no type it is under declares %s%s; its part takes %s" % (type_name, key,
+                (", did you mean %s?" % near) if near != None else "",
+                ", ".join(sorted([name for name, one in attributes.items() if one["sort"] == "value"])) or "nothing"))
+        if not shape_fits(field["shape"], value):
+            fail("%s: its part's %s takes %s; got %s" % (type_name, key, _expected(field), _shown(value)))
+        if field["allowed"] != None and value not in field["allowed"] and _recorded(value) not in [_recorded(one) for one in field["allowed"]]:
+            fail("%s: its part's %s is one of %s; got %s" % (type_name, key,
+                ", ".join([_shown(one) for one in field["allowed"]]), _shown(value)))
+        stated[key] = _recorded(value)
+    return stated
+
+def makes(parent, function, example):
+    """A function that makes types, as the tree lists it: the type its
+    types are under, and a call that shows how a sheet uses it. A connector
+    of any count, a cable of any number of conductors, is a type a
+    function makes, `connector(8, "male")`; `pf library show` and `pf
+    library find` list the function under `parent`, beside the parts there,
+    with its parameters and the lines a sheet pastes.
+
+    The function is called as it was; what it makes is a child of
+    `parent`. A library rebinds the function's name to what this returns,
+    so a sheet loads it by its own name.
+
+    Args:
+      parent: the type its types are under, `CONNECTOR`.
+      function: the function, whose doc says what each parameter is.
+      example: one call of it as a sheet writes it, its result placed:
+        `connector(8, "male")("X1", face1 = cab.loop_p, back1 = w1.a1)`.
+
+    Examples:
+
+    ```python
+    def din_cable(conductors):
+        # A DIN 47100 cable of `conductors` conductors.
+        return CableType("hardware.DinCable%d" % conductors, parent = CABLE, ...)
+    din_cable = makes(CABLE, din_cable, example = 'din_cable(4)("W1", ...)')
+    ```
+    """
+    said = declaration(parent, "makes")
+    if type(function) != "function":
+        fail("makes takes the function that makes the types; got %s" % type(function))
+    if type(example) != "string" or not example.strip():
+        fail("makes takes an example, one call of the function as a sheet writes it")
+    maker = {"pf": "maker", "parent": said["name"], "lineage": said["lineage"], "kinds": said["kinds"],
+             "example": example.strip()}
+
+    def made(*args, describe = False, **values):
+        # The library listing reads what it is, and the function whose doc
+        # it shows.
+        if describe == "function":
+            return function
+        if describe:
+            return maker
+        return function(*args, **values)
+    return made
+
+def part_with(value, **values):
+    """A type's part record with more values, checked as `Part` is checked
+    against the type: what a constructor adds to the part a library's type
+    gives it, a cordset's length.
+
+    Args:
+      value: a type with a part.
+      **values: what it states besides, each an attribute of the type.
+
+    Examples:
+
+    ```python
+    part_with(M12_CORDSET, length = mm(1500), moulded = True)
+    ```
+    """
+    said = declaration(value, "part_with")
+    if not said["kinds"]:
+        fail("part_with: %s stands outside the tree of types; it has no parent" % said["name"])
+    return {"kind": said["kinds"][-1], "kinds": list(said["kinds"])} | \
+           _closed(said["name"], {k: f for k, f in said["fields"].items() if f["sort"] == "value"}, said["part"], values)
+
+def part_is(part, value):
+    """Whether a part is of the type a word names, or of one under it: the
+    question the tree answers, by the part's `kinds`.
+
+    Args:
+      part: a part record, or a type.
+      value: a type, `TERMINAL_BLOCK`; its word is asked.
+
+    Examples:
+
+    ```python
+    part_is(part_of(X1_TYPE), TERMINAL_BLOCK)
+    ```
+    """
+    word = word_of(value)
+    if type(part) == "function":
+        part = part_of(part)
+    if type(part) != "dict":
+        return False
+    return word in part.get("kinds", [part.get("kind")])
+
 def _day(text):
     if type(text) != "string" or len(text) != 10 or text[4] != "-" or text[7] != "-":
         return False
@@ -1004,14 +1522,170 @@ def datasheet_fields(type_name, datasheet):
         sourced["unread"] = datasheet["unread"]
     return {"datasheet": datasheet["url"]} | ({"sourced": sourced} if sourced else {})
 
-def ComponentType(type_name, pins = {}, ports = {}, jacks = {}, attributes = {}, part = None, datasheet = None,
-                  symbol = None, doc = None, nets = [], purpose = None, part_attributes = {},
+def _declarations(type_name, inherited, own, sort, keyword, introduces):
+    """A type's attributes or settings: its parent's, with its own beside
+    them. A child keeps every one its parents declare, each in its shape;
+    it may say more of one, a default, a narrower `allowed`, that it is
+    required. A value required by a type that introduces a word, `kind =
+    "contactor"`, is one every part under it states, and a gap where a
+    library's part does not; one required by a type that introduces none, a
+    library's generic, a hookup wire's colour, is one each of its instances
+    states, `asked`."""
+    maker = "Setting" if sort == "setting" else "Attribute"
+    if type(own) != "dict":
+        fail("%s: %s maps a name to %s(...)" % (type_name, keyword, maker))
+    merged = dict(inherited)
+    for key, field in own.items():
+        if not _identifier(key) or key in ["kind", "kinds", "name", "pins", "ports", "jacks", "tag", "purpose", "describe", "fitted"]:
+            fail("%s: %r cannot be the name of an attribute or a setting" % (type_name, key))
+        if type(field) != "dict" or field.get("sort") not in ["value", "setting"]:
+            fail("%s: %s %s takes %s(...)" % (type_name, keyword, key, maker))
+        if field["sort"] != sort:
+            fail(("%s: %s is a %s, and %s holds %ss: a value of what is bought is an Attribute(...) in " +
+                  "attributes, what each instance sets is a Setting(...) in settings") % (
+                type_name, key, "setting" if field["sort"] == "setting" else "value of the part", keyword,
+                "setting" if sort == "setting" else "value"))
+        before = inherited.get(key)
+        asked = {"asked": True} if field["required"] and not introduces else {}
+        if before == None:
+            merged[key] = field | {"declared": type_name} | asked
+            merged[key] = merged[key] | {"entry": _entry(merged[key])}
+            continue
+        if before["sort"] != sort:
+            fail("%s: %s declares %s as a %s; a child keeps it so" % (
+                type_name, before["declared"], key, "setting" if before["sort"] == "setting" else "value of the part"))
+        if not shape_takes(before["shape"], field["shape"]):
+            fail("%s: %s declares %s as %s; a child keeps its shape, and %s declares it as %s" % (
+                type_name, before["declared"], key, shape_said(before["shape"]), type_name, shape_said(field["shape"])))
+        merged[key] = field | {"declared": before["declared"]} | asked
+        merged[key] = merged[key] | {"entry": _entry(merged[key])}
+    return merged
+
+def _tree(type_name, parent, kind, attributes, settings, part):
+    """Where a type stands in the one tree of types, and what it takes from
+    it: its parent's declaration, the words from the root to it, its
+    ancestors' names and its own, every attribute and setting, and its
+    part's values."""
+    inherited = declaration(parent, type_name + ": parent") if parent != None else None
+    if kind != None and not _kind_word(kind):
+        fail("%s: kind is the word the type introduces, lowercase words joined by hyphens, such as \"solid-state-contactor\"; got %r" % (
+            type_name, kind))
+    if kind != None and inherited == None and kind != "part":
+        fail("%s introduces %r with no parent: a word stands in std's tree, ComponentType(..., parent = PART or another type of @pf/generics.star, kind = %r)" % (
+            type_name, kind, kind))
+    if kind != None and inherited != None and kind in inherited["kinds"]:
+        fail("%s: %r is a word one of its parents introduces already; a child introduces a word of its own, or none" % (type_name, kind))
+    if inherited == None and kind == None and (part != None or attributes):
+        fail(("%s: a type with a part's values has a parent, ComponentType(%r, parent = ..., part = Part(...)): " +
+              "a generic of @pf/generics.star, or a library's type under one") % (type_name, type_name))
+    if part != None and (type(part) != "dict" or part.get("pf") != "part"):
+        fail("%s: part takes Part(...), the part's values" % type_name)
+    fields = _declarations(type_name, inherited["fields"] if inherited else {}, attributes, "value", "attributes",
+                           kind != None)
+    fields = _declarations(type_name, fields, settings, "setting", "settings", kind != None)
+    stated = _closed(type_name, fields, inherited["part"] if inherited else {}, part["values"] if part != None else {})
+    kinds = (inherited["kinds"] if inherited else []) + ([kind] if kind != None else [])
+    return {"inherited": inherited, "kinds": kinds,
+            "lineage": (inherited["lineage"] if inherited else []) + [type_name] if kinds else [],
+            "fields": fields, "part": stated}
+
+def _remarked_symbol(symbol, moved):
+    """A parent's drawing, its anchors moved to the markings a child gives
+    the parent's ports."""
+    if not moved or type(symbol) != "dict":
+        return symbol
+    if "anchors" in symbol:
+        return symbol | {"anchors": {anchor: moved.get(port, port) for anchor, port in symbol["anchors"].items()}}
+    if symbol.get("pf") == "symbol-by" or "definition" in symbol:
+        return symbol
+    return {view: _remarked_symbol(one, moved) for view, one in symbol.items()}
+
+def _stateable(fields, part, orderable, ports = {}):
+    """What a call states of the part besides its ports: its settings, and
+    the values a generic leaves open. A port's parameter takes its name
+    before a value of the part, a coil port before the coil's rating: that
+    value is then a child's to state, in its `Part(...)`. A part number is
+    never a call's: a part with one is a type of its own."""
+    return [key for key, field in fields.items()
+            if field["sort"] == "setting" or (not orderable and key not in part and key not in ports and key != "mpn")]
+
+def _not_stated(type_name, key, part):
+    """Why a value of the part is no parameter of a type's call, for the
+    error at the line that states it: the part states it, or it is one
+    part's, or it is a part number."""
+    if key in part:
+        return "%s has no parameter %s: the part states it itself (%s). Remove it from this line." % (
+            type_name, key, _shown(part[key]))
+    if key == "mpn":
+        return ("%s has no parameter mpn: a part number is a type of its own, a library's type under %s " +
+                "that states it in part = Part(mpn = ...). Remove it from this line.") % (type_name, type_name)
+    return ("%s has no parameter %s: it is one part, %s, and a value its part leaves open is its datasheet's " +
+            "to state, never a sheet's; pf library check lists it. Remove it from this line.") % (type_name, key, part.get("mpn"))
+
+def _given(type_name, fields, values):
+    """The part's values an instance states, each one its type leaves open,
+    checked against its declaration."""
+    given = {}
+    for key, value in values.items():
+        field = fields[key]
+        if value == None:
+            fail("%s: attribute %s cannot be None" % (type_name, key))
+        if not shape_fits(field["shape"], value):
+            fail("%s: attribute %s expects %s; got %s" % (type_name, key, _expected(field), _shown(value)))
+        if field["allowed"] != None and value not in field["allowed"]:
+            fail("%s: attribute %s is not allowed; it takes %s, got %s" % (
+                type_name, key, ", ".join([_shown(one) for one in field["allowed"]]), _shown(value)))
+        given[key] = _recorded(value)
+    return given
+
+def _defaults(fields, part, given, orderable):
+    """What a generic's instance takes where it states nothing: each
+    attribute's default."""
+    if orderable:
+        return {}
+    return {key: _recorded(field["default"]) for key, field in fields.items()
+            if field["sort"] == "value" and field["default"] != None and key not in part and key not in given}
+
+def ComponentType(type_name, parent = None, kind = None, pins = {}, ports = {}, jacks = {}, attributes = {},
+                  settings = {}, part = None, datasheet = None,
+                  symbol = None, doc = None, nets = [], purpose = None,
                   representations = [], mating = None, model = None, draw = None,
                   aspects = {}, construction = [], foot = None, opens = [],
                   landing = {}, accessories = {}, footprint = None, solid = None, mount = None, shown = [],
                   fitted = []):
     """Define a component type: a library record and the constructor that makes
     one component of it.
+
+    Every type of a part stands in one tree. A type has a parent and takes
+    from it its attributes and settings, its ports with their parameters,
+    its part's values, and what it says of every instance where the child
+    says none of its own: its symbol, own nets, purpose, construction,
+    foot, links that open, landing, drawing style, model, footprint, shown
+    values and mount. A child may give the parent's ports its own markings
+    (by parameter), add ports, attributes and settings, state values over
+    its parent's, its own winning, and draw itself otherwise; it never
+    drops or renames a port parameter or an attribute, nor changes an
+    attribute's shape. So a sheet line written for the parent builds with
+    the child in its place, as far as its ports and settings go: a value
+    the child states is the part's, and the line that stated it says so.
+    Std's generics (`@pf/generics.star`) are the upper levels; a library
+    adds its parts under them, and may add generics of its own. Types that
+    differ in their ports, a contactor's poles, are types of their own
+    under one parent.
+
+    Every type is placed by calling it, a part number or none, ports or
+    none. One without a part number is a generic, its part not chosen yet:
+    it builds, its instances state what it leaves open, and the build says
+    it is not chosen. A type with no ports is placed whole, a contactor not
+    yet known to the pin, an end cover; and a layout or a termination
+    takes such a type as the part it places, a rail, a ferrule.
+
+    A call takes exactly its ports, the values the type leaves open and
+    its settings. A value the type or one above it states is the part's: a
+    call that states it, even as the part does, stops the build at that
+    line, `<type> has no parameter <name>: the part states it itself
+    (<value>)`. A type with a part number leaves an instance none of its
+    part's values: what it does not state is a gap its datasheet fills.
 
     A type states its ports in one group per domain, each named by the
     domain's word for a port (`@pf/domains.star`): `pins` holds the
@@ -1030,13 +1704,31 @@ def ComponentType(type_name, pins = {}, ports = {}, jacks = {}, attributes = {},
 
     Args:
       type_name: the type's name, `library.Name`.
+      parent: the type it is one of: a type of `@pf/generics.star`, or a
+        library's type under one; the one whose ports it has. Only std's
+        root has none, and a type with no part, a sheet's own abstraction,
+        may stand outside the tree.
+      kind: the word for what it is, where the tree introduces one:
+        `"contactor"` on std's contactor. Its children inherit it; one
+        that is a narrower thing says its own. A library's part says none
+        unless it introduces one.
       pins: the electrical ports, as a list of markings or parameter to a
         marking, a list of markings, or `Pin(...)`; and the circuits over
         them, `Signal(...)`, `Channel(...)` or `Pins(...)`.
       ports: the fluidic ports, the same way, with `Port(...)`.
       jacks: the network ports, each a `Jack(...)`, which says its face.
-      attributes: name to `Attribute(...)`.
-      part: the `part` aspect every instance carries, as `Part(...)`.
+      attributes: name to `Attribute(...)`: the values of the part it adds
+        to its parents'.
+      settings: name to `Setting(...)`: what each instance sets and is
+        never bought, which it adds to its parents'.
+      part: its part's values, `Part(...)`, closed by its attributes and
+        its parents': each a value one of them declares, in its shape. A
+        type that names an `mpn` is one orderable part, and what it leaves
+        open is a gap `pf library check` lists. A generic names none, and
+        each instance states what it leaves open, which lands in that
+        instance's part; never what the type states. Every instance carries
+        the part, with `kind`, its nearest word, and `kinds`, the words
+        from the root down.
       datasheet: an http(s) link to the manufacturer's page, or
         `Datasheet(...)`: the link, the day its values were read, and what
         it does not state.
@@ -1048,8 +1740,6 @@ def ComponentType(type_name, pins = {}, ports = {}, jacks = {}, attributes = {},
       nets: the part's own junctions, each the physical ports one joins, always;
         a relay switch or a valve seat joins only in a state, and is no net.
       purpose: the `presentation` purpose every instance carries.
-      part_attributes: part field to attribute name, so an instance's value
-        reaches the part and the bill groups it apart.
       representations: physical views, made with `representation`.
       mating: the `mating` aspect, as `Mating(...)` from specs.star.
       model: the `model` aspect: what a simulation puts in its place.
@@ -1072,7 +1762,7 @@ def ComponentType(type_name, pins = {}, ports = {}, jacks = {}, attributes = {},
         it.
       landing: what each port a wire lands on takes, `Landing(...)` by port
         parameter or marking.
-      accessories: parts the family needs beside it with no connectivity of
+      accessories: parts its series needs beside it with no connectivity of
         their own, by role: `{"end-cover": END_COVER}`.
       footprint: how it is made on a printed circuit board, the `footprint`
         aspect every instance carries: `Footprint(...)`, a `.kicad_mod` file
@@ -1094,19 +1784,71 @@ def ComponentType(type_name, pins = {}, ports = {}, jacks = {}, attributes = {},
     Examples:
 
     ```python
-    Terminal = ComponentType("company.Terminal",
-        pins = {"a": "1", "b": "2"}, nets = [["1", "2"]],
-        attributes = {"rating": Attribute(int, required = True)},
-        part = Part(kind = "terminal", width = mm(5.2)), doc = "A through-terminal.")
-    x = Terminal("X1", a = supply, rating = 24)
+    Terminal = ComponentType("company.Terminal", parent = FEED_THROUGH_TERMINAL_BLOCK,
+        part = Part(manufacturer = "Company", mpn = "T-2.5", rated_current = A(24), width = mm(5.2)),
+        settings = {"label": Setting(str, doc = "what its marker says")},
+        doc = "A through-terminal.")
+    x = Terminal("X1", p1 = supply, label = "24V")
     ```
     """
     made = made_by()
-    attributes = _copy(attributes)
-    part = _copy(part)
-    part_attributes = _copy(part_attributes)
     if type(type_name) != "string" or not type_name.strip():
         fail("component type needs a name")
+    tree = _tree(type_name, parent, kind, attributes, settings, part)
+    inherited, kinds, fields, stated_part = tree["inherited"], tree["kinds"], tree["fields"], tree["part"]
+    orderable = "mpn" in stated_part
+    own_places = []
+    for keyword, group in [("pins", pins), ("ports", ports), ("jacks", jacks)]:
+        own_places += _group(type_name, keyword, group, GROUPS[keyword])
+    # A child keeps its parent's ports by parameter, in the parent's order,
+    # and may give one its own marking; what the parent said by marking
+    # follows the marking.
+    moved = {}
+    places = own_places
+    # A drawing taken whole from the parent is the parent's, already read.
+    kept_symbol = inherited != None and symbol == None
+    if inherited != None:
+        mine = {parameter: field for parameter, field in own_places}
+        places = []
+        for parameter, field in inherited["places"]:
+            new = mine.get(parameter)
+            if new == None:
+                places.append((parameter, field))
+                continue
+            if ("circuit" in field) != ("circuit" in new) or new["domain"] != field["domain"]:
+                fail("%s: %s takes its parent's %s %s as its parent declares it, in the %s domain" % (
+                    type_name, parameter, words(field["domain"])["port"], parameter, field["domain"]))
+            if "circuit" not in field and type(field["physical"]) == "string" and type(new["physical"]) == "string":
+                moved[field["physical"]] = new["physical"]
+            places.append((parameter, new))
+        names = [parameter for parameter, _ in inherited["places"]]
+        places += [(parameter, field) for parameter, field in own_places if parameter not in names]
+        remark = lambda markings: [moved.get(m, m) for m in markings]
+        if symbol == None:
+            symbol = _remarked_symbol(inherited["symbol"], moved)
+        if not nets:
+            nets = [remark(net) if type(net) == "list" else net | {"ports": remark(net["ports"])} for net in inherited["nets"]]
+        if purpose == None:
+            purpose = inherited["purpose"]
+        if not construction:
+            construction = remark(inherited["construction"])
+        if foot == None and inherited["foot"] != None:
+            foot = moved.get(inherited["foot"], inherited["foot"])
+        if not opens:
+            opens = [remark(list(pair)) for pair in inherited["opens"]]
+        if not landing:
+            landing = {moved.get(port, port): spec for port, spec in inherited["landing"].items()}
+        if draw == None:
+            draw = inherited["draw"]
+        if model == None:
+            model = inherited["model"]
+        if footprint == None:
+            footprint = inherited["footprint"]
+        if not shown:
+            shown = inherited["shown"]
+        if mount == None:
+            mount = inherited["mount"]
+    attributes = fields
     sources = datasheet_fields(type_name, datasheet)
     declared_ports = {}
     # The parameter that first named each marking.
@@ -1119,15 +1861,15 @@ def ComponentType(type_name, pins = {}, ports = {}, jacks = {}, attributes = {},
     # A parameter that takes a circuit: an interface instance, each field
     # landing on a pin the type declares on its own.
     circuits = {}
-    places = []
-    for keyword, group in [("pins", pins), ("ports", ports), ("jacks", jacks)]:
-        places += _group(type_name, keyword, group, GROUPS[keyword])
     for parameter, field in places:
         if field["domain"] == "network" and "jack" not in field:
             fail("%s: jack %s says what socket it is: Jack(%r, face = RJ45)" % (type_name, parameter, field["physical"]))
+    # What an instance names besides its ports.
+    port_names = {parameter: True for parameter, _ in places}
+    stateable = _stateable(fields, stated_part, orderable, port_names)
     for parameter, field in places:
         if "circuit" in field:
-            if not _identifier(parameter) or parameter in _RESERVED or parameter in attributes:
+            if not _identifier(parameter) or parameter in _RESERVED or parameter in stateable:
                 fail(type_name + ": invalid or conflicting parameter " + str(parameter))
             circuits[parameter] = field
             continue
@@ -1136,7 +1878,7 @@ def ComponentType(type_name, pins = {}, ports = {}, jacks = {}, attributes = {},
         # A marking that is its own parameter is one where it can be; any
         # other parameter has to be one a sheet can write.
         named = parameter != physical
-        if named and (not _identifier(parameter) or parameter in _RESERVED or parameter in attributes):
+        if named and (not _identifier(parameter) or parameter in _RESERVED or parameter in stateable):
             fail(type_name + ": invalid or conflicting parameter " + str(parameter))
         if type(physical) == "list":
             several[parameter] = field
@@ -1151,7 +1893,7 @@ def ComponentType(type_name, pins = {}, ports = {}, jacks = {}, attributes = {},
         declared_ports[physical] = field["domain"]
         marked[physical] = parameter
         declared[physical] = field
-        if named or (_identifier(parameter) and parameter not in _RESERVED and parameter not in attributes):
+        if named or (_identifier(parameter) and parameter not in _RESERVED and parameter not in stateable):
             parameters[parameter] = field
     for parameter, field in several.items():
         for marking in field["physical"]:
@@ -1172,14 +1914,7 @@ def ComponentType(type_name, pins = {}, ports = {}, jacks = {}, attributes = {},
     for parameter, field in parameters.items():
         if parameter in declared_ports and field["physical"] != parameter:
             fail("%s: parameter %s shadows the %s %s" % (type_name, parameter, words(declared_ports[parameter])["port"], parameter))
-    for key in attributes:
-        if key in _RESERVED:
-            fail("reserved component attribute: " + key)
     schema = _schema(attributes)
-    if part_attributes and type(part) != "dict":
-        fail("part_attributes requires a part dictionary")
-    if not all([field in attributes for field in part_attributes.values()]):
-        fail("part_attributes must reference declared attributes")
     own = _own_nets(type_name, nets, declared_ports)
     # Drawings belong to the type, beside its ports: every instance of a part
     # looks the same, and only where it sits belongs to an assembly. An
@@ -1192,6 +1927,8 @@ def ComponentType(type_name, pins = {}, ports = {}, jacks = {}, attributes = {},
             fail("%s: symbol_by chooses by %s, which is not one of its attributes" % (type_name, symbol["attribute"]))
         choices = [(value, symbol_uses(uses, declared_ports)) for value, uses in symbol["choices"]]
         used = choices[0][1]
+    elif kept_symbol and not moved and inherited.get("used") != None:
+        used = inherited["used"]
     else:
         used = symbol_uses(symbol, declared_ports) if symbol != None else {}
     electrical = sorted([port for port, domain in declared_ports.items() if domain == "electrical"])
@@ -1287,13 +2024,18 @@ def ComponentType(type_name, pins = {}, ports = {}, jacks = {}, attributes = {},
         landed[physical] = spec
     if landed:
         record["landing"] = landed
-    if type(accessories) != "dict" or not all([type(k) == "string" and type(v) == "dict" and "kind" in v
-                                              for k, v in accessories.items()]):
-        fail(type_name + ": accessories maps a role, such as \"end-cover\", to a part record")
+    if type(accessories) != "dict" or not all([type(k) == "string" for k in accessories]):
+        fail(type_name + ": accessories maps a role, such as \"end-cover\", to a part's type")
     if accessories:
-        record["accessories"] = _copy(accessories)
+        record["accessories"] = {role: part_of(one, "accessories") for role, one in accessories.items()}
     if schema:
         record["attributes"] = schema
+    if inherited != None:
+        record["parent"] = inherited["name"]
+    if kinds:
+        record["lineage"] = tree["lineage"]
+    if kind != None:
+        record["kind"] = kind
     record.update(sources)
     if text != None:
         record["doc"] = text
@@ -1336,14 +2078,41 @@ def ComponentType(type_name, pins = {}, ports = {}, jacks = {}, attributes = {},
     if type(fitted) != "list" or not all([type(f) == "dict" and "part" in f and "role" in f for f in fitted]):
         fail(type_name + ": fitted is a list of Fitted(...)")
     fitted_to_every = list(fitted)
+    # Every instance's part: the words from the root down, and the values
+    # the type fixes.
+    base_part = ({"kind": kinds[-1], "kinds": list(kinds)} | stated_part) if kinds else None
+    inheritable = {"pf": "declaration", "name": type_name, "kinds": kinds, "lineage": tree["lineage"], "places": places,
+            "fields": fields, "part": stated_part, "symbol": symbol, "nets": nets, "purpose": purpose,
+            "construction": construction, "foot": foot, "opens": opens, "landing": landing, "draw": draw,
+            "model": model, "footprint": footprint, "shown": shown, "mount": mount, "used": used,
+            "unread": sources.get("sourced", {}).get("unread", {})}
+    # A footprint Zener makes from the instance's values needs the ones it
+    # requires, whatever a generic leaves open.
+    made_from_values = type(footprint) == "dict" and "generic" in footprint and not orderable
+    # What an instance may state: its settings, and what a generic leaves
+    # open; each required where an instance must state it. An error and
+    # the listing read it whole, so it is made when one asks.
+    def by_instance(key):
+        field = attributes[key]
+        return field["required"] and (field["sort"] == "setting" or made_from_values or field.get("asked", False))
+    required_by_instance = [key for key in stateable if by_instance(key)]
+    def stated_by_instance():
+        return {key: attributes[key] | {"required": by_instance(key)} for key in stateable}
 
     def instantiate(name, pins = {}, ports = {}, jacks = {}, tag = None, purpose = purpose, describe = False, fitted = [], **values):
+        # A child reads what it inherits.
+        if describe == "declaration":
+            return inheritable
         # A type can be described without being instantiated: the library
         # listing reads what it makes.
         if describe:
-            return {"name": type_name, "type": record, "aspects": fixed | ({"part": part} if type(part) == "dict" else {}) |
+            return {"name": type_name, "type": record, "aspects": fixed | ({"part": base_part} if base_part != None else {}) |
                     ({"presentation": presentation} if presentation else {}) |
-                    ({"footprint": _footprint_of(footprint, {})} if footprint != None else {})} | \
+                    ({"footprint": _footprint_of(footprint, stated_part)} if footprint != None else {}),
+                    # What a call takes, as `pf library show` lists it: each
+                    # parameter, whether a call must give it.
+                    "takes": [[key, field.get("required", False)] for key, field in
+                              (parameters | several | circuits | stated_by_instance()).items()]} | \
                    ({"made_by": made} if made else {})
         # A place no parameter reaches is given by its marking, in its
         # domain's group: `pins = {"Up +24 V": supply}`.
@@ -1361,11 +2130,19 @@ def ComponentType(type_name, pins = {}, ports = {}, jacks = {}, attributes = {},
             fail(type_name + ": purpose must be a nonempty string")
         if tag != None and type(tag) != "string":
             fail(type_name + ": tag must be a string")
+        # A value the part states, or one part's, is no parameter; a name
+        # no type in the tree declares is unknown.
+        for key in values:
+            if key in attributes and key not in stateable and key not in parameters and key not in several and \
+               key not in circuits:
+                fail(_not_stated(type_name, key, stated_part))
         unknown = [key for key in values if key not in attributes and key not in parameters and
                    key not in several and key not in circuits]
         if unknown:
-            fail("%s: unknown parameter%s %s; it takes %s" % (type_name, "s" if len(unknown) > 1 else "",
-                ", ".join(unknown), _signature(parameters, several, circuits, attributes, declared_ports)))
+            near = closest(unknown[0], list(attributes) + list(parameters) + list(several) + list(circuits))
+            fail("%s: unknown parameter%s %s%s; it takes %s" % (type_name, "s" if len(unknown) > 1 else "",
+                ", ".join(unknown), (", did you mean %s?" % near) if near != None and len(unknown) == 1 else "",
+                _signature(parameters, several, circuits, stated_by_instance(), declared_ports)))
         supplied = dict(by_marking)
         given_by = {marking: "pins" if marking in pins else ("ports" if marking in ports else "jacks")
                     for marking in by_marking}
@@ -1414,11 +2191,19 @@ def ComponentType(type_name, pins = {}, ports = {}, jacks = {}, attributes = {},
         missing = ["%s %s (marked %s)" % (words(field["domain"])["port"], parameter, field["physical"])
                    for parameter, field in parameters.items()
                    if field["required"] and supplied.get(field["physical"]) == None]
-        missing += ["attribute " + key for key, field in attributes.items() if field["required"] and key not in values]
+        missing += ["attribute " + key for key in required_by_instance if key not in values]
         if missing:
             fail("%s: missing required %s; it takes %s" % (type_name, ", ".join(missing),
-                _signature(parameters, several, circuits, attributes, declared_ports)))
-        resolved = _resolve(type_name, attributes, values)
+                _signature(parameters, several, circuits, stated_by_instance(), declared_ports)))
+        resolved = _resolve(type_name, {key: field for key, field in attributes.items() if field["sort"] == "setting"},
+                            {key: value for key, value in values.items() if key in attributes and attributes[key]["sort"] == "setting"})
+        given = _given(type_name, attributes,
+                       {key: value for key, value in values.items() if key not in parameters and
+                        key not in several and key not in circuits and attributes[key]["sort"] == "value"})
+        own_part = _defaults(attributes, stated_part, given, orderable) | given
+        # What the instance is, for its drawing and its footprint: its
+        # part's values and its settings.
+        view = stated_part | own_part | resolved
         # A port given nothing is handed its domain, and gets a net of its own
         # named after the component and the port. A port marked NotConnected()
         # gets the same net, and the record that nobody forgot it.
@@ -1438,13 +2223,13 @@ def ComponentType(type_name, pins = {}, ports = {}, jacks = {}, attributes = {},
             else:
                 connected[port] = value
         stated = dict(fixed)
-        if type(part) == "dict":
-            stated["part"] = part | {key: resolved[field] for key, field in part_attributes.items() if field in resolved}
+        if base_part != None:
+            stated["part"] = base_part | own_part
         if footprint != None:
-            stated["footprint"] = _footprint_of(footprint, resolved)
+            stated["footprint"] = _footprint_of(footprint, view)
         drawn = presentation | ({"purpose": purpose.strip()} if purpose != None else {})
         if choices:
-            value = resolved.get(symbol["attribute"])
+            value = view.get(symbol["attribute"])
             picked = [uses for choice, uses in choices if value != None and value in [choice, _text_of(choice)]]
             drawn = drawn | {"symbol": _drawn_as(picked[0] if picked else used)}
         if drawn:
@@ -1461,13 +2246,17 @@ def ComponentType(type_name, pins = {}, ports = {}, jacks = {}, attributes = {},
             parameters = {parameter: field["physical"] for parameter, field in parameters.items() if parameter != field["physical"]} |
                          {parameter: field["physical"] for parameter, field in several.items()},
             nets = own, type = record,
-            attributes = resolved | ({"tag": tag} if tag != None else {}),
+            attributes = resolved | own_part | ({"tag": tag} if tag != None else {}),
             aspects = stated)
 
     return instantiate
 
-def ConductorType(type_name, domain = _NET, attributes = {}, part = None, datasheet = None, doc = None,
-                  part_attributes = {}):
+# What a connection carries of its conductor's part, among its
+# attributes, for the wire lists and the checks that read a conductor.
+_CARRIED = ["gauge", "colour", "insulation", "stranding"]
+
+def ConductorType(type_name, parent = None, domain = _NET, attributes = {}, settings = {}, part = None,
+                  datasheet = None, doc = None):
     """Define a conductor or a pipe: one built span of a net, with two ends.
 
     Calling the result states one connection, built by a conductor for `Net`
@@ -1477,44 +2266,53 @@ def ConductorType(type_name, domain = _NET, attributes = {}, part = None, datash
     schematic put on one net: a port, a parameter over ports one net goes
     on, or a termination stated on a port, `FERRULE_075(f1.p2)`; an end
     given none is free. It is a span of that net and joins nothing. Its
-    values are the connection's attributes, and its designator is its name.
-    A cable carries several conductors and is a part of its own:
+    settings are the connection's attributes, with its conductor's gauge,
+    colour, insulation and stranding, and its designator is its name. A
+    cable carries several conductors and is a part of its own:
     `CableType`.
+
+    A conductor type stands in the tree as a component type does, under
+    `CONDUCTOR` or `TUBE` of `@pf/generics.star` or a library's type under
+    one, and its part is closed by the attributes it inherits. One that
+    names no `mpn` is a generic: each connection states what it leaves
+    open, a gauge and a colour, and the value lands in that connection's
+    part.
 
     Args:
       type_name: the type's name, `library.Name`.
+      parent: the type it is one of, `CONDUCTOR`.
       domain: `Net` for a conductor, `Line` for a pipe.
-      attributes: name to `Attribute(...)`; `length`, `colour`, `gauge`.
-      part: the `part` aspect each one carries, as `Part(...)`.
+      attributes: name to `Attribute(...)`, values of the part it adds.
+      settings: name to `Setting(...)`, what each connection sets, its
+        `length`.
+      part: its part's values, `Part(...)`.
       datasheet: an http(s) link to the manufacturer's page, or
         `Datasheet(...)`.
       doc: what the type is.
-      part_attributes: part field to attribute name, so a value reaches the
-        part and the bill groups it apart.
 
     Examples:
 
     ```python
-    Wire = ConductorType("company.Wire", attributes = {"length": Attribute(mm)},
-        part = Part(kind = "conductor"))
-    w1 = Wire("W1", f1.p2, x1.p1, length = mm(250))
+    Wire = ConductorType("company.Wire", parent = CONDUCTOR, settings = {"length": Setting(mm)})
+    w1 = Wire("W1", f1.p2, x1.p1, length = mm(250), gauge = mm2(0.75), colour = BK)
     w2 = Wire("W2", FERRULE_075(k1.a1), x1.p2)
     ```
     """
     made = made_by()
-    attributes = _copy(attributes)
-    part = _copy(part)
-    part_attributes = _copy(part_attributes)
     if type(type_name) != "string" or not type_name.strip():
         fail("a conductor type needs a name")
-    if part_attributes and type(part) != "dict":
-        fail("part_attributes requires a part dictionary")
-    if not all([field in attributes for field in part_attributes.values()]):
-        fail("part_attributes must reference declared attributes")
     if domain not in [_NET, _LINE]:
         fail(type_name + ": domain must be Net or Line")
+    tree = _tree(type_name, parent, None, attributes, settings, part)
+    fields, stated_part, kinds = tree["fields"], tree["part"], tree["kinds"]
+    orderable = "mpn" in stated_part
+    stateable = _stateable(fields, stated_part, orderable)
+    # What a connection states, as an error lists it: its settings, and
+    # what a generic leaves open, each required where its type asks it.
+    said = {key: field | {"required": field["required"] and (field["sort"] == "setting" or field.get("asked", False))}
+            for key, field in fields.items() if key in stateable}
     sources = datasheet_fields(type_name, datasheet)
-    for key in attributes:
+    for key in fields:
         if key in ["name", "net", "tag", "describe"]:
             fail(type_name + ": reserved conductor attribute " + key)
     text = clean(doc)
@@ -1522,24 +2320,42 @@ def ConductorType(type_name, domain = _NET, attributes = {}, part = None, datash
         fail(type_name + ": doc must not be empty")
     by = "pipe" if domain == _LINE else "conductor"
     record = {"name": type_name, "by": by, "domain": domain.domain}
-    if attributes:
-        record["attributes"] = _schema(attributes)
+    if fields:
+        record["attributes"] = _schema(fields)
+    if tree["inherited"] != None:
+        record["parent"] = tree["inherited"]["name"]
+    if kinds:
+        record["lineage"] = tree["lineage"]
     record.update(sources)
     if text != None:
         record["doc"] = text
-    aspects = {"part": part} if type(part) == "dict" else {}
+    base_part = ({"kind": kinds[-1], "kinds": list(kinds)} | stated_part) if kinds else None
+    aspects = {"part": base_part} if base_part != None else {}
+    inheritable = {"pf": "declaration", "name": type_name, "kinds": kinds, "lineage": tree["lineage"], "places": [],
+            "fields": fields, "part": stated_part, "symbol": None, "nets": [], "purpose": None,
+            "construction": [], "foot": None, "opens": [], "landing": {}, "draw": None,
+            "model": None, "footprint": None, "shown": [], "mount": None,
+            "unread": sources.get("sourced", {}).get("unread", {})}
 
     def instantiate(name, *ends, tag = None, describe = False, **values):
+        if describe == "declaration":
+            return inheritable
         # A type can be described without being stated: a wiring policy
         # carries the record and aspects of the conductors it will derive.
         if describe:
-            return {"name": type_name, "type": record, "aspects": aspects} | ({"made_by": made} if made else {})
+            return {"name": type_name, "type": record, "aspects": aspects,
+                    "takes": [[key, field["required"]] for key, field in said.items()]} | ({"made_by": made} if made else {})
         layout_only("%s is a %s" % (name, by), ", between the ports it joins; a schematic passes the net it carries")
-        unknown = [key for key in values if key not in attributes]
+        for key in values:
+            if key in fields and key not in stateable:
+                fail(_not_stated(type_name, key, stated_part))
+        unknown = [key for key in values if key not in fields]
         if unknown:
-            fail("%s: unknown parameter%s %s; it takes the two ports it joins, then %s" % (
+            near = closest(unknown[0], stateable)
+            fail("%s: unknown parameter%s %s%s; it takes the two ports it joins, then %s" % (
                 type_name, "s" if len(unknown) > 1 else "", ", ".join(unknown),
-                _signature({}, {}, {}, attributes, {}).replace("name, tag, purpose and fitted", "tag")))
+                (", did you mean %s?" % near) if near != None and len(unknown) == 1 else "",
+                _signature({}, {}, {}, said, {}).replace("name, tag, purpose and fitted", "tag")))
         if tag != None and type(tag) != "string":
             fail(type_name + ": tag must be a string")
         # The ports its two ends land on, end a first.
@@ -1551,11 +2367,19 @@ def ConductorType(type_name, domain = _NET, attributes = {}, part = None, datash
         # and recorded as its code.
         if values.get("colour") != None and type(values["colour"]) == "dict":
             values["colour"] = _colour(values["colour"])
-        resolved = _resolve(type_name, attributes, values)
+        resolved = _resolve(type_name, {key: field for key, field in fields.items() if field["sort"] == "setting"},
+                            {key: value for key, value in values.items() if fields[key]["sort"] == "setting"})
+        given = _given(type_name, fields, {key: value for key, value in values.items() if fields[key]["sort"] == "value"})
+        asked = [key for key, field in said.items() if field["sort"] == "value" and field["required"] and key not in values]
+        if asked:
+            fail("%s: missing required attribute %s; it takes the two ports it joins, then %s" % (
+                type_name, ", ".join(asked), _signature({}, {}, {}, said, {}).replace("name, tag, purpose and fitted", "tag")))
+        own_part = _defaults(fields, stated_part, given, orderable) | given
         stated = dict(aspects)
-        if type(part) == "dict":
-            stated["part"] = part | {key: resolved[field] for key, field in part_attributes.items() if field in resolved}
+        if base_part != None:
+            stated["part"] = base_part | own_part
+        carried = {key: value for key, value in (stated_part | own_part).items() if key in _CARRIED}
         return Connection(name, a = a, b = b, by = by, domain = domain, type = record,
-            attributes = resolved | ({"tag": tag} if tag != None else {}), aspects = stated)
+            attributes = carried | own_part | resolved | ({"tag": tag} if tag != None else {}), aspects = stated)
 
     return instantiate

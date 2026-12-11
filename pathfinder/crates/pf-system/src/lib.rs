@@ -758,10 +758,8 @@ fn type_of(design: &Design, index: &Index<'_>, run: &Run) -> String {
         .filter(|first| gauges.iter().all(|g| g == *first));
     let size =
         gauge.and_then(|g| Some(format!("{} {}", g.get("value")?, g.get("unit")?.as_str()?)));
-    if let (Some(kind), Some(count), Some(size)) =
-        (said("kind").filter(|k| k == "cable"), count, size)
-    {
-        return format!("{kind} {count} × {size}");
+    if let (true, Some(count), Some(size)) = (part.as_ref().is_some_and(|p| p.is("cable")), count, size) {
+        return format!("cable {count} × {size}");
     }
     let shown = instance
         .aspects

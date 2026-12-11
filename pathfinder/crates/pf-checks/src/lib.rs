@@ -136,6 +136,38 @@ pub fn requirements(design: &Design, nodes: &[Node]) -> Result<Vec<Finding>, Asp
     Ok(findings)
 }
 
+/// The chosen check: one finding for each placed generic, a component
+/// whose part stands in the tree of types and names no part number. It
+/// builds, and its sheet line takes a library's part under its type in its
+/// place; until then the part is not chosen, which is said, not failed.
+pub fn chosen(design: &Design) -> Result<Vec<Finding>, AspectError> {
+    let index = design.index();
+    let mut findings = vec![];
+    for instance in &design.instances {
+        let Some(part) = aspect::<pf_aspects::Part>(instance, "part")? else {
+            continue;
+        };
+        if part.chosen() || !part.0.contains_key("kinds") {
+            continue;
+        }
+        let ty = instance.ty.as_deref().unwrap_or("its type");
+        let kind = part.kind().unwrap_or("part");
+        let article = if kind.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" };
+        findings.push(Finding::new(
+            &index,
+            "chosen",
+            &instance.path,
+            Outcome::Insufficient,
+            vec![instance.path.clone()],
+            format!(
+                "{} is {article} {kind}, its part not chosen: put a library's part under {ty} in its place",
+                instance.path,
+            ),
+        ));
+    }
+    Ok(findings)
+}
+
 /// The assembly kinds whose nets are built from stored connections: a
 /// system is the whole, and a board's copper is its layout tool's.
 const BUILT_IN: [pf_aspects::AssemblyKind; 4] = [

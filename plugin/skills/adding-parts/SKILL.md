@@ -129,9 +129,9 @@ Read the maker's file in the library before you write: `phoenix.star` and
 
 - One file per maker, `<maker>.star`; a new maker gets a new file.
 - The module docstring says what was sourced from where and when, one
-  bullet per family with its day: `- The PLC-RSC relay module and the
+  bullet per series with its day: `- The PLC-RSC relay module and the
   QUINT4 power supply, sourced 2026-11-14.`
-- A value shared by a family is a named constant with its source in the
+- A value shared by a series is a named constant with its source in the
   comment above it (`_POINT`, `_FORMS`); a type does not repeat it.
 - `part.mpn` is the maker's order number exactly; the designation is a
   separate field. Dimensions are named as the source names them (Phoenix's
@@ -143,7 +143,43 @@ Read the maker's file in the library before you write: `phoenix.star` and
 library's record of what was read when.
 **From:** `libraries/hardware`, as copied to pf-library, Nov 2026.
 
-### 7. Check it, then show it
+### 7. Put the type under the generic whose ports it has
+
+```python
+load("@pf/generics.star", "CONTACTOR3")
+
+AF09Z_30_10_30 = ComponentType(
+    parent = CONTACTOR3,
+    part = Part(mpn = "1SBL137001R1310", rated_current = A(9), coil = [DC(V(24))]),
+    ...
+)
+```
+
+Every type stands in one tree. `pf library show pf.Contactor` lists the
+generics under a word; the parent is the one whose ports the part has,
+pole for pole and contact for contact. The part inherits its ports, values
+and settings and adds or overrides; where both state a value, the part's
+wins. A part whose ports no generic has, such as a push button with
+`c13/c14`, writes its own and takes the word's type as parent
+(`PUSH_BUTTON`); a word that is new is stated once, `kind = "printed-stand"`
+on the type that introduces it. `Part(...)` takes only attributes the tree
+declares: an undeclared one fails, naming the closest. Ports are written
+out; a type with two poles and one with three are two types.
+
+A function that makes types for a series (`connector(8, "male")`) is
+wrapped with `makes(parent, fn, example = '...')`, its docstring saying its
+arguments. `pf library show` and `find` list it under its parent with the
+example to paste; `pf library check` counts one with no docstring as a gap.
+
+A series a module chooses from is a list the library file exports
+(`SERIES = [K9, K18, K40]`); a part added to it is chosen with no change
+to the module.
+
+**Why:** a sheet written for the generic builds with every part under it,
+and a part's ports read the same in every library.
+**From:** the library's tree of types, Dec 2026.
+
+### 8. Check it, then show it
 
 `pf library check <library>` must read every file, and its list of unread
 values must hold exactly what you meant to leave unread. Then start

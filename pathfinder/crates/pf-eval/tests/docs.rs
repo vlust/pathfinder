@@ -50,10 +50,14 @@ fn every_public_std_name_is_documented_with_its_parameters_and_an_example() {
         let Stmt::Statements(stmts) = &ast.statement().node else {
             continue;
         };
+        // A function the file rebinds to what `makes(...)` returns keeps
+        // its own docstring.
+        let mut defined = BTreeSet::new();
         for stmt in stmts {
             match &stmt.node {
                 Stmt::Def(def) if !def.name.ident.starts_with('_') => {
                     let name = &def.name.ident;
+                    defined.insert(name.clone());
                     let body = match &def.body.node {
                         Stmt::Statements(body) => body.first(),
                         _ => Some(&*def.body),
@@ -91,7 +95,7 @@ fn every_public_std_name_is_documented_with_its_parameters_and_an_example() {
                         .lhs
                         .visit_lvalue(|name| names.push(name.ident.clone()));
                     for name in names.into_iter().filter(|n| !n.starts_with('_')) {
-                        if !assigned.contains_key(&name) {
+                        if !assigned.contains_key(&name) && !defined.contains(&name) {
                             missing.push(format!("{file}: {name} has no docstring above it"));
                         }
                     }

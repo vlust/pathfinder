@@ -446,17 +446,20 @@ Component("Q", attributes = {
 #[test]
 fn aspects_are_stored_under_a_known_or_namespaced_name_and_name_what_they_are_about() {
     let graph = build(
-        r#"
+        r#"load("@pf/generics.star", "CONNECTOR"); load("@pf/components.star", "part_with")
 a = Net()
 x = Component("X", ports = {"face.1": a, "face.2": None},
-    aspects = {"part": Part(kind = "plug", mpn = "P-1"), "acme.cooling": {"fan": True}})
+    aspects = {"part": part_with(CONNECTOR, mpn = "P-1"), "acme.cooling": {"fan": True}})
 aspect("acme.review", {"net": a, "port": x["face.1"], "group": x.face, "component": x, "depth": [{"n": a}]})
 aspect("acme.log", "first", append = True)
 aspect("acme.log", {"second": 2}, append = True)
 "#,
     );
     let x = graph.instance("plant/X").unwrap();
-    assert_eq!(x.aspects["part"], json!({"kind": "plug", "mpn": "P-1"}));
+    assert_eq!(
+        x.aspects["part"],
+        json!({"kind": "connector", "kinds": ["part", "connector"], "mpn": "P-1"})
+    );
     assert_eq!(x.aspects["acme.cooling"]["fan"], true);
     let root = graph.instance("plant").unwrap();
     assert_eq!(
@@ -732,8 +735,8 @@ Component("Q", attributes = {
 fn a_unit_as_a_type_takes_every_quantity_of_its_kind_and_nothing_else() {
     let sheet = |value: &str| {
         format!(
-            "load(\"@pf/components.star\", \"Attribute\", \"ComponentType\")\n\
-             R = ComponentType(\"t.R\", pins = [\"1\"], attributes = {{\"value\": Attribute(ohm, required = True)}})\n\
+            "load(\"@pf/components.star\", \"Attribute\", \"ComponentType\"); load(\"@pf/generics.star\", \"PART\")\n\
+             R = ComponentType(\"t.R\", parent = PART, pins = [\"1\"], attributes = {{\"value\": Attribute(ohm, required = True)}})\n\
              R(\"R1\", value = {value})\n"
         )
     };

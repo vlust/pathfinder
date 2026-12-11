@@ -38,6 +38,7 @@ A rack's sides and its door are plates too, `Plate(Rail(...))`, the size the
 rack's part states. Every part on a rail or screwed to a plate is placed,
 and wired, exactly as in a cabinet.
 """
+load("@pf/components.star", "declaration", "part_of")
 
 def _mm(value, label):
     if not hasattr(value, "unit") or value.unit != "mm" or value.value < 0:
@@ -52,7 +53,11 @@ def _whole(item):
         fail("%s is placed with its assembly: an assembly is placed whole, so the layout sheet above it places the assembly and lands on what it exposes" % item)
 
 def _hardware(value):
-    return type(value) == "dict" and "kind" in value and "pf" not in value
+    """Whether a value is mounting hardware, a library's type with no
+    ports, or its part record."""
+    if type(value) == "function":
+        return not declaration(value, "a rack's hardware")["places"]
+    return type(value) == "dict" and "kinds" in value
 
 def U(number):
     """A unit of a rack's posts, counted from U1 at the bottom.
@@ -168,6 +173,7 @@ def Unit(at, item, *contents):
         fail("Unit is at a unit of the rack, U(n); got " + type(at))
     _whole(item)
     if _hardware(item):
+        item = part_of(item, "Unit")
         if "units" not in item:
             fail("%s goes in a rack and its part states no units" % item.get("designation", item["kind"]))
         unit = {"at": at["u"], "part": item}
@@ -244,8 +250,9 @@ def Elevation(part, front = None, rear = None, left = None, right = None, door =
     ```
     """
     layout_only("Elevation(...) says how the rack is built")
-    if not _hardware(part) or "units" not in part:
-        fail("Elevation takes the rack's part from a library, one that states its units")
+    if not _hardware(part) or "units" not in part_of(part, "Elevation"):
+        fail("Elevation takes the rack's type from a library, one with no ports that states its units")
+    part = part_of(part, "Elevation")
     params = {"part": part}
     subjects = []
     for name, side in [("front", front), ("rear", rear)]:

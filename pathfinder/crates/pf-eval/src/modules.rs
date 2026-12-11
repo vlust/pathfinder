@@ -435,9 +435,6 @@ fn config_matches(ty: &TypeSpec, value: Value) -> bool {
         TypeSpec::Scalar(name) if name == "Interface" => {
             value.downcast_ref::<InterfaceValue>().is_some()
         }
-        TypeSpec::Scalar(name) if name == "Type" => {
-            value.get_type() == "function" && value.unpack_frozen().is_some()
-        }
         TypeSpec::Scalar(name) if crate::units::named(name).is_some() => {
             let kind = crate::units::named(name).map_or("", |unit| unit.kind);
             globals::metadata(value, 0, false)
@@ -446,6 +443,27 @@ fn config_matches(ty: &TypeSpec, value: Value) -> bool {
         TypeSpec::Scalar(name) => value.get_type() == name,
         _ => IoValue::from_value(value).is_ok_and(|value| ty.matches_io(&value)),
     }
+}
+
+/// A type of the tree as it describes itself: its name and the names of
+/// the types it is under, the most general first, ending with its own.
+/// None for what is no such type.
+fn lineage<'v>(value: Value<'v>, eval: &mut Evaluator<'v, '_, '_>) -> Option<(String, Vec<String>)> {
+    if value.get_type() != "function" {
+        return None;
+    }
+    let described = eval
+        .eval_function(value, &[Value::new_none()], &[("describe", Value::new_bool(true))])
+        .ok()?;
+    let described = DictRef::from_value(described)?;
+    let name = described.get_str("name")?.unpack_str()?.to_owned();
+    let record = described.get_str("type")?;
+    let record = DictRef::from_value(record)?;
+    let lineage = match record.get_str("lineage").and_then(ListRef::from_value) {
+        Some(list) => list.iter().filter_map(|v| v.unpack_str().map(str::to_owned)).collect(),
+        None => vec![name.clone()],
+    };
+    Some((name, lineage))
 }
 
 #[starlark_module]
@@ -492,29 +510,6 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             crate::layout::not_a_sheet(&path)
         );
         Ok(ModuleCallable { path })
-    }
-
-    /// The type of a config parameter that takes an interface, as in
-    /// `ITF = config(Interface)`. It is a type only; calling it is an error.
-    ///
-    /// Examples:
-    ///
-    /// ```python
-    /// ITF = config("ITF", Interface)
-    /// ```
-    /// The type of a config parameter that takes a library's component
-    /// type, as in `switch = config(Type, default = None)`: how a sheet
-    /// gives a module the part it chose, which the module checks and then
-    /// makes. It is a type only; calling it is an error.
-    ///
-    /// Examples:
-    ///
-    /// ```python
-    /// switch = config(Type, default = None)
-    /// q0 = (switch or OT40F3)("Q0", l1 = line.L1, t1 = out.L1)
-    /// ```
-    fn Type() -> anyhow::Result<NoneType> {
-        bail!("Type is a config type, `switch = config(Type, default = None)`: pass a library's type, such as OT40F3")
     }
 
     /// The type of a config parameter that takes an interface, as in
@@ -776,9 +771,10 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     /// or from the command line with `--config CAB-1.n=10`.
     ///
     /// A config is `str`, `int`, `float`, `bool`, `list`, `dict`, a
-    /// quantity type, `Interface`, or `Type`, a library's component type a
-    /// sheet chose for the module to make, which the design records by
-    /// the type's name. It is a top-level assignment;
+    /// quantity type, `Interface`, or a type of the tree, a generic such as
+    /// `SWITCH_DISCONNECTOR`: it then takes that type or any type under it,
+    /// the part a sheet chose for the module to make, which the design
+    /// records by the type's name. It is a top-level assignment;
     /// the variable names it unless a name is given. `None` is accepted when
     /// the default or the allowed values permit it.
     ///
@@ -793,6 +789,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     ///
     /// ```python
     /// n_probes = config(int, default = 1, allowed = [1, 2, 3, 4])
+    /// switch = config(SwitchDisconnector3P, default = SwitchDisconnector3P)
     /// ```
     fn config<'v>(
         first: Value<'v>,
@@ -803,7 +800,12 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     ) -> anyhow::Result<Value<'v>> {
         // A library's type as its default is recorded as the type it makes.
         let types = described_types(default.into_iter().collect(), eval)?;
-        let store = globals::store(eval)?;
+        // A config of a type of the tree takes it or a type under it.
+        let generic = lineage(second.unwrap_or(first), eval);
+        // The store outlives this call, so the type passed can be described.
+        let store: &Store = (eval.extra)
+            .and_then(|extra| extra.downcast_ref::<Store>())
+            .ok_or_else(|| anyhow!("Pathfinder evaluator context is missing"))?;
         store.schematic_only(|schematic| {
             format!("config is declared in the schematic, {schematic}, and read here by its name")
         })?;
@@ -820,7 +822,10 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             .remove(&key)
             .map(Argument::Json)
             .or(supplied);
-        let ty = TypeSpec::from_value(ty, &store.globals)?;
+        let ty = match &generic {
+            Some(_) => None,
+            None => Some(TypeSpec::from_value(ty, &store.globals)?),
+        };
         let supplied_argument = supplied.clone();
         let value = match supplied {
             Some(value) => value.alloc(eval.heap(), &store.globals),
@@ -839,11 +844,27 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         let nullable = value.is_none()
             && (default.is_some_and(|v| v.is_none())
                 || allowed.is_some_and(|values| values.iter().any(|v| v.is_none())));
-        ensure!(
-            nullable || config_matches(&ty, value),
-            "config {name:?} expects {}",
-            ty.label(store)
-        );
+        match (&ty, &generic) {
+            (Some(ty), _) => ensure!(
+                nullable || config_matches(ty, value),
+                "config {name:?} expects {}",
+                ty.label(store)
+            ),
+            (None, Some((generic, _))) if !nullable => {
+                match lineage(value, eval) {
+                    Some((passed, lineage)) => ensure!(
+                        lineage.contains(generic),
+                        "config {name:?} takes {generic} or a type under it; {passed} is under {}",
+                        lineage[..lineage.len().saturating_sub(1)].join(" > ")
+                    ),
+                    None => bail!(
+                        "config {name:?} takes {generic} or a type under it, got {}",
+                        value.get_type()
+                    ),
+                }
+            }
+            _ => {}
+        }
         // What was passed is recorded as the parent named it; a default
         // as this sheet does.
         let owned = match supplied_argument {
