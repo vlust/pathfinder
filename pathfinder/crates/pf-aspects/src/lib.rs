@@ -13,7 +13,8 @@
 //! ([`landings`]), how conductor ends are finished ([`terminations`]), the
 //! [`signals`] parts state, the channels devices state and what each pin
 //! carries, what carries a part and how its maker's model lies on it
-//! ([`Mount`], [`Solid`]), and the
+//! ([`Mount`], [`Solid`]), the size or colour a layout sheet gives the
+//! conductors derived on a net ([`wired`]), and the
 //! shape every check answers in ([`Finding`]), and what each domain calls a
 //! port, a net and what builds a connection ([`words`]), from the standard
 //! library's one table, compiled in.
@@ -22,13 +23,16 @@
 //! `assembly` aspect. This crate reads no file at run time.
 
 mod conductor;
+mod earthing;
 mod findings;
 mod joining;
 mod landing;
 mod mating;
 mod mounting;
+mod network;
 mod signals;
 mod terminations;
+mod wired;
 mod words;
 
 use std::collections::BTreeMap;
@@ -38,14 +42,23 @@ use pf_ir::{Attributes, Design, Instance};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub use conductor::{conductors, entries, landed, Conductor, End, BUILT, ENTRIES, LANDS};
+pub use conductor::{
+    conductors, entries, landed, Conductor, End, BUILT, ENTRIES, LANDS, LEAVES, NOT_CONNECTED,
+};
+pub use earthing::{
+    bonds, earth_points, feet, feet_on, rails, Bond, Bonds, Rail, StatedBond, BONDS,
+    PROTECTIVE_EARTH,
+};
 pub use findings::{unverified, Finding, Outcome, Requirement, Requirements};
-pub use joining::{classes, groups, joining, Group, Joining};
-pub use landing::{landings, Contact, Form, Insulation, Landing, Offer, Size, Unlimited};
+pub use joining::{classes, groups, joining, unmounted, Group, Joining};
+pub use landing::{
+    equivalent_area, landings, Contact, Form, Insulation, Landing, Offer, Size, Unlimited,
+};
 pub use mating::{
     mate_connections, mates, Face, Gender, HousingRole, Mate, Mating, Quantity, MATING,
 };
 pub use mounting::{Mount, Solid};
+pub use network::{billed, jack, Category, Cord, Jack, NetworkFace, Sold, Speed, CORD};
 pub use signals::{
     circuits, module_channels, signals, Carried, Channel, Circuit, Device, Field, Role, Signal,
     Signals, StatedChannel,
@@ -53,6 +66,7 @@ pub use signals::{
 pub use terminations::{
     assembly_of, forget, record, resolve, terminations, OnEnd, Stated, Termination, Terminations,
 };
+pub use wired::{wired, Wired, WiredNets};
 pub use words::{table_json, words, Words};
 
 /// An aspect that does not say what its owner expects.
@@ -134,12 +148,12 @@ words! {
 words! {
     /// What a port carries. The kernel only ever compares these for equality.
     Domain, "domain" {
-        Electrical => "electrical", Fluidic => "fluidic",
+        Electrical => "electrical", Fluidic => "fluidic", Network => "network",
     }
 }
 
 /// The drawing lenses a presentation may open on or attach a symbol to.
-pub const LENSES: [&str; 3] = ["overview", "electrical", "fluidic"];
+pub const LENSES: [&str; 4] = ["overview", "electrical", "fluidic", "network"];
 
 fn parse<T: serde::de::DeserializeOwned>(aspect: &str, value: &Value) -> Result<T, AspectError> {
     T::deserialize(value).map_err(|error| AspectError::new(aspect, error))
@@ -155,6 +169,31 @@ impl Part {
     pub fn kind(&self) -> Option<&str> {
         self.0.get("kind")?.as_str()
     }
+
+    /// Whether the part is under the type that introduces `word`: its
+    /// `kinds`, the words of its type's tree from the root down, name it.
+    /// A part with no type in the tree is under none.
+    pub fn is(&self, word: &str) -> bool {
+        (self.0.get("kinds").and_then(Value::as_array))
+            .is_some_and(|kinds| kinds.iter().any(|k| k.as_str() == Some(word)))
+    }
+
+    /// Whether the part is chosen: it names the part number it is ordered
+    /// by, what it is made from, or the part it is delivered with, such as
+    /// the leads a panel connector comes with. A generic's part names none
+    /// of them until a library's part takes its place.
+    pub fn chosen(&self) -> bool {
+        self.0.get("mpn").and_then(Value::as_str).is_some()
+            || self.0.contains_key("made")
+            || self.0.contains_key("included_with")
+    }
+}
+
+/// Whether a part record, as a design or a type carries it, is under the
+/// type that introduces `word`. See [`Part::is`].
+pub fn part_is(part: &Value, word: &str) -> bool {
+    (part.get("kinds").and_then(Value::as_array))
+        .is_some_and(|kinds| kinds.iter().any(|k| k.as_str() == Some(word)))
 }
 
 impl TryFrom<&Value> for Part {
@@ -373,6 +412,8 @@ pub fn check(design: &Design) -> Result<(), AspectError> {
     }
     circuits(design)?;
     functions(design)?;
+    bonds(design)?;
+    wired(design)?;
     conductors(design)?;
     joining(design)?;
     landings(design)?;

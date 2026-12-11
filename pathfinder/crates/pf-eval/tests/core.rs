@@ -328,6 +328,39 @@ Component("K3", ports = {"+24 V": None, "2": None, "4": None, "in": None, "a": L
 }
 
 #[test]
+fn a_part_of_construction_legs_on_one_net_is_drawn_as_the_joint_it_makes() {
+    let graph = build(
+        r#"
+load("@pf/components.star", "ComponentType")
+Bar = ComponentType("t.Bar", pins = {"p1": "1", "p2": "2", "p3": "3"},
+    nets = [["1", "2", "3"]], construction = ["1", "2", "3"])
+Busbar = ComponentType("t.Busbar", pins = {"p1": "1", "p2": "2", "p3": "3", "p4": "4"},
+    nets = [["1", "3"], ["2", "4"]], construction = ["1", "2", "3", "4"])
+Block = ComponentType("t.Block", pins = {"p1": "1", "p2": "2", "bridge": "b"},
+    nets = [["1", "2", "b"]], construction = ["b"])
+Boxed = ComponentType("t.Boxed", pins = {"p1": "1", "p2": "2"}, nets = [["1", "2"]],
+    construction = ["1", "2"], draw = BOX)
+Bar("X1")
+Busbar("X2")
+Block("X3")
+Boxed("X4")
+"#,
+    );
+    let drawn = |path: &str| {
+        let instance = graph.instances.iter().find(|i| i.path == path).unwrap();
+        (instance.aspects.get("presentation")).and_then(|p| p.get("draw").cloned())
+    };
+    // A jumper bar: every pin a leg pushed into a block, all one node.
+    assert_eq!(drawn("plant/X1"), Some("connection".into()));
+    // Legs on two nodes are two joints, which a sheet's own drawing says.
+    assert_eq!(drawn("plant/X2"), None);
+    // A block a bar is pushed into is wired at its other points.
+    assert_eq!(drawn("plant/X3"), None);
+    // What the type states wins.
+    assert_eq!(drawn("plant/X4"), Some("box".into()));
+}
+
+#[test]
 fn port_groups_and_aliases_are_views_of_the_same_ports() {
     let graph = build(
         r#"
@@ -392,19 +425,41 @@ Component("Q", attributes = {
 }
 
 #[test]
-fn aspects_are_stored_under_a_known_or_namespaced_name_and_name_what_they_are_about() {
+fn dark_and_light_blue_are_codes_of_their_own_beside_blue() {
+    // IEC 60204-1 gives dark blue to DC control circuits and light blue to
+    // the neutral; each is a value a sheet loads, and reads by its name.
     let graph = build(
         r#"
+load("@pf/colours.star", "BU", "DB", "LB", "WH", "colour_name", "striped")
+Component("Q", attributes = {
+    "codes": [BU["code"], DB["code"], LB["code"]],
+    "dark": colour_name("WHDB"), "light": colour_name(striped(LB, WH)["code"]),
+})
+"#,
+    );
+    let q = &graph.instance("plant/Q").unwrap().attributes;
+    assert_eq!(q["codes"], json!(["BU", "DB", "LB"]));
+    assert_eq!(q["dark"], "dark blue on white");
+    assert_eq!(q["light"], "white on light blue");
+}
+
+#[test]
+fn aspects_are_stored_under_a_known_or_namespaced_name_and_name_what_they_are_about() {
+    let graph = build(
+        r#"load("@pf/generics.star", "CONNECTOR"); load("@pf/components.star", "part_with")
 a = Net()
 x = Component("X", ports = {"face.1": a, "face.2": None},
-    aspects = {"part": Part(kind = "plug", mpn = "P-1"), "acme.cooling": {"fan": True}})
+    aspects = {"part": part_with(CONNECTOR, mpn = "P-1"), "acme.cooling": {"fan": True}})
 aspect("acme.review", {"net": a, "port": x["face.1"], "group": x.face, "component": x, "depth": [{"n": a}]})
 aspect("acme.log", "first", append = True)
 aspect("acme.log", {"second": 2}, append = True)
 "#,
     );
     let x = graph.instance("plant/X").unwrap();
-    assert_eq!(x.aspects["part"], json!({"kind": "plug", "mpn": "P-1"}));
+    assert_eq!(
+        x.aspects["part"],
+        json!({"kind": "connector", "kinds": ["part", "connector"], "mpn": "P-1"})
+    );
     assert_eq!(x.aspects["acme.cooling"]["fan"], true);
     let root = graph.instance("plant").unwrap();
     assert_eq!(
@@ -625,11 +680,63 @@ Component("Q", attributes = {
 }
 
 #[test]
+fn a_cabinet_rating_is_written_in_its_own_unit() {
+    let graph = build(
+        r#"
+Component("Q", attributes = {
+    "icu": kA(10), "power": kW(5.5), "transformer": VA(63), "big": kVA(1.6), "withstand": s(1),
+    "pulse": ms(50), "ambient": degC(40), "torque": Nm(1.2), "let_through": A2s(1500),
+})
+"#,
+    );
+    let q = &graph.instance("plant/Q").unwrap().attributes;
+    for (key, value, unit) in [
+        ("icu", json!(10), "kA"),
+        ("power", json!(5.5), "kW"),
+        ("transformer", json!(63), "VA"),
+        ("big", json!(1.6), "kVA"),
+        ("withstand", json!(1), "s"),
+        ("pulse", json!(50), "ms"),
+        ("ambient", json!(40), "°C"),
+        ("torque", json!(1.2), "N·m"),
+        ("let_through", json!(1500), "A²s"),
+    ] {
+        assert_eq!(q[key], json!({"value": value, "unit": unit}), "{key}");
+    }
+}
+
+#[test]
+fn a_unit_reads_a_quantity_of_its_kind_as_a_number_of_it() {
+    let graph = build(
+        r#"
+Component("Q", attributes = {
+    "half": A.of(mA(500)), "ten": kA.of(A(10000)), "same": A.of(A(2.5)), "kw": kW.of(W(750)),
+    "ms": ms.of(s(2)), "kept": mA(500),
+})
+"#,
+    );
+    let q = &graph.instance("plant/Q").unwrap().attributes;
+    assert_eq!(q["half"], json!(0.5));
+    assert_eq!(q["ten"], json!(10.0));
+    assert_eq!(q["same"], json!(2.5));
+    assert_eq!(q["kw"], json!(0.75));
+    assert_eq!(q["ms"], json!(2000.0));
+    // What it read is recorded as it was written.
+    assert_eq!(q["kept"], json!({"value": 500, "unit": "mA"}));
+    let at = fails(
+        "x = A.of(V(24))",
+        "A.of takes a current, such as A(1); 24 V is a voltage",
+    );
+    assert!(at.contains("plant.star:1"), "{at}");
+    fails("x = A.of(3)", "A.of takes a quantity");
+}
+
+#[test]
 fn a_unit_as_a_type_takes_every_quantity_of_its_kind_and_nothing_else() {
     let sheet = |value: &str| {
         format!(
-            "load(\"@pf/components.star\", \"Attribute\", \"ComponentType\")\n\
-             R = ComponentType(\"t.R\", pins = [\"1\"], attributes = {{\"value\": Attribute(ohm, required = True)}})\n\
+            "load(\"@pf/components.star\", \"Attribute\", \"ComponentType\"); load(\"@pf/generics.star\", \"PART\")\n\
+             R = ComponentType(\"t.R\", parent = PART, pins = [\"1\"], attributes = {{\"value\": Attribute(ohm, required = True)}})\n\
              R(\"R1\", value = {value})\n"
         )
     };

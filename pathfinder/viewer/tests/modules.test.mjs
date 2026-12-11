@@ -207,28 +207,24 @@ test('every file kept is named as it is loaded, a library\'s only read, and a sa
   assert.deepEqual(errors,[]);await saved.close();
 });
 
-test('a module from a library is a leaf: no toggle in the tree, not entered from a drawing, still on the bill',async()=>{
+test('a module from a library opens like any other: in place, from a drawing and from the browser, and is on the bill',async()=>{
   const {page,errors}=await open('library');
-  // The browser lists it as one module, with nothing under it.
-  assert.equal(await page.locator('#instances button[data-toggle="plant/B1"]').count(),0);
-  assert.equal(await page.locator('#instances button[data-instance="plant/B1/J1"]').count(),0);
-  // A double click on it in the drawing selects it and enters nothing.
-  await doubleClick(page,'#canvas g[data-instance="plant/B1"] rect.box');await ready(page);
-  assert.equal((await state(page)).scope,'plant');
-  assert.equal(await selectedPath(page),'plant/B1');
-  assert.equal(await page.locator('#canvas [data-frame-toggle="plant/B1"]').count(),0,'and it is never drawn open');
-  // What is bought inside it is still on the bill of materials.
+  // It starts as a box, as every module does that does not ask for a frame, and its toggle draws it open in place.
+  assert.equal(await page.locator('#canvas g[data-instance="plant/B1/U1"]').count(),0);
+  await page.locator('#canvas [data-frame-toggle="plant/B1"]').click();await ready(page);
+  assert.equal(await page.locator('#canvas g[data-instance="plant/B1/U1"]').count(),1);
+  await page.locator('#canvas [data-frame-toggle="plant/B1"]').click();await ready(page);
+  // A double click on its box enters its own sheet.
+  await doubleClick(page,'#canvas g[data-instance="plant/B1"] rect.box');
+  await page.waitForFunction(()=>document.getElementById('canvas').dataset.scope==='plant/B1');
+  assert.equal(await page.locator('#canvas g[data-instance="plant/B1/J1"]').count(),1);
+  // The browser's row for it enters it too, and what is bought inside it is on the bill of materials.
+  await enter(page,'plant');
+  await enter(page,'plant/B1');
+  await enter(page,'plant');
   await view(page,'bom');
   const bill=await page.locator('#report').innerText();
   assert.match(bill,/H-2/);assert.match(bill,/S-1/);assert.match(bill,/C-1/);
-  assert.deepEqual(errors,[]);await page.close();
-});
-
-test('a module of the project is unaffected: it opens as before',async()=>{
-  const {page,errors}=await open('methalox');
-  assert.equal(await page.locator('#instances button[data-toggle="plant/STATION"]').count(),1);
-  await doubleClick(page,'#canvas g[data-instance="plant/STATION"] rect.box');
-  await page.waitForFunction(()=>document.getElementById('canvas').dataset.scope==='plant/STATION');
   assert.deepEqual(errors,[]);await page.close();
 });
 
@@ -383,10 +379,10 @@ test('a cabinet\'s layout shows each face of its enclosure beside the plate, wit
   await view(page,'layout');
   assert.equal(await page.locator('#canvas').getAttribute('data-faces'),'bottom door');
   // The door holds the start button and the lamp; the bottom the two wall
-  // connectors and a gland, which opens its part.
+  // connectors, the EtherCAT feedthrough and a gland, which opens its part.
   const on=face=>page.locator(`#canvas g[data-face="${face}"] [data-on-face]`).evaluateAll(rects=>rects.map(r=>r.dataset.onFace));
   assert.deepEqual(await on('door'),['plant/STATION/CAB-1/S1','plant/STATION/CAB-1/H1']);
-  assert.deepEqual(await on('bottom'),['plant/STATION/CAB-1/X10','plant/STATION/CAB-1/X11','bottom:1.3']);
+  assert.deepEqual(await on('bottom'),['plant/STATION/CAB-1/X10','plant/STATION/CAB-1/X11','plant/STATION/CAB-1/X12','bottom:1.4']);
   await page.locator('#canvas [data-on-face="plant/STATION/CAB-1/S1"]').click();await ready(page);
   assert.equal(await page.locator('#inspector').getAttribute('data-selection'),'component');
   assert.deepEqual(errors,[]);await page.close();

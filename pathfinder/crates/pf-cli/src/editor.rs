@@ -130,7 +130,7 @@ impl Editor {
         }
         let roots = pf_eval::ModuleRoots {
             project_root: self.root.parent().unwrap_or(Path::new("/")).to_owned(),
-            std_root: pf_eval::standard_root(),
+            std_root: pf_eval::standard_root().map_err(|e| Refused::new(500, e.to_string()))?,
             libraries: pf_eval::library_roots(&self.root, &Default::default())
                 .map_err(|e| Refused::new(500, e.to_string()))?,
         };

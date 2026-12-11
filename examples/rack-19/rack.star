@@ -11,7 +11,7 @@ rack.layout.star.
 load("@pf/components.star", "Fitted", "Mechanical")
 load("@hardware/phoenix.star", "PT_2_5", "PT_2_5_BU", "PT_2_5_PE", "PT_4_HESI", "QUINT4_PS_1AC_24DC_5")
 load("//hardware.star", "BNC_GUARD", "MainsDistribution1U", "SCOPE_STAND", "UsbScope")
-load("//interfaces.star", "Ac230", "Dc0", "Dc24", "Pe")
+load("//interfaces.star", "Ac230", "Dc0", "Dc24")
 
 mains = io(Ac230)
 
@@ -19,13 +19,12 @@ mains = io(Ac230)
 psu_p = Dc24("+24V")
 fused = Dc24("+24V-F")
 zero_v = Dc0("0V")
-pe_rail = Pe("PE-RAIL")
 
 # --- Mains in --------------------------------------------------------------------
 q0 = MainsDistribution1U("Q0", L = mains.L, N = mains.N, PE = mains.PE, purpose = "mains in, at the rear")
 x0_l = PT_2_5("X0.L", p = mains.L, purpose = "mains L")
 x0_n = PT_2_5_BU("X0.N", p = mains.N, purpose = "mains N")
-x0_pe = PT_2_5_PE("X0.PE", p = mains.PE, rail = pe_rail, purpose = "protective earth")
+x0_pe = PT_2_5_PE("X0.PE", p = mains.PE, purpose = "protective earth")
 
 # --- 24 V supply and distribution ------------------------------------------------------
 g1 = QUINT4_PS_1AC_24DC_5("G1", L = mains.L, N = mains.N, PE = mains.PE, p = psu_p, n = zero_v,

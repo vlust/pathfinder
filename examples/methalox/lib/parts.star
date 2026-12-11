@@ -5,6 +5,7 @@ None of these has a datasheet. A tank is a vessel this project designs;
 the supplies are the boundaries of the drawing, as a mains feed is.
 """
 load("@pf/components.star", "ComponentType", "Pins")
+load("@pf/generics.star", "FASTENER")
 load("@pf/specs.star", "Landing")
 load("@pf/symbols.star", "BusBar")
 load("@hardware/process.star", "tank_type")
@@ -23,10 +24,10 @@ Ch4Supply = ComponentType("methalox.Ch4Supply", ports = ["port"],
 """A copper stud with three lug positions, M6: what the battery box's
 positive and return meet on. Designed here; it has no datasheet, and says
 nothing of how a lug lands on it."""
-BusStud = ComponentType("methalox.BusStud",
+BusStud = ComponentType("methalox.BusStud", parent = FASTENER,
     pins = {"p1": "1", "p2": "2", "p3": "3"},
     nets = [{"name": "stud", "ports": ["1", "2", "3"]}],
-    part = Part(kind = "bus-stud", designed = "methalox", thread = "M6"),
+    part = Part(thread = "M6"),
     symbol = BusBar(a = "1", b = "2", c = "3"),
     landing = {pin: Landing(source = "designed here: an M6 lug, which no page read states")
                for pin in ["1", "2", "3"]},

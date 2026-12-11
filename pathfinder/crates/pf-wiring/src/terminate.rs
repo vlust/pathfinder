@@ -23,17 +23,14 @@ use serde_json::Value;
 
 use crate::{policies, Lock, WiringError};
 
-/// Stranding as a landing's forms name it: a stranded conductor is finished
-/// as a fine-stranded one is.
+/// Stranding as the conductor states it, `solid`, `stranded` or `fine`, and
+/// as a landing's forms name it: a form for one takes that one only, since a
+/// datasheet gives each its own sizes and its own ferrules.
 fn stranding(conductor: &Conductor) -> Option<&str> {
-    match conductor
+    conductor
         .attributes
         .get("stranding")
-        .and_then(Value::as_str)?
-    {
-        "stranded" => Some("fine"),
-        other => Some(other),
-    }
+        .and_then(Value::as_str)
 }
 
 /// A form in words, as a finding names it: `ferrule, fine, 0.25–2.5 mm2`.
@@ -60,18 +57,13 @@ fn choose(landing: &Landing, group: &[&Conductor]) -> Result<(String, Vec<Value>
         .cloned()
         .unwrap_or(Value::Null);
     let size: Option<pf_aspects::Quantity> = serde_json::from_value(gauge).ok();
-    let takes = |form: &pf_aspects::Form| {
-        let count = form.conductors.unwrap_or(1) as usize;
-        count == group.len()
-            && (form.stranding.as_deref()).is_none_or(|s| strands.iter().all(|t| *t == Some(s)))
-            && (form.gauge.is_empty()
-                || size
-                    .as_ref()
-                    .is_some_and(|q| form.gauge.iter().any(|g| g.accepts(q))))
-    };
-    let taking: Vec<&pf_aspects::Form> = landing.forms.iter().filter(|f| takes(f)).collect();
+    // A group's ends are of one stranding when they all state the same.
+    let strand = strands[0].filter(|s| strands.iter().all(|t| *t == Some(s)));
+    let taking: Vec<&pf_aspects::Form> = (landing.forms.iter())
+        .filter(|f| f.takes(group.len(), strand, size.as_ref()))
+        .collect();
     for form in &taking {
-        if let Some(offer) = form.terminations.iter().find(|o| o.fits(size.as_ref())) {
+        if let Some(offer) = form.offer(size.as_ref()) {
             return Ok((form.termination.clone(), offer.parts.clone()));
         }
     }
@@ -151,7 +143,10 @@ pub fn terminate_locked(
     let mut covered: BTreeSet<String> = (terminations(design, conductors)?.into_iter())
         .flat_map(|t| t.ends)
         .collect();
+    // A cord's ends are its plugs, made on it when it is bought: nothing
+    // here finishes them.
     let by_end: BTreeMap<String, (&Conductor, &pf_aspects::End)> = (conductors.iter())
+        .filter(|c| c.by != pf_aspects::CORD)
         .flat_map(|c| c.ends().map(|end| (end.key(&c.id), (c, end))))
         .collect();
     // The ends landing on each port.
@@ -325,6 +320,13 @@ pub fn terminate_locked(
             .filter_map(|pin| design.ports.iter().find(|p| p.id == *pin))
             .find(|p| landing_of(p).is_some());
         let governed = policies.contains_key(&conductor.owner);
+        // An end that lands on nothing is not this sheet's to finish: a
+        // lead the assembly exposes is finished where the sheet above lands
+        // it, one left free on purpose, NotConnected(...), by nobody, and
+        // one free by mistake is said free by the `open` check, once.
+        if at.lands.is_empty() {
+            continue;
+        }
         let message = match (landed, why.get(end)) {
             (Some(at), Some(reason)) => {
                 format!("{end} lands on {} and is not finished: {reason}", at.id)
@@ -348,11 +350,14 @@ pub fn terminate_locked(
         ));
     }
     // A net that a conductor must build, since two parts on it each take
-    // one, and on which no conductor lands: nothing builds it, and each such
-    // port says so. In a cabinet the wiring policy has derived its
-    // conductors by now. Where one does land, the net is built there, and
-    // which other port a bridge or a part's own metal reaches is not in the
-    // design, so nothing more is said.
+    // one, and on which no conductor lands: nothing builds it. Such nets
+    // come together, a whole sheet before its layout sheet is written, so
+    // they are said once for the module that owns them, with what is
+    // missing to build them; the finding's subjects are every port that
+    // waits. In a cabinet the wiring policy has derived its conductors by
+    // now. Where one does land, the net is built there, and which other
+    // port a bridge or a part's own metal reaches is not in the design, so
+    // nothing more is said.
     let built: BTreeSet<&str> = (design.ports.iter())
         .filter(|p| landing_here.contains_key(p.id.as_str()))
         .map(|p| p.net.as_str())
@@ -360,22 +365,106 @@ pub fn terminate_locked(
     let takes: Vec<&Port> = (design.ports.iter())
         .filter(|p| landing_of(p).is_some() && !built.contains(p.net.as_str()))
         .collect();
+    // Ports the design already joins without a conductor, such as the
+    // feet of PE blocks on a rail at a stated potential, are one group: a
+    // net whose waiting ports are all in one group is built.
+    let group_of: BTreeMap<String, String> = (pf_aspects::groups(design)?.into_iter())
+        .flat_map(|g| g.ports.into_iter().map(move |p| (p, g.id.clone())))
+        .collect();
+    let joined =
+        |a: &Port, b: &Port| (group_of.get(&a.id)).is_some_and(|g| group_of.get(&b.id) == Some(g));
+    let mut unbuilt: BTreeMap<&str, BTreeMap<&str, Vec<&Port>>> = BTreeMap::new();
     for port in &takes {
-        let elsewhere = (takes.iter()).any(|p| p.net == port.net && p.instance != port.instance);
-        if !elsewhere {
+        let elsewhere = (takes.iter())
+            .any(|p| p.net == port.net && p.instance != port.instance && !joined(p, port));
+        let Some(net) = design.nets.iter().find(|n| n.id == port.net) else {
             continue;
+        };
+        if elsewhere {
+            (unbuilt.entry(net.owner.as_str()).or_default())
+                .entry(net.name.as_str())
+                .or_default()
+                .push(port);
         }
-        let words = pf_aspects::words(pf_aspects::Domain::Electrical.as_str());
-        let built = words.built();
+    }
+    let words = pf_aspects::words(pf_aspects::Domain::Electrical.as_str());
+    let built = words.built();
+    let leaf = |path: &str| path.rsplit_once('/').map_or(path, |(_, n)| n).to_owned();
+    for (owner, nets) in &unbuilt {
+        let name = leaf(owner);
+        // The assembly the module is built in: itself or the nearest
+        // module around it that states one.
+        let mut at = Some(*owner);
+        let mut assembly = None;
+        while let Some(here) = at {
+            let kind = (index.instance(here))
+                .and_then(|i| i.aspects.get("assembly"))
+                .and_then(|a| a.get("kind"))
+                .and_then(Value::as_str);
+            if let Some(kind) = kind {
+                assembly = Some((here, kind));
+                break;
+            }
+            at = index.instance(here).and_then(|i| i.parent.as_deref());
+        }
+        // A module with no layout sheet of its own, outside any assembly
+        // but a system: the sheet it lacks is what builds them.
+        let sheet = index.instance(owner).and_then(|i| i.ty.as_deref());
+        let without = sheet
+            .filter(|sheet| sheet.ends_with(".star"))
+            .filter(|sheet| (design.types.get(*sheet)).is_none_or(|t| t.get("layout").is_none()))
+            .filter(|_| assembly.is_none_or(|(path, kind)| kind == "system" && path != *owner));
+        let missing = match assembly {
+            _ if policies.contains_key(*owner) => {
+                format!("the wiring policy derives no {built} there")
+            }
+            _ if without.is_some() => {
+                let sheet = without.unwrap_or_default();
+                let file = sheet.rsplit_once('/').map_or(sheet, |(_, f)| f);
+                let stem = file.strip_suffix(".star").unwrap_or(file);
+                format!(
+                    "{name} has no layout sheet: {stem}.layout.star beside {file} states the {built}s that \
+                     build them, the Panel that places its parts and the kind call, Cabinet(...), whose \
+                     wiring policy derives the rest"
+                )
+            }
+            None => format!(
+                "{name} is in no assembly: a layout sheet beside its sheet states the {built}s \
+                 that build them, or makes it one, Cabinet(...), whose wiring policy derives them"
+            ),
+            Some((path, "system")) => format!(
+                "{}'s layout sheet states no cable or {built} that lands on them",
+                leaf(path)
+            ),
+            Some((path, _)) => format!(
+                "{}'s layout sheet states no {built} on them, and has no wiring policy to derive one",
+                leaf(path)
+            ),
+        };
+        let ports: Vec<String> = nets.values().flatten().map(|p| p.id.clone()).collect();
+        let names: Vec<&str> = nets.keys().copied().collect();
+        let which = match &names[..] {
+            [one] => format!("net {one}"),
+            several if several.len() <= 4 => {
+                let (last, rest) = several.split_last().expect("several nets");
+                format!("nets {} and {last}", rest.join(", "))
+            }
+            several => format!(
+                "{} nets, {} and {} more,",
+                several.len(),
+                several[..3].join(", "),
+                several.len() - 3
+            ),
+        };
         findings.push(Finding::new(
             &index,
             "termination",
-            format_args!("{}#unbuilt", port.id),
+            format_args!("{owner}#unbuilt"),
             Outcome::Insufficient,
-            vec![port.id.clone()],
+            ports.clone(),
             format!(
-                "{} takes a {built} and is on {}, and no {built} lands on that net: nothing builds it",
-                port.id, port.net
+                "nothing builds {which} of {name}: {} ports take a {built} there, and none lands; {missing}",
+                ports.len(),
             ),
         ));
     }
@@ -404,9 +493,21 @@ pub fn terminate_locked(
                     .chain([at.clone()])
                     .collect(),
                 format!(
-                    "{at} takes no {} of {count} end{}",
+                    "{at} takes no {} of {count} end{}: it takes {}{}",
                     termination.form,
-                    if count == 1 { "" } else { "s" }
+                    if count == 1 { "" } else { "s" },
+                    (landing.forms.iter())
+                        .map(described)
+                        .collect::<Vec<_>>()
+                        .join("; or "),
+                    if count > 1 {
+                        format!(
+                            ". {count} conductors there need {count} points: a block with more clamps \
+                             on its net, or one joined to it by a jumper"
+                        )
+                    } else {
+                        String::new()
+                    }
                 ),
             ));
         }

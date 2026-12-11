@@ -120,6 +120,16 @@
       ]
     },
     {
+      "field": "ethercat",
+      "inside": [
+        "plant/STATION/CAB-1/X12:M12"
+      ],
+      "module": "plant/STATION/CAB-1",
+      "outside": [
+        "plant/STATION/SKID-1/A1:X40"
+      ]
+    },
+    {
       "field": "field.n",
       "inside": [
         "plant/STATION/CAB-1/X10:face.2"
@@ -256,6 +266,16 @@
       "module": "plant/STATION/CAB-1",
       "outside": [
         "plant/W-UMB-1/X1:face.6"
+      ]
+    },
+    {
+      "field": "ethercat",
+      "inside": [
+        "plant/STATION/SKID-1/A1:X40"
+      ],
+      "module": "plant/STATION/SKID-1",
+      "outside": [
+        "plant/STATION/CAB-1/X12:M12"
       ]
     },
     {
@@ -3495,10 +3515,6 @@
       "plant/MAINS:PE",
       "plant/STATION/CAB-1/G1:PE",
       "plant/STATION/CAB-1/G2:PE",
-      "plant/STATION/CAB-1/K1:PE",
-      "plant/STATION/CAB-1/K2:PE",
-      "plant/STATION/CAB-1/K3:PE",
-      "plant/STATION/CAB-1/K4:PE",
       "plant/STATION/CAB-1/X0.PE:1",
       "plant/STATION/CAB-1/X0.PE:2",
       "plant/STATION/CAB-1/X0.PE:bridge",
@@ -3790,6 +3806,21 @@
       "plant/STATION/CAB-1/K3:1"
     ],
     [
+      "plant/STATION/CAB-1/K1:PE",
+      "plant/STATION/CAB-1/K2:PE",
+      "plant/STATION/CAB-1/K3:PE",
+      "plant/STATION/CAB-1/K4:PE"
+    ],
+    [
+      "plant/STATION/CAB-1/K1:X1"
+    ],
+    [
+      "plant/STATION/CAB-1/K1:X2",
+      "plant/STATION/CAB-1/X12:M12",
+      "plant/STATION/CAB-1/X12:RJ45",
+      "plant/STATION/SKID-1/A1:X40"
+    ],
+    [
       "plant/STATION/CAB-1/K2:2"
     ],
     [
@@ -4072,28 +4103,7 @@
       "plant/STATION/SKID-1/A1:X08.2"
     ],
     [
-      "plant/STATION/SKID-1/A1:X40.1"
-    ],
-    [
-      "plant/STATION/SKID-1/A1:X40.2"
-    ],
-    [
-      "plant/STATION/SKID-1/A1:X40.3"
-    ],
-    [
-      "plant/STATION/SKID-1/A1:X40.4"
-    ],
-    [
-      "plant/STATION/SKID-1/A1:X41.1"
-    ],
-    [
-      "plant/STATION/SKID-1/A1:X41.2"
-    ],
-    [
-      "plant/STATION/SKID-1/A1:X41.3"
-    ],
-    [
-      "plant/STATION/SKID-1/A1:X41.4"
+      "plant/STATION/SKID-1/A1:X41"
     ],
     [
       "plant/STATION/SKID-1/A1:X60.2",

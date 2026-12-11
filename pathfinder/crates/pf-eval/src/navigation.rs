@@ -80,13 +80,16 @@ pub fn files(roots: &ModuleRoots, start: &[PathBuf]) -> BTreeMap<String, File> {
     let mut reader = Reader {
         roots,
         parsed: HashMap::new(),
+        labels: HashMap::new(),
+        canonical: HashMap::new(),
+        resolved: HashMap::new(),
     };
     let prelude = roots.std_root.join(PRELUDE);
     let mut out = BTreeMap::new();
     let mut queue: Vec<PathBuf> = start.iter().map(|p| canonical(p)).collect();
     let mut seen: BTreeSet<PathBuf> = queue.iter().cloned().collect();
     while let Some(path) = queue.pop() {
-        let Ok(text) = std::fs::read_to_string(&path) else {
+        let Ok(text) = crate::cache::read_to_string(&path) else {
             continue;
         };
         let names = reader.names(&path, &prelude);
@@ -113,14 +116,43 @@ fn canonical(path: &Path) -> PathBuf {
 struct Reader<'a> {
     roots: &'a ModuleRoots,
     parsed: HashMap<PathBuf, Option<Parsed>>,
+    /// The file each label names, of those parsed.
+    labels: HashMap<String, PathBuf>,
+    /// Each path as the disk names it, and each `load()` path from each
+    /// folder as it resolves: a file's every name asks again.
+    canonical: HashMap<PathBuf, PathBuf>,
+    resolved: HashMap<(String, PathBuf), Option<PathBuf>>,
 }
 
 impl Reader<'_> {
+    fn canonical(&mut self, path: &Path) -> PathBuf {
+        if let Some(known) = self.canonical.get(path) {
+            return known.clone();
+        }
+        let found = canonical(path);
+        self.canonical.insert(path.to_owned(), found.clone());
+        found
+    }
+
+    /// `requested` as a `load()` in the file at `from` resolves it.
+    fn resolve(&mut self, requested: &str, from: &Path) -> Option<PathBuf> {
+        let key = (
+            requested.to_owned(),
+            from.parent().unwrap_or(from).to_owned(),
+        );
+        if let Some(known) = self.resolved.get(&key) {
+            return known.clone();
+        }
+        let found = self.roots.resolve(requested, from).ok();
+        self.resolved.insert(key, found.clone());
+        found
+    }
+
     fn parse(&mut self, path: &Path) -> Option<&Parsed> {
-        let path = canonical(path);
+        let path = self.canonical(path);
         if !self.parsed.contains_key(&path) {
             let label = self.roots.label(&path);
-            let parsed = std::fs::read_to_string(&path)
+            let parsed = crate::cache::read_to_string(&path)
                 .ok()
                 .and_then(|text| AstModule::parse(&label, text, &Dialect::Standard).ok())
                 .map(|ast| {
@@ -128,6 +160,9 @@ impl Reader<'_> {
                     bind_top(ast.statement(), &mut top);
                     Parsed { ast, label, top }
                 });
+            if let Some(parsed) = &parsed {
+                self.labels.insert(parsed.label.clone(), path.clone());
+            }
             self.parsed.insert(path.clone(), parsed);
         }
         self.parsed[&path].as_ref()
@@ -135,10 +170,7 @@ impl Reader<'_> {
 
     /// The file a label names, from the files read so far.
     fn path_of(&self, label: &str) -> Option<PathBuf> {
-        self.parsed
-            .iter()
-            .find(|(_, parsed)| parsed.as_ref().is_some_and(|p| p.label == label))
-            .map(|(path, _)| path.clone())
+        self.labels.get(label).cloned()
     }
 
     fn place(&mut self, path: &Path, span: Span) -> Option<Place> {
@@ -177,11 +209,11 @@ impl Reader<'_> {
                 }
                 self.place(path, span)
             }
-            Binding::Loaded(span, module, their) => match self.roots.resolve(&module, path) {
-                Ok(next) => self
+            Binding::Loaded(span, module, their) => match self.resolve(&module, path) {
+                Some(next) => self
                     .definition(&next, &their, depth + 1)
                     .or_else(|| self.place(path, span)),
-                Err(_) => self.place(path, span),
+                None => self.place(path, span),
             },
         }
     }
@@ -201,6 +233,7 @@ impl Reader<'_> {
             parsed.ast.file_span(span).resolve_span()
         };
         let mut out = vec![];
+        let in_prelude = self.canonical(path) == self.canonical(prelude);
         for found in uses {
             let target = match &found {
                 Use::Local(_, at) => self.place(path, *at),
@@ -214,21 +247,17 @@ impl Reader<'_> {
                         self.definition(path, name, 0)
                     } else if let Some(schematic) = schematic {
                         self.definition(&schematic, name, 0)
-                    } else if canonical(path) != canonical(prelude) {
+                    } else if !in_prelude {
                         self.definition(prelude, name, 0)
                     } else {
                         None
                     }
                 }
                 Use::Load(_, module, their) => self
-                    .roots
                     .resolve(module, path)
-                    .ok()
                     .and_then(|next| self.definition(&next, their, 0)),
                 Use::File(_, requested) => self
-                    .roots
                     .resolve(requested, path)
-                    .ok()
                     .and_then(|next| self.start_of(&next)),
             };
             let Some(to_place) = target else {
@@ -568,7 +597,7 @@ mod tests {
         let dir = dir.canonicalize().unwrap();
         let roots = ModuleRoots {
             project_root: dir.clone(),
-            std_root: canonical(&crate::standard_root()),
+            std_root: crate::standard_root().unwrap(),
             libraries: BTreeMap::new(),
         };
         (dir, roots)

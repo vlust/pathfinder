@@ -65,7 +65,7 @@ pub struct Refused {
 /// The libraries one manifest file names, by name.
 pub fn read(manifest: &Path) -> Result<Vec<(String, Source)>, Refused> {
     let file = manifest.display().to_string();
-    let text = fs::read_to_string(manifest).map_err(|error| Refused {
+    let text = crate::cache::read_to_string(manifest).map_err(|error| Refused {
         at: file.clone(),
         message: error.to_string(),
     })?;
@@ -147,7 +147,7 @@ pub fn read(manifest: &Path) -> Result<Vec<(String, Source)>, Refused> {
 pub fn named(manifest: &Path) -> Result<Vec<(String, Source)>, Refused> {
     let mut libraries = read(manifest)?;
     let local = manifest.with_file_name(LOCAL_MANIFEST);
-    if local.is_file() {
+    if crate::cache::is_file(&local) {
         for (name, source) in read(&local)? {
             match libraries.iter_mut().find(|(known, _)| *known == name) {
                 Some(entry) => entry.1 = source,
@@ -166,7 +166,7 @@ pub fn root(name: &str, source: &Source, manifest: &Path) -> Result<PathBuf, Ref
         Source::Git { url, rev, path } => {
             let place = || {
                 let file = manifest.display().to_string();
-                let text = fs::read_to_string(manifest).unwrap_or_default();
+                let text = crate::cache::read_to_string(manifest).unwrap_or_default();
                 place(&file, &text, name, Some("rev"))
             };
             let checkout = checkout(url, rev).map_err(|message| Refused {
@@ -177,7 +177,7 @@ pub fn root(name: &str, source: &Source, manifest: &Path) -> Result<PathBuf, Ref
                 Some(path) => checkout.join(path),
                 None => checkout,
             };
-            if !root.is_dir() {
+            if !crate::cache::is_dir(&root) {
                 return Err(Refused {
                     at: place(),
                     message: format!(
@@ -381,7 +381,7 @@ pub fn update(
 ) -> Result<(String, String), Refused> {
     let libraries = read(manifest)?;
     let file = manifest.display().to_string();
-    let text = fs::read_to_string(manifest).unwrap_or_default();
+    let text = crate::cache::read_to_string(manifest).unwrap_or_default();
     let Some((_, source)) = libraries.iter().find(|(known, _)| known == name) else {
         return Err(Refused {
             at: format!("{file}:1:1"),

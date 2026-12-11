@@ -23,11 +23,11 @@ Presentation(kind = "control cabinet", lens = ELECTRICAL)
 
 # The three power contacts run the length of the block behind the terminals, so
 # every terminal that uses them sits on the same three nodes. The coupler is
-# what feeds them; PE reaches them through the mounting rail, which is a
-# mechanical bond this sheet states as a shared net and not as a wire.
+# what feeds them. The PE contact is coupled to the mounting rail only
+# capacitively, so it is a net of its own.
 pc_24v = Net("PC24")
 pc_0v = Net("PC0")
-pe_rail = Net("PE-RAIL")
+pc_pe = Net("PC-PE")
 
 # --- Cabinet wiring ----------------------------------------------------------
 # One net per wire, because that is what is in the cabinet: a terminal point
@@ -73,7 +73,7 @@ valve_out = TopJobS_2002_1201("X1.5", p1 = valve.out, p2 = valve_feed)
 valve_ret = TopJobS_2002_1204("X1.6", p1 = valve.ret, p2 = valve_return)
 switch_feed = TopJobS_2002_1201("X1.7", p1 = position.feed, p2 = fused)
 switch_sig = TopJobS_2002_1201("X1.8", p1 = position.sig, p2 = switch_in)
-x1_pe = TopJobS_2002_1207("X1.PE", p1 = supply.pe, rail = pe_rail)
+x1_pe = TopJobS_2002_1207("X1.PE", p1 = supply.pe)
 
 # Five blue blocks made into one 0 V rail by the jumper bar that spans them.
 # Without the bar these are five separate blocks; the bar is the part that
@@ -94,11 +94,11 @@ TopJobS_2002_405("X1.J", pins = {str(i + 1): zero[i].jumper for i in range(5)})
 # and gives that up — two wires from X1.L rather than one, so the separation
 # stays visible and is a change of feed rather than a change of drawing.
 coupler = EK1100("K1", us_p = fused, up_p = fused, us_n = zero_us, up_n = zero_up,
-    pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail)
+    pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pc_pe)
 rtd = EL3204("K2", ch1_p = rtd_plus, ch1_n = rtd_minus)
-loop = EL3054("K3", supply1 = loop_supply, in1 = loop_in, pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail)
-outputs = EL2008("K4", out1 = valve_feed, pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail)
-inputs = EL1008("K5", in1 = switch_in, pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail)
-returns = EL9187("K6", p1 = valve_return, pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail)
+loop = EL3054("K3", supply1 = loop_supply, in1 = loop_in, pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pc_pe)
+outputs = EL2008("K4", out1 = valve_feed, pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pc_pe)
+inputs = EL1008("K5", in1 = switch_in, pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pc_pe)
+returns = EL9187("K6", p1 = valve_return, pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pc_pe)
 EL9011("K7")
 

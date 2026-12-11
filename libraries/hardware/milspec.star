@@ -23,6 +23,7 @@ load("@pf/harness.star", "CableType", "Conductor")
 load("@pf/specs.star", "Landing")
 load("@pf/terminations.star", "Crimp")
 load("@pf/colours.star", "colour_name")
+load("@pf/generics.star", "SPLICE")
 
 _AWC = "https://www.awcwire.com/product/"
 
@@ -36,8 +37,8 @@ def _m22759_16(gauge, code):
     url = _AWC + "m22759_16-%d" % gauge
     return CableType("milspec.M22759_16_%d_%d" % (gauge, code),
         conductors = {"1": Conductor(colour, awg(gauge), insulation = mm(od), stranding = "stranded")},
-        part = {"kind": "conductor", "standard": "SAE AS22759/16", "mpn": "M22759/16-%d-%d" % (gauge, code),
-                "stranding": stranding, "insulation": "ETFE", "colour": colour, "datasheet": url},
+        part = Part(standard = "SAE AS22759/16", mpn = "M22759/16-%d-%d" % (gauge, code),
+                    strands = stranding, material = "ETFE", datasheet = url),
         datasheet = url,
         doc = "M22759/16 wire, %d AWG, %s tinned copper, ETFE, %s; %s mm max O.D." % (
             gauge, stranding, colour_name(colour), od))
@@ -90,8 +91,8 @@ M27500_22SB2T23 = CableType("milspec.M27500_22SB2T23",
     pairs = {"P1": ["1", "2"]},
     screens = {"S": {"encloses": ["1", "2"], "layers": ["braid"]}},
     jacket = "XL-ETFE", diameter = mm(3.25),
-    part = {"standard": "NEMA WC 27500", "mpn": "M27500-22SB2T23", "shield": "tinned copper braid, 85 %",
-            "colour_code": "MIL-DTL-27500H table III B"},
+    part = Part(standard = "NEMA WC 27500", mpn = "M27500-22SB2T23", shield = "tinned copper braid, 85 %",
+                colour_code = "MIL-DTL-27500H table III B"),
     datasheet = _M27500,
     doc = """A screened, jacketed pair of 22 AWG XL-ETFE conductors, 600 V, 150 °C.
 
@@ -102,10 +103,10 @@ M27500_22SB2T23 = CableType("milspec.M27500_22SB2T23",
 
 def _splice(dash, sides, gauge, url):
     names = {"a": "A", "b": "B1", "c": "B2"} if sides == 3 else {"a": "A", "b": "B"}
-    return ComponentType("milspec.M81824_1_%d%s" % (dash, "_Y" if sides == 3 else ""),
+    return ComponentType("milspec.M81824_1_%d%s" % (dash, "_Y" if sides == 3 else ""), parent = SPLICE,
         pins = names,
         nets = [{"name": "barrel", "ports": list(names.values())}],
-        part = Part(kind = "splice", standard = "SAE AS81824/1", mpn = "M81824/1-%d" % dash,
+        part = Part(standard = "SAE AS81824/1", mpn = "M81824/1-%d" % dash,
             wire_range = gauge, datasheet = url),
         # Each end is crimped into the splice's own barrel: the splice is the
         # part, so the crimp adds none.

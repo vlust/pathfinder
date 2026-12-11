@@ -51,8 +51,8 @@ export interface RecordOf {
   nodes: Node;
 }
 export type AnyRecord = RecordOf[Kind];
-// The two connection domains a design can be read in.
-export type Domain = "electrical" | "fluidic";
+// The connection domains a design can be read in.
+export type Domain = "electrical" | "fluidic" | "network";
 // What an instance's aspects mean to the viewer. The kernel keeps them as
 // JSON under a name; `aspects` reads them as these.
 export interface Aspects {
@@ -403,16 +403,17 @@ const key = (kind: Kind, record: AnyRecord): string =>
 const records = <K extends Kind>(design: Built | null | undefined, kind: K): RecordOf[K][] =>
   ((kind === "nodes" ? design?.derived?.nodes : design?.[kind as Exclude<Kind, "nodes">]) || []) as RecordOf[K][];
 const within = (path: string, parent: string | null | undefined) => path === parent || path.startsWith(`${parent}/`);
-// The two connection domains a design can be read in. They are independent:
-// a drawing shows both, one, or neither, and neither is a mode the other
-// falls back to.
-const DOMAINS = ["electrical", "fluidic"] as const satisfies readonly Domain[];
+// The connection domains a design can be read in. They are independent: a
+// drawing shows any of them, or none, and none is a mode another falls
+// back to.
+const DOMAINS = ["electrical", "fluidic", "network"] as const satisfies readonly Domain[];
 // Authored graphs still carry a lens, which was one choice where there are
 // now two toggles. It is read as a domain set and never written back.
 const lenses: Record<string, {label: string; domain: Domain | null}> = {
   overview: {label: "System overview", domain: null},
   electrical: {label: "Electrical", domain: "electrical"},
   fluidic: {label: "Fluidic system", domain: "fluidic"},
+  network: {label: "Network", domain: "network"},
 };
 const domainSet = (value: unknown): Set<Domain> => {
   const active: ReadonlySet<unknown> = value instanceof Set ? value : new Set(Array.isArray(value) ? value : []);
@@ -639,7 +640,7 @@ function instanceDomains(idx: Index, path: string): Domain[] {
     ...idx.design.ports.filter(p => within(p.instance, path)).map(p => p.domain),
     ...nets.map(n => idx.nets.get(n)?.domain),
   ]);
-  return (["electrical", "fluidic"] as const).filter(domain => domains.has(domain));
+  return DOMAINS.filter(domain => domains.has(domain));
 }
 const stable = (value: unknown): string =>
   JSON.stringify(value, (_, item: unknown) =>
@@ -720,14 +721,22 @@ const connectionName = (idx: Index, id: string): string =>
   String(id).slice(String(id).lastIndexOf("connection:") + "connection:".length);
 // What is built by a connection, in the words its line and its row use: a
 // conductor by its designator and colour, a pipe by its designator and
-// size, and two ports that touch as mated.
+// size, a cord by its designator and length, and two ports that touch as
+// mated.
 function connectionLabel(idx: Index, id: string): string {
   const one = idx.conductors.get(id) || idx.connections.get(id);
   if (!one) return String(id);
   if (one.by === "mate") return "mated";
   const attributes = one.attributes || {};
   const colour = wireColour(attributes.colour);
-  const size = one.by === "pipe" ? sizeOf(attributes) : colour.colours.length ? colour.label : "";
+  const size =
+    one.by === "pipe"
+      ? sizeOf(attributes)
+      : one.by === "cord"
+        ? lengthText(attributes.length)
+        : colour.colours.length
+          ? colour.label
+          : "";
   return [connectionName(idx, id), size].filter(Boolean).join(" · ");
 }
 // What a line on a drawing says: the connection's designator, since the
@@ -737,6 +746,11 @@ function lineLabel(idx: Index, id: string): string {
   const one = idx.conductors.get(id) || idx.connections.get(id);
   if (one?.by !== "conductor") return connectionLabel(idx, id);
   return connectionName(idx, id);
+}
+// A cord's length, in metres from one metre up, as it is sold.
+function lengthText(value: JsonValue | undefined): string {
+  if (!quantityLike(value) || value.unit !== "mm" || typeof value.value !== "number") return "";
+  return value.value >= 1000 ? `${value.value / 1000} m` : `${value.value} mm`;
 }
 // A pipe's size as its sheet states it: a nominal diameter, else an
 // outside diameter.
@@ -759,7 +773,7 @@ function connectionKind(
   return word.charAt(0).toUpperCase() + word.slice(1);
 }
 // Where a build says nothing else, what builds a connection says its domain.
-const DOMAIN_OF: Record<string, Domain> = {conductor: "electrical", pipe: "fluidic"};
+const DOMAIN_OF: Record<string, Domain> = {conductor: "electrical", pipe: "fluidic", cord: "network"};
 // Where a module's io is reached, as the drawings read it: one access per
 // io, with a port per field. The kernel derives the ports on each side
 // of a boundary; what kind of place that is follows from what the ports
@@ -1696,14 +1710,11 @@ function componentLeads(idx: Index, path: string): ComponentLead[] {
 // default, `Presentation(draw = FRAME)`; the reader may open or close
 // one box, which `opened` says, and nothing is written back. An assembly
 // is a body of its own and is drawn closed unless the reader opens it.
-// A module from a library, whose sheet a named library or the standard
-// library defines (`@hardware/...`): the lowest building block. The tree
-// and the drawings keep it closed, and its inside is in the Library view.
-const fromLibrary = (instance: Instance | null | undefined) =>
-  instance?.kind === "module" && String(instance.type || "").startsWith("@");
+// Where a module's sheet lives, the project or a library, changes nothing
+// here: a library's module is opened and entered like any other.
 function drawnOpen(idx: Index, path: string, opened?: Opened | null): boolean {
   const instance = idx.instances.get(path);
-  if (instance?.kind !== "module" || fromLibrary(instance)) return false;
+  if (instance?.kind !== "module") return false;
   return opened?.has(path) ? opened.get(path)! : !aspects(instance).assembly && shown(instance).draw === "frame";
 }
 function project(idx: Index, scope: string, opened?: Opened | null): Projection {
@@ -2050,9 +2061,59 @@ function project(idx: Index, scope: string, opened?: Opened | null): Projection 
     socket.physicalName = endpoint;
     socket.label = endpoint;
   }
+  joinFunctions(idx, boxes, sockets, edges, frames);
   // An io group with nothing attached in this drawing, such as an unused
   // screen, would render as an empty off-page box.
   return {boxes: boxes.filter(box => !(box.boundary || box.junction) || box.sockets.length), sockets, edges, frames};
+}
+// A function frames the parts its sheet names, and with them what only
+// joins them: a cable, which the layout sheet states and the sheet cannot
+// name; a part with no place of its own, a jumper bar fitted into
+// terminals; and a tee. Each stands in the function that every part it
+// joins is in, so a block is drawn whole, its wiring inside its frame. One
+// that joins parts of two functions, or a part in none, is the link
+// between them and stays outside both. A part the sheet names stays where
+// it is named.
+function joinFunctions(idx: Index, boxes: Box[], sockets: Map<string, Socket>, edges: Edge[], frames: Frame[]) {
+  if (!frames.some(frame => frame.function)) return;
+  const frameById = new Map(frames.map(frame => [frame.id, frame]));
+  const functionOf = (box: Box | undefined) => {
+    for (let at = box?.frame; at; at = frameById.get(at)?.frame) if (frameById.get(at)?.function) return at;
+    return null;
+  };
+  const joins = (box: Box) => {
+    if (box.boundary || box.interruption || !box.instance || functionOf(box)) return false;
+    if (box.cable || box.junction) return true;
+    const ports = idx.instancePorts.get(box.instance.path) || [];
+    return box.instance.kind === "component" && !!ports.length && ports.every(idx.mounted);
+  };
+  const byId = new Map(boxes.map(box => [box.id, box]));
+  const around = new Map<Box, Box[]>();
+  for (const edge of edges) {
+    const [a, b] = [edge.a, edge.b].map(id => byId.get(sockets.get(id)?.box || ""));
+    if (!a || !b || a === b) continue;
+    for (const [one, other] of [
+      [a, b],
+      [b, a],
+    ]) {
+      if (!around.has(one)) around.set(one, []);
+      around.get(one)!.push(other);
+    }
+  }
+  // A joining part beside another, two bars side by side, goes by the
+  // parts beyond it, and counts for the other once it has found its
+  // function.
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const box of boxes.filter(joins)) {
+      const others = (around.get(box) || []).filter(other => !other.boundary && !joins(other));
+      const found = new Set(others.map(functionOf));
+      const [only] = found;
+      if (found.size !== 1 || !only || (frameById.get(only)!.frame || null) !== (box.frame || null)) continue;
+      box.frame = only;
+      changed = true;
+    }
+  }
 }
 // A cable's conductors in its own order: by designator, the screen last.
 function cableRows(idx: Index, path: string): CableRow[] {
@@ -2505,6 +2566,8 @@ const wireSwatches: Record<string, string> = {
   YE: "#f5d52b",
   GN: "#27823e",
   BU: "#2469d8",
+  DB: "#23379b",
+  LB: "#7fb8ec",
   VT: "#8845ae",
   GY: "#969696",
   PK: "#ef91b4",
@@ -2570,7 +2633,6 @@ export {
   DOMAINS,
   domainSet,
   drawnOpen,
-  fromLibrary,
   boundariesOf,
   boundaryName,
   accessKind,

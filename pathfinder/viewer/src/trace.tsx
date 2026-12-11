@@ -8,7 +8,6 @@ import {render} from "preact";
 import * as Actions from "./actions.ts";
 import {followedLabel} from "./bars.tsx";
 import {ctx} from "./context.ts";
-import type {Instance} from "./design.gen.ts";
 import {define, dialogById, type OpenChange, type ValueChange} from "./dialogs.ts";
 import * as PF from "./model.ts";
 import {Icon} from "./pictures.tsx";
@@ -24,8 +23,7 @@ function traceModule() {
   if (selected.kind !== "instances") return null;
   const record = S.indexes.value.merged.instances.get(selected.id);
   if (!record) return null;
-  const openable = (one: Instance) => one.kind === "module" && !PF.fromLibrary(one);
-  return openable(record) ? record.path : record.parent || null;
+  return record.kind === "module" ? record.path : record.parent || null;
 }
 function openFromTrace() {
   const target = traceModule(),

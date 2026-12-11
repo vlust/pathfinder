@@ -21,6 +21,8 @@ COLOUR_NAMES = {
     "YE": "yellow",
     "GN": "green",
     "BU": "blue",
+    "DB": "dark blue",
+    "LB": "light blue",
     "VT": "violet",
     "GY": "grey",
     "WH": "white",
@@ -192,6 +194,12 @@ YE = Colour("YE")
 GN = Colour("GN")
 """Blue, as a value."""
 BU = Colour("BU")
+"""Dark blue, as a value: IEC 60204-1 (13.2.4) gives it to DC control
+circuits, unearthed, where the machine's wiring is coloured by function."""
+DB = Colour("DB")
+"""Light blue, as a value: IEC 60204-1 (13.2.3) gives it to the neutral
+conductor, which no other conductor may take where it could be confused."""
+LB = Colour("LB")
 """Violet, as a value."""
 VT = Colour("VT")
 """Grey, as a value."""

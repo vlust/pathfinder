@@ -340,6 +340,24 @@ export function fitToView(floor = MIN_ZOOM) {
   });
   stage.scrollTo(0, 0);
 }
+/** Show `region` of the drawing, in its own units, at `scale` pixels to
+ * the unit, `pad` pixels in from the view's top left corner: one block of a
+ * sheet at a scale that reads, as `pf render` draws it. */
+export function showRegion(region: {x: number; y: number}, scale: number, pad: number) {
+  if (!lastLayout) return;
+  const stage = $("components");
+  zoom = scale;
+  applyZoom();
+  // Paper past the sheet's far edges, so a region there scrolls to the
+  // corner as one near the sheet's origin does.
+  Object.assign($("canvas").style, {
+    marginLeft: `${pad}px`,
+    marginTop: `${pad}px`,
+    marginRight: `${stage.clientWidth}px`,
+    marginBottom: `${stage.clientHeight}px`,
+  });
+  stage.scrollTo(region.x * scale, region.y * scale);
+}
 /** Fit what is shown: the paper, or the 3D scene's camera. */
 export const fit = () => (S.view.value === "scene" ? PFScene.fit() : fitToView());
 /** Zoom in (a factor above one) or out, about the middle of the view. */
@@ -431,7 +449,6 @@ function wire() {
       if (
         !path ||
         merged.instances.get(path)?.kind !== "module" ||
-        PF.fromLibrary(merged.instances.get(path)) ||
         !previous ||
         previous.path !== path ||
         previous.scope !== S.scope.value ||

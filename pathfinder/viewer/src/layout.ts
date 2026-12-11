@@ -744,22 +744,27 @@ const captionLines = (idx: PF.Index, path: string) => [
   short(localName(path), 28),
   PF.identity(idx.instances.get(path)).type,
 ];
-// What a line says: a run's designator, and a pipe's size beside it.
+// What a line says: a run's designator, and a pipe's size or a cord's
+// length beside it.
 const lineLabel = (idx: PF.Index, run: Run) =>
-  run.kind === "pipe" || run.kind === "conductor" ? PF.connectionLabel(idx, run.id) : run.designator;
+  runRecord(run) === "connections" ? PF.connectionLabel(idx, run.id) : run.designator;
 // What a leg is called where it lands on a body: the connector it is
-// mated to, or the leads.
-const placeName = (_idx: PF.Index, leg: Leg | undefined) =>
-  leg?.connector ? localName(leg.connector) : `${leg?.ports?.length || 0} lead${leg?.ports?.length === 1 ? "" : "s"}`;
+// mated to, the jack a cord plugs into, or the leads.
+const placeName = (idx: PF.Index, leg: Leg | undefined) => {
+  if (leg?.connector) return localName(leg.connector);
+  const [one] = leg?.ports || [];
+  if (leg?.ports?.length === 1 && idx.ports.get(one)?.domain === "network") return localName(one);
+  return `${leg?.ports?.length || 0} lead${leg?.ports?.length === 1 ? "" : "s"}`;
+};
 // What a place on a card is called: its connector, or the leads there.
 const portName = (idx: PF.Index, port: Place) =>
   port.connector ? localName(port.connector) : placeName(idx, port.leg);
-// A run is a cable or a harness, which is hardware, or one connection.
-const pickRun = (ctx: Context, run: Run) =>
-  ctx.pick(run.kind === "pipe" || run.kind === "conductor" ? "connections" : "instances", run.id);
-const runChosen = (ctx: Context, run: Run) =>
-  ctx.selected.kind === (run.kind === "pipe" || run.kind === "conductor" ? "connections" : "instances") &&
-  ctx.selected.id === run.id;
+// A run is a cable or a harness, which is hardware, or one connection: a
+// pipe, a conductor or a cord.
+const runRecord = (run: Run) =>
+  run.kind === "pipe" || run.kind === "conductor" || run.kind === "cord" ? "connections" : "instances";
+const pickRun = (ctx: Context, run: Run) => ctx.pick(runRecord(run), run.id);
+const runChosen = (ctx: Context, run: Run) => ctx.selected.kind === runRecord(run) && ctx.selected.id === run.id;
 
 function draw(ctx: Context, plan: Plan, laid: Laid, _system: System) {
   const canvas = PFUI.$("canvas"),
@@ -793,12 +798,12 @@ function draw(ctx: Context, plan: Plan, laid: Laid, _system: System) {
     const traced = tracedIn(ctx, run);
     const followed = traced.length > 0;
     const chosen = runChosen(ctx, run),
-      state = ctx.mark(run.kind === "pipe" || run.kind === "conductor" ? "connections" : "instances", run.id);
+      state = ctx.mark(runRecord(run), run.id);
     const group = svg("g", {
       "data-run": run.id,
       "data-run-kind": run.kind,
       class:
-        `run carrier ${run.kind === "pipe" ? "pipe" : run.kind === "harness" ? "harness" : "cable wiring"} ${state}` +
+        `run carrier ${run.kind === "pipe" ? "pipe" : run.kind === "harness" ? "harness" : run.kind === "cord" ? "cord" : "cable wiring"} ${state}` +
         (followed ? " carrying" : "") +
         (chosen ? " selected" : "") +
         (followed || chosen ? " on-trace" : ""),
@@ -846,10 +851,14 @@ function draw(ctx: Context, plan: Plan, laid: Laid, _system: System) {
           );
         else
           group.append(
-            svg("path", {...attrs, class: `edge run-line ${run.kind === "pipe" ? "fluidic" : "electrical"} ${off}`}),
+            svg("path", {
+              ...attrs,
+              class: `edge run-line ${run.kind === "pipe" ? "fluidic" : run.kind === "cord" ? "network" : "electrical"} ${off}`,
+            }),
           );
-        // The conductors inside, drawn as the harness view draws them.
-        if (run.kind !== "pipe")
+        // The conductors inside, drawn as the harness view draws them; a
+        // pipe and a cord have none to show.
+        if (run.kind !== "pipe" && run.kind !== "cord")
           over.push(
             ...PFLoom.conductorsAlong(
               idx,
@@ -907,6 +916,7 @@ function draw(ctx: Context, plan: Plan, laid: Laid, _system: System) {
             harness: "Harness",
             cable: "Cable",
             pipe: "Pipe",
+            cord: "Cord",
             conductor: PF.connectionKind(idx.connections.get(run.id), idx),
           }[run.kind],
           domains.map(domain => PF.words(domain).name).join(", ") || null,
@@ -1131,7 +1141,7 @@ function drawCard(
     class: `box ${instance.aspects?.assembly ? "assembly" : ""} ${ctx.mark("instances", path)} ${followed ? "highlight" : ""} ${selected ? "selected" : ""}`,
   });
   activate(shape, () => ctx.pick("instances", path));
-  if (instance.kind === "module" && !PF.fromLibrary(instance)) shape.dataset.open = path;
+  if (instance.kind === "module") shape.dataset.open = path;
   shape.setAttribute("aria-label", `${path} · ${identity.type}`);
   group.append(
     shape,

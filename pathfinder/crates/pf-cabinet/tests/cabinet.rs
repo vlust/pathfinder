@@ -361,8 +361,8 @@ fn a_wire_with_no_stated_length_takes_the_one_its_layout_estimates() {
     assert_eq!(
         said(&findings, "conductor-length:plant/CAB/connection:W3"),
         (
-            Outcome::NotApplicable,
-            "W3 states no length; 137 mm between X1.3 and K2 is estimated from the layout".into()
+            Outcome::Pass,
+            "W3 is cut to its run, 137 mm between X1.3 and K2 on the layout".into()
         )
     );
     annotate(&mut design, std::slice::from_ref(&cab));
@@ -398,8 +398,11 @@ fn a_wire_with_no_stated_length_takes_the_one_its_layout_estimates() {
     let (again, findings) = arranged(&design, &file(&|_| {}).unwrap());
     assert_eq!(again.estimates, cab.estimates);
     assert_eq!(
-        said(&findings, "conductor-length:plant/CAB/connection:W3").0,
-        Outcome::NotApplicable
+        said(&findings, "conductor-length:plant/CAB/connection:W3"),
+        (
+            Outcome::Pass,
+            "W3 is cut to its run, 137 mm between X1.3 and K2 on the layout".into()
+        )
     );
     // Move the rail and build again: the old value is forgotten first.
     design.clear_derived(TOOL);
@@ -410,6 +413,73 @@ fn a_wire_with_no_stated_length_takes_the_one_its_layout_estimates() {
         wire(&design, "W3").attributes["length"],
         json!({"value": 157.0, "unit": "mm"})
     );
+}
+
+/// W3 made a cord of a type sold in `lengths`, in mm.
+fn corded(lengths: &[f64]) -> Design {
+    let mut design = cabinet();
+    let sold: Vec<Value> = (lengths.iter())
+        .map(|l| json!({"length": {"value": l, "unit": "mm"}, "part": {"kind": "patch-cord", "mpn": format!("P-{l}")}}))
+        .collect();
+    let face = json!({"name": "RJ45", "family": "8P8C"});
+    design.types.insert(
+        "t.Patch".into(),
+        json!({"by": "cord", "cord": {"ends": [face, face],
+            "category": {"name": "Cat.5e", "mbit": 1000}, "shielded": true, "sold": sold}}),
+    );
+    let w3 = (design.connections.iter_mut())
+        .find(|c| c.id.ends_with("connection:W3"))
+        .unwrap();
+    w3.by = "cord".into();
+    w3.ty = Some("t.Patch".into());
+    w3.aspects
+        .insert("part".into(), json!({"kind": "patch-cord"}));
+    design
+}
+
+#[test]
+fn a_cord_takes_the_shortest_length_it_is_sold_in_that_covers_its_run() {
+    let mut design = corded(&[100.0, 500.0, 200.0]);
+    let (cab, findings) = arranged(&design, &file(&|_| {}).unwrap());
+    assert_eq!(
+        said(&findings, "conductor-length:plant/CAB/connection:W3"),
+        (
+            Outcome::Pass,
+            "W3 is bought as 200 mm, the shortest it is sold in that covers its run of 137 mm between X1.3 and K2"
+                .into()
+        )
+    );
+    annotate(&mut design, std::slice::from_ref(&cab));
+    let w3 = (design.connections.iter())
+        .find(|c| c.id.ends_with("connection:W3"))
+        .unwrap();
+    assert_eq!(
+        w3.attributes["length"],
+        json!({"value": 200.0, "unit": "mm"})
+    );
+    assert_eq!(
+        w3.provenance["length"],
+        Provenance::Derived { tool: TOOL.into() }
+    );
+    // The bill buys it as the part of that length.
+    assert_eq!(pf_aspects::billed(&design, w3).unwrap()["mpn"], "P-200");
+
+    // Sold no longer than the run, it takes no length, and says so.
+    let mut design = corded(&[100.0]);
+    let (cab, findings) = arranged(&design, &file(&|_| {}).unwrap());
+    assert_eq!(
+        said(&findings, "conductor-length:plant/CAB/connection:W3"),
+        (
+            Outcome::Fail,
+            "W3 has 137 mm to cover between X1.3 and K2, and the longest it is sold in is 100 mm"
+                .into()
+        )
+    );
+    annotate(&mut design, &[cab]);
+    let w3 = (design.connections.iter())
+        .find(|c| c.id.ends_with("connection:W3"))
+        .unwrap();
+    assert!(!w3.attributes.contains_key("length"));
 }
 
 #[test]
@@ -450,7 +520,10 @@ fn what_a_layout_does_not_say_is_reported_and_never_guessed() {
         said(&findings, "rail-fill:plant/CAB#R1"),
         (
             Outcome::Fail,
-            "what rail R1 holds ends 56 mm along it, with K2, and the rail is 50 mm long".into()
+            "what rail R1 holds ends 56 mm along it, with K2, and the rail is 50 mm long: 6 mm too \
+             much; its parts take 56 mm: move a part to another rail, or lengthen the rail in the \
+             layout file"
+                .into()
         )
     );
     // A duct where the parts are, and a rail past the edge of the plate.
@@ -467,7 +540,11 @@ fn what_a_layout_does_not_say_is_reported_and_never_guessed() {
         said(&findings, "panel-fit:plant/CAB"),
         (
             Outcome::Fail,
-            "rail R2 reaches past the edge of the 600 × 400 mm panel; K1 and duct D1; K2 and duct D1; rail R1 and duct D1 overlap".into()
+            "rail R2 by 50 mm reaches past the right edge of the 600 × 400 mm panel; rail R2 runs \
+             from 50 mm to 650 mm on a plate 600 mm wide: move them in the layout file, or a wider \
+             plate; K1 overlaps duct D1 by 30 mm; K2 overlaps duct D1 by 12 mm; rail R1 overlaps \
+             duct D1 by 17.5 mm"
+                .into()
         )
     );
     // A wire to a part with no position has no length to cover yet.
@@ -556,7 +633,17 @@ fn a_part_mounted_into_placed_parts_is_where_they_are() {
     design
         .types
         .insert("test.Bridge".into(), json!({"construction": ["1", "2"]}));
+    // Each block's shaft is joined by mounting as well; K1's clamp shares
+    // j1, as a feed would, and holds no bridge.
+    design
+        .types
+        .insert("test.Shafted".into(), json!({"construction": ["j"]}));
     for (block, on) in [("X1.1", "j1"), ("X1.2", "j2")] {
+        let instance = design
+            .instances
+            .iter_mut()
+            .find(|i| i.path == format!("{CAB}/{block}"));
+        instance.unwrap().ty = Some("test.Shafted".into());
         design.ports.push(pf_ir::Port {
             id: format!("{CAB}/{block}:j"),
             instance: format!("{CAB}/{block}"),
@@ -565,6 +652,13 @@ fn a_part_mounted_into_placed_parts_is_where_they_are() {
             net: format!("{CAB}/net:{on}"),
         });
     }
+    design.ports.push(pf_ir::Port {
+        id: format!("{CAB}/K1:feed"),
+        instance: format!("{CAB}/K1"),
+        name: "feed".into(),
+        domain: "electrical".into(),
+        net: format!("{CAB}/net:j1"),
+    });
     let (cab, findings) = arranged(&design, &file(&|_| {}).unwrap());
     let bridge = &cab.placed["plant/CAB/BR"];
     assert_eq!(bridge.on, ["plant/CAB/X1.1", "plant/CAB/X1.2"]);
@@ -950,9 +1044,325 @@ fn a_face_its_parts_do_not_fit_is_a_finding_and_they_are_still_drawn() {
     assert_eq!(outcome, Outcome::Fail);
     assert_eq!(
         message,
-        "row 1 of the bottom takes 126 mm with its margins, and the bottom is 100 mm wide: bottom:1.1, bottom:1.2 do not fit"
+        "row 1 of the bottom takes 125.6 mm with its margins, and the bottom is 100 mm wide: 25.6 mm \
+         too much; it holds 30 mm margin, bottom:1.1 27.8 mm, 10 mm, bottom:1.2 27.8 mm, 30 mm margin: \
+         move a part to another row of the Face, or an enclosure with a wider bottom"
     );
     assert_eq!(cab.enclosure.unwrap().faces["bottom"].items.len(), 2);
+
+    // Rows down a face that take more than it has say what adds up.
+    let mut design = with_enclosure(600.0);
+    let gland = json!({"part": {"kind": "cable-gland", "mpn": "G20",
+        "front": [{"value": 27.8, "unit": "mm"}, {"value": 27.8, "unit": "mm"}]}});
+    let cab = design.instances.iter_mut().find(|i| i.path == CAB).unwrap();
+    let requirements = cab.aspects.get_mut("requirements").unwrap();
+    let enclosure = (requirements.as_array_mut().unwrap().iter_mut())
+        .find(|r| r["check"] == "enclosure")
+        .unwrap();
+    enclosure["params"]["faces"]["bottom"] = json!([{"row": [gland]},
+        {"gap": {"value": 100, "unit": "mm"}}, {"row": [gland]}, {"row": [gland]}]);
+    let (_, findings, _) = solved(&design);
+    // A stated Gap stands in place of the policy's gap between two rows.
+    assert_eq!(
+        said(&findings, "enclosure:plant/CAB#enclosure").1,
+        "the bottom's rows take 253.4 mm with its margins, and it is 210 mm tall: 43.4 mm too much; \
+         from the top, 30 mm margin, row 1 27.8 mm (bottom:1.1 the tallest), Gap 100 mm, row \
+         2 27.8 mm (bottom:2.1 the tallest), 10 mm, row 3 27.8 mm (bottom:3.1 the tallest), 30 mm \
+         margin: move a part into a row with room, take out a Gap, or an enclosure with a taller \
+         bottom"
+    );
+}
+
+#[test]
+fn a_gap_in_a_row_on_a_face_is_the_space_there_so_columns_line_up() {
+    let mut design = with_enclosure(600.0);
+    let mm = |v: f64| json!({"value": v, "unit": "mm"});
+    let gland =
+        json!({"part": {"kind": "cable-gland", "mpn": "G20", "front": [mm(27.8), mm(27.8)]}});
+    let cab = design.instances.iter_mut().find(|i| i.path == CAB).unwrap();
+    let requirements = cab.aspects.get_mut("requirements").unwrap();
+    let enclosure = (requirements.as_array_mut().unwrap().iter_mut())
+        .find(|r| r["check"] == "enclosure")
+        .unwrap();
+    // A row's first gland after the margin and a Gap, its second a stated
+    // 50 mm on, in place of the policy's 10; the row below, its own.
+    enclosure["params"]["faces"]["bottom"] = json!([
+        {"row": [{"gap": mm(20.0)}, gland, {"gap": mm(50.0)}, gland]},
+        {"row": [gland, gland]}]);
+    let (cab, findings, _) = solved(&design);
+    let glands = &cab.enclosure.as_ref().unwrap().faces["bottom"].items;
+    let x: Vec<f64> = glands
+        .iter()
+        .map(|g| (g.at[0] * 10.0).round() / 10.0)
+        .collect();
+    assert_eq!(x, [63.9, 141.7, 43.9, 81.7]);
+    assert_eq!(glands[1].id, "bottom:1.2");
+    assert_eq!(
+        said(&findings, "enclosure:plant/CAB#enclosure").0,
+        Outcome::Pass
+    );
+}
+
+/// The cabinet with K1 a switch whose shaft comes out of its front, in an
+/// enclosure whose door is `distance` from the plate and 2 mm thick, and a
+/// handle on its door `door` describes.
+fn with_switch(door: Value, distance: f64) -> Design {
+    let mut design = with_enclosure(600.0);
+    let mm = |v: f64| json!({"value": v, "unit": "mm"});
+    let k1 = design
+        .instances
+        .iter_mut()
+        .find(|i| i.path == "plant/CAB/K1")
+        .unwrap();
+    k1.aspects.insert(
+        "part".into(),
+        json!({"kind": "switch-disconnector", "width": mm(35.0), "height": mm(68.0), "depth": mm(56.0),
+               "shaft": {"pf": "shaft", "at": [mm(17.5), mm(34.0), mm(56.15)], "axis": [0.0, 0.0, 1.0],
+                         "size": mm(6.0)}}),
+    );
+    let cab = design.instances.iter_mut().find(|i| i.path == CAB).unwrap();
+    let requirements = cab.aspects.get_mut("requirements").unwrap();
+    let enclosure = (requirements.as_array_mut().unwrap().iter_mut())
+        .find(|r| r["check"] == "enclosure")
+        .unwrap();
+    enclosure["params"]["part"]["installation_depth"] = mm(distance);
+    enclosure["params"]["part"]["door_thickness"] = mm(2.0);
+    enclosure["params"]["faces"]["door"] = door;
+    design
+}
+
+/// A 65 mm square handle with its shaft in its middle, 14 mm behind the
+/// door, that takes 6 mm shafts 120, 160, 180 and 250 mm long and of them
+/// 31 to 48 mm more than from its switch's front to the door's outside.
+fn handle() -> Value {
+    let mm = |v: f64| json!({"value": v, "unit": "mm"});
+    let shaft = |length: f64| {
+        json!({"kind": "handle-shaft", "mpn": format!("S{length}"), "length": mm(length),
+        "size": mm(6.0)})
+    };
+    json!({"kind": "door-handle", "mpn": "H65", "width": mm(65.0), "height": mm(65.0), "depth": mm(48.0),
+           "behind": mm(14.0),
+           "shaft": {"pf": "shaft", "at": [mm(32.5), mm(32.5)], "axis": [0.0, 0.0, 1.0], "size": mm(6.0),
+                     "overlap": {"least": mm(31.0), "most": mm(48.0)}},
+           "shafts": [shaft(250.0), shaft(120.0), shaft(160.0), shaft(180.0)]})
+}
+
+#[test]
+fn a_handle_through_its_switch_stands_where_the_shaft_meets_the_door_on_the_shortest_shaft_that_serves(
+) {
+    let door = json!([{"through": {"switch": "plant/CAB/K1", "handle": handle()}}, {"row": ["plant/CAB/K2"]}]);
+    let design = with_switch(door, 200.0);
+    let (cab, findings, _) = solved(&design);
+    let enclosure = cab.enclosure.as_ref().unwrap();
+    let plate = cab.panel.as_ref().unwrap();
+    let k1 = &cab.placed["plant/CAB/K1"];
+    // The shaft comes out 17.5 mm from K1's left and 34 mm above its
+    // bottom; the plate is centred in the enclosure, and the door, closed,
+    // is in front of it as seen from outside.
+    let shaft = [
+        (600.0 - plate.width) / 2.0 + k1.at[0] - 35.0 / 2.0 + 17.5,
+        (600.0 - plate.height) / 2.0 + k1.at[1] + 68.0 / 2.0 - 34.0,
+    ];
+    let on_door = (enclosure.faces["door"].items.iter())
+        .find(|i| i.turns.as_deref() == Some("plant/CAB/K1"))
+        .unwrap();
+    assert!((on_door.at[0] - shaft[0]).abs() < 1e-9 && (on_door.at[1] - shaft[1]).abs() < 1e-9);
+    // On a 7.5 mm rail, its front 63.65 mm out of the plate; the door's
+    // outside 202 mm: 138.35 mm between, so a shaft 169.35 to 186.35 mm
+    // long, the 180 mm one.
+    let used = &enclosure.shafts[0];
+    assert_eq!((used.length, used.out), (Some(180.0), 63.65));
+    let (outcome, message) = said(&findings, "door-handle:plant/CAB#handle:K1");
+    assert_eq!(outcome, Outcome::Pass, "{message}");
+    assert!(
+        message.contains("so its shaft is 169.4 mm to 186.4 mm long: it takes S180, 180 mm long"),
+        "{message}"
+    );
+    // Handle and shaft are on the bill.
+    let bill = mounted(&cab);
+    assert!(bill
+        .iter()
+        .any(|l| l.part["mpn"] == "H65" && l.at[0].starts_with("handle of K1 on the door")));
+    assert!(bill
+        .iter()
+        .any(|l| l.part["mpn"] == "S180" && l.at[0].starts_with("shaft of K1")));
+
+    // A door no shaft it takes serves; a shaft the sheet states is held
+    // against the range.
+    let door = json!([{"through": {"switch": "plant/CAB/K1", "handle": handle()}}]);
+    let (_, findings, _) = solved(&with_switch(door, 400.0));
+    let (outcome, message) = said(&findings, "door-handle:plant/CAB#handle:K1");
+    assert_eq!(outcome, Outcome::Fail);
+    assert!(
+        message
+            .ends_with("the handle takes shafts of 120 mm, 160 mm, 180 mm, 250 mm: none of them"),
+        "{message}"
+    );
+    let stated = handle()["shafts"][0].clone();
+    let door =
+        json!([{"through": {"switch": "plant/CAB/K1", "handle": handle(), "shaft": stated}}]);
+    let (_, findings, _) = solved(&with_switch(door, 200.0));
+    let (outcome, message) = said(&findings, "door-handle:plant/CAB#handle:K1");
+    assert_eq!(outcome, Outcome::Fail);
+    assert!(
+        message.ends_with("and it is S250, 250 mm long"),
+        "{message}"
+    );
+
+    // A plate set at a depth, 210 to 260 mm from the door's inside: the
+    // door's outside is 148.35 to 198.35 mm from K1's front, so a shaft
+    // 179.35 to 246.35 mm long; the 180 mm one serves with the door's
+    // outside 148.35 to 149 mm from K1's front, and the plate is set so.
+    let door = json!([{"through": {"switch": "plant/CAB/K1", "handle": handle()}}]);
+    let mut design = with_switch(door, 0.0);
+    let cab = design.instances.iter_mut().find(|i| i.path == CAB).unwrap();
+    let requirements = cab.aspects.get_mut("requirements").unwrap();
+    let enclosure = (requirements.as_array_mut().unwrap().iter_mut())
+        .find(|r| r["check"] == "enclosure")
+        .unwrap();
+    enclosure["params"]["part"]["installation_depth"] =
+        json!([{"value": 210.0, "unit": "mm"}, {"value": 260.0, "unit": "mm"}]);
+    let (cab, findings, _) = solved(&design);
+    let (outcome, message) = said(&findings, "door-handle:plant/CAB#handle:K1");
+    assert_eq!(outcome, Outcome::Pass, "{message}");
+    assert!(
+        message.contains(
+            "the door's outside is 148.4 mm to 198.4 mm from K1's front: the enclosure's installation depth \
+             210 mm to 260 mm, as its plate is set, and its door 2 mm, so its shaft is 179.4 mm to 246.4 mm long: \
+             it takes S180, 180 mm long; the plate is set so the door's outside is 148.4 mm to 149 mm from it"
+        ),
+        "{message}"
+    );
+    assert_eq!(cab.enclosure.as_ref().unwrap().shafts[0].distance, 148.35);
+}
+
+/// `with_switch`'s cabinet in an enclosure the plate's size, 168.8 by 288
+/// mm, so a point of the door is the point of the plate behind it.
+fn fitted_switch(door: Value, distance: f64) -> Design {
+    let mut design = with_switch(door, distance);
+    let cab = design.instances.iter_mut().find(|i| i.path == CAB).unwrap();
+    let requirements = cab.aspects.get_mut("requirements").unwrap();
+    let enclosure = (requirements.as_array_mut().unwrap().iter_mut())
+        .find(|r| r["check"] == "enclosure")
+        .unwrap();
+    enclosure["params"]["part"]["width"] = json!({"value": 168.8, "unit": "mm"});
+    enclosure["params"]["part"]["height"] = json!({"value": 288, "unit": "mm"});
+    design
+}
+
+#[test]
+fn a_handle_that_overlaps_a_door_part_or_reaches_into_a_part_beneath_it_is_a_finding() {
+    // K1's shaft is at 77.5, 84 on the plate, and so on the door: the
+    // handle covers 45 to 110 across and 51.5 to 116.5 down. K2, the first
+    // row's, would cover 30 to 60 and 30 to 76: it goes on past the
+    // handle, the policy's 10 mm clear of it, which this door is too
+    // narrow for, and the finding says by how much.
+    let door = json!([{"row": ["plant/CAB/K2"]}, {"through": {"switch": "plant/CAB/K1", "handle": handle()}}]);
+    let (cab, findings, _) = solved(&fitted_switch(door.clone(), 200.0));
+    let items = &cab.enclosure.as_ref().unwrap().faces["door"].items;
+    assert_eq!(items[1].at, [77.5, 84.0]);
+    assert_eq!(items[0].at, [135.0, 53.0]);
+    assert_eq!(
+        said(&findings, "enclosure:plant/CAB#enclosure"),
+        (
+            Outcome::Fail,
+            "row 1 of the door takes 180 mm with its margins, and the door is 168.8 mm wide: 11.2 mm \
+             too much; it holds 30 mm margin, 90 mm round the handle H65, K2 30 mm, 30 mm margin: \
+             move a part to another row of the Face, or an enclosure with a wider door"
+                .to_owned()
+        )
+    );
+    // On a door wide enough, the row stands round the handle and nothing
+    // overlaps; the plate, centred behind it, moves the handle 15.6 mm.
+    let mut wide = fitted_switch(door, 200.0);
+    let cab = wide.instances.iter_mut().find(|i| i.path == CAB).unwrap();
+    let requirements = cab.aspects.get_mut("requirements").unwrap();
+    let enclosure = (requirements.as_array_mut().unwrap().iter_mut())
+        .find(|r| r["check"] == "enclosure")
+        .unwrap();
+    enclosure["params"]["part"]["width"] = json!({"value": 200, "unit": "mm"});
+    let (cab, findings, _) = solved(&wide);
+    assert_eq!(
+        said(&findings, "enclosure:plant/CAB#enclosure").0,
+        Outcome::Pass
+    );
+    let items = &cab.enclosure.as_ref().unwrap().faces["door"].items;
+    assert_eq!(items[0].at, [150.6, 53.0]);
+
+    // K2 moved down over X1's blocks by Gaps, reaching 50 mm behind a
+    // door 100 mm from the plate; the blocks, 60 mm deep on their 7.5 mm
+    // rail, stand 67.5 mm out of it. The handle reaches 14 mm behind the
+    // door, over its own switch and nothing else.
+    let gap = |v: f64| json!({"gap": {"value": v, "unit": "mm"}});
+    let door = json!([gap(155.0), {"row": [gap(17.6), "plant/CAB/K2"]},
+        {"through": {"switch": "plant/CAB/K1", "handle": handle()}}]);
+    let mut design = fitted_switch(door, 100.0);
+    for (block, depth) in [("X1.1", 60.0), ("X1.2", 60.0), ("X1.3", 60.0), ("K2", 70.0)] {
+        let i = design
+            .instances
+            .iter_mut()
+            .find(|i| i.path == format!("{CAB}/{block}"))
+            .unwrap();
+        let part = i.aspects.get_mut("part").unwrap();
+        part["depth"] = json!({"value": depth, "unit": "mm"});
+        if block == "K2" {
+            part["behind"] = json!({"value": 50, "unit": "mm"});
+            part["height"] = json!({"value": 46, "unit": "mm"});
+            part["width"] = json!({"value": 30, "unit": "mm"});
+        }
+    }
+    let (_, findings, _) = solved(&design);
+    let (outcome, message) = said(&findings, "door-clearance:plant/CAB#door-clearance");
+    assert_eq!(outcome, Outcome::Fail, "{message}");
+    assert!(
+        message.starts_with(
+            "with the door closed, K2 reaches 50 mm behind the door, to 50 mm from the plate, and X1.1 \
+             beneath it stands 67.5 mm out of the plate: 17.5 mm into it"
+        ),
+        "{message}"
+    );
+    assert!(message.ends_with("the door's inside is 100 mm from the plate: the enclosure's installation depth 100 mm and its door 2 mm"), "{message}");
+
+    // A door far enough off clears it, and says by how much.
+    let door = json!([gap(155.0), {"row": [gap(17.6), "plant/CAB/K2"]}]);
+    let mut far = fitted_switch(door, 200.0);
+    for i in far
+        .instances
+        .iter_mut()
+        .filter(|i| i.path.ends_with("K2") || i.path.contains("X1."))
+    {
+        let part = i.aspects.get_mut("part").unwrap();
+        part["depth"] = json!({"value": 60, "unit": "mm"});
+        if i.path.ends_with("K2") {
+            part["behind"] = json!({"value": 50, "unit": "mm"});
+        }
+    }
+    let (_, findings, _) = solved(&far);
+    let (outcome, message) = said(&findings, "door-clearance:plant/CAB#door-clearance");
+    assert_eq!(outcome, Outcome::Pass, "{message}");
+    assert!(
+        message.contains("K2 the closest, 82.5 mm clear of X1.1"),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_handle_a_row_places_is_held_against_its_switchs_shaft() {
+    let door = json!([{"row": [{"part": handle()}]}]);
+    let (_, findings, _) = solved(&with_switch(door, 200.0));
+    let found: Vec<&Finding> = findings
+        .iter()
+        .filter(|f| f.check == "door-handle")
+        .collect();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].outcome, Outcome::Fail, "{}", found[0].message);
+    assert!(
+        found[0]
+            .message
+            .contains("place it Through(k1, handle), which stands it there"),
+        "{}",
+        found[0].message
+    );
 }
 
 /// Give a part of the cabinet a `mount`.
@@ -1002,6 +1412,142 @@ fn a_part_sits_on_its_rail_at_its_line_and_one_on_a_wall_is_never_on_a_rail() {
     .unwrap_err();
     assert_eq!(
         refused.0,
-        "K1 is on rail R1, and it mounts on a wall; place it off the rail"
+        "K1 is on rail R1, and it mounts on a wall; place it on the plate"
+    );
+}
+
+#[test]
+fn a_part_screwed_to_the_plate_takes_its_place_in_the_panels_order() {
+    // The blocks on a rail, then a band of the plate: K1, 20 mm, K2, both
+    // screwed to it.
+    let rails = json!([
+        {"rail": [{"row": ["plant/CAB/X1.1", "plant/CAB/X1.2", "plant/CAB/X1.3"], "ends": "both"}]},
+        {"plate": [{"row": ["plant/CAB/K1"], "ends": "both"},
+                   {"gap": {"value": 20, "unit": "mm"}},
+                   {"row": ["plant/CAB/K2"], "ends": "both"}]}]);
+    let mut design = with_panel(rails.clone(), None);
+    for part in ["K1", "K2"] {
+        mount(&mut design, part, json!({"on": "wall"}));
+    }
+    let (cab, findings, layout) = solved(&design);
+    // Across: each part where the one before it ends, from the clearance
+    // beside the side duct; the band is 76 mm, the longest, with a fifth
+    // spare. Down: a duct, the rail, a duct, the band centred on its line
+    // as far below the duct as its 60 mm parts need, and a duct below.
+    assert_eq!(layout.placements["K1"].at, [50.0 + 22.0, 200.0]);
+    assert_eq!(
+        layout.placements["K2"].at,
+        [50.0 + 44.0 + 20.0 + 6.0, 200.0]
+    );
+    assert_eq!(cab.rails["R1"].at[1], 80.0);
+    assert_eq!(cab.rails["R1"].length, 95.0);
+    assert_eq!(
+        cab.panel.as_ref().map(|p| (p.width, p.height)),
+        Some((195.0, 280.0))
+    );
+    let k1 = &cab.placed["plant/CAB/K1"];
+    assert_eq!((k1.rail.as_ref(), k1.width), (None, Some(44.0)));
+    assert!(
+        cab.unplaced == ["plant/CAB/ENCLOSURE"],
+        "{:?}",
+        cab.unplaced
+    );
+    assert_eq!(said(&findings, "panel-fit:plant/CAB").0, Outcome::Pass);
+    // A wire to a part on the plate runs in the ducts as any other.
+    let w1 = cab
+        .estimates
+        .iter()
+        .find(|e| e.conductor.ends_with("W1"))
+        .unwrap();
+    assert_eq!(w1.to, "plant/CAB/K1");
+    assert!(!w1.ducts.is_empty());
+
+    // On a plate too narrow for it, K2 stands in the side duct: a finding,
+    // and still placed.
+    let mut narrow = with_panel(
+        rails.clone(),
+        Some(
+            json!({"width": {"value": 150, "unit": "mm"}, "height": {"value": 300, "unit": "mm"}}),
+        ),
+    );
+    for part in ["K1", "K2"] {
+        mount(&mut narrow, part, json!({"on": "wall"}));
+    }
+    let (cab, findings, _) = solved(&narrow);
+    let (outcome, message) = said(&findings, "panel-fit:plant/CAB");
+    assert_eq!(outcome, Outcome::Fail);
+    assert!(
+        message.contains("K2 overlaps duct D5 by 12 mm"),
+        "{message}"
+    );
+    assert!(cab.placed.contains_key("plant/CAB/K2"));
+
+    // A part that snaps onto a rail goes on a rail.
+    let mut on_rail = with_panel(rails, None);
+    mount(
+        &mut on_rail,
+        "K2",
+        json!({"on": "rail", "line": {"value": 20, "unit": "mm"}}),
+    );
+    let error = pf_cabinet::solve::solve(&on_rail, CAB)
+        .unwrap()
+        .unwrap_err()
+        .0;
+    assert_eq!(
+        error,
+        "K2 is on the plate, and it snaps onto a rail; put it in a Rail(...)"
+    );
+}
+
+#[test]
+fn a_panel_that_states_its_ducts_has_them_there_and_the_policy_lays_none() {
+    let mm = |v: f64| json!({"value": v, "unit": "mm"});
+    let wide = json!({"kind": "wiring-duct", "mpn": "D60", "width": mm(60.0)});
+    // One duct, between the two rails: none above the first or below the
+    // last, and with one duct across, none down the sides, so a rail runs
+    // from the margin.
+    let rails = json!([
+        {"rail": [{"row": ["plant/CAB/K1", "plant/CAB/K2"], "ends": "none"}]},
+        {"duct": wide},
+        {"rail": [{"row": ["plant/CAB/X1.1", "plant/CAB/X1.2", "plant/CAB/X1.3"], "ends": "none"}]}]);
+    let (cab, findings, _) = solved(&with_panel(rails, None));
+    assert_eq!(cab.ducts.len(), 1);
+    let d1 = &cab.ducts["D1"];
+    assert_eq!(
+        (d1.part.as_ref().unwrap()["mpn"].clone(), d1.from[1]),
+        (json!("D60"), 110.0)
+    );
+    assert_eq!(cab.rails["R1"].at, [30.0, 40.0]);
+    assert_eq!(cab.rails["R2"].at[1], 180.0);
+    assert_eq!(cab.panel.as_ref().unwrap().height, 220.0);
+    assert_eq!(said(&findings, "panel-fit:plant/CAB").0, Outcome::Pass);
+    let bill = mounted(&cab);
+    assert!(bill.iter().any(|l| l.part["mpn"] == "D60"));
+    assert!(!bill.iter().any(|l| l.part["mpn"] == "D40"));
+
+    // Two stated ducts: the policy's duct runs down each side between them.
+    let rails = json!([
+        {"duct": wide},
+        {"rail": [{"row": ["plant/CAB/K1", "plant/CAB/K2"], "ends": "none"}]},
+        {"rail": [{"row": ["plant/CAB/X1.1"], "ends": "none"}]},
+        {"duct": wide}]);
+    let (cab, _, _) = solved(&with_panel(rails, None));
+    let sides: Vec<_> = (cab.ducts.values())
+        .filter(|d| d.from[0] == d.to[0])
+        .map(|d| d.part.as_ref().unwrap()["mpn"].clone())
+        .collect();
+    assert_eq!(sides, [json!("D40"), json!("D40")]);
+    assert_eq!(cab.rails["R1"].at[0], 40.0 + 10.0);
+
+    // A duct whose part states no width takes no place on the plate.
+    let rails = json!([{"duct": {"kind": "wiring-duct"}},
+                       {"rail": [{"row": ["plant/CAB/K1"], "ends": "none"}]}]);
+    let error = pf_cabinet::solve::solve(&with_panel(rails, None), CAB)
+        .unwrap()
+        .unwrap_err()
+        .0;
+    assert_eq!(
+        error,
+        "a Duct's part states no width, so how much plate it takes is not known"
     );
 }

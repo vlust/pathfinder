@@ -54,6 +54,10 @@ described layout always wins over a solver's choice.
   script bundles it into `pf`. While working on it, keep `npm run dev`
   running there and set `PF_VIEWER` to that directory for `pf watch`: the
   page reloads on every save, with no cargo build.
+- `pf` carries the standard library it was built with and reads `@pf`
+  from that copy, never from the checkout. While changing `pathfinder/std`,
+  set `PF_STD` to that directory: `pf` reads it from disk, and `pf watch`
+  rebuilds on every save, with no cargo build.
 - `npm run check` typechecks and lints, `npm run format` formats, and
   `npm test` bundles the viewer and runs the unit suites and the browser
   suites (`tests/*.test.mjs`, side by side, about 2 minutes) against that

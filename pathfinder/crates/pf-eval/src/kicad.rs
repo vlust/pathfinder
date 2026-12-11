@@ -213,8 +213,8 @@ fn drawing_of(
             whole(format!("{file_name}, which it extends: {e}"))
         }
     };
-    let source =
-        std::fs::read_to_string(path).map_err(|e| theirs(whole(format!("cannot read it: {e}"))))?;
+    let source = crate::cache::read_to_string(path)
+        .map_err(|e| theirs(whole(format!("cannot read it: {e}"))))?;
     let arena = Arena::new();
     let root = parse(&arena, &source).map_err(theirs)?;
     let file = File { source: &source };
@@ -269,7 +269,7 @@ fn drawing_of(
         return drawing_of(path, Some(parent_name), Some(shown), doc, depth + 1);
     }
     let beside = path.with_file_name(format!("{parent_name}.kicad_sym"));
-    if !beside.is_file() {
+    if !crate::cache::is_file(&beside) {
         return Err(theirs(file.error(
             parent,
             format!("extends {parent_name:?}, which is neither in this file nor in {parent_name}.kicad_sym beside it"),

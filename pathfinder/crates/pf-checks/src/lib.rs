@@ -6,12 +6,15 @@
 //! A sheet states a requirement with `require(check, at = [...], ...)` and
 //! the kernel stores it unread. This crate is one engine that reads some of
 //! them. It also checks, unasked, that every net inside an assembly is
-//! built ([`open`]). It is optional: without it every requirement is reported as not
+//! built ([`open`]), and that the design is earthed as its sheets say
+//! ([`earthing`]). It is optional: without it every requirement is reported as not
 //! verified, and a design builds all the same.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+mod earthing;
 mod mating;
+pub use earthing::earthing;
 pub use mating::{fit, mating, pinout};
 
 use pf_aspects::{aspect, AspectError, Finding, Outcome, Requirement, Requirements};
@@ -133,6 +136,44 @@ pub fn requirements(design: &Design, nodes: &[Node]) -> Result<Vec<Finding>, Asp
     Ok(findings)
 }
 
+/// The chosen check: one finding for each placed generic, a component
+/// whose part stands in the tree of types and names no part number. It
+/// builds, and its sheet line takes a library's part under its type in its
+/// place; until then the part is not chosen, which is said, not failed.
+/// A part delivered with another, such as a connector's fitted leads, is
+/// chosen with that part.
+pub fn chosen(design: &Design) -> Result<Vec<Finding>, AspectError> {
+    let index = design.index();
+    let mut findings = vec![];
+    for instance in &design.instances {
+        let Some(part) = aspect::<pf_aspects::Part>(instance, "part")? else {
+            continue;
+        };
+        if part.chosen() || !part.0.contains_key("kinds") {
+            continue;
+        }
+        let ty = instance.ty.as_deref().unwrap_or("its type");
+        let kind = part.kind().unwrap_or("part");
+        let article = if kind.starts_with(['a', 'e', 'i', 'o', 'u']) {
+            "an"
+        } else {
+            "a"
+        };
+        findings.push(Finding::new(
+            &index,
+            "chosen",
+            &instance.path,
+            Outcome::Insufficient,
+            vec![instance.path.clone()],
+            format!(
+                "{} is {article} {kind}, its part not chosen: put a library's part under {ty} in its place",
+                instance.path,
+            ),
+        ));
+    }
+    Ok(findings)
+}
+
 /// The assembly kinds whose nets are built from stored connections: a
 /// system is the whole, and a board's copper is its layout tool's.
 const BUILT_IN: [pf_aspects::AssemblyKind; 4] = [
@@ -229,6 +270,10 @@ pub fn open(
         .map(|n| (n.id.as_str(), n.name.as_str()))
         .collect();
     let part = |port: &str| port.rsplit_once(':').map_or(port, |(i, _)| i).to_owned();
+    let nets_of: HashMap<&str, &str> = (design.ports.iter())
+        .map(|p| (p.id.as_str(), p.net.as_str()))
+        .collect();
+    let mut unmounted: HashMap<&str, Option<String>> = HashMap::new();
     let mut findings = vec![];
     for ((net, assembly), own) in &on {
         if own.len() < 2 {
@@ -262,15 +307,26 @@ pub fn open(
                 join(&mut sets, a, b);
             }
         }
+        // A part by its path in the assembly; by its port where the part
+        // is in more than one piece, two pins of one card.
+        let in_assembly = |id: &str| {
+            (id.strip_prefix(assembly.as_str()))
+                .and_then(|rest| rest.strip_prefix('/'))
+                .unwrap_or(id)
+                .to_owned()
+        };
+        let mut roots: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
+        for (i, port) in own.iter().enumerate() {
+            let root = find(&mut sets, i);
+            roots.entry(part(port)).or_default().insert(root);
+        }
         let mut apart: BTreeMap<usize, Vec<String>> = BTreeMap::new();
         for (i, port) in own.iter().enumerate() {
             let root = find(&mut sets, i);
-            // A part by its path in the assembly.
-            let name = part(port);
-            let name = (name.strip_prefix(assembly.as_str()))
-                .and_then(|rest| rest.strip_prefix('/'))
-                .unwrap_or(&name)
-                .to_owned();
+            let name = match roots[&part(port)].len() {
+                1 => in_assembly(&part(port)),
+                _ => in_assembly(port),
+            };
             let here = apart.entry(root).or_default();
             if !here.contains(&name) {
                 here.push(name);
@@ -279,10 +335,50 @@ pub fn open(
         if apart.len() < 2 {
             continue;
         }
-        let pieces: Vec<String> = apart.into_values().map(|names| names.join(", ")).collect();
+        let pieces: Vec<String> = (apart.into_values())
+            .map(|names| match &names[..] {
+                [one] => one.clone(),
+                several => format!("({})", several.join(", ")),
+            })
+            .collect();
+        let pieces = match &pieces[..] {
+            [rest @ .., last] => vec![format!("{} and {last}", rest.join(", "))],
+            [] => vec![],
+        };
         let within = assembly
             .rsplit_once('/')
             .map_or(assembly.as_str(), |(_, n)| n);
+        // Where mounting would join the net but for a port on it, say so:
+        // the parts it names are apart because of that one port. Mounting
+        // that joins them through another net, the rail their feet are on,
+        // is said with that net's name.
+        let mut cause = String::new();
+        let mut reached: Vec<&str> = vec![*net];
+        for port in own {
+            for other in &groups[group_of[port]].ports {
+                let Some(on) = nets_of.get(other.as_str()) else {
+                    continue;
+                };
+                if !reached.contains(on) {
+                    reached.push(on);
+                }
+            }
+        }
+        for through in reached {
+            let known = unmounted.contains_key(through);
+            if !known {
+                unmounted.insert(through, pf_aspects::unmounted(design, through)?);
+            }
+            if let Some(why) = &unmounted[through] {
+                cause = if through == *net {
+                    format!("; {why}")
+                } else {
+                    let name = names.get(through).copied().unwrap_or(through);
+                    format!("; {name} would join them by mounting, but {why}")
+                };
+                break;
+            }
+        }
         findings.push(Finding::new(
             &index,
             "open",
@@ -290,7 +386,7 @@ pub fn open(
             Outcome::Fail,
             vec![(*net).to_owned()],
             format!(
-                "{} is not built in {within}: {} are not joined",
+                "{} is not built in {within}: {} are not joined{cause}",
                 names.get(net).copied().unwrap_or(net),
                 pieces.join(" and ")
             ),
@@ -298,14 +394,20 @@ pub fn open(
     }
     // A conductor's end the sheet passed nowhere and did not mark
     // NotConnected(): it may be meant, a screen cut back, so it is not known
-    // to be wrong, and it is not known to be meant either.
+    // to be wrong, and it is not known to be meant either. One that leaves
+    // the assembly, a field cable's far end it exposes, is the outside's.
     for connection in &design.connections {
-        let open = connection.aspects.get("pf.not_connected");
+        let meant = |side: &str| {
+            [pf_aspects::NOT_CONNECTED, pf_aspects::LEAVES]
+                .iter()
+                .any(|aspect| {
+                    (connection.aspects.get(*aspect))
+                        .and_then(|o| o.as_array())
+                        .is_some_and(|o| o.iter().any(|e| e.as_str() == Some(side)))
+                })
+        };
         for (end, side) in [(&connection.a, "a"), (&connection.b, "b")] {
-            let meant = open
-                .and_then(|o| o.as_array())
-                .is_some_and(|o| o.iter().any(|e| e.as_str() == Some(side)));
-            if *end != pf_ir::End::Free || meant {
+            if *end != pf_ir::End::Free || meant(side) {
                 continue;
             }
             let shown = (connection.designator.as_deref())
@@ -316,13 +418,26 @@ pub fn open(
                         .map(|(_, name)| name)
                 })
                 .unwrap_or(&connection.id);
+            // A cable's core is named on the sheet by its side and its
+            // number, `w1.b5`; a conductor of its own by its name, whose
+            // next free end NotConnected takes.
+            let statement = match (connection.cable.is_some())
+                .then(|| connection.id.rsplit_once('.'))
+                .flatten()
+            {
+                Some((_, core)) => format!("NotConnected(w.{side}{core}), w being the cable"),
+                None => "NotConnected(w), w being the conductor".to_owned(),
+            };
             findings.push(Finding::new(
                 &index,
                 "open",
                 format_args!("{}#{side}", connection.id),
                 Outcome::Insufficient,
                 vec![connection.id.clone()],
-                format!("{shown}, end {side}, is free: the sheet passes it nowhere"),
+                format!(
+                    "{shown}, end {side}, is free: the sheet passes it nowhere; land it on a port, or say \
+                     it is free on purpose in the layout sheet, {statement}"
+                ),
             ));
         }
     }

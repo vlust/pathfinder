@@ -44,19 +44,19 @@ fn stl(size: [f64; 3]) -> String {
 }
 
 const PARTS: &str = r#"
-load("@pf/components.star", "ComponentType", "Fitted", "Made", "Pin", "Solid")
+load("@pf/components.star", "ComponentType", "Fitted", "Made", "Pin", "Solid"); load("@pf/generics.star", "CONNECTOR", "MOUNTING", "TEST_INSTRUMENT"); load("@pf/components.star", "part_with")
 # A printed stand, 150 x 10 x 100 mm, and a guard 142 x 12 x 15 mm, each
 # modelled x across, y back, z up, its origin the back of its bottom left.
-STAND = Part(kind = "printed-stand", width = mm(150), height = mm(10), depth = mm(100),
+STAND = ComponentType("t.STAND", parent = MOUNTING, kind = "printed-stand", part = Part(width = mm(150), height = mm(10), depth = mm(100),
     solid = Solid("stand.stl", right = (1, 0, 0), up = (0, 0, 1), origin = (mm(0), mm(100), mm(0))),
-    made = Made("stand.scad", process = "3D print, PETG"))
-GUARD = Part(kind = "printed-guard", width = mm(142), height = mm(12), depth = mm(15),
+    made = Made("stand.scad", process = "3D print, PETG")))
+GUARD = ComponentType("t.GUARD", parent = MOUNTING, kind = "printed-guard", part = Part(width = mm(142), height = mm(12), depth = mm(15),
     solid = Solid("guard.stl", right = (1, 0, 0), up = (0, 0, 1), origin = (mm(0), mm(15), mm(0))),
-    made = Made("guard.scad", process = "3D print, PETG"))
+    made = Made("guard.scad", process = "3D print, PETG")))
 # A bought cap every scope has, on its first port.
-CAP = Part(kind = "bnc-cap", mpn = "CAP-1")
-Scope = ComponentType("t.Scope", pins = {"a": Pin("A", optional = True)},
-    part = Part(kind = "pc-oscilloscope", width = mm(142), height = mm(18.8), depth = mm(92)),
+CAP = part_with(CONNECTOR, mpn = "CAP-1")
+Scope = ComponentType("t.Scope", parent = TEST_INSTRUMENT, pins = {"a": Pin("A", optional = True)},
+    part = Part(width = mm(142), height = mm(18.8), depth = mm(92)),
     fitted = [Fitted(CAP, role = "cap", at = "a")])
 "#;
 
@@ -91,9 +91,9 @@ h1 = Mechanical("H1", part = STAND, purpose = "stand under M1 and M2")
     std::fs::write(
         root.join("rack.layout.star"),
         r#"
-load("@pf/rack.star", "Elevation", "Stack", "U", "Unit")
-Elevation(Part(kind = "rack", units = 12, depth = mm(500)),
-    front = [Unit(U(3), Part(kind = "rack-shelf", units = 1, depth = mm(350)), Stack(h1, m1, m2))])
+load("@pf/rack.star", "Elevation", "Stack", "U", "Unit"); load("@pf/generics.star", "ENCLOSURE", "RACK_PANEL"); load("@pf/components.star", "part_with")
+Elevation(part_with(ENCLOSURE, units = 12, depth = mm(500)),
+    front = [Unit(U(3), part_with(RACK_PANEL, units = 1, depth = mm(350)), Stack(h1, m1, m2))])
 Rack(name = "R")
 "#,
     )
@@ -136,7 +136,10 @@ fn a_printed_part_is_made_and_billed_apart_from_what_is_bought() {
     // The stand is an instance of its own, the guard M1's; both are made,
     // and so not ordered. The scopes, their caps and the rack's own
     // hardware are bought.
-    assert_eq!(bought, ["bnc-cap", "pc-oscilloscope", "rack", "rack-shelf"]);
+    assert_eq!(
+        bought,
+        ["connector", "enclosure", "rack-panel", "test-instrument"]
+    );
     assert_eq!(
         made,
         [
@@ -262,7 +265,7 @@ fn what_a_mechanical_part_states_wrongly_says_so() {
     for (sheet, said) in [
         (
             "load(\"@pf/components.star\", \"Mechanical\")\nMechanical(\"H1\", part = \"stand\")\n",
-            "Mechanical takes a part record from a library",
+            "Mechanical takes a part's type",
         ),
         (
             "load(\"@pf/components.star\", \"Made\")\nMade(\"stand.scad\", process = \" \")\n",
@@ -296,11 +299,11 @@ fn a_part_stacks_with_what_is_fitted_to_it() {
     std::fs::write(
         root.join("rack.star"),
         r#"
-load("@pf/components.star", "ComponentType", "Fitted", "Mechanical", "Pin")
-TRAY = Part(kind = "printed-tray", width = mm(119), height = mm(23.7), depth = mm(185.6))
-LID = Part(kind = "printed-lid", width = mm(119), height = mm(3), depth = mm(185.6))
-Scope = ComponentType("t.Pico", pins = {"a": Pin("A", optional = True)},
-    part = Part(kind = "pc-oscilloscope", width = mm(92), height = mm(18.8), depth = mm(142)),
+load("@pf/components.star", "ComponentType", "Fitted", "Mechanical", "Pin"); load("@pf/generics.star", "MOUNTING", "TEST_INSTRUMENT")
+TRAY = ComponentType("t.TRAY", parent = MOUNTING, part = Part(width = mm(119), height = mm(23.7), depth = mm(185.6)))
+LID = ComponentType("t.LID", parent = MOUNTING, part = Part(width = mm(119), height = mm(3), depth = mm(185.6)))
+Scope = ComponentType("t.Pico", parent = TEST_INSTRUMENT, pins = {"a": Pin("A", optional = True)},
+    part = Part(width = mm(92), height = mm(18.8), depth = mm(142)),
     fitted = [Fitted(TRAY, role = "printed tray", offset = (mm(-13.5), mm(-2.4), mm(-52.3)))])
 m1 = Scope("M1")
 m2 = Scope("M2")
@@ -312,9 +315,9 @@ lid = Mechanical("H2", part = LID)
     std::fs::write(
         root.join("rack.layout.star"),
         r#"
-load("@pf/rack.star", "Elevation", "Stack", "U", "Unit")
-Elevation(Part(kind = "rack", units = 12, depth = mm(500)),
-    front = [Unit(U(3), Part(kind = "rack-shelf", units = 1, depth = mm(350)), Stack(m1, m2, m3, lid))])
+load("@pf/rack.star", "Elevation", "Stack", "U", "Unit"); load("@pf/generics.star", "ENCLOSURE", "RACK_PANEL"); load("@pf/components.star", "part_with")
+Elevation(part_with(ENCLOSURE, units = 12, depth = mm(500)),
+    front = [Unit(U(3), part_with(RACK_PANEL, units = 1, depth = mm(350)), Stack(m1, m2, m3, lid))])
 Rack(name = "R")
 "#,
     )

@@ -12,16 +12,15 @@ cables and tubes, the terminations, the `Panel`, the policies, what the
 outside reaches and the kind call. It runs in the schematic's scope, so
 every name the schematic binds is a value there.
 
-The reference for one sheet is `examples/explicit-panel`: read its
-`cabinet.star` and `cabinet.layout.star` before you write a sheet, and
-follow them for anything this file does not cover. It is a small cabinet;
-a sheet of more than one job frames each with a `Function` by rule 8, as
-`examples/methalox/vehicle/flight-computer.star` does, and `examples/stand-1`
-shows one module used in two places (`strip.star` as X1 and X2) and a
-harness whose leads the plant lands.
-`examples/relay-cabinet` is closer to a real cabinet, but builds its
-distribution rails in a helper loop, which rule 1 forbids. The other
-examples are explorations; do not copy their style.
+Write a sheet from these rules, the library and the checks, not from an
+example. `pf library find` gives a part's type and the line that loads it
+(finding-parts); `pf library show Panel` gives a call of `@pf` with its
+arguments and examples, so its source need not be read; `pf check` says
+what the sheet still lacks, at its line, and a finding says what to change.
+A cabinet's layout sheet has a skill of its own, laying-out-cabinets.
+`pf` is Pathfinder's command; in its repository, `pathfinder/run`. The
+repository's `examples/` (beside `pathfinder/`, not in it) are explorations
+of the language, named below only where a rule came from; do not copy them.
 
 A sheet is read far more often than it is written: by the person checking the
 cabinet, in a diff, and by the next agent. Write for that reader. Fewer
@@ -65,11 +64,17 @@ trusting. A grouping made to save lines has to be opened and read anyway.
 
 - A layout is described in values, `Panel(Rail(Row(...)))`, never in
   coordinates. The assembly crate derives every millimetre.
-- Conductors come from the wiring policy. A conductor that has to be a
+- Conductors come from the wiring policy, sized and coloured by the class
+  of their net: `gauge = {AcL: mm2(1.5), Pe: mm2(1.5)}, default_gauge =
+  mm2(0.75)`. A net its class does not size well, a fused branch, is given
+  once, `Wired(psu_p, gauge = mm2(1.5))`. A conductor that has to be a
   particular way is stated in the layout sheet (rule 7), and the policy
   wires the rest of its net around it: `HookupWire("W1", f1.p2, x1_p1.p1,
   gauge = mm2(1.5), colour = RD)` feeds the +24 V distribution, and every
-  other wire on that net is derived.
+  other wire on that net is derived. A net that reaches a connector's face,
+  an M12 socket in the enclosure's wall, is wired the same way to the
+  connector's other side; what plugs into the face is a cord the sheet
+  states.
 - What a sheet states always wins over what a rule would choose.
 - Do not bend a policy, and do not make a module, to get one exception.
 
@@ -95,6 +100,14 @@ tp1 = TestPoint("TP1", shape = RoundPad(mm(1.5)), p1 = bus)
 d1 = SMBJ36A("D1", a = gnd, k = fused)
 ```
 
+Where the part is not chosen yet, the line calls the generic with the
+ports it wires, `Contactor3("K1", l1 = ..., A1 = coil, A2 = zero)`: it
+builds, and the part is billed and reported as not chosen until a library's
+type under it takes its place on the same line. A call passes exactly its
+ports, the values the type leaves open and its settings, as `pf library
+show <type>` lists them under `takes`; a value the part states itself is no
+parameter, and the build says so at the line.
+
 A string in a sheet is a name being given, a purpose, a tag or a
 docstring; `a_sheet_names_nothing_in_a_string` holds `examples/methalox` and
 `examples/explicit-panel` to it.
@@ -116,6 +129,17 @@ one of them, never both:
 x1_p2 = PT_2_5("X1.P2", p = fused, purpose = "+24 V distribution")
 x2_1 = PT_2_5("X2.1", p1 = in1.feed, p2 = fused, purpose = "switch 1 feed")
 ```
+
+Ports a part's type joins by mounting, its `construction` (a bus
+terminal's power contacts, a pin busbar's pins, a gland plate's stud), go
+on the net they carry like any other, beside the ports conductors land on:
+`pc_24v = p24` on the coupler and every terminal after it, where the
+supply's +24 V is `p24` too. Mounting joins them where their parts stand
+side by side on one rail, the part's own nets join them to its wired pins,
+and the policy derives conductors only for what is still apart. Never
+invent a net for them. Where mounting cannot join them (a part with no
+port on the net stands between), the finding names both and what stands
+there: stand them side by side, or a conductor joins them.
 
 **Why:** the policy realises the net the sheet states and never adds a port
 to it. In a schematic tool, a part whose pins are one node still needs each
@@ -183,7 +207,11 @@ Tube("L-001", gn2.port, hv.a, length = mm(1500), pn = bar(250))
 - An end that names no port is free: a lead. `expose(w1)` sends a harness's
   leads out, and the layout sheet above says where each lands,
   `land(harness.w1.b1, jb.x2.t1.a)`. `NotConnected(w1.bS)` says an end is
-  free on purpose, a screen cut back.
+  free on purpose, a screen cut back, where the other end lands. A core
+  that lands at neither end is a spare: leave it out of the cable's call,
+  with no `NotConnected`, and the cable's record lists it. A core landed at
+  one end only is a finding until the layout sheet lands the other or
+  says `NotConnected(w1.b5)` of it.
 - What goes on an end is the business of the port it lands on, and its type
   says which of three kinds it is. With no landing, the port takes a net
   only, as a mating face does, and a conductor named there stops the build.
@@ -203,7 +231,15 @@ Tube("L-001", gn2.port, hv.a, length = mm(1500), pn = bar(250))
   end is finished: a wiring policy steers which conductors are derived and
   nothing else.
 - Nothing forces a level: a net with no conductor is left to the crate, and
-  the crate says what it could not derive.
+  the crate says what it could not derive. A strategy is built as stated:
+  a star feeds every group from its hub and never one group from another,
+  a chain runs group to group in path order. A net whose shape lands more
+  ends on a group than it has free points is one finding for the whole
+  net, in the first pass: for the hub, and for every other group short,
+  the ends that land there, the free points it has and how many more it
+  needs; that many more there settles it. Where it hints a termination
+  (`K3:L1 takes 2 conductors as ferrule`), stating it lands two; a block
+  more names how much rail it takes.
 
 **Why:** "I don't want to be able to even try connecting components in a
 layout file." A conductor "is a net with conductor attributes", and "a
@@ -265,6 +301,15 @@ A module is one of two things to the layout above it:
   `expose(x0_l, x2_1)`; a group of ports, `expose(X1.face)`; one port,
   `expose(fuse.p1)`; a cable's leads, `expose(w1)`; a module, `expose(cab,
   skid)`. Expose the parts or ports the outside lands on, never a net.
+- A field cable that leaves the cabinet is one statement: `expose(w2)`.
+  Its far ends are the outside's: the cabinet reports nothing per core
+  there, and still checks its own side (the gland, the landing on its
+  terminals, the cable's part), whether the nets it carries out are io or
+  not: a cabinet sheet needs nothing more. A plant sheet that lands a far
+  end, `land(cab.w2.b1, m1.back1)`, needs that end's net to be an io of
+  the cabinet's schematic, `m1_u = io(AcL)`, passed the plant's net; one
+  that is not is an error at the `land` line, naming the end, its net and
+  what the cabinet's schematic declares.
 
 A job that is fitted again is a plain module unless it is also one
 physical unit. A motor feeder is a function: its switchgear stands with the
@@ -277,12 +322,19 @@ thing, a terminal strip: it states `Strip(...)` and is placed whole,
 once, `expose(Strip(t1, t2, t3))`. Its blocks read as terminals of
 the strip on the plate and in the tables, `X3:1`.
 
+A library may ship modules for circuits a cabinet needs again and again:
+load one, `load("@pf-library/modules.star", "DolFeeder")`, and call it like
+your own, `DolFeeder(name = "M1", current = A(1.9), ...)`; `pf library show
+DolFeeder` lists what it takes (finding-parts, rule 0). It is a plain
+module: the layout sheet places and wires its parts, `m1.q1`. A part you
+choose for it is a value, `starter = MS132_4_0`, which it checks.
+
 A module may be given one net at several of its io: a strip made from a
 count is given the feed net once for every block on it. The module does not
 know which of its io are joined, and what joins those blocks in metal, a
 jumper bar, is still a part someone states.
 
-**Why:** split into one module per block, the reference cabinet's top level
+**Why:** split into one module per block, a cabinet's top level
 was "a big blob of a lot of wires" between eight boxes, and every block
 needed its own interface types and boundary nets. The board schematic,
 framed by functions, reads well; framed the same way, so does the cabinet.
@@ -290,19 +342,66 @@ Framed too, its 58 field terminal blocks were most of the sheet: "Let's fold
 the field terminals into a module since it's huge." On the layout: "Layout
 owned per module is not right for me", "I can just create a subassembly to
 reuse it", and of what an assembly shows the outside, "I would want to
-expose components or ports there and not nets." The reference cabinet's
+expose components or ports there and not nets." That cabinet's
 feeder was first one unit on a rail, which put each motor's terminals on the top
 rail beside its contactor, away from the other field terminals. The owner:
 "fitting it into the cabinet is its own layout task, and very rarely
 correlates to the functional blocks. subassemblies only if they heavily
 correlate."
-**From:** the reference cabinet (`pf-reference-cabinet`), 7 Dec 2026, the
-owner's direction; the layout of modules, 7 Dec 2026, issue 61; the feeder
+**From:** the owner's direction for a real cabinet, 7 Dec 2026; the layout of modules, 7 Dec 2026, issue 61; the feeder
 as a plain module, 8 Dec 2026, issue 64.
+
+### 9. An Ethernet connection is a link and one cord
+
+A part's Ethernet ports are jacks its type states, `Jack("X1", face =
+RJ45)`. The schematic puts two of them on a link, `bus = Link("BUS")`; the
+layout sheet plugs a cord type from a library into both, `ZK1090_9191("WE1",
+k1.x2, x12.inside)`, and leaves its length to the cabinet, which buys the
+shortest length that covers the run. Outside a cabinet, state the length.
+Never declare the eight conductors of an RJ45, and never wire one.
+
+**Why:** an Ethernet link is a plugged cable between two RJ45 or M12 faces,
+not eight wires; the build checks the faces mate, a jack takes one cord and
+a link joins two jacks.
+**From:** the owner's Ethernet task, 9 Dec 2026; `examples/methalox/station`
+states both kinds of cord.
+
+### 10. A schematic is built from blocks a reader can follow
+
+Every part of a sheet stands in a block: a `Function` frame, or a module
+whose own sheet is one. Each block is one circuit a reader can follow
+inside its frame, the supply, an input's loop, the door, small enough to
+read whole. A cable the layout sheet states and a jumper bar nobody names
+stand in the block of the parts they join; name the jumper bar where it
+belongs to another. Before you call a design done, render it and read the
+picture of every block, `<scope>/schematic-electrical/<block>.png`, as
+the person checking it would.
+
+**Why:** a cabinet's whole sheet fitted into one picture, about a hundred
+parts, could not be read, even cropped. The blocks are how a schematic says
+how the system works, so each is drawn alone at a scale that reads.
+**From:** agents designing control cabinets, 10 Dec 2026.
+
+### 11. Earthing is stated, never worked around
+
+A circuit bonded to earth keeps its own net: the schematic puts a part that
+opens between them on both and states the bond, `x9 = TopJobS_2002_1671("X9",
+p1 = zero_v, p2 = pe)` and `Bond(zero_v, pe, via = x9)`, once per circuit.
+A rail that PE blocks stand on states its potential in the layout sheet,
+`Rail(..., potential = pe)`; a block's foot is given no net. The enclosure
+is a component the schematic puts its earth studs on PE with, `a1 =
+AX_1058_000("A1", body = pe, door = pe, ...)`, placed by `Enclosure(a1)`,
+and an earth strap is a conductor the layout sheet states between two studs.
+
+**Why:** a 0 V and a PE on one node lose their classes and colours, a net
+shared by every foot joins rails that are not joined, and an enclosure that
+is only a part has no stud for the `exposed` check to find.
+**From:** agents designing control cabinets, and the owner's direction for
+earthing, 10 Dec 2026.
 
 ## The shape of the two sheets
 
-As in the reference, top to bottom. The schematic, `<sheet>.star`:
+Top to bottom. The schematic, `<sheet>.star`:
 
 1. A docstring that says what this sheet is. The viewer shows it.
 2. The loads, then the sheet's io.
@@ -316,7 +415,7 @@ The layout sheet, `<sheet>.layout.star`, with none for a plain module:
 1. A docstring that says how the sheet is built. The viewer shows it.
 2. The loads.
 3. The policies (layout, wiring).
-4. The conductors, cables and tubes it states, each between the ports it
+4. The conductors, cables, tubes and cords it states, each between the ports it
    joins, with their terminations; then the terminations stated on a port
    alone.
 5. What the outside reaches, `expose(...)`, and where the leads of a
@@ -344,11 +443,22 @@ nothing about it is a string:
   source, an `.stl` as OpenSCAD writes it. The bill lists it under what is
   made, and a model older than its source is a `made-model` finding: make
   it again. `examples/rack-19` has one of each.
+- A door handle that turns a switch on the plate is placed
+  `Through(q0, OHYS2AJ)` in the door's `Face`, never in a `Row` and never
+  at a position: the handle stands where the switch's shaft meets the door,
+  and the shaft is the shortest of the handle's `shafts` the door's
+  distance allows. State `shaft = ...` only to pin one on purpose. The
+  door's rows flow round it.
+- A cable gland is placed `Gland(M20_GLAND, cable = w3)` in the face the
+  cable passes, and the build holds the cable's diameter to the gland's
+  clamping range.
 
 **Why:** a workshop needs every part, bought or made, and a drawing that
 shows where each goes; a part that is only a comment is not on the bill
 and not in the drawing. **From:** the owner's printed holders for the rig's
-PicoScopes and shunt, 9 Dec 2026.
+PicoScopes and shunt, 9 Dec 2026. The handle's position and shaft are
+derived because the switch's drawing fixes both: a stated one drifts when
+the switch moves. **From:** the owner's door handles, 10 Dec 2026.
 
 ## Placement hints
 
@@ -380,20 +490,37 @@ stands in the P&ID's arrangement.
 
 ## Checking what you wrote
 
-- `pathfinder/run library` lists the types a project can use. Look there
+- `pf library` lists the types a project can use. Look there
   before you define a part.
-- `pathfinder/run check <root sheet>` reports errors and findings.
-- `pathfinder/run build <root sheet> -o out/<name>`, then send
+- `pf check <root sheet>` reports errors and findings.
+- `pf render <root sheet> -o out/<name>` builds and writes a
+  PNG of every view of the design and of each assembly in it, and prints
+  their paths (`--scope plant/CAB-1` for one cabinet, `--block "24 V
+  supply"` for one block). A schematic is one overview fitted whole, and
+  one picture per block at a scale that reads (rule 10). Open every picture
+  and look before you call a design done; a clean check does not show a
+  drawing. Look for:
+  - **schematic**, in each block's picture: labels you cannot read or that
+    overlap, lines crossing a symbol, a part standing alone that should be
+    wired, a part that belongs in another block;
+  - **layout**: a part overlapping a duct, another part or the plate's edge,
+    a rail fuller than its length, a part listed as not placed;
+  - **3d-front, 3d-iso** (the door drawn open to the left): a part
+    standing out of the enclosure, a note that a part has no model or no
+    depth. A door part reaching into a plate part with the door closed is
+    the `door-clearance` finding.
+  Fix what you find, render again, and look again.
+- `pf build <root sheet> -o out/<name>`, then send
   `out/<name>/index.html` to the owner.
 
 ## Open, not yet confirmed by the owner
 
-- Rule 1 is about design sheets. A library type that is a family by
-  definition, such as a connector with n contacts, may loop: there the loop is
+- Rule 1 is about design sheets. A library function that makes a type for
+  each count, such as a connector with n contacts, may loop: there the loop is
   the definition.
 
 ## Changing this file
 
 Add a rule only when the owner gives one, with the reason and the sheet it
 came from. Delete a rule that stopped holding. Rules about where parts go in a
-cabinet belong to the cabinet's layout skill, not here.
+cabinet belong to the cabinet's layout skill, laying-out-cabinets, not here.

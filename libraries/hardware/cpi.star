@@ -14,19 +14,20 @@ load("@pf/components.star", "ComponentType", "Signal")
 load("@pf/symbols.star", "Rtd", "Well")
 load("@hardware/interfaces.star", "Rtd2Wire")
 load("@hardware/d38999.star", "A_9_35", "CLASS_F", "KEY_A", "PINS", "WALL_MOUNT", "device_face")
+load("@pf/generics.star", "SENSOR")
 
 _SHEET = "https://www.cpi-nj.com/wp-content/uploads/2026/01/TS1000-spec-sheet-draft.pdf"
 _FACE = device_face(WALL_MOUNT, A_9_35, PINS, KEY_A, cls = CLASS_F)
 
 """TS1000 PT100 class B, ordered with a D38999 9-35 receptacle keyed A,
 the element on pins 1 and 2."""
-TS1000_PT100 = ComponentType("cpi.TS1000-PT100B",
+TS1000_PT100 = ComponentType("cpi.TS1000-PT100B", parent = SENSOR,
     pins = _FACE["pins"] | {"rtd": Signal(Rtd2Wire, p = "face.1", n = "face.2",
         doc = "the PT100 element, two-wire, on the pins this library orders")},
     ports = ["well"],
     mating = _FACE["mating"], representations = _FACE["representations"],
     symbol = {"electrical": Rtd, "fluidic": Well},
-    part = Part(kind = "rtd-probe", manufacturer = "Control Products Inc.", series = "TS1000",
+    part = Part(manufacturer = "Control Products Inc.", series = "TS1000", measures = "temperature",
         element = "PT100 class B", connector = _FACE["connector"],
         ordered = "connector, arrangement and pinout chosen by this library; the sheet states none",
         datasheet = _SHEET),

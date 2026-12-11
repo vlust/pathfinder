@@ -658,7 +658,16 @@ export type DuctUse = { from: [number, number], to: [number, number], width: num
 /**
  * The enclosure an assembly is built in, and its faces.
  */
-export type EnclosureUse = { part: JsonValue, width: number, height: number, depth: number, faces: { [key in string]?: FaceUse }, };
+export type EnclosureUse = { part: JsonValue, 
+/**
+ * The component the enclosure is, where the schematic makes it one:
+ * it is on the bill as that component, not again as mounted.
+ */
+instance?: string, width: number, height: number, depth: number, faces: { [key in string]?: FaceUse }, 
+/**
+ * The shafts from switches on the plate to handles on the door.
+ */
+shafts?: Array<ShaftUse>, };
 
 /**
  * The length a wire has to cover between the two placed parts it joins,
@@ -686,7 +695,8 @@ route?: Array<[number, number]>,
  */
 ducts?: Array<string>, 
 /**
- * The length the sheet states, in mm, when it states one.
+ * The length the sheet states, in mm, when it states one, or its part
+ * does, for a lead a connector is delivered with.
  */
 authored?: number, };
 
@@ -1073,7 +1083,14 @@ views?: { [key in string]?: Array<SolidView> },
  * Each made part whose model is older than the file it is made from,
  * as the build found the files. Input, like the views.
  */
-behind?: Array<Behind>, };
+behind?: Array<Behind>, 
+/**
+ * The other types the function that made each lead the design uses
+ * makes, by the lead's type: what a build names where a lead its part
+ * fixes does not reach. Input, like the parts the layouts name: as
+ * their libraries defined them when the build read them.
+ */
+variants?: { [key in string]?: Array<Variant> }, };
 
 /**
  * One leg of a run on the interconnect drawing: one place it lands.
@@ -1124,7 +1141,27 @@ path: string, defines: Array<LibraryType>,
 /**
  * Why it could not be read, when it could not.
  */
-error?: string, };
+error?: string, 
+/**
+ * The line of this file the error is at, counted from 1, when it is
+ * at one: the call that wrote what was refused, not a line of the
+ * library it called.
+ */
+line?: number, };
+
+/**
+ * A function that made library types.
+ */
+export type LibraryGeneric = { name: string, 
+/**
+ * The file its body is in, as a sheet loads it: `@parts/abb.star`.
+ */
+file: string, 
+/**
+ * The line of that file that defines it, counted from 1; none for a
+ * function defined inside another.
+ */
+line?: number, };
 
 /**
  * One type a file defines.
@@ -1146,9 +1183,30 @@ line?: number,
 id?: string, 
 /**
  * What a constructor says it makes: its type record and the aspects
- * each part it makes carries, as `describe = True` returns them.
+ * each part it makes carries, as `describe = True` returns them. A
+ * part, `Part(...)`, is its own `part` aspect, with no type record.
  */
-record?: JsonValue, };
+record?: JsonValue, 
+/**
+ * The functions that made it, the most general first: the helper or
+ * generic its constructor was made by, then a helper that called that
+ * one. The types one function made are listed together; a library
+ * writes nothing for it (`made_by()`). Empty for a type stated at a
+ * file's top level.
+ */
+made_by?: Array<LibraryGeneric>, 
+/**
+ * How a sheet uses it, written from what it evaluated to: its
+ * `load(...)` line and one call passing exactly what it requires
+ * (see [`crate::usage`]); a function's, the example its docstring
+ * gives. None for what a sheet does not call.
+ */
+usage?: string, 
+/**
+ * A sheet in the library's `tests/` that uses it, as a sheet loads
+ * it: a module's worked example.
+ */
+example?: string, };
 
 /**
  * What a library type is.
@@ -1394,7 +1452,8 @@ export type OnFace = {
  */
 id: string, 
 /**
- * The part, for mounting hardware that is no instance: a gland.
+ * The part, for mounting hardware that is no instance: a gland, a
+ * door handle.
  */
 part?: JsonValue, at: [number, number], width: number, height: number, 
 /**
@@ -1404,7 +1463,15 @@ nominal?: boolean,
 /**
  * Its front is round, `width` across.
  */
-round?: boolean, };
+round?: boolean, 
+/**
+ * For a door handle placed through its switch, the switch it turns.
+ */
+turns?: string, 
+/**
+ * For a gland, the cable the sheet says passes it, by its path.
+ */
+cable?: string, };
 
 /**
  * One part standing in a stack.
@@ -1828,7 +1895,7 @@ legs: Array<Leg>, };
 /**
  * What a run is: what is bought and laid as one piece.
  */
-export type RunKind = "harness" | "cable" | "conductor" | "pipe";
+export type RunKind = "harness" | "cable" | "conductor" | "pipe" | "cord";
 
 /**
  * One place a run lands: a connector of a body or part, or one of its
@@ -1977,6 +2044,31 @@ export type SessionStart = { comments: Array<number>, via: SessionVia, };
  * How the reader asked for a session to be started.
  */
 export type SessionVia = "t3" | "command";
+
+/**
+ * The shaft from a switch on the plate to the handle on the door that
+ * turns it.
+ */
+export type ShaftUse = { 
+/**
+ * The switch, by its path, and the handle, by its id on the door.
+ */
+switch: string, handle: string, 
+/**
+ * Where it comes out of the switch, in mm from the plate's top left
+ * corner, and how far out of the plate.
+ */
+at: [number, number], out: number, 
+/**
+ * The shaft, as stated or chosen: a library's part, and its length.
+ * None where no length the handle takes serves the door's distance.
+ */
+part?: JsonValue, length?: number, 
+/**
+ * From the switch's front to the door's outside, in mm: the least the
+ * shaft serves, where the plate can be set at a depth.
+ */
+distance: number, };
 
 /**
  * One sheet as it was read: its file, from the project's folder, its
@@ -2203,6 +2295,12 @@ vertical: string, mirror?: boolean, bold?: boolean, italic?: boolean,
 face?: string, });
 
 export type Unlimited = "unlimited";
+
+/**
+ * A type the function that made a lead makes: what a sheet calls it, and
+ * its part.
+ */
+export type Variant = { name: string, part: JsonValue, };
 
 /**
  * A via: a plated hole joining copper layers.

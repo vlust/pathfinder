@@ -148,14 +148,27 @@ const CAPTION_LINE = 15;
 const remembered = new Map<string, Arrange.Memory>();
 const shiftBy = (p: Arrange.Point, by: number) => ({x: p.x + by, y: p.y + by});
 // How wide a line of text is drawn in a class, so the layouter keeps the
-// room the caption takes and no more. A sheet not on screen measures
-// nothing, and a monospace estimate stands in.
+// room the caption takes and no more. It is measured at actual size on a
+// ruler of its own beside the page, not in the drawing: text measured at
+// the drawing's zoom comes out a little different at each zoom, and a
+// sheet would be arranged by the zoom it happened to be first drawn at.
+// Where nothing can be measured, a monospace estimate stands in.
 const measured = new Map<string, number>();
+let ruler: SVGSVGElement | null = null;
+/** Measure all text again: what was measured before its font loaded was
+ * measured in the font standing in for it. */
+export function forgetMeasures() {
+  measured.clear();
+}
 function textWidth(text: string, cls: string): number {
   const key = `${cls}\n${text}`;
   if (!measured.has(key)) {
-    const node = svg("text", {class: cls, visibility: "hidden"}, text);
-    document.getElementById("canvas")!.appendChild(node);
+    if (!ruler?.isConnected) {
+      ruler = svg("svg", {class: "text-ruler", "aria-hidden": "true"});
+      document.body.appendChild(ruler);
+    }
+    const node = svg("text", {class: cls}, text);
+    ruler.appendChild(node);
     const width = node.getComputedTextLength();
     node.remove();
     if (!width) return String(text).length * 7.8;
@@ -417,13 +430,14 @@ async function arrange(
     // A part's own net joins its pins, so each pin finds the port drawn
     // for it; a port drawn only by net is found by the net it carries.
     // One net of several pins is drawn from its first pin to each of the
-    // others: one junction, however many pins it has.
+    // others: one junction, however many pins it has. A part drawn as a
+    // junction is that node already and joins nothing inside it.
     const socketFor = (port: string) => {
       const net = merged.ports.get(port)?.net;
       return box.sockets.find(s => s.ports.includes(port)) || box.sockets.find(s => !!net && s.nets.includes(net));
     };
     const joins =
-      !box.symbol?.drawn && box.instance?.kind === "component"
+      !box.symbol?.drawn && !box.junction && box.instance?.kind === "component"
         ? [...merged.joins.keys()]
             .filter(id => merged.nets.get(id)!.owner === box.id)
             .flatMap(id => {
@@ -1006,6 +1020,7 @@ async function render(ctx: SheetContext, ticket: number) {
         const group = svg("g", {
           transform: `translate(${frame.x},${frame.y})`,
           "data-function": job.function.name,
+          "data-function-id": job.id,
           class: "function",
         });
         const docLines = job.docLines!;
@@ -1181,9 +1196,7 @@ async function render(ctx: SheetContext, ticket: number) {
         "data-instance": box.id,
         "data-symbol": symbol ? box.symbol!.name : "",
         class: onFocus ? "on-trace" : "",
-        ...(box.instance?.kind === "module" && !box.boundary && !PF.fromLibrary(box.instance)
-          ? {"data-open": path}
-          : {}),
+        ...(box.instance?.kind === "module" && !box.boundary ? {"data-open": path} : {}),
       });
       // An interruption point: the line ends at a flag that points on, the
       // net's name in it; where it goes on is said on hover. It is the
@@ -1278,10 +1291,10 @@ async function render(ctx: SheetContext, ticket: number) {
         );
       }
       if (rect) group.appendChild(rect);
-      // Any module but a library's leaf can be drawn open in place. Its
-      // control goes on last, over the head band a highlight fills.
+      // Any module can be drawn open in place. Its control goes on last,
+      // over the head band a highlight fills.
       const opener =
-        ctx.toggleFrame && box.instance?.kind === "module" && !box.boundary && !PF.fromLibrary(box.instance)
+        ctx.toggleFrame && box.instance?.kind === "module" && !box.boundary
           ? toggle(ctx, path!, false, placed.width - 26, 8)
           : null;
       // Pins of one node share their spine, so a followed or changed link
