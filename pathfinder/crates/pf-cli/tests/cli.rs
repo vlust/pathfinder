@@ -2278,14 +2278,15 @@ def contactor_symbol():
         .position(|l| l == "@parts/contactors.star:5 _k contactor Acme K 4 types Contactor, three poles")
         .unwrap_or_else(|| panic!("{text}"));
     let lines = &lines[at..];
-    assert_eq!(lines[1], "coil rated_current", "{text}");
+    // A coil's voltage tells them apart, not the kind of current beside it.
+    assert_eq!(lines[1], "rated_current coil.1.voltage", "{text}");
     assert_eq!(
         lines[2..6],
         [
-            "K9_24 K9-24VDC 24 V DC 9 A",
-            "K18_24 K18-24VDC 24 V DC 18 A",
-            "K9_230 K9-230VAC 230 V AC 9 A",
-            "K18_230 K18-230VAC 230 V AC 18 A",
+            "K9_24 K9-24VDC 9 A 24 V",
+            "K9_230 K9-230VAC 9 A 230 V",
+            "K18_24 K18-24VDC 18 A 24 V",
+            "K18_230 K18-230VAC 18 A 230 V",
         ],
         "{text}"
     );

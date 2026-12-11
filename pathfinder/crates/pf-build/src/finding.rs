@@ -332,25 +332,55 @@ fn unit_text(unit: &str) -> &str {
     }
 }
 
-/// The first number a text holds, to order values as a reader would:
-/// `0.10 to 0.16 A` before `25 to 32 A`.
-fn leading(text: &str) -> Option<f64> {
-    let start = text.find(|c: char| c.is_ascii_digit())?;
-    let rest = &text[start..];
-    let end = rest
-        .find(|c: char| !(c.is_ascii_digit() || c == '.'))
-        .unwrap_or(rest.len());
-    rest[..end].trim_end_matches('.').parse().ok()
+/// A text in the order a reader sorts it: each number in it by its size,
+/// so `0.10 to 0.16 A` comes before `25 to 32 A` and `S303P-B6` before
+/// `S303P-B10`; a number before words.
+fn reading(text: &str) -> Vec<(bool, f64, String)> {
+    let mut pieces = vec![];
+    let mut rest = text;
+    while !rest.is_empty() {
+        let digits = rest
+            .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+            .unwrap_or(rest.len());
+        let number = rest[..digits].trim_end_matches('.');
+        match number.parse::<f64>() {
+            Ok(n) if rest.starts_with(|c: char| c.is_ascii_digit()) => {
+                pieces.push((false, n, String::new()));
+                rest = &rest[number.len()..];
+            }
+            _ => {
+                let words = rest[1..]
+                    .find(|c: char| c.is_ascii_digit())
+                    .map_or(rest.len(), |at| at + 1);
+                pieces.push((true, 0.0, rest[..words].to_owned()));
+                rest = &rest[words..];
+            }
+        }
+    }
+    pieces
+}
+
+/// A rating, `AC(category = "AC-3", current = A(9), ...)`: a record of
+/// quantities with the kind of current it holds on.
+fn is_rating(value: &Value) -> bool {
+    (value.get("type").and_then(Value::as_str)).is_some_and(|t| t == "AC" || t == "DC")
 }
 
 /// A part's values by dotted path, `spec.conductors.1.gauge`, each as a
 /// line shows it: what a group's types can differ in, however deep
-/// their part states it.
+/// their part states it. A rating is walked into, so its current is a
+/// value of its own: `utilisation.1.current`.
 fn leaves(part: Option<&Map<String, Value>>) -> BTreeMap<String, String> {
     fn walk(path: String, value: &Value, out: &mut BTreeMap<String, String>) {
-        if let Some(shown) = shown(value) {
-            out.insert(path, shown);
-            return;
+        let ratings = match value {
+            Value::Array(items) => items.iter().any(is_rating),
+            other => is_rating(other),
+        };
+        if !ratings {
+            if let Some(shown) = shown(value) {
+                out.insert(path, shown);
+                return;
+            }
         }
         match value {
             Value::Object(map) => {
@@ -375,12 +405,16 @@ fn leaves(part: Option<&Map<String, Value>>) -> BTreeMap<String, String> {
     out
 }
 
-/// What tells a group's types apart: each value whose text is not the
-/// same for all of them, those with most values first, a size after a
-/// rating, and a value nearer the top of the part before a deeper one;
-/// at most `most`.
-fn differing(members: &[&Entry], most: usize) -> Vec<String> {
-    let all: Vec<BTreeMap<String, String>> = members.iter().map(|m| leaves(m.part())).collect();
+/// What tells `rows` apart: each value whose text is not the same for
+/// all of them, those with most values first, a size after a rating, a
+/// rating's kind of current last, and a value nearer the top of the part
+/// before a deeper one; at most
+/// `most`. A value is no column where it says nothing more than one
+/// before it: a wire's colour stated on it and on its one conductor, or
+/// a rating's power beside its current, which follows from it; nor where
+/// fewer than half the rows state it.
+fn differing(rows: &[&Entry], most: usize) -> Vec<String> {
+    let all: Vec<BTreeMap<String, String>> = rows.iter().map(|m| leaves(m.part())).collect();
     let keys: BTreeSet<&String> = all.iter().flat_map(BTreeMap::keys).collect();
     let is_size = |key: &str| {
         all.iter()
@@ -393,25 +427,34 @@ fn differing(members: &[&Entry], most: usize) -> Vec<String> {
             (key, values.len())
         })
         .filter(|(_, count)| *count > 1)
+        .filter(|(key, _)| all.iter().filter(|v| v.contains_key(*key)).count() * 2 >= all.len())
         .collect();
+    // A rating's kind of current, AC or DC, says least: after every other
+    // value, so its voltage beside it is the column.
     varying.sort_by_key(|(key, count)| {
         (
             is_size(key),
+            key.ends_with(".type"),
             std::cmp::Reverse(*count),
             key.matches('.').count(),
             key.as_str(),
         )
     });
-    // A value stated twice, a wire's colour on the wire and on its one
-    // conductor, is one column.
+    let top = |key: &str| key.split('.').next().unwrap_or(key).to_owned();
+    // Whether `b`'s value follows from `a`'s in every row.
+    let follows = |a: &String, b: &String| {
+        let mut seen: BTreeMap<Option<&String>, Option<&String>> = BTreeMap::new();
+        all.iter().all(|v| *seen.entry(v.get(a)).or_insert(v.get(b)) == v.get(b))
+    };
     let mut chosen: Vec<&String> = vec![];
     for (key, _) in varying {
-        let same = |a: &String, b: &String| all.iter().all(|v| v.get(a) == v.get(b));
-        if !chosen.iter().any(|before| same(before, key)) {
-            chosen.push(key);
-        }
         if chosen.len() == most {
             break;
+        }
+        let same = |a: &String| all.iter().all(|v| v.get(a) == v.get(key));
+        let within = |a: &String| top(a) == top(key) && follows(a, key);
+        if !chosen.iter().any(|before| same(before) || within(before)) {
+            chosen.push(key);
         }
     }
     chosen.into_iter().cloned().collect()
@@ -753,7 +796,9 @@ fn heading(group: &Group, open: bool) -> String {
         .collect::<Vec<_>>()
         .join("  ")
         + "\n";
-    let columns = differing(&group.members, COLUMNS);
+    // Open, what tells the types listed apart; closed, the range of
+    // what tells all of them apart.
+    let columns = differing(if open { &group.found } else { &group.members }, COLUMNS);
     let value = |entry: &Entry, key: &str| {
         leaves(entry.part())
             .remove(key)
@@ -765,8 +810,8 @@ fn heading(group: &Group, open: bool) -> String {
                 let mut values: Vec<String> =
                     (group.members.iter()).map(|m| value(m, key)).collect();
                 values.sort_by(|a, b| {
-                    (leading(a), a)
-                        .partial_cmp(&(leading(b), b))
+                    reading(a)
+                        .partial_cmp(&reading(b))
                         .unwrap_or(std::cmp::Ordering::Equal)
                 });
                 values.dedup();
@@ -781,16 +826,13 @@ fn heading(group: &Group, open: bool) -> String {
         text += &format!("    {}\n", ranges.join("; "));
         return text;
     }
-    // In the order of their values, column by column: a number by its
-    // size, then its text.
+    // In the order of their values, column by column, as a reader
+    // sorts them, then by name.
     let mut found = group.found.clone();
-    let order = |e: &Entry| -> Vec<(f64, String)> {
+    let order = |e: &Entry| -> Vec<Vec<(bool, f64, String)>> {
         (columns.iter())
-            .map(|key| {
-                let value = value(e, key);
-                (leading(&value).unwrap_or(f64::INFINITY), value)
-            })
-            .chain([(0.0, e.defined.name.clone())])
+            .map(|key| reading(&value(e, key)))
+            .chain([reading(&e.defined.name)])
             .collect()
     };
     found.sort_by(|a, b| {
@@ -895,10 +937,13 @@ fn partial(scored: &[(&Entry, u32, Vec<&str>)], words: &[String], query: &Query)
 }
 
 /// One type whole, compact: where it is and how a sheet loads it, the
-/// function that made it, its doc, its part's values, its datasheet and
-/// what that does not state, its ports by domain with their parameters, its own nets and
-/// circuits, its attributes, what each terminal takes, its accessories,
-/// how it mates and how it is drawn. `name` is its name in its file, its
+/// function that made it and its doc; then what a sheet wires, its ports
+/// by domain with their parameters, what a call takes, its own nets and
+/// circuits and what each terminal takes; then what it states, its
+/// part's values, its datasheet and what that does not state; then what a
+/// sheet gives it or its library has yet to, its accessories, how it
+/// mates and how it is drawn. A value every part has is named once, in
+/// `pf library show pf.Part`, not under each type. `name` is its name in its file, its
 /// type's name, its part number or its designation; every type it names
 /// is shown. Where it names none, what a search for it finds.
 pub fn show(libraries: &[Library], name: &str) -> String {
@@ -1069,38 +1114,11 @@ fn whole(entry: &Entry, all: &[Entry]) -> String {
             text += &table(&rows, "  ");
         }
     }
-    // The part's values, each on its line.
-    if let Some(part) = entry.part() {
-        let mut rows: Vec<Vec<String>> = vec![];
-        for (key, value) in part {
-            if !["kind", "kinds", "doc", "datasheet", "type"].contains(&key.as_str()) {
-                spread(key, value, &mut rows);
-            }
-        }
-        if !rows.is_empty() {
-            text += "\npart\n";
-            text += &table(&rows, "  ");
-        }
+    let pins = ports(ty);
+    if !pins.is_empty() {
+        text += "\n";
+        text += &pins;
     }
-    let datasheet = (ty["datasheet"].as_str())
-        .or_else(|| entry.field("datasheet"))
-        .map(str::to_owned);
-    if let Some(link) = datasheet {
-        text += &format!(
-            "\ndatasheet  {link}{}\n",
-            (ty["sourced"]["read"].as_str())
-                .map(|day| format!("  read {day}"))
-                .unwrap_or_default()
-        );
-    }
-    if let Some(unread) = ty["sourced"]["unread"].as_object() {
-        text += "unread\n";
-        let rows: Vec<Vec<String>> = (unread.iter())
-            .map(|(value, why)| vec![value.clone(), why.as_str().unwrap_or("").to_owned()])
-            .collect();
-        text += &table(&rows, "  ");
-    }
-    text += &ports(ty);
     // What a call of it takes, exactly: its ports, the values it leaves
     // open and its settings; what every part has is named once.
     if let Some(takes) = record.and_then(|r| r["takes"].as_array()) {
@@ -1116,7 +1134,7 @@ fn whole(entry: &Entry, all: &[Entry]) -> String {
                 said.push(format!("{key}{}", if required { " (required)" } else { "" }));
             }
         }
-        if every {
+        if every && entry.type_name() != Some("pf.Part") {
             said.push("what every part has (pf library show pf.Part)".to_owned());
         }
         if !said.is_empty() {
@@ -1152,50 +1170,92 @@ fn whole(entry: &Entry, all: &[Entry]) -> String {
             .collect();
         text += &table(&rows, "  ");
     }
-    // Its attributes, values of the part, then its settings, values of one
-    // use: each with what declares it and, for a value, whether the type
-    // fixes it, leaves it to an instance or names it unread. What an
-    // orderable type leaves open that is required is a gap.
-    for (sort, heading) in [("value", "attributes"), ("setting", "settings")] {
-        let Some(attributes) = ty["attributes"].as_object() else {
-            break;
-        };
-        let rows: Vec<Vec<String>> = (attributes.iter())
-            .filter(|(_, attribute)| attribute["sort"].as_str().unwrap_or("value") == sort)
-            .map(|(name, attribute)| {
-                let mut how = vec![attribute["type"].as_str().unwrap_or("").to_owned()];
-                if attribute["required"] == true {
-                    how.push("required".to_owned());
-                }
-                if sort == "value" {
-                    how.push(state(entry, name, attribute).replace("gap", "a gap"));
-                }
-                if let Some(declared) = attribute["declared"].as_str() {
-                    if Some(declared) != entry.type_name() {
-                        how.push(format!("from {declared}"));
-                    }
-                }
-                if let Some(default) = shown(&attribute["default"]) {
-                    how.push(format!("default {default}"));
-                }
-                if let Some(allowed) = attribute["allowed"].as_array() {
-                    let allowed: Vec<String> = allowed.iter().filter_map(shown).collect();
-                    how.push(format!("one of {}", allowed.join(", ")));
-                }
-                vec![
-                    name.clone(),
-                    how.join(", "),
-                    attribute["doc"].as_str().unwrap_or("").to_owned(),
-                ]
-            })
-            .collect();
+    text += &landings(ty);
+    // The part's values, each on its line.
+    if let Some(part) = entry.part() {
+        let mut rows: Vec<Vec<String>> = vec![];
+        for (key, value) in part {
+            if !["kind", "kinds", "doc", "datasheet", "type"].contains(&key.as_str()) {
+                spread(key, value, &mut rows);
+            }
+        }
         if !rows.is_empty() {
-            text += heading;
-            text += "\n";
+            text += "\npart\n";
             text += &table(&rows, "  ");
         }
     }
-    text += &landings(ty);
+    let datasheet = (ty["datasheet"].as_str())
+        .or_else(|| entry.field("datasheet"))
+        .map(str::to_owned);
+    if let Some(link) = datasheet {
+        text += &format!(
+            "\ndatasheet  {link}{}\n",
+            (ty["sourced"]["read"].as_str())
+                .map(|day| format!("  read {day}"))
+                .unwrap_or_default()
+        );
+    }
+    if let Some(unread) = ty["sourced"]["unread"].as_object() {
+        text += "unread\n";
+        let rows: Vec<Vec<String>> = (unread.iter())
+            .map(|(value, why)| vec![value.clone(), why.as_str().unwrap_or("").to_owned()])
+            .collect();
+        text += &table(&rows, "  ");
+    }
+    // What a sheet gives it or its library has yet to: each value its
+    // own types declare, those every part has named once
+    // (`pf library show pf.Part`). A value the part states is under
+    // `part`, one its source does not under `unread`.
+    let own = |attribute: &Value| {
+        attribute["declared"].as_str() != Some("pf.Part") || entry.type_name() == Some("pf.Part")
+    };
+    let orderable = entry.field("mpn").is_some();
+    let (mut gaps, mut open, mut unstated, mut settings) = (vec![], vec![], vec![], vec![]);
+    for (name, attribute) in (ty["attributes"].as_object().into_iter().flatten())
+        .filter(|(_, attribute)| own(attribute))
+    {
+        let mut how = vec![attribute["type"].as_str().unwrap_or("").to_owned()];
+        if attribute["required"] == true {
+            how.push("required".to_owned());
+        }
+        if let Some(declared) = attribute["declared"].as_str() {
+            if Some(declared) != entry.type_name() {
+                how.push(format!("from {declared}"));
+            }
+        }
+        if let Some(default) = shown(&attribute["default"]) {
+            how.push(format!("default {default}"));
+        }
+        if let Some(allowed) = attribute["allowed"].as_array() {
+            let allowed: Vec<String> = allowed.iter().filter_map(shown).collect();
+            how.push(format!("one of {}", allowed.join(", ")));
+        }
+        let row = vec![
+            name.clone(),
+            how.join(", "),
+            attribute["doc"].as_str().unwrap_or("").to_owned(),
+        ];
+        if attribute["sort"] == "setting" {
+            settings.push(row);
+            continue;
+        }
+        match state(entry, name, attribute) {
+            "gap" => gaps.push(row),
+            "open" if orderable => unstated.push(name.as_str()),
+            "open" => open.push(row),
+            _ => {}
+        }
+    }
+    // A type ordered as it is leaves a required value open: its library's
+    // gap, which no sheet fills.
+    for (heading, rows) in [("gaps", &gaps), ("values", &open), ("settings", &settings)] {
+        if !rows.is_empty() {
+            text += &format!("{heading}\n{}", table(rows, "  "));
+        }
+    }
+    if !unstated.is_empty() {
+        text += &format!("not stated  {}\n", unstated.join(", "));
+    }
     if let Some(accessories) = ty["accessories"].as_object() {
         text += "accessories\n";
         let rows: Vec<Vec<String>> = (accessories.iter())
@@ -1410,6 +1470,9 @@ fn landings(ty: &Value) -> String {
         let mut said: Vec<String> = (land["forms"].as_array().into_iter().flatten())
             .map(|form| {
                 [
+                    // Two conductors of one size in the clamp, as a
+                    // maker's `2x` states them.
+                    (form["conductors"].as_u64()).filter(|n| *n > 1).map(|n| format!("{n} ×")),
                     form["stranding"].as_str().map(str::to_owned),
                     form["termination"].as_str().map(str::to_owned),
                     gauges(&form["gauge"]),
@@ -1426,7 +1489,8 @@ fn landings(ty: &Value) -> String {
         if let Some(strip) = gauges(&json!([{"range": land["strip"]}])) {
             said.push(format!("strip {strip}"));
         }
-        if let Some(n) = land["conductors"].as_u64().filter(|n| *n > 1) {
+        let per_form = (land["forms"].as_array().into_iter().flatten()).any(|f| f["conductors"].is_u64());
+        if let Some(n) = land["conductors"].as_u64().filter(|n| *n > 1 && !per_form) {
             said.push(format!("{n} conductors"));
         }
         // A landing that states no size says nothing a reader can use here.
@@ -1819,15 +1883,119 @@ mod tests {
     }
 
     #[test]
+    fn a_series_is_told_apart_by_the_values_inside_its_ratings_in_their_order() {
+        // Contactors of three sizes, each with three coils: the coil's
+        // voltage and the AC-3 current tell them apart, the power beside
+        // the current says nothing more, and a value only one of the
+        // types states is no column where it tells none apart.
+        let contactor = |size: u32, coil: &str| {
+            let voltage = match coil {
+                "Z" => json!({"value": 24, "unit": "V"}),
+                "11" => json!([{"value": 24, "unit": "V"}, {"value": 60, "unit": "V"}]),
+                _ => json!([{"value": 100, "unit": "V"}, {"value": 250, "unit": "V"}]),
+            };
+            let power = [(9, 4.0), (12, 5.5), (18, 7.5)].iter().find(|(s, _)| *s == size).unwrap().1;
+            let mut values = json!({"kind": "contactor", "mpn": format!("AF{size}-{coil}"),
+                "coil": [{"type": if coil == "Z" { "DC" } else { "AC" }, "voltage": voltage}],
+                "utilisation": [{"type": "AC", "category": "AC-3", "current": {"value": size, "unit": "A"},
+                                 "power": {"value": power, "unit": "kW"}, "voltage": {"value": 400, "unit": "V"}}]});
+            if size == 9 && coil == "Z" {
+                values["coil_holding"] = json!([{"type": "DC", "power": {"value": 2, "unit": "W"}}]);
+            }
+            part(&format!("AF{size}_{coil}"), 1, &["_af"], values)
+        };
+        let all: Vec<Defined> = [18, 9, 12]
+            .into_iter()
+            .flat_map(|size| [contactor(size, "13"), contactor(size, "Z"), contactor(size, "11")])
+            .collect();
+        let text = find(&library(all), &query(&["contactor"]));
+        assert_eq!(
+            text,
+            "@parts/wires.star:1  _af  contactor  9 types\n                      \
+             coil.1.voltage  utilisation.1.current\n    \
+             AF9_Z    AF9-Z    24 V            9 A\n    \
+             AF12_Z   AF12-Z   24 V            12 A\n    \
+             AF18_Z   AF18-Z   24 V            18 A\n    \
+             AF9_11   AF9-11   24 to 60 V      9 A\n    \
+             AF12_11  AF12-11  24 to 60 V      12 A\n    \
+             AF18_11  AF18-11  24 to 60 V      18 A\n    \
+             AF9_13   AF9-13   100 to 250 V    9 A\n    \
+             AF12_13  AF12-13  100 to 250 V    12 A\n    \
+             AF18_13  AF18-13  100 to 250 V    18 A\n"
+        );
+    }
+
+    #[test]
+    fn a_type_shows_what_a_sheet_wires_before_what_it_states_and_names_what_every_part_has_once() {
+        let mut relay = part(
+            "R24",
+            3,
+            &[],
+            json!({"kind": "relay", "manufacturer": "Acme", "mpn": "R-24", "coil": "24 V DC"}),
+        );
+        let attribute = |declared: &str, required: bool, doc: &str| {
+            json!({"type": "string", "declared": declared, "required": required, "doc": doc})
+        };
+        relay.record.as_mut().unwrap()["type"] = json!({
+            "name": "acme.R24",
+            "ports": {"A1": {"doc": "coil +"}, "A2": {"doc": "coil -"}},
+            "landing": {"A1": {"forms": [{"stranding": "solid", "termination": "bare",
+                "gauge": [{"range": [{"value": 0.5, "unit": "mm2"}, {"value": 2.5, "unit": "mm2"}]}]},
+                {"stranding": "solid", "termination": "bare", "conductors": 2,
+                "gauge": [{"range": [{"value": 0.5, "unit": "mm2"}, {"value": 1.5, "unit": "mm2"}]}]}]}},
+            "attributes": {
+                "colour": attribute("pf.Part", false, "its colour"),
+                "coil": attribute("pf.Relay", true, "what its coil is driven with"),
+                "contacts": attribute("pf.Relay", true, "its contacts"),
+                "lifetime": attribute("pf.Relay", false, "how many switchings it lasts"),
+            },
+        });
+        let text = show(&library(vec![relay]), "R24");
+        let at = |heading: &str| {
+            text.find(heading)
+                .unwrap_or_else(|| panic!("{heading} in\n{text}"))
+        };
+        assert!(at("\npins (2)\n") < at("\nlanding\n"), "{text}");
+        assert!(at("\nlanding\n") < at("\npart\n"), "{text}");
+        assert!(at("\npart\n") < at("\ngaps\n"), "{text}");
+        // Two conductors in the clamp are said with their own sizes.
+        assert!(
+            text.contains("A1  solid bare 0.5 to 2.5 mm²; 2 × solid bare 0.5 to 1.5 mm²\n"),
+            "{text}"
+        );
+        // What the part states is under `part` alone; what it is required
+        // to state and does not is a gap; what it may, a name; what every
+        // part has, nothing.
+        assert!(
+            text.contains("gaps\n  contacts  string, required, from pf.Relay  its contacts\n"),
+            "{text}"
+        );
+        assert!(text.contains("not stated  lifetime\n"), "{text}");
+        assert!(!text.contains("colour"), "{text}");
+        assert_eq!(text.matches("\n  coil ").count(), 1, "{text}");
+    }
+
+    #[test]
     fn values_are_read_as_a_reader_reads_them() {
         assert_eq!(normal("Coil 24 V DC, 0.5 A"), "coil 24v dc, 0.5a");
         assert_eq!(
             tokens("power-supply 24v").collect::<Vec<_>>(),
             ["power", "supply", "24v"]
         );
-        assert_eq!(leading("0.10 to 0.16 A"), Some(0.1));
-        assert_eq!(leading("ACS380"), Some(380.0));
-        assert_eq!(leading("none"), None);
+        fn sorted<'a>(texts: &[&'a str]) -> Vec<&'a str> {
+            let mut texts = texts.to_vec();
+            texts.sort_by(|a, b| reading(a).partial_cmp(&reading(b)).unwrap());
+            texts
+        }
+        assert_eq!(
+            sorted(&["25 to 32 A", "0.10 to 0.16 A", "none", "2.5 A"]),
+            ["0.10 to 0.16 A", "2.5 A", "25 to 32 A", "none"]
+        );
+        assert_eq!(
+            sorted(&["S303P-B10", "S303P-B6", "S303P-C6"]),
+            ["S303P-B6", "S303P-B10", "S303P-C6"]
+        );
+        assert_eq!(sorted(&["24 to 60 V", "100 to 250 V", "24 V"]), ["24 V", "24 to 60 V", "100 to 250 V"]);
         assert_eq!(
             shown(&json!([{"value": 200, "unit": "mm"}, {"value": 150.5, "unit": "mm"}])).unwrap(),
             "200 × 150.5 mm"
