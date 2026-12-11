@@ -222,9 +222,14 @@ found (#35) and could not be run again here.
   owner's own browser, a tab on phoenixcontact.com ran
   `fetch('/en-pc/search?q=<item>')`, landed on the product page and read
   its `<tr>` rows (#35; untested here). The product page is the link a
-  Phoenix type cites. assets.phoenixcontact.com answers a script: Phoenix's
-  brochures are there (tested 9 Dec 2026, MNR 1906880); distributors keep
-  the generated item data sheets (Farnell, eicom).
+  Phoenix type cites. Under Downloads → CAD data, the product page
+  offers STEP, DXF and PDF drawings without a login through a scripted
+  download (owner report, 8 Dec 2026). Check for an existing download
+  by item number first. Keep a drawing with `datasheet.py` and `--url`
+  set to the product page. Use `pf library model` to check the STEP
+  before placing it in `solids/phoenix/` for the type's `Solid`.
+  Phoenix brochures are available on assets.phoenixcontact.com (tested
+  9 Dec 2026, MNR 1906880). Farnell and eicom also keep generated data sheets.
 - **ABB.** new.abb.com/products/<order code> resets a script's connection
   (tested). In a browser tab on that page, run `browser/abb.js` (tested
   7 Dec 2026, on 1SFA898110R7000: 97 rows), save what it returns as a
