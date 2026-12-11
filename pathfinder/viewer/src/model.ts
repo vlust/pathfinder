@@ -1710,14 +1710,11 @@ function componentLeads(idx: Index, path: string): ComponentLead[] {
 // default, `Presentation(draw = FRAME)`; the reader may open or close
 // one box, which `opened` says, and nothing is written back. An assembly
 // is a body of its own and is drawn closed unless the reader opens it.
-// A module from a library, whose sheet a named library or the standard
-// library defines (`@hardware/...`): the lowest building block. The tree
-// and the drawings keep it closed, and its inside is in the Library view.
-const fromLibrary = (instance: Instance | null | undefined) =>
-  instance?.kind === "module" && String(instance.type || "").startsWith("@");
+// Where a module's sheet lives, the project or a library, changes nothing
+// here: a library's module is opened and entered like any other.
 function drawnOpen(idx: Index, path: string, opened?: Opened | null): boolean {
   const instance = idx.instances.get(path);
-  if (instance?.kind !== "module" || fromLibrary(instance)) return false;
+  if (instance?.kind !== "module") return false;
   return opened?.has(path) ? opened.get(path)! : !aspects(instance).assembly && shown(instance).draw === "frame";
 }
 function project(idx: Index, scope: string, opened?: Opened | null): Projection {
@@ -2636,7 +2633,6 @@ export {
   DOMAINS,
   domainSet,
   drawnOpen,
-  fromLibrary,
   boundariesOf,
   boundaryName,
   accessKind,

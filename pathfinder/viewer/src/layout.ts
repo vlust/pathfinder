@@ -1141,7 +1141,7 @@ function drawCard(
     class: `box ${instance.aspects?.assembly ? "assembly" : ""} ${ctx.mark("instances", path)} ${followed ? "highlight" : ""} ${selected ? "selected" : ""}`,
   });
   activate(shape, () => ctx.pick("instances", path));
-  if (instance.kind === "module" && !PF.fromLibrary(instance)) shape.dataset.open = path;
+  if (instance.kind === "module") shape.dataset.open = path;
   shape.setAttribute("aria-label", `${path} · ${identity.type}`);
   group.append(
     shape,

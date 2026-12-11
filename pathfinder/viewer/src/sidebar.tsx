@@ -652,8 +652,7 @@ function typeLine(record: Instance, kind = PF.identity(record).type) {
 // as it is there only on a Schematic: the others stay put.
 function FrameToggle({record}: {record: Instance}) {
   const scope = S.scope.value;
-  if (S.view.value !== "schematic" || PF.fromLibrary(record) || record.path === scope || !PF.within(record.path, scope))
-    return null;
+  if (S.view.value !== "schematic" || record.path === scope || !PF.within(record.path, scope)) return null;
   const open = ctx.drawnOpen(record.path);
   return (
     <Icon

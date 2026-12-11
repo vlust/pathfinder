@@ -64,11 +64,8 @@ interface Rect {
 type Failed = {error: string};
 
 const merged = () => S.indexes.value.merged;
-/** A schematic is a module's own sheet; a library's module has none. */
-function hasSheet(path: string) {
-  const instance = merged().instances.get(path);
-  return instance?.kind === "module" && !PF.fromLibrary(instance);
-}
+/** A schematic is a module's own sheet. */
+const hasSheet = (path: string) => merged().instances.get(path)?.kind === "module";
 const isAssembly = (path: string) => !!PF.aspects(merged().instances.get(path)).assembly;
 /** The scope itself, then every assembly and every module with a sheet of
  * its own inside it, in the build's order. */
@@ -161,7 +158,7 @@ export function plan({
     if (shots.some(shot => shot.view === view)) continue;
     const why =
       view === "schematic"
-        ? `${at} is a part or a library's module, which has no sheet of its own`
+        ? `${at} is a part, which has no sheet of its own`
         : WHY[view] || `${S.VIEWS[view]} is not offered here`;
     return {error: `${S.VIEWS[view]} applies to nothing in ${at}: ${why}.`};
   }

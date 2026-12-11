@@ -1196,9 +1196,7 @@ async function render(ctx: SheetContext, ticket: number) {
         "data-instance": box.id,
         "data-symbol": symbol ? box.symbol!.name : "",
         class: onFocus ? "on-trace" : "",
-        ...(box.instance?.kind === "module" && !box.boundary && !PF.fromLibrary(box.instance)
-          ? {"data-open": path}
-          : {}),
+        ...(box.instance?.kind === "module" && !box.boundary ? {"data-open": path} : {}),
       });
       // An interruption point: the line ends at a flag that points on, the
       // net's name in it; where it goes on is said on hover. It is the
@@ -1293,10 +1291,10 @@ async function render(ctx: SheetContext, ticket: number) {
         );
       }
       if (rect) group.appendChild(rect);
-      // Any module but a library's leaf can be drawn open in place. Its
-      // control goes on last, over the head band a highlight fills.
+      // Any module can be drawn open in place. Its control goes on last,
+      // over the head band a highlight fills.
       const opener =
-        ctx.toggleFrame && box.instance?.kind === "module" && !box.boundary && !PF.fromLibrary(box.instance)
+        ctx.toggleFrame && box.instance?.kind === "module" && !box.boundary
           ? toggle(ctx, path!, false, placed.width - 26, 8)
           : null;
       // Pins of one node share their spine, so a followed or changed link

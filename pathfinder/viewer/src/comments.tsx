@@ -182,7 +182,7 @@ function reveal(on: CommentTarget) {
   if (!present(on)) return;
   if (on.kind === "instance") {
     const record = idx.instances.get(on.path)!;
-    if (record.kind === "module" && !PF.fromLibrary(record)) {
+    if (record.kind === "module") {
       ctx.enter(on.path);
       return;
     }

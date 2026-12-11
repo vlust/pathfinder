@@ -139,20 +139,17 @@ function Tree() {
   function branch(instance: Instance) {
     const path = instance.path,
       assembly = PF.aspects(instance).assembly;
-    // A module from a library is a leaf: it has no sheet of its own to
-    // open, and nothing under it in the browser.
-    const leaf = PF.fromLibrary(instance);
-    const descendants = leaf ? [] : children.get(path) || [];
+    const descendants = children.get(path) || [];
     const isExpanded = expanded.has(path),
-      choose = leaf ? `${path}, from a library` : `Open ${path}`,
+      choose = `Open ${path}`,
       toggle = `${isExpanded ? "Collapse" : "Expand"} ${path}`;
     return (
-      <pf-tree-item key={path} value={path} label={localName(path)} disabled={leaf}>
+      <pf-tree-item key={path} value={path} label={localName(path)}>
         <div
           class="tree-row"
           data-path={path}
-          onPointerEnter={leaf ? undefined : event => showPreview(path, event.currentTarget)}
-          onPointerLeave={leaf ? undefined : hidePreview}
+          onPointerEnter={event => showPreview(path, event.currentTarget)}
+          onPointerLeave={hidePreview}
         >
           {descendants.length ? (
             <pf-tree-toggle>
@@ -184,7 +181,6 @@ function Tree() {
               data-instance={path}
               aria-label={choose}
               title={choose}
-              disabled={leaf}
               // The open sheet is the one row the browser marks: where the
               // drawing is.
               aria-current={path === scope ? "location" : undefined}
@@ -353,7 +349,7 @@ function Popover() {
   // The scope is a control an agent reads and sets: every module with a
   // sheet of its own is one it can enter.
   const items = S.indexes.value.merged.design.instances
-    .filter(one => one.kind === "module" && !PF.fromLibrary(one))
+    .filter(one => one.kind === "module")
     .map(one => ({value: one.path, label: one.path}));
   return (
     <pf-scope

@@ -449,7 +449,6 @@ function wire() {
       if (
         !path ||
         merged.instances.get(path)?.kind !== "module" ||
-        PF.fromLibrary(merged.instances.get(path)) ||
         !previous ||
         previous.path !== path ||
         previous.scope !== S.scope.value ||
