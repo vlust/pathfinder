@@ -24,6 +24,14 @@ sqlite3 -header out/library.sqlite "SELECT ..."   # ask for the parts that fit
 pf library show <NAME|mpn>        # read the one or two candidates whole
 ```
 
+Every type carries its `usage`, written from the type itself: its load line
+and one call passing exactly what it requires, `AF09Z_30_10_30("K1", l1 =
+Net("l1"), ...)`. Paste it, then put the sheet's nets in place of the
+placeholders. A wire's or a cord's usage is its layout line, joining
+`a.p` and `b.p` (a cord, the jacks its plugs mate, `a.rj45`): put the
+ports it joins in their place. `pf library check` evaluates every usage,
+so it is never stale.
+
 `show` of a type says where it stands (`under pf.Part > pf.Switchgear >
 pf.Contactor`), what is under it, and `takes`: exactly what a call of it
 passes, its ports, the values it leaves open and its settings. `find

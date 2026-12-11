@@ -953,6 +953,13 @@ fn whole(entry: &Entry, all: &[Entry]) -> String {
         ),
     };
     let mut text = format!("{}  {usage}\n", defined.name);
+    // How a sheet uses it, under the line that loads it.
+    if let Some(written) = &defined.usage {
+        let pad = " ".repeat(defined.name.chars().count() + 2);
+        for line in written.lines().filter(|line| *line != usage) {
+            text += &format!("{pad}{line}\n");
+        }
+    }
     let at = entry.at();
     text += &[
         at.clone(),
@@ -1016,16 +1023,8 @@ fn whole(entry: &Entry, all: &[Entry]) -> String {
             text += "\n";
         }
     }
-    // A function that makes types: how a sheet pastes it, and each of its
-    // parameters.
+    // A function that makes types: each of its parameters.
     if let Some(maker) = record.and_then(|r| r.get("maker")) {
-        text += &format!(
-            "\nload(\"{}/{}\", \"{}\")\n{}\n",
-            entry.library,
-            entry.file,
-            defined.name,
-            maker["example"].as_str().unwrap_or_default()
-        );
         let rows: Vec<Vec<String>> = (maker["parameters"].as_array().into_iter().flatten())
             .map(|p| {
                 let default = (p["default"].as_str())
@@ -1045,6 +1044,10 @@ fn whole(entry: &Entry, all: &[Entry]) -> String {
     // A module's sheet, where a file exports it, and what the sheet takes.
     if let (Some(sheet), Some(_)) = (sheet, defined.line) {
         text += &format!("\nsheet  {sheet}\n");
+    }
+    // A test of its library that uses it: a worked example.
+    if let Some(example) = &defined.example {
+        text += &format!("example  {example}\n");
     }
     if let Some(parameters) = record.and_then(|r| r["parameters"].as_array()) {
         let rows: Vec<Vec<String>> = (parameters.iter())
@@ -1153,8 +1156,6 @@ fn whole(entry: &Entry, all: &[Entry]) -> String {
     // use: each with what declares it and, for a value, whether the type
     // fixes it, leaves it to an instance or names it unread. What an
     // orderable type leaves open that is required is a gap.
-    let orderable = entry.field("mpn").is_some();
-    let unread = ty["sourced"]["unread"].as_object();
     for (sort, heading) in [("value", "attributes"), ("setting", "settings")] {
         let Some(attributes) = ty["attributes"].as_object() else {
             break;
@@ -1167,19 +1168,7 @@ fn whole(entry: &Entry, all: &[Entry]) -> String {
                     how.push("required".to_owned());
                 }
                 if sort == "value" {
-                    let stated = entry.part().is_some_and(|part| part.contains_key(name));
-                    how.push(
-                        if stated {
-                            "fixed"
-                        } else if unread.is_some_and(|u| u.contains_key(name)) {
-                            "unread"
-                        } else if orderable && attribute["required"] == true {
-                            "a gap"
-                        } else {
-                            "open"
-                        }
-                        .to_owned(),
-                    );
+                    how.push(state(entry, name, attribute).replace("gap", "a gap"));
                 }
                 if let Some(declared) = attribute["declared"].as_str() {
                     if Some(declared) != entry.type_name() {
@@ -1481,6 +1470,22 @@ fn gauges(gauge: &Value) -> Option<String> {
     (!sizes.is_empty()).then(|| sizes.join(", "))
 }
 
+/// What a type says of a value of its part: `fixed`, it states it;
+/// `unread`, its source does not; `gap`, a part that is ordered leaves
+/// open what a type it is under requires; else `open`, an instance's.
+fn state(entry: &Entry, name: &str, attribute: &Value) -> &'static str {
+    let unread = entry.record().and_then(|r| r.pointer("/type/sourced/unread")?.as_object());
+    if entry.part().is_some_and(|part| part.contains_key(name)) {
+        "fixed"
+    } else if unread.is_some_and(|u| u.contains_key(name)) {
+        "unread"
+    } else if entry.field("mpn").is_some() && attribute["required"] == true {
+        "gap"
+    } else {
+        "open"
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1494,6 +1499,8 @@ mod tests {
             line: Some(line),
             id: None,
             record: Some(json!({"aspects": {"part": part}, "type": {}})),
+            usage: None,
+            example: None,
             made_by: (made_by.iter())
                 .map(|name| Generic {
                     name: (*name).to_owned(),
@@ -1513,6 +1520,8 @@ mod tests {
                 defines,
                 error: None,
                 line: None,
+                choices: vec![],
+                names: vec![],
             }],
         }]
     }

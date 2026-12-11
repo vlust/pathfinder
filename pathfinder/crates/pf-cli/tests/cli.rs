@@ -2012,9 +2012,15 @@ def block_of(width):
 
     Args:
       width: how wide, in mm.
+
+    Examples:
+
+    ```python
+    block_of(6)("X1", a = Net("l1"), b = Net("l2"))
+    ```
     """
     return _block("B-%d" % width, width)
-block_of = makes(TERMINAL_BLOCK, block_of, example = 'block_of(6)("X1", a = l1, b = l2)')
+block_of = makes(TERMINAL_BLOCK, block_of)
 "#,
     )
     .unwrap();
@@ -2143,10 +2149,12 @@ block_of = makes(TERMINAL_BLOCK, block_of, example = 'block_of(6)("X1", a = l1, 
         ]
     );
     // A function that makes types stands under the type its types are
-    // under, with each parameter and the call a sheet pastes.
+    // under, with each parameter and, as its usage, the call its docstring
+    // gives.
     assert_eq!(
-        rows("SELECT name, what, parent, kind, example FROM types WHERE what = 'function' AND source LIKE '@parts/%' AND example IS NOT NULL"),
-        ["block_of|function|pf.TerminalBlock|terminal-block|block_of(6)(\"X1\", a = l1, b = l2)"]
+        rows("SELECT name, what, parent, kind, usage FROM types WHERE what = 'function' AND source LIKE '@parts/%'"),
+        ["block_of|function|pf.TerminalBlock|terminal-block|load(\"@parts/blocks.star\", \"block_of\")\n\
+          block_of(6)(\"X1\", a = Net(\"l1\"), b = Net(\"l2\"))"]
     );
     assert_eq!(
         rows(
@@ -2177,13 +2185,13 @@ block_of = makes(TERMINAL_BLOCK, block_of, example = 'block_of(6)("X1", a = l1, 
         "{text}"
     );
     let text = pf(&["library", "show", "block_of"]);
+    assert!(text.starts_with("block_of  load(\"@parts/blocks.star\", \"block_of\")\n"), "{text}");
     for line in [
         "under  pf.Part > pf.TerminalBlock",
-        "load(\"@parts/blocks.star\", \"block_of\")",
-        "block_of(6)(\"X1\", a = l1, b = l2)",
-        "  width  how wide, in mm.",
+        "block_of(6)(\"X1\", a = Net(\"l1\"), b = Net(\"l2\"))",
+        "width  how wide, in mm.",
     ] {
-        assert!(text.lines().any(|l| l == line), "{line:?} in {text}");
+        assert!(text.lines().any(|l| l.trim() == line), "{line:?} in {text}");
     }
     let text = pf(&["library", "find", "--kind", "pf.TerminalBlock", "--maker", "acme"]);
     assert!(text.contains("_block"), "{text}");
@@ -2322,9 +2330,10 @@ def contactor_symbol():
     let text = pf(&["library", "show", "K9-24VDC"]);
     let lines: Vec<String> = text.lines().map(squeezed).collect();
     assert_eq!(
-        lines[..3],
+        lines[..4],
         [
             "K9_24 load(\"@parts/contactors.star\", \"K9_24\")",
+            "K9_24(\"K1\", A1 = Net(\"A1\"), A2 = Net(\"A2\"), l1 = Net(\"l1\"), t1 = Net(\"t1\"))",
             "@parts/contactors.star:19 acme.K9-24VDC contactor Acme K9-24VDC",
             "made by _k @parts/contactors.star:5 with K18_230, K18_24, K9_230",
         ],

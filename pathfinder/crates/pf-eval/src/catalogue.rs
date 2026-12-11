@@ -8,8 +8,9 @@
 //! can) is a component, a conductor or a cable; a `Module(...)` is a module;
 //! an `interface(...)` an interface; a `Termination(...)` type a
 //! termination; a record with a `kind` a part; a function that makes types,
-//! `makes(CABLE, din_cable, ...)`, a function under the type its types are
-//! under, with its parameters and an example call; any other public
+//! `makes(CABLE, din_cable)`, a function under the type its types are
+//! under, with its parameters and its docstring's example as its usage;
+//! any other public
 //! function with a doc is a function a sheet calls. A sheet in a library,
 //! one that declares `config` or `io`, is itself a module.
 //! Anything else, a helper with no doc or a table, is not listed.
@@ -17,7 +18,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use starlark::docs::{DocItem, DocMember, DocString};
-use starlark::syntax::ast::{AssignTargetP, Expr, Stmt};
+use starlark::syntax::ast::{AssignTargetP, AstLiteral, Expr, Stmt};
 use starlark::syntax::{AstModule, Dialect};
 use std::collections::BTreeMap;
 
@@ -93,6 +94,18 @@ pub struct Defined {
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     #[ts(optional, as = "Option<_>")]
     pub made_by: Vec<Generic>,
+    /// How a sheet uses it, written from what it evaluated to: its
+    /// `load(...)` line and one call passing exactly what it requires
+    /// (see [`crate::usage`]); a function's, the example its docstring
+    /// gives. None for what a sheet does not call.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub usage: Option<String>,
+    /// A sheet in the library's `tests/` that uses it, as a sheet loads
+    /// it: a module's worked example.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub example: Option<String>,
 }
 
 /// A function that made library types.
@@ -126,6 +139,16 @@ pub struct File {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub line: Option<u32>,
+    /// The choices it exports, `CHIP_0603 = Choice("chip size", "0603")`:
+    /// each one's text and the name a sheet passes, for a usage to write.
+    #[serde(skip)]
+    #[ts(skip)]
+    pub choices: Vec<(String, String)>,
+    /// Every name it exports, whatever it is: a usage loads a net class
+    /// such as `Pe` from where it is.
+    #[serde(skip)]
+    #[ts(skip)]
+    pub names: Vec<String>,
 }
 
 /// One library: `@pf`, a named one from `pathfinder.json`, or the
@@ -281,7 +304,7 @@ fn store(project: &Path) -> Result<(Store, BTreeMap<String, PathBuf>), EvalError
 }
 
 fn library_at(store: &Store, name: String, root: PathBuf) -> Library {
-    Library {
+    let mut library = Library {
         files: files(&root)
             .into_iter()
             .map(|path| {
@@ -303,6 +326,59 @@ fn library_at(store: &Store, name: String, root: PathBuf) -> Library {
             .collect(),
         name,
         root,
+    };
+    usages(&mut library);
+    library
+}
+
+/// Each type's usage, written from its record, and, for a module, the
+/// sheet in the library's `tests/` that uses it. The interfaces a module's
+/// io takes are loaded from where this library defines them.
+fn usages(library: &mut Library) {
+    let mut loads = crate::usage::Loads::default();
+    for file in &library.files {
+        let label = format!("{}/{}", library.name, file.path);
+        for name in &file.names {
+            loads.names.entry(name.clone()).or_insert(label.clone());
+        }
+        for (text, name) in &file.choices {
+            loads.choices.entry(text.clone()).or_insert((label.clone(), name.clone()));
+        }
+    }
+    let tests: Vec<(String, String)> = (std::fs::read_dir(library.root.join(TESTS)).into_iter())
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|e| e == "star"))
+        .filter_map(|path| {
+            let label = format!("{}/{TESTS}/{}", library.name, path.file_name()?.to_string_lossy());
+            Some((label, std::fs::read_to_string(&path).ok()?))
+        })
+        .collect();
+    for file in &mut library.files {
+        let label = format!("{}/{}", library.name, file.path);
+        for defined in &mut file.defines {
+            defined.usage = match defined.kind {
+                Kind::Function => (defined.record.as_ref())
+                    .and_then(|r| r["maker"]["example"].as_str())
+                    .map(|example| format!("load(\"{label}\", \"{}\")\n{example}", defined.name)),
+                _ => crate::usage::usage(&label, defined, &loads),
+            };
+            if defined.kind == Kind::Module {
+                // A sheet is used by its label; one a file exports, by the
+                // name a test loads from that file.
+                let uses = |source: &String| match (&defined.id, defined.line) {
+                    (Some(id), None) => source.contains(&format!("\"{id}\"")),
+                    _ => source.contains(&format!("\"{label}\"")) && source.contains(&format!("\"{}\"", defined.name)),
+                };
+                let mut found: Vec<&String> = (tests.iter())
+                    .filter(|(_, source)| uses(source))
+                    .map(|(test, _)| test)
+                    .collect();
+                found.sort();
+                defined.example = found.first().map(|test| (*test).clone());
+            }
+        }
     }
 }
 
@@ -357,6 +433,8 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
         defines: vec![],
         error: Some(error),
         line: None,
+        choices: vec![],
+        names: vec![],
     };
     // Where an evaluation stopped, named as the project names files: a
     // line of this file, or else the place, said in the message.
@@ -400,9 +478,13 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
                 id: None,
                 record: Some(sheet_record(store, path)),
                 made_by: vec![],
+                usage: None,
+                example: None,
             }],
             error: None,
             line: None,
+            choices: vec![],
+            names: vec![],
         };
     }
     let above = docs::assigned(&ast);
@@ -411,6 +493,7 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
         Err(error) => return stopped(error),
     };
     let mut defines = vec![];
+    let mut choices = vec![];
     let mut names: Vec<String> = module
         .names()
         .map(|n| n.as_str().to_owned())
@@ -421,11 +504,19 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
     let own: Vec<(&String, u32)> = (names.iter())
         .filter_map(|n| assigned_at(&ast, n).map(|line| (n, line)))
         .collect();
+    let exported: Vec<String> = own.iter().map(|(name, _)| (*name).clone()).collect();
     for (name, line) in own {
         let Ok(value) = module.get(name) else {
             continue;
         };
         let written = above.get(name.as_str()).and_then(|doc| first_line(doc));
+        let choice = (value.value().to_json_value().ok())
+            .filter(|choice| choice["pf"] == "choice")
+            .and_then(|choice| Some(choice["text"].as_str()?.to_owned()));
+        if let Some(text) = choice {
+            choices.push((text, name.clone()));
+            continue;
+        }
         if let Some((kind, doc)) = classify(&value) {
             if kind == Kind::Function && doc.is_none() && written.is_none() {
                 continue;
@@ -448,6 +539,8 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
                     _ => None,
                 },
                 made_by: vec![],
+                usage: None,
+                example: None,
             });
         }
     }
@@ -465,6 +558,7 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
         .map(|(name, _)| name.as_str())
         .collect();
     let functions = functions(store, path, &makers);
+    let examples = def_docstrings(&ast);
     let mut defs = Defs::default();
     defines.retain_mut(|defined| {
         if defined.kind != Kind::Component {
@@ -487,7 +581,7 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
                 "type": {"parent": described["parent"], "lineage": lineage},
                 "maker": {
                     "kinds": described["kinds"],
-                    "example": described["example"],
+                    "example": examples.get(&defined.name).and_then(|doc| example(doc)),
                     "doc": function["doc"],
                     "parameters": function["parameters"],
                 },
@@ -542,6 +636,8 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
         defines,
         error: None,
         line: None,
+        choices,
+        names: exported,
     }
 }
 
@@ -740,6 +836,49 @@ fn described(store: &Store, path: &Path, names: &[&str]) -> BTreeMap<String, ser
         .and_then(|value| value.value().to_json_value().ok())
         .and_then(|json| serde_json::from_value(json).ok())
         .unwrap_or_default()
+}
+
+/// The docstring of each function a file defines at its top level, by
+/// name, as written: a type-making function's usage is its example.
+fn def_docstrings(ast: &AstModule) -> BTreeMap<String, String> {
+    let mut found = BTreeMap::new();
+    let Stmt::Statements(stmts) = &ast.statement().node else {
+        return found;
+    };
+    for stmt in stmts {
+        let Stmt::Def(def) = &stmt.node else {
+            continue;
+        };
+        let first = match &def.body.node {
+            Stmt::Statements(body) => body.first(),
+            _ => Some(&*def.body),
+        };
+        if let Some(Stmt::Expression(expr)) = first.map(|s| &s.node) {
+            if let Expr::Literal(AstLiteral::String(text)) = &expr.node {
+                found.insert(def.name.ident.clone(), text.node.clone());
+            }
+        }
+    }
+    found
+}
+
+/// The code of a docstring's `Examples:` section, its first block: what a
+/// function's usage is. None where the docstring gives none.
+fn example(doc: &str) -> Option<String> {
+    let after = doc.split("Examples:").nth(1)?;
+    let block = after.split("```").nth(1)?;
+    let code = block.strip_prefix("python").unwrap_or(block);
+    let lines: Vec<&str> = code.lines().collect();
+    // As the docstring indents it, less the indent all its lines share.
+    let indent = (lines.iter())
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| l.len() - l.trim_start().len())
+        .min()?;
+    let code: Vec<&str> = (lines.iter())
+        .map(|l| l.get(indent..).unwrap_or("").trim_end())
+        .collect();
+    let code = code.join("\n").trim().to_owned();
+    (!code.is_empty()).then_some(code)
 }
 
 /// The function each `makes(...)` a file defines wraps, by name: its doc

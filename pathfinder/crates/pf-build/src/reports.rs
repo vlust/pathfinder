@@ -539,6 +539,7 @@ pub fn check_library(
     let mut text = String::new();
     let (mut types, mut sheets, mut dated, mut unread, mut failed) = (0, 0, 0, 0, 0);
     let mut gaps = 0;
+    let mut usages = vec![];
     // A word names one place in the tree across what the project loads with it.
     let mut loaded = pf_eval::catalogue::libraries(project)?;
     loaded.retain(|l| l.root != library.root);
@@ -560,18 +561,46 @@ pub fn check_library(
             continue;
         }
         for defined in &file.defines {
-            // A type a constructor makes; a part, `Part(...)`, is what
-            // one carries.
-            let Some(record) = (defined.record.as_ref()).filter(|r| r.get("type").is_some()) else {
-                continue;
-            };
-            types += 1;
             let at = format!(
                 "{}/{}:{}",
                 library.name,
                 file.path,
                 defined.line.unwrap_or(1)
             );
+            if let Some(usage) = &defined.usage {
+                usages.push(Usage {
+                    at: at.clone(),
+                    name: defined.name.clone(),
+                    text: usage.clone(),
+                    layout: drawn_in_layout(defined),
+                    ends: pf_eval::usage_ends(defined),
+                });
+            }
+            // A module that takes any interface, any record or a list of
+            // what it does not say has no call that could be written for it.
+            if defined.usage.is_none() && defined.kind == pf_eval::catalogue::Kind::Module {
+                gaps += 1;
+                text += &format!(
+                    "{at}: {}: no usage can be written for it: a value it requires takes any interface, any record or a list of what it does not say\n",
+                    defined.name
+                );
+            }
+            // A function that makes types shows how by the example its
+            // docstring gives: without one, nothing says how to call it.
+            let maker = defined.record.as_ref().and_then(|r| r.get("maker"));
+            if maker.is_some_and(|m| m["example"].is_null()) {
+                gaps += 1;
+                text += &format!(
+                    "{at}: {} makes types and its docstring gives no example: write one call of it under Examples:, a ```python block that evaluates as it is\n",
+                    defined.name
+                );
+            }
+            // A type a constructor makes; a part, `Part(...)`, is what
+            // one carries.
+            let Some(record) = (defined.record.as_ref()).filter(|r| r.get("type").is_some()) else {
+                continue;
+            };
+            types += 1;
             let ty = &record["type"];
             let bought = record["aspects"]["part"]["mpn"].is_string();
             if ty["datasheet"].is_string() {
@@ -618,6 +647,16 @@ pub fn check_library(
             }
         }
     }
+    // Every usage evaluates as a sheet writes it.
+    let refused = evaluate_usages(project, &usages);
+    for (usage, error) in &refused {
+        text += &format!(
+            "{}: {}: its usage does not evaluate: {error}\n{}\n",
+            usage.at,
+            usage.name,
+            usage.text.lines().map(|l| format!("    {l}")).collect::<Vec<_>>().join("\n")
+        );
+    }
     let (tested, broken) =
         (test_sheets(&library.root).into_iter()).fold((0, 0), |(tested, broken), sheet| {
             let label = format!(
@@ -643,9 +682,13 @@ pub fn check_library(
             (tested + 1, broken + usize::from(!passed))
         });
     text += &format!(
-        "{}: {} files, {types} types, {sheets} with a datasheet, {dated} with the day it was read, {unread} values unread, {gaps} gaps{}{}{}\n",
+        "{}: {} files, {types} types, {sheets} with a datasheet, {dated} with the day it was read, {unread} values unread, {gaps} gaps, {}{}{}{}\n",
         library.name,
         library.files.len(),
+        match refused.len() {
+            0 => format!("{} usages evaluate", usages.len()),
+            n => format!("{n} of {} usages do not evaluate", usages.len()),
+        },
         if clashing.is_empty() {
             String::new()
         } else {
@@ -662,7 +705,104 @@ pub fn check_library(
             (n, broken) => format!(", {broken} of {n} test sheets fail"),
         }
     );
-    Ok((text, failed == 0 && broken == 0 && clashing.is_empty()))
+    Ok((
+        text,
+        failed == 0 && broken == 0 && clashing.is_empty() && refused.is_empty(),
+    ))
+}
+
+/// One type's usage, where the type is defined.
+struct Usage {
+    at: String,
+    name: String,
+    text: String,
+    /// Whether a layout sheet writes it: a conductor or a cable is a span
+    /// between the ports a layout places.
+    layout: bool,
+    /// The schematic a layout usage stands on: the parts `a` and `b` its
+    /// span joins.
+    ends: Option<String>,
+}
+
+fn drawn_in_layout(defined: &pf_eval::catalogue::Defined) -> bool {
+    use pf_eval::catalogue::Kind;
+    match defined.kind {
+        Kind::Conductor | Kind::Cable => true,
+        // A cord, a cable assembly with its plugs, plugs into the jacks a
+        // layout places.
+        Kind::Component => (defined.record.as_ref()).is_some_and(|r| r["type"].get("cord").is_some()),
+        Kind::Function => defined.record.as_ref().is_some_and(pf_eval::makes_spans),
+        _ => false,
+    }
+}
+
+/// Whether `said` names the sheet `sheet`, `u2.star:`, as a whole name:
+/// not the end of `u12.star:`.
+fn names_sheet(said: &str, sheet: &str) -> bool {
+    (said.match_indices(sheet)).any(|(at, _)| !said[..at].ends_with(|c: char| c.is_ascii_alphanumeric()))
+}
+
+/// The usages that do not evaluate, each with why. Each is a module sheet
+/// of its own, exactly its text, in the project's `out/usages/` (a layout
+/// sheet beside a harness for one a layout writes), and one root sheet
+/// places them all: what stops the root names the sheet, which is taken
+/// out, and the rest evaluated again.
+fn evaluate_usages<'u>(project: &std::path::Path, usages: &'u [Usage]) -> Vec<(&'u Usage, String)> {
+    let dir = std::path::absolute(project).unwrap_or_else(|_| project.to_owned()).join("out").join("usages");
+    let _ = std::fs::remove_dir_all(&dir);
+    if usages.is_empty() || std::fs::create_dir_all(&dir).is_err() {
+        return vec![];
+    }
+    let write = |name: &str, text: &str| std::fs::write(dir.join(name), text);
+    for (i, usage) in usages.iter().enumerate() {
+        let written = if usage.layout {
+            let schematic = usage.ends.as_deref().unwrap_or("\"\"\"A usage a layout writes.\"\"\"\n");
+            // Each usage's end parts are a type of their own.
+            write(&format!("u{i}.star"), &schematic.replace("usage.End", &format!("usage.End{i}")))
+                .and_then(|()| write(&format!("u{i}.layout.star"), &format!("{}\nHarness()\n", usage.text)))
+        } else {
+            write(&format!("u{i}.star"), &format!("{}\n", usage.text))
+        };
+        if written.is_err() {
+            return vec![];
+        }
+    }
+    let mut left: Vec<usize> = (0..usages.len()).collect();
+    let mut refused = vec![];
+    while !left.is_empty() {
+        let root: String = (left.iter())
+            .map(|i| format!("Module(\"u{i}.star\")(name = \"U{i}\")\n"))
+            .collect();
+        if write("plant.star", &root).is_err() {
+            break;
+        }
+        let Err(error) = pf_eval::evaluate(&dir.join("plant.star")) else {
+            break;
+        };
+        let said = format!("{}: {}", error.diagnostic.at, error.diagnostic.message);
+        // The usage's own sheet, or the root's line that places it, where
+        // what failed is inside a module the usage calls.
+        let named = (left.iter().copied()).find(|i| {
+            names_sheet(&said, &format!("u{i}.star:")) || names_sheet(&said, &format!("u{i}.layout.star:"))
+        });
+        let placed = (error.diagnostic.at.split("plant.star:").nth(1))
+            .and_then(|rest| rest.split(':').next()?.parse::<usize>().ok())
+            .and_then(|line| left.get(line.checked_sub(1)?).copied());
+        let sheet = named.or(placed);
+        match sheet {
+            Some(i) => {
+                refused.push((&usages[i], said));
+                left.retain(|j| *j != i);
+            }
+            // What names no usage's sheet stops them all: each is said to.
+            None => {
+                refused.extend(left.iter().map(|i| (&usages[*i], said.clone())));
+                break;
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    refused
 }
 
 /// The root sheets of a library's `tests/`, sorted: each `.star` there but

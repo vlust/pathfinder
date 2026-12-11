@@ -54,7 +54,12 @@ CREATE TABLE types (
   series TEXT,
   made_by TEXT,              -- the library function that made it and its siblings
   made_by_source TEXT,       -- where that function is: @parts/abb.star:12
-  example TEXT,              -- a function's call as a sheet writes it
+  usage TEXT,                -- how a sheet uses it, written from what it
+                             -- evaluated to: its load(...) line and one call
+                             -- passing exactly what it requires; a function's,
+                             -- its docstring's example
+  example TEXT,              -- a sheet in its library's tests/ that uses it:
+                             -- a module's worked example
   source TEXT,               -- the line that defines it: @parts/abb.star:40
   datasheet TEXT,
   doc TEXT,
@@ -140,7 +145,7 @@ GROUP BY t.id ORDER BY width_mm;";
 /// what its parts state of each attribute it declares. `?1` is the type's
 /// name, `pf.TerminalBlock`.
 pub const UNDER: &str = "\
-SELECT t.source, coalesce(t.type, t.name), t.what, t.kind, t.maker, t.mpn, t.example
+SELECT t.source, coalesce(t.type, t.name), t.what, t.kind, t.maker, t.mpn, t.usage
 FROM types g JOIN types t ON t.path LIKE g.path || '/%'
 WHERE g.type = ?1 AND (t.mpn IS NOT NULL OR t.what = 'function') ORDER BY t.path;";
 pub const STATED: &str = "\
@@ -285,8 +290,8 @@ fn insert(
         .map(|names| names.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("/"));
     tx.execute(
         "INSERT INTO types (name, load, type, what, kind, parent, path, introduces, maker, mpn, \
-         designation, series, made_by, made_by_source, example, source, datasheet, doc, part, record) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
+         designation, series, made_by, made_by_source, usage, example, source, datasheet, doc, part, record) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)",
         params![
             defined.name,
             load,
@@ -306,7 +311,8 @@ fn insert(
                 Some(line) => format!("{}:{line}", f.file),
                 None => f.file.clone(),
             }),
-            text(&record["maker"]["example"]),
+            defined.usage,
+            defined.example,
             source,
             text(&ty["datasheet"]).or_else(|| text(&part["datasheet"])),
             text(&ty["doc"])

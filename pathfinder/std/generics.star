@@ -1190,8 +1190,7 @@ def connector(contacts, gender):
     Examples:
 
     ```python
-    MaleConnector8 = connector(8, "male")
-    x1 = MaleConnector8("X1", face1 = cab.loop_p, back1 = w1.a1)
+    connector(8, "male")("X1", face1 = Net("loop"), back1 = Net("a1"))
     ```
     """
     if type(contacts) != "int" or contacts < 1 or contacts > 64:
@@ -1222,4 +1221,4 @@ def connector(contacts, gender):
             })
     return make
 
-connector = makes(CONNECTOR, connector, example = 'connector(8, "male")("X1", face1 = cab.loop_p, back1 = w1.a1)')
+connector = makes(CONNECTOR, connector)

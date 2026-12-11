@@ -102,3 +102,31 @@ k1 = _k1("K1")
     assert_eq!(k1.ty.as_deref(), Some("t.K18"));
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// Every type std offers says how a sheet uses it, written from the type
+/// as it evaluated: its load line and one call passing what it requires.
+/// Each evaluates, a type-making function's docstring example too.
+#[test]
+fn every_usage_the_standard_library_writes_evaluates() {
+    let root = project("usages", &[("pathfinder.json", "{}")]);
+    let (said, passed) = pf_build::check_library(&root, "@pf").unwrap_or_else(|e| panic!("{e}"));
+    assert!(passed, "{said}");
+    assert!(!said.contains("does not evaluate"), "{said}");
+    let library = pf_eval::catalogue::named(&root, "@pf").unwrap();
+    let usage = |name: &str| {
+        (library.files.iter().flat_map(|f| &f.defines))
+            .find(|d| d.name == name)
+            .and_then(|d| d.usage.clone())
+            .unwrap_or_else(|| panic!("{name} has no usage"))
+    };
+    assert_eq!(
+        usage("Contactor3"),
+        "load(\"@pf/generics.star\", \"Contactor3\")\nContactor3(\"K1\", l1 = Net(\"l1\"), t1 = Net(\"t1\"), \
+         l2 = Net(\"l2\"), t2 = Net(\"t2\"), l3 = Net(\"l3\"), t3 = Net(\"t3\"), A1 = Net(\"A1\"), A2 = Net(\"A2\"))"
+    );
+    assert_eq!(
+        usage("connector"),
+        "load(\"@pf/generics.star\", \"connector\")\nconnector(8, \"male\")(\"X1\", face1 = Net(\"loop\"), back1 = Net(\"a1\"))"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

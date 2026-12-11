@@ -1194,7 +1194,19 @@ record?: JsonValue,
  * writes nothing for it (`made_by()`). Empty for a type stated at a
  * file's top level.
  */
-made_by?: Array<LibraryGeneric>, };
+made_by?: Array<LibraryGeneric>, 
+/**
+ * How a sheet uses it, written from what it evaluated to: its
+ * `load(...)` line and one call passing exactly what it requires
+ * (see [`crate::usage`]); a function's, the example its docstring
+ * gives. None for what a sheet does not call.
+ */
+usage?: string, 
+/**
+ * A sheet in the library's `tests/` that uses it, as a sheet loads
+ * it: a module's worked example.
+ */
+example?: string, };
 
 /**
  * What a library type is.

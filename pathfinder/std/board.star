@@ -511,7 +511,7 @@ Examples:
 r1 = Resistor("R1", value = kohm(10), tolerance = percent(1), package = CHIP_0603, p1 = vcc, p2 = sense)
 ```
 """
-Resistor = _generic("pf.Resistor",
+Resistor = _generic("pf.ChipResistor",
     pins = {"p1": "1", "p2": "2"},
     attributes = {
         "value": _quantity(ohm, "the resistance", required = True),
@@ -547,7 +547,7 @@ Examples:
 c1 = Capacitor("C1", value = nF(100), package = CHIP_0402, voltage = V(16), dielectric = X7R, p1 = vcc, p2 = gnd)
 ```
 """
-Capacitor = _generic("pf.Capacitor",
+Capacitor = _generic("pf.ChipCapacitor",
     pins = {"p1": "1", "p2": "2"},
     attributes = {
         "value": _quantity(nF, "the capacitance", required = True),
@@ -583,7 +583,7 @@ Examples:
 l1 = Inductor("L1", value = uH(4.7), package = CHIP_1210, p1 = sw, p2 = vout)
 ```
 """
-Inductor = _generic("pf.Inductor",
+Inductor = _generic("pf.ChipInductor",
     pins = {"p1": "1", "p2": "2"},
     attributes = {
         "value": _quantity(uH, "the inductance", required = True),
@@ -617,7 +617,7 @@ Examples:
 fb1 = FerriteBead("FB1", value = ohm(600), package = CHIP_0603, p1 = vin, p2 = vcc)
 ```
 """
-FerriteBead = _generic("pf.FerriteBead",
+FerriteBead = _generic("pf.ChipFerriteBead",
     pins = {"p1": "1", "p2": "2"},
     attributes = {
         "value": _quantity(ohm, "the impedance at the rated frequency", required = True),
@@ -840,7 +840,7 @@ Examples:
 y1 = Crystal("Y1", frequency = kHz(32.768), package = XTAL_3215_2PIN, xin = osc_in, xout = osc_out)
 ```
 """
-Crystal = _generic("pf.Crystal",
+Crystal = _generic("pf.TwoPinCrystal",
     pins = {"xin": "1", "xout": "2"},
     attributes = _CRYSTAL | {
         "package": _choice("the package", [XTAL_2012_2PIN, XTAL_3215_2PIN, XTAL_5032_2PIN, XTAL_0603_2PIN],

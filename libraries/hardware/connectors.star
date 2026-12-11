@@ -50,6 +50,12 @@ def demo_housing(role, key = "A", contacts = CAVITIES, missing_contact = None,
       contacts: the cavities whose contact is installed.
       missing_contact: a cavity whose contact is not specified.
       insulation: the insulation diameters its contacts' barrels close over.
+
+    Examples:
+
+    ```python
+    demo_housing("receptacle", key = "B")("X1")
+    ```
     """
     opposite = "receptacle" if role == "plug" else "plug"
     # What each installed contact takes is the landing of its crimp end. A
@@ -85,7 +91,7 @@ def demo_housing(role, key = "A", contacts = CAVITIES, missing_contact = None,
         thereby compatible.
         """ % (role, FAMILY, key))
 
-demo_housing = makes(CONNECTOR, demo_housing, example = 'demo_housing("plug")("X1", back1 = w1.a1, face1 = mate.p1)')
+demo_housing = makes(CONNECTOR, demo_housing)
 
 # Cavity 4's contact is deliberately unspecified: a housing can be bought
 # before its contacts are chosen, and the checks have to say so.

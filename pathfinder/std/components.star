@@ -1398,13 +1398,13 @@ def _closed(type_name, attributes, base, values):
         stated[key] = _recorded(value)
     return stated
 
-def makes(parent, function, example):
+def makes(parent, function):
     """A function that makes types, as the tree lists it: the type its
-    types are under, and a call that shows how a sheet uses it. A connector
-    of any count, a cable of any number of conductors, is a type a
-    function makes, `connector(8, "male")`; `pf library show` and `pf
-    library find` list the function under `parent`, beside the parts there,
-    with its parameters and the lines a sheet pastes.
+    types are under. A connector of any count, a cable of any number of
+    conductors, is a type a function makes, `connector(8, "male")`; `pf
+    library show` and `pf library find` list the function under `parent`,
+    beside the parts there, with its parameters and its usage: the example
+    its docstring gives, which `pf library check` evaluates.
 
     The function is called as it was; what it makes is a child of
     `parent`. A library rebinds the function's name to what this returns,
@@ -1412,26 +1412,24 @@ def makes(parent, function, example):
 
     Args:
       parent: the type its types are under, `CONNECTOR`.
-      function: the function, whose doc says what each parameter is.
-      example: one call of it as a sheet writes it, its result placed:
-        `connector(8, "male")("X1", face1 = cab.loop_p, back1 = w1.a1)`.
+      function: the function, whose docstring says what each parameter is
+        and gives one use of it under Examples, a call whose result is
+        placed, that evaluates as it is written.
 
     Examples:
 
     ```python
     def din_cable(conductors):
-        # A DIN 47100 cable of `conductors` conductors.
+        # A DIN 47100 cable of `conductors` conductors; its docstring's
+        # example is din_cable(4)("W1", length = mm(2000)).
         return CableType("hardware.DinCable%d" % conductors, parent = CABLE, ...)
-    din_cable = makes(CABLE, din_cable, example = 'din_cable(4)("W1", ...)')
+    din_cable = makes(CABLE, din_cable)
     ```
     """
     said = declaration(parent, "makes")
     if type(function) != "function":
         fail("makes takes the function that makes the types; got %s" % type(function))
-    if type(example) != "string" or not example.strip():
-        fail("makes takes an example, one call of the function as a sheet writes it")
-    maker = {"pf": "maker", "parent": said["name"], "lineage": said["lineage"], "kinds": said["kinds"],
-             "example": example.strip()}
+    maker = {"pf": "maker", "parent": said["name"], "lineage": said["lineage"], "kinds": said["kinds"]}
 
     def made(*args, describe = False, **values):
         # The library listing reads what it is, and the function whose doc

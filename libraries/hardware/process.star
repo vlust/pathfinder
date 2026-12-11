@@ -64,6 +64,12 @@ def tank_type(wells):
 
     Args:
       wells: how many, 1 to 8.
+
+    Examples:
+
+    ```python
+    tank_type(1)("TK1", N1 = Line("fill"), N2 = Line("gauge"))
+    ```
     """
     if wells < 1 or wells > 8:
         fail("tank supports 1 to 8 wells")
@@ -80,7 +86,7 @@ def tank_type(wells):
         instrument on N2 measures the tank. Each well is a pocket a probe
         reaches into and joins nothing.
         """)
-tank_type = makes(VESSEL, tank_type, example = 'tank_type(1)("TK1", N1 = fill, N2 = gauge, well1 = probe.well)')
+tank_type = makes(VESSEL, tank_type)
 Tube = ConductorType("hardware.Tube", parent = TUBE, domain = Line,
     settings = {"length": Setting(mm, required = True)},
     attributes = {"pn": Attribute(bar, required = True), "dn": Attribute(DN, default = DN(6))})

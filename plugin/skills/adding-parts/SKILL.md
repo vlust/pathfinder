@@ -167,9 +167,12 @@ declares: an undeclared one fails, naming the closest. Ports are written
 out; a type with two poles and one with three are two types.
 
 A function that makes types for a series (`connector(8, "male")`) is
-wrapped with `makes(parent, fn, example = '...')`, its docstring saying its
-arguments. `pf library show` and `find` list it under its parent with the
-example to paste; `pf library check` counts one with no docstring as a gap.
+wrapped with `makes(parent, fn)`, its docstring saying its arguments and
+giving one call under `Examples:`, a ```` ```python ```` block that
+evaluates as it is. That example is its usage: `pf library show` and `find`
+list it under its parent, `pf library check` evaluates it and counts one
+with no example as a gap. A conductor it makes is joined in the example
+between `a.p` and `b.p`, the ports the check places for it.
 
 A series a module chooses from is a list the library file exports
 (`SERIES = [K9, K18, K40]`); a part added to it is chosen with no change

@@ -56,11 +56,18 @@ def hookup_wire(colour, gauge = mm2(0.5)):
     Args:
       colour: its insulation's colour, `GNYE`.
       gauge: its cross-section.
+
+    Examples:
+
+    ```python
+    load("@pf/colours.star", "RD")
+    hookup_wire(RD, gauge = mm2(2.5))("W1", a.p, b.p, length = mm(500))
+    ```
     """
     code = _colour(colour)
     return CableType("hardware.HookupWire%s%s" % (code, str(gauge.value).replace(".", "")),
         conductors = {"1": Conductor(code, gauge, stranding = "fine")})
-hookup_wire = makes(CABLE, hookup_wire, example = 'hookup_wire(RD, gauge = mm2(2.5))("W1", k1.A1, x1.p1)')
+hookup_wire = makes(CABLE, hookup_wire)
 
 # Three wires that differ only in what is known about them, for demonstrating
 # what a contact check can and cannot conclude. Their insulation diameters are
@@ -89,8 +96,7 @@ def din_cable(conductors, gauge = mm2(0.5), jacket = "PUR", stranding = "fine"):
     Examples:
 
     ```python
-    Cable8 = din_cable(8)
-    w1 = Cable8("W1", length = mm(18000))
+    din_cable(8)("W1", length = mm(18000))
     ```
     """
     colours = din47100(conductors)
@@ -99,7 +105,7 @@ def din_cable(conductors, gauge = mm2(0.5), jacket = "PUR", stranding = "fine"):
         jacket = jacket, part = Part(colour_scheme = "DIN 47100"),
         doc = "A generic cable of %d conductors, %s mm2, numbered and coloured by DIN 47100." % (
             conductors, gauge.value))
-din_cable = makes(CABLE, din_cable, example = 'din_cable(8)("W1", length = mm(18000))')
+din_cable = makes(CABLE, din_cable)
 
 """A generic two-conductor signal cable, 0.5 mm²: conductor 1 white, 2 brown."""
 TwoCore05 = din_cable(2)

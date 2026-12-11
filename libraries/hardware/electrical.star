@@ -40,6 +40,12 @@ def rtd_input(channels):
 
     Args:
       channels: how many, 1 to 8.
+
+    Examples:
+
+    ```python
+    rtd_input(2)("A1", ch1_p = Net("probe+"), ch1_n = Net("probe-"))
+    ```
     """
     if channels < 1 or channels > 8:
         fail("RTD input supports 1 to 8 channels")
@@ -47,7 +53,7 @@ def rtd_input(channels):
         pins = {"ch%d_%s" % (i + 1, pole): str(2 * i + offset + 1)
             for i in range(channels) for offset, pole in enumerate(["p", "n"])},
         part = Part(signal = "rtd", direction = "input", channels = channels))
-rtd_input = makes(IO_MODULE, rtd_input, example = 'rtd_input(2)("A1", ch1_p = probe.p, ch1_n = probe.n)')
+rtd_input = makes(IO_MODULE, rtd_input)
 
 # A crimp splice is one barrel: every conductor end crimped into it is in the
 # same place, and which side an end enters does not matter for building it,
@@ -65,6 +71,12 @@ def crimp_splice(ends):
 
     Args:
       ends: how many conductor ends it takes, 2 to 8.
+
+    Examples:
+
+    ```python
+    crimp_splice(3)("S1", a = Net("a"), b = Net("b"), c = Net("c"))
+    ```
     """
     names = "abcdefgh"
     if ends < 2 or ends > len(names):
@@ -81,7 +93,7 @@ def crimp_splice(ends):
         joined: the hub of a star of conductors.
         """ % ends)
 
-crimp_splice = makes(SPLICE, crimp_splice, example = 'crimp_splice(3)("S1", a = w1.b1, b = w2.a1, c = w3.a1)')
+crimp_splice = makes(SPLICE, crimp_splice)
 
 CrimpSplice = crimp_splice(2)
 CrimpSplice3 = crimp_splice(3)
@@ -106,6 +118,12 @@ def test_connector(contacts, columns = 2):
     Args:
       contacts: how many, 1 to 64.
       columns: how many across its drawn faces.
+
+    Examples:
+
+    ```python
+    test_connector(12)("X1", p1 = Net("signal"), p2 = Net("return"))
+    ```
     """
     if contacts < 1 or contacts > 64:
         fail("a test connector has 1 to 64 contacts")
@@ -125,7 +143,7 @@ def test_connector(contacts, columns = 2):
         product drawing and state no real cavity dimensions.
         """ % (contacts, columns))
 
-test_connector = makes(CONNECTOR, test_connector, example = 'test_connector(12)("X1", p1 = w1.a1, p2 = w1.a2)')
+test_connector = makes(CONNECTOR, test_connector)
 
 TestConnector4 = test_connector(4)
 Heatshrink = ComponentType("hardware.Heatshrink", parent = SLEEVE,
