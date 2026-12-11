@@ -613,3 +613,23 @@ test('electrical wires paint their insulation colours, shaded per theme, also wh
   assert(await page.locator('#canvas [data-wire-colour="BK"]').count()>0);
   assert.deepEqual(errors,[]);await page.close();
 });
+
+test('every picture pf render takes of a sheet is cut from one drawing of it',async()=>{
+  const {page,errors}=await open('rack');
+  // Each shot shown twice, as pf render shows it again once the page is
+  // sized to it; the canvas's ticket is the drawing it was cut from.
+  const drawn=await page.evaluate(async()=>{
+    const {shots}=window.pfRender.plan({views:['schematic']});
+    const seen=[];
+    for (const shot of shots) for (const _ of [1,2]) {
+      await window.pfRender.show(shot);
+      seen.push([`${shot.scope} ${shot.domain}`,document.getElementById('canvas').dataset.render]);
+    }
+    return seen;
+  });
+  const sheets=new Map();
+  for (const [sheet,ticket] of drawn) sheets.set(sheet,new Set([...(sheets.get(sheet)||[]),ticket]));
+  assert.ok(drawn.length>sheets.size*2,'a sheet has blocks');
+  for (const [sheet,tickets] of sheets) assert.equal(tickets.size,1,`${sheet} was drawn ${tickets.size} times`);
+  assert.deepEqual(errors,[]);await page.close();
+});

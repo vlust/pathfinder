@@ -100,9 +100,11 @@ pub fn render(request: &Request) -> Result<Vec<PathBuf>, Box<dyn Error>> {
         let mut cut;
         let mut tries = 0;
         loop {
+            let draw = span("draw");
             let drawn = chrome
                 .evaluate(&format!("pfRender.show({shot})"), request.timeout)
                 .map_err(|error| format!("{}: {error}", describe(shot)))?;
+            drop(draw);
             failed(&drawn)?;
             let rect = Rect::of(&drawn)?;
             let needs = match drawn.get("wanted") {
@@ -122,6 +124,7 @@ pub fn render(request: &Request) -> Result<Vec<PathBuf>, Box<dyn Error>> {
             }
             tries += 1;
             page = (page.0 + off.0, page.1 + off.1);
+            let _resize = span("resize");
             chrome.size(page.0.round() as u32, page.1.round() as u32)?;
         }
         let left = request.timeout.saturating_sub(started.elapsed());
@@ -537,7 +540,7 @@ impl Chrome {
     fn screenshot(&mut self, rect: &Rect, timeout: Duration) -> Result<Vec<u8>, Box<dyn Error>> {
         let shot = self.call(
             "Page.captureScreenshot",
-            json!({"format": "png", "clip": {
+            json!({"format": "png", "optimizeForSpeed": true, "clip": {
                 "x": rect.x, "y": rect.y, "width": rect.width, "height": rect.height, "scale": 1
             }}),
             timeout,

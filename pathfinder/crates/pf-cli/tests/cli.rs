@@ -4093,6 +4093,13 @@ fn render_draws_each_block_of_a_schematic_alone_at_one_scale() {
     let block = "plant/RACK-19/schematic-electrical/24_V_supply.png";
     assert_eq!(written, [again.join(block).display().to_string()]);
     assert_eq!(png_size(&fs::read(again.join(block)).unwrap()), sizes[1]);
+    // Every shot of a sheet is cut from the one drawing of it: drawn after
+    // the overview and the mains block or alone, the block is the same
+    // picture.
+    assert!(
+        fs::read(again.join(block)).unwrap() == fs::read(images.join(block)).unwrap(),
+        "the block is drawn as it was among the others"
+    );
     // A block no sheet has is an error that lists those there are.
     let args = ["-o", dir, "--scope", "plant/RACK-19", "--block", "Supply"];
     let output = render(&source, &args).unwrap();
