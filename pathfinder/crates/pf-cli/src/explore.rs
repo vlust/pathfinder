@@ -306,7 +306,9 @@ fn solids(
                 &aspects["part"]["width"],
                 &aspects["part"]["height"],
             ];
-            let made = beside("solid", &format!("{label} {placing:?}"), &meta);
+            // The scene and its notes also identify the type. Variants
+            // sharing a STEP must not inherit the first one's name.
+            let made = beside("solid", &format!("{key} {label} {placing:?}"), &meta);
             // Keep the projection separate so opening Layout never needs
             // to transfer the whole tessellated model.
             let front = made.replacen("solid-", "solid-front-", 1);
