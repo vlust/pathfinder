@@ -255,6 +255,36 @@ impl<'a> Entry<'a> {
     }
 }
 
+/// The coarse SQLite filter uses the same normalization and fields as
+/// scoring, including quantities and descriptions on individual ports.
+pub(crate) fn search_fields(
+    library: &str,
+    file: &str,
+    defined: &Defined,
+) -> (String, String, Option<String>) {
+    let entry = Entry {
+        library,
+        file,
+        defined,
+    };
+    let words = entry
+        .searched()
+        .into_iter()
+        .map(|(_, text)| text)
+        .collect::<Vec<_>>()
+        .join("\0");
+    let kinds = entry
+        .kinds()
+        .into_iter()
+        .chain(entry.lineage())
+        .chain([defined.kind.as_str()])
+        .collect::<Vec<_>>()
+        .join("\0")
+        .to_lowercase();
+    let peers = entry.group().map(|g| json!(g).to_string());
+    (words, kinds, peers)
+}
+
 /// A part's fields that say what it is rather than how its group's
 /// members differ: shown on their own, never as a column.
 const IDENTITY: [&str; 8] = [
@@ -270,7 +300,7 @@ const IDENTITY: [&str; 8] = [
 
 /// Lower case, with a number and the unit after it written as one word,
 /// `24 V` as `24v`, so a search for `24v` finds either.
-fn normal(text: &str) -> String {
+pub(crate) fn normal(text: &str) -> String {
     let lower = text.to_lowercase();
     let mut out = String::with_capacity(lower.len());
     let chars: Vec<char> = lower.chars().collect();
@@ -985,6 +1015,16 @@ fn partial(scored: &[(&Entry, u32, Vec<&str>)], words: &[String], query: &Query)
 /// type's name, its part number or its designation; every type it names
 /// is shown. Where it names none, what a search for it finds.
 pub fn show(libraries: &[Library], name: &str) -> String {
+    show_with(libraries, name, &BTreeMap::new())
+}
+
+/// A database can supply just the names of siblings rather than loading
+/// thousands of unrelated definitions to print "4589 other types".
+pub(crate) fn show_with(
+    libraries: &[Library],
+    name: &str,
+    groups: &BTreeMap<String, Vec<String>>,
+) -> String {
     let all = entries(libraries);
     let wanted = name.to_lowercase();
     let named: Vec<&Entry> = (all.iter())
@@ -1017,12 +1057,12 @@ pub fn show(libraries: &[Library], name: &str) -> String {
         if i > 0 {
             text += "\n";
         }
-        text += &whole(entry, &all);
+        text += &whole(entry, &all, groups);
     }
     text
 }
 
-fn whole(entry: &Entry, all: &[Entry]) -> String {
+fn whole(entry: &Entry, all: &[Entry], groups: &BTreeMap<String, Vec<String>>) -> String {
     let expanded = entry.expanded(all);
     let selected = expanded.as_ref().map(|defined| Entry { defined, ..*entry });
     let entry = selected.as_ref().unwrap_or(entry);
@@ -1061,11 +1101,20 @@ fn whole(entry: &Entry, all: &[Entry]) -> String {
     text += "\n";
     if let Some((library, generics, kind)) = entry.group() {
         let own = generics.last().expect("a group has a function");
-        let siblings: Vec<&str> = (all.iter())
-            .filter(|e| e.group() == Some((library, generics, kind)))
-            .filter(|e| e.defined.name != defined.name)
-            .map(|e| e.defined.name.as_str())
-            .collect();
+        let group = (library, generics, kind);
+        let siblings: Vec<&str> = match groups.get(&json!(group).to_string()) {
+            Some(members) => members
+                .iter()
+                .map(String::as_str)
+                .filter(|n| *n != defined.name)
+                .collect(),
+            None => all
+                .iter()
+                .filter(|e| e.group() == Some(group))
+                .filter(|e| e.defined.name != defined.name)
+                .map(|e| e.defined.name.as_str())
+                .collect(),
+        };
         let names: Vec<&str> = generics.iter().map(|g| g.name.as_str()).collect();
         text += &format!(
             "made by  {}  {}{}  with {}\n",

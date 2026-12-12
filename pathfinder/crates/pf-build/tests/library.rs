@@ -169,7 +169,7 @@ fn documented_helpers_show_their_call_syntax_and_parameters() {
 
 #[test]
 fn discovery_uses_sqlite_until_a_source_or_export_changes() {
-    use pf_build::database::{catalogue, path};
+    use pf_build::database::path;
     let library = Library::new(&[
         ("pathfinder.json", r#"{"libraries":{"parts":"."}}"#),
         (
@@ -178,8 +178,7 @@ fn discovery_uses_sqlite_until_a_source_or_export_changes() {
         ),
     ]);
     let root = &library.0;
-    let lookup =
-        |name| pf_build::finding::show_json(&catalogue(root).unwrap(), name)["types"].clone();
+    let lookup = |name| pf_build::database::show_json(root, name).unwrap()["types"].clone();
     assert_eq!(lookup("Pick")[0]["doc"], "Pick one.");
     let db = rusqlite::Connection::open(path(root)).unwrap();
     db.execute("UPDATE types SET summary='Compiled.' WHERE name='Pick'", [])
@@ -222,6 +221,37 @@ def catalogue_variants():
         ),
     ]);
     let catalogue = pf_build::database::catalogue(&library.0).unwrap();
+    use pf_build::{database, finding};
+    assert_eq!(
+        database::overview(&library.0).unwrap(),
+        finding::overview(&catalogue)
+    );
+    for name in ["s/2", "Socket", "acme.S1", "pf.Part", "S/", "missing"] {
+        assert_eq!(
+            database::show(&library.0, name).unwrap(),
+            finding::show(&catalogue, name),
+            "{name}"
+        );
+        assert_eq!(
+            database::show_json(&library.0, name).unwrap(),
+            finding::show_json(&catalogue, name),
+            "{name}"
+        );
+    }
+    for words in ["socket", "S/1", "socket missing", "missing"] {
+        let q = finding::Query {
+            words: words.split_whitespace().map(str::to_owned).collect(),
+            ..Default::default()
+        };
+        assert_eq!(
+            database::find(&library.0, &q).unwrap(),
+            finding::find(&catalogue, &q)
+        );
+        assert_eq!(
+            database::find_json(&library.0, &q).unwrap(),
+            finding::find_json(&catalogue, &q)
+        );
+    }
     let hit = &pf_build::finding::show_json(&catalogue, "S/2")["types"][0];
     assert_eq!(hit["load"], r#"load("@parts/parts.star", "Socket")"#);
     assert_eq!(hit["ports"].as_array().unwrap().len(), 1);
