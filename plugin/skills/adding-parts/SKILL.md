@@ -20,9 +20,9 @@ reference only; read it, do not add to it.
 pf library find <mpn or words>                    # 1. is it there already?
 python3 -I ${CLAUDE_SKILL_DIR}/vendors.py <vendor> <id>   # 2. the source, where a vendor needs a recipe
 python3 -I ${CLAUDE_SKILL_DIR}/datasheet.py <url-or-file> \
-    --into <library> --mpn <mpn> [--pages 3,7]    # 3. keep it, converted
+    --into <library> --family <family> --mpn <mpn> [--pages 3,7]    # 3. keep it, converted
 node ${CLAUDE_SKILL_DIR}/browser_fetch.mjs <url> \
-    --into <library> --mpn <mpn> [--pages 3,7]    #    or so, where a site wants a browser
+    --into <library> --family <family> --mpn <mpn> [--pages 3,7]    #    or so, where a site wants a browser
 #                                                   4. read every value, citing its page
 #                                                   5. write the type
 pf library check <library>                        # 6. every file reads; what is unread (its directory, or its @name from a project)
@@ -30,7 +30,7 @@ pf library serve <library>                        # 7. show the reader the part
 ```
 
 `pf` is Pathfinder's command; in its repository, `pathfinder/run`.
-`datasheet.py` writes `<library>/datasheets/<mpn>/`: the original
+`datasheet.py` writes `<library>/<family>/<mpn>/datasheets/`: the original
 (`source.pdf`, `source.html`, or `rows.json` from a browser recipe),
 `source.md` (markitdown), `layout.txt` (`pdftotext -layout`, PDFs only),
 `pages/page-N.png` for the pages asked for, and `source.json` (link, day,
@@ -77,7 +77,9 @@ third-party copy, is still open in #42.
 
 Run `datasheet.py` for every source a type is read from, into the library
 the type goes into, with `--mpn` exactly the type's `part.mpn`: the folder
-is found by that name. Render a page (`--pages`) for every drawing a value
+is found by that name. Create the family file first. Without `--family`,
+the tool reuses a unique existing part directory or the legacy
+`datasheets/<mpn>/` location. Render a page (`--pages`) for every drawing a value
 comes from. PDFs and page images go into Git LFS (the library's
 `.gitattributes` says so); commit with git-lfs installed, or the files go
 into git itself. An mpn with a `/` cannot name a folder yet (#55).
@@ -120,14 +122,14 @@ written as if it were read.
 as read is trusted. `pf library check` counts what is unread, and the
 explorer marks it.
 **From:** `Datasheet` in `@pf/components.star`; pf-library's
-`phoenix.star`, the PLC-RSC relay and the QUINT4 (#50).
+`phoenix/phoenix.star`, the PLC-RSC relay and the QUINT4 (#50).
 
 ### 6. Write the type as the library writes them
 
-Read the maker's file in the library before you write: `phoenix.star` and
-`beckhoff.star` show the conventions.
+Read the maker's file in the library before you write: `phoenix/phoenix.star` and
+`beckhoff/beckhoff.star` show the conventions.
 
-- One file per maker, `<maker>.star`; a new maker gets a new file.
+- Keep each family in `<family>/<family>.star` beside its shared assets.
 - The module docstring says what was sourced from where and when, one
   bullet per series with its day: `- The PLC-RSC relay module and the
   QUINT4 power supply, sourced 2026-11-14.`
@@ -205,8 +207,8 @@ contacts separately for each terminal, including where PE stops.
 Use Pictures → Attach picture for a supplied reference photo or wiring
 example. The explorer accepts PNG, JPEG and WebP files up to 8 MiB each.
 A script can put the same files in
-`pictures/<relative source file>/<exported name>/`, for example
-`pictures/beckhoff.star/EL3204/`. Move this folder when renaming the
+`<family>/<exported name>/pictures/`, for example
+`beckhoff/EL3204/pictures/`. Move this folder when renaming the
 definition. Keep the external sensor or load out of the card's symbol.
 
 
@@ -215,7 +217,7 @@ values must hold exactly what you meant to leave unread. Then start
 `pf library serve <library>` or reuse the running explorer. It rebuilds
 `out/library.sqlite` on edits and reads the compiled entries and picture
 paths. Link to the part using the server URL followed by
-`?view=pictures#beckhoff.star:EL3204`, replacing the file, name and view
+`?view=pictures#beckhoff/beckhoff.star:EL3204`, replacing the file, name and view
 as appropriate. Other views are `symbol`, `layout`, `scene` (3D) and `source`.
 
 **Why:** the reader reviews a part against its source, not against the
@@ -241,7 +243,7 @@ found (#35) and could not be run again here.
   download (owner report, 8 Dec 2026). Check for an existing download
   by item number first. Keep a drawing with `datasheet.py` and `--url`
   set to the product page. Use `pf library model` to check the STEP
-  before placing it in `solids/phoenix/` for the type's `Solid`.
+  before placing it in `phoenix/<mpn>/` or in `phoenix/` for a shared model.
   Phoenix brochures are available on assets.phoenixcontact.com (tested
   9 Dec 2026, MNR 1906880). Farnell and eicom also keep generated data sheets.
 - **ABB.** new.abb.com/products/<order code> resets a script's connection
