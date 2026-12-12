@@ -139,6 +139,8 @@ test('a loom is another drawing of the same harness, not a second set of objects
   // A harness with no formboard is seen where the system's drawing runs
   // it, its run lit.
   await enter(page,'plant/DATA-LINK');
+  assert.equal(await page.locator('#canvas').getAttribute('data-view'),'schematic');
+  await view(page,'layout');
   assert.deepEqual(await page.locator('#canvas').evaluate(c=>[c.dataset.view,c.dataset.scope,c.dataset.borrowed]),['layout','plant/DATA-LINK','plant']);
   assert(await page.locator('#canvas .run.selected,#canvas [data-run="plant/DATA-LINK"].selected').count()>0,'its run is lit');
   assert.deepEqual(errors,[]);await page.close();
@@ -437,7 +439,7 @@ test('a failed build is named in the bottom bar, and recovery refreshes Validati
   page.on('pageerror',e=>errors.push(e.message));
   try {
     await page.goto(`http://127.0.0.1:${server.address().port}/`);await ready(page);await view(page,'validation');
-    await page.waitForFunction(()=>document.getElementById('freshness').textContent==='Up to date');
+    await page.waitForFunction(()=>document.getElementById('freshness').dataset.state==='ready');
     await page.locator('#report button[data-sort="check"]').click();await ready(page);
     state={version:1,state:'failed',revision:'2',error:'plant.star:12: invalid source <img src=x>'};
     await page.waitForFunction(()=>document.getElementById('freshness').dataset.state==='failed');
@@ -448,7 +450,8 @@ test('a failed build is named in the bottom bar, and recovery refreshes Validati
     content=readFileSync(artifact('validation-fixed','design.json'),'utf8');
     state={version:1,state:'ready',revision:'3',error:null};
     await page.waitForFunction(()=>document.getElementById('count-fail').getAttribute('aria-label')==='0 failed');
-    assert.equal(await page.locator('#freshness').textContent(),'Up to date');
+    assert.equal(await page.locator('#freshness').getAttribute('aria-label'),'Up to date');
+    assert.equal(await page.locator('#freshness').textContent(),'');
     assert.match(await page.locator('#report button[data-sort="check"]').textContent(),/↑$/);
     await page.locator('[data-finding-row]').filter({hasText:'mating-interface'}).locator('button').click();await ready(page);
     content=readFileSync(artifact('validation-removed','design.json'),'utf8');

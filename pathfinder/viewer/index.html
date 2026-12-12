@@ -24,7 +24,7 @@
 </head>
 <body>
   <pf-split class="workspace">
-    <pf-split-pane id="drawing-pane" min-size="320px"><main>
+    <pf-split-pane id="drawing-pane" min-size="320px"><main id="drawing-main">
       <ui-toolbar class="toolbar" data-region="toolbar" aria-label="Tools"></ui-toolbar>
       <pf-drawing class="drawing" data-region="drawing" aria-label="Drawing">
         <nav id="breadcrumb" aria-label="Scope"></nav>
@@ -33,7 +33,6 @@
         <canvas id="scene" tabindex="0" aria-label="3D scene" hidden></canvas>
         <div id="view-controls" class="view-controls" hidden></div>
         <div id="view-note" class="view-note" role="status" hidden></div>
-        <div id="view-borrowed" class="view-borrowed" role="status" hidden></div>
         <div id="view-notes" class="view-notes" hidden></div>
         <div id="view-tip" class="view-tip" role="tooltip" hidden></div>
         <div id="marks" class="marks" hidden></div>
