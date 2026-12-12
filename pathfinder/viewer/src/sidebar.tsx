@@ -31,6 +31,7 @@ import {useLayoutEffect, useRef} from "preact/hooks";
 import * as PFBoard from "./board.ts";
 import * as PFComments from "./comments.tsx";
 import {ctx} from "./context.ts";
+import {type CrossSection, drawCrossSection} from "./cross-section.ts";
 import type {
   BoardLayout,
   Channel,
@@ -790,7 +791,8 @@ const picture = computed(() => {
   const own = path ? PFScene.ownScene(idx, path) : null;
   const solids = own && record ? solidsOf(record, own.items) : [];
   const solid = solids.find(one => one.id === S.solidChosen.value.get(path ?? "")) || solids[0] || null;
-  const has = {layout: !!laid || available.length > 0, "3d": !!own};
+  const cut = shown.value?.picture.cut;
+  const has = {layout: !!cut || !!laid || available.length > 0, "3d": !!own};
   const shows = S.pictureShows.value;
   return {
     path,
@@ -803,6 +805,7 @@ const picture = computed(() => {
     has,
     shows,
     hidden: (!!record && !views && !board) || (!!face?.domain && !chosen && !own),
+    cut: shows === "layout" ? cut : null,
     laid: shows === "layout" ? laid : null,
     view: shows === "layout" && !laid ? chosen : null,
     model:
@@ -981,7 +984,7 @@ function PictureFrame() {
 }
 // The drawing in the frame now: a picture, or the 3D view's canvas.
 let drawing: Element | null = null;
-function drawPicture({path, idx, face, laid, view, model, hidden}: Picture) {
+function drawPicture({path, idx, face, laid, view, model, hidden, cut}: Picture) {
   const frame = $("picture-frame");
   drawing?.remove();
   drawing = null;
@@ -989,8 +992,8 @@ function drawPicture({path, idx, face, laid, view, model, hidden}: Picture) {
   // A module is the main view's to draw: the zone and its edge go.
   $("picture").hidden = hidden;
   $("picture-edge").hidden = hidden;
-  $("picture").classList.toggle("empty", !laid && !view && !model);
-  ($("picture-fit") as HTMLButtonElement).disabled = !laid && !view && !model;
+  $("picture").classList.toggle("empty", !cut && !laid && !view && !model);
+  ($("picture-fit") as HTMLButtonElement).disabled = !cut && !laid && !view && !model;
   if (!model) solidView?.hide();
   if (model) {
     framing.clear();
@@ -1005,6 +1008,20 @@ function drawPicture({path, idx, face, laid, view, model, hidden}: Picture) {
       solids.canvas.remove();
       dimensions!.remove();
     }
+    return;
+  }
+  if (cut) {
+    const canvas = svg("svg", {
+      id: "preview-canvas",
+      role: "group",
+      "aria-label": `Cross-section of ${cut.name}`,
+      "data-face": "cross-section",
+    });
+    const box = drawCrossSection(canvas, S.indexes.value.merged, cut, ctx.pick);
+    frame.appendChild(canvas);
+    frame.style.setProperty("--faces", "0px");
+    drawing = canvas;
+    framing.show(shown.value?.key, box);
     return;
   }
   if (!path || (!laid && !view)) {
@@ -1882,7 +1899,7 @@ interface Shown {
   key: string;
   lines: Lines;
   module: Instance | null;
-  picture: {record: Instance | null; views: boolean};
+  picture: {record: Instance | null; views: boolean; cut?: CrossSection};
   tabs: Tab[];
 }
 const NO_PICTURE = {record: null, views: true};
@@ -2039,6 +2056,8 @@ function connection(idx: PF.Index, record: Connection): Shown {
 function cable(idx: PF.Index, record: Instance): Shown {
   const path = record.path;
   const ids = [...(idx.cables.get(path) || [])].sort(byDesignator(idx));
+  const size = objectOf(objectOf(record.aspects?.part).diameter);
+  const diameter = size.unit === "mm" && typeof size.value === "number" ? size.value : undefined;
   return {
     key: `instances:${path}`,
     lines: {
@@ -2048,7 +2067,17 @@ function cable(idx: PF.Index, record: Instance): Shown {
       purpose: PF.identity(record).purpose,
     },
     module: null,
-    picture: NO_PICTURE,
+    picture: ids.length
+      ? {
+          ...NO_PICTURE,
+          cut: {
+            name: localName(path),
+            cable: true,
+            diameter,
+            members: [{kind: "cable", path, conductors: ids, diameter}],
+          },
+        }
+      : NO_PICTURE,
     tabs: otherTabs(
       capital(`${PF.words("electrical").built}s`),
       ids.length ? () => connectionTable(ids.map(id => connectionRow(idx, id, {from: record.parent}))) : null,
@@ -2137,6 +2166,25 @@ function section(idx: PF.Index, harness: string, id: string): Shown {
     members.sort((x, y) =>
       PF.connectionName(idx, x.path).localeCompare(PF.connectionName(idx, y.path), undefined, {numeric: true}),
     );
+  const cover = objectOf(idx.harnesses.get(harness)?.covers?.[id]);
+  const sleeve = cover.mpn || cover.designation || cover.kind;
+  const cut: CrossSection = {
+    name: pigtail ? "Open leads" : id,
+    members,
+    diameter: pigtail ? undefined : segment?.diameter,
+    cover: sleeve ? String(sleeve) : undefined,
+  };
+  const attributes: Fact[] = [];
+  if (typeof segment?.length === "number") attributes.push(["length", `${segment.length} mm`]);
+  if (cut.diameter) attributes.push(["estimated diameter", `${cut.diameter} mm`]);
+  if (cut.cover) attributes.push(["cover", cut.cover]);
+  if (Array.isArray(cover.expansion)) attributes.push(["cover range", cover.expansion.map(quantity).join(" – ")]);
+  const missing = members.filter(m => m.diameter === undefined);
+  if (missing.length)
+    attributes.push([
+      "unknown diameter",
+      missing.map(m => (m.kind === "cable" ? localName(m.path) : PF.connectionName(idx, m.path))).join(", "),
+    ]);
   const to = pigtail ? `${ids.length} open leads` : segment ? end(segment.to) : "";
   return {
     key: `section:${harness}:${id}`,
@@ -2147,7 +2195,7 @@ function section(idx: PF.Index, harness: string, id: string): Shown {
       purpose: segment?.label,
     },
     module: null,
-    picture: NO_PICTURE,
+    picture: members.length ? {...NO_PICTURE, cut} : NO_PICTURE,
     tabs: otherTabs(
       "Carries",
       members.length ? () => carriesTable(idx, members, harness) : null,
@@ -2160,7 +2208,7 @@ function section(idx: PF.Index, harness: string, id: string): Shown {
               ]
             : [],
         },
-        attributes: typeof segment?.length === "number" ? [["length", `${segment.length} mm`]] : [],
+        attributes,
       }),
       NO_FINDINGS,
     ),
@@ -2297,6 +2345,8 @@ export function start() {
     untracked(() => {
       const {highlight} = ctx,
         traced = highlight.snapshot === "previous" ? ctx.old : ctx.current;
+      for (const disc of document.querySelectorAll<SVGElement>("#picture [data-cross-member]"))
+        disc.classList.toggle("highlight", highlight.connections.has(disc.dataset.crossMember || ""));
       for (const region of document.querySelectorAll<SVGElement>("#picture :is(.pin-region,.pad)[data-port-id]"))
         region.classList.toggle("highlight", highlight.ports.has(region.dataset.portId || "") && !!traced);
     });

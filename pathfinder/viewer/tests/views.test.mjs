@@ -114,7 +114,7 @@ test('the trunk of the vehicle harness carries four cables, each with its conduc
   assert.equal(await page.locator('#inspector p').count(),0);
   await page.locator('#tab-bar .tab[data-tab="About"]').click();
   const about=await aboutBlocks(page);
-  assert.deepEqual([about[0].values,about[1].values],[[['from','B1'],['to','B2']],[['length','1800 mm']]]);
+  assert.deepEqual([about[0].values,about[1].values],[[['from','B1'],['to','B2']],[['length','1800 mm'],['estimated diameter','8.7 mm'],['cover','PTN0.50'],['cover range','6.35 mm – 19.05 mm']]]);
   assert.equal(await page.locator('#inspector p').count(),0);
   // The members are the build's, derived in pf-harness, not rebuilt here,
   // and its bundle's diameter is derived from what each member states.
@@ -124,6 +124,17 @@ test('the trunk of the vehicle harness carries four cables, each with its conduc
     ['W1','W2','W11','W12','connection:W3','connection:W5','connection:W7','connection:W13','connection:W15','connection:W17']);
   assert.equal(trunk.without_diameter,undefined);
   assert.equal(trunk.diameter,8.7);
+  const cut=page.locator('#picture [data-face="cross-section"]');
+  assert.equal(await cut.locator('[data-cross-member]').count(),22,'four jackets and eighteen conductors');
+  assert.equal(await cut.locator('.cross-screen').count(),4);
+  assert.match(await cut.textContent(),/8\.7 mm.*PTN0\.50/);
+  const path='plant/VEHICLE/W-VEH-1';
+  await cut.locator(`[data-cross-member="${path}/W1"]`).press('Enter');await ready(page);
+  assert.equal(await selectedPath(page),path+'/W1');
+  assert.equal(await cut.locator('[data-cross-member]').count(),4);
+  await cut.locator(`[data-cross-member="${path}/connection:W1.1"]`).click();await ready(page);
+  assert.equal(await selectedPath(page),'connections:'+path+'/connection:W1.1');
+  assert.equal(await page.locator('#canvas path.route-conductor[data-conductor]').count(),3);
   assert.deepEqual(errors,[]);await page.close();
 });
 

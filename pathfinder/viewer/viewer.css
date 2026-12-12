@@ -1317,3 +1317,11 @@ hr { border:0; border-top:1px solid var(--line); margin:1.3rem 0; }
      height rather than flexing to none under the identity. */
   #tabs { flex:none !important; min-height:360px !important; }
 }
+
+/* Section members and cable construction in the component preview. */
+.cross-member { cursor:pointer; outline:none; }
+.cross-outline { stroke:var(--frame); stroke-width:1; }
+.cross-member:is(:hover,:focus-visible,.highlight) circle { stroke:var(--ink-strong); stroke-width:2; }
+.cross-label { fill:var(--ink); text-anchor:middle; dominant-baseline:central; font-family:var(--mono); font-weight:650; paint-order:stroke; stroke:var(--paper); stroke-width:.23em; stroke-linejoin:round; pointer-events:none; }
+.cross-title { fill:var(--ink); font:600 12px var(--mono); }
+.cross-note { fill:var(--muted); font:12px var(--sans); }
