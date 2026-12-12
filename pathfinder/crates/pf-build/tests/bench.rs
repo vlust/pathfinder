@@ -56,7 +56,43 @@ fn a_harness_prints_its_cut_list_its_termination_tables_its_labels_and_its_bill(
     // group of the project's bill.
     assert_eq!(harness["labels"].as_array().unwrap().len(), 71);
     let cuts = harness["cutlist"].as_array().unwrap();
+    // W27's screen continues past the other conductors to SP3. The cable
+    // must be cut once to accommodate this extra section.
+    let w27: Vec<_> = cuts
+        .iter()
+        .filter(|r| r["instance"] == "plant/VEHICLE/W-VEH-1/W27")
+        .collect();
+    assert_eq!(w27.len(), 1);
+    assert_eq!(w27[0]["length"]["value"], 1780.0);
+    assert_eq!(
+        w27[0]["route"]["segments"],
+        serde_json::json!(["S19", "S18", "S16", "S3"])
+    );
+    assert_eq!(
+        cuts.iter().filter(|row| row["section"].is_string()).count(),
+        3
+    );
+    let plug = harness["terminations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["designator"] == "J-UMB")
+        .unwrap();
+    let row = plug["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["conductor"] == "W27/1")
+        .unwrap();
+    assert_eq!(row["length"]["value"], 1780.0);
+    assert_eq!(row["marker"], "W27/1 J-UMB-A");
+    assert_eq!(row["destinations"][0]["name"], "back.E");
+    assert_eq!(row["end"], "a");
+
     assert!(cuts.iter().all(|row| {
+        if row["section"].is_string() {
+            return row["assembly"] == harness["assembly"] && row["part"]["kind"] == "sleeve";
+        }
         let at = row
             .get("instance")
             .or_else(|| row.get("connection"))
@@ -116,5 +152,7 @@ fn a_cabinet_prints_its_wire_list_its_terminal_strips_and_its_bill() {
     let x2 = (cabinet["strips"].as_array().unwrap().iter())
         .find(|s| s["strip"] == "X2")
         .unwrap();
-    assert!(!(x2["blocks"][0]["points"].as_array().unwrap().iter()).any(|p| p["point"] == "bridge"));
+    assert!(
+        !(x2["blocks"][0]["points"].as_array().unwrap().iter()).any(|p| p["point"] == "bridge")
+    );
 }

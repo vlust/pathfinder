@@ -125,11 +125,14 @@ test('a loom is another drawing of the same harness, not a second set of objects
   await page.locator('#tab-bar .tab[data-tab="Carries"]').click();
   const members=await page.locator('#tab-panel table.carries tr[data-member]').evaluateAll(rows=>rows.map(row=>row.cells[0].querySelector('.connection-link').textContent));
   assert.deepEqual(members,['W1','W4','W5','W6'],'loose conductors, in natural order');
+  await page.locator('#tab-bar .tab[data-tab="Findings"]').click();
+  assert.match(await page.locator('#tab-panel').innerText(),/W5 is cut 900 mm and routed 1100 mm: 200 mm short/);
   // A conductor states its cut; its route is the sections it runs through.
   await searchFor(page,'W5','connections','plant/SPLIT-HARNESS/connection:W5');
   await page.locator('#tab-bar .tab[data-tab="About"]').click();
   assert.match((await aboutBlocks(page))[1].words,/900 mm/,'its cut is one of its values');
   await page.locator('#tab-bar .tab[data-tab="Ends"]').click();
+  assert.match(await page.locator('#tab-panel .connection-facts').innerText(),/Short by\s+200 mm/i);
   assert.deepEqual(await page.locator('#tab-panel .connection-facts [data-section]').evaluateAll(links=>links.map(one=>one.dataset.section)),
     ['S1','S3']);
   await view(page,'validation');

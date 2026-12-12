@@ -2170,14 +2170,26 @@ const cableOf = (idx: Index, id: string): string => idx.conductors.get(id)?.cabl
 // stands for, `S1+S2+S3`, and carries what they carry. A lead that ends on
 // a part, or is cut to a length of its own, keeps its own run.
 const PIGTAIL = 3;
-function pigtails(idx: Index, points: Map<string, LoomPoint>, sections: LoomSection[], carried: Map<string, string[]>) {
+function pigtails(
+  idx: Index,
+  harness: Harness,
+  points: Map<string, LoomPoint>,
+  sections: LoomSection[],
+  carried: Map<string, string[]>,
+) {
   const open = (point: LoomPoint | null) =>
     !!point && point.kind === "placement" && !!point.instance && idx.connections.has(point.instance);
   const groups = new Map<string, LoomSection[]>();
   for (const section of sections) {
     const [hub, end] = open(section.to) ? [section.from, section.to] : [section.to, section.from];
     if (!hub || !open(end) || open(hub)) continue;
-    const key = `${hub.id}|${section.length?.value ?? ""}`;
+    const key = JSON.stringify([
+      hub.id,
+      section.length?.value,
+      section.label,
+      harness.segments[section.id]?.allowance,
+      harness.covers?.[section.id],
+    ]);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(section);
   }
@@ -2194,7 +2206,7 @@ function pigtails(idx: Index, points: Map<string, LoomPoint>, sections: LoomSect
     const pigtail: LoomPoint = {
       id: `pigtail:${id}`,
       kind: "pigtail",
-      at: [mean(0), mean(1)],
+      at: Math.hypot(mean(0) - hub.at[0], mean(1) - hub.at[1]) < 70 ? ends[0].at : [mean(0), mean(1)],
       label: `${leads.length} leads · open`,
       labels: [],
       leads,
@@ -2284,7 +2296,7 @@ function loom(idx: Index, scope: string): Loom | null {
         .filter((one): one is IndexedConductor => !!one),
     };
   });
-  pigtails(idx, points, sections, carried);
+  pigtails(idx, harness, points, sections, carried);
   // The conductors inside the assembly, each drawn whole. What no section
   // carries is named rather than left out: a conductor nobody routed is a
   // fact about the design, not an absence in the drawing.

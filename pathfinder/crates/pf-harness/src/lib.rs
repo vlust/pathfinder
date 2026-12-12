@@ -1,21 +1,8 @@
-//! A harness on its formboard: where its hardware sits, which run of the
-//! board each conductor takes, and whether it was cut long enough to get
-//! there.
-//!
-//! This is the assembly crate for harnesses, at the explicit stage: it
-//! builds exactly the formboard a file ports and reports what is not on it.
-//! It chooses no route or position on its own.
-//!
-//! The design says what is connected to what. The formboard is a file of its
-//! own beside the harness's sheet, `<sheet>.formboard.json`: nodes, some of
-//! them placing an instance of the harness, and the segments between them
-//! with their lengths. It names instances by path and can never create a
-//! connection. Nothing here is in the kernel, and a design builds without it.
-//!
-//! Which segments carry which conductor is derived. A conductor's two ends
-//! land on hardware, that hardware sits at nodes, and the route is the
-//! shortest run of segments between the two. A segment lists what it
-//! `carries` only to send a conductor another way on purpose.
+//! Route a harness through named sections. The diagram is independent of
+//! the measured spans. Explicit carrier paths override shortest paths, and
+//! section allowances increase the required cut without lengthening covers.
+//! A sheet may state its sections directly, or provide a .formboard.json
+//! file with measured runs and diagram positions.
 
 mod reports;
 pub mod sections;
@@ -85,6 +72,10 @@ pub struct Segment {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub length: Option<f64>,
+    /// Extra length in mm for conductors and cables, separate from the span.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub allowance: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub label: Option<String>,
@@ -149,6 +140,9 @@ impl Formboard {
             if segment.from == segment.to {
                 return refuse(format!("segment {id} starts and ends at {}", segment.from));
             }
+            if segment.allowance.is_some_and(|l| !l.is_finite() || l < 0.0) {
+                return refuse(format!("segment {id} needs a non-negative allowance"));
+            }
             if segment.length.is_some_and(|l| !l.is_finite() || l <= 0.0) {
                 return refuse(format!("segment {id} needs a positive length"));
             }
@@ -178,10 +172,22 @@ pub struct Route {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub length: Option<f64>,
+    /// Extra length in mm for conductors and cables, separate from the span.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub allowance: Option<f64>,
     /// The length it is cut to, in mm, as the design states it.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub cut: Option<f64>,
+}
+
+impl Route {
+    /// Minimum cut, with each service allowance counted once.
+    pub fn required(&self) -> Option<f64> {
+        self.length
+            .map(|length| length + self.allowance.unwrap_or_default())
+    }
 }
 
 /// What runs through a section, as one thing a cut through the harness
@@ -218,6 +224,10 @@ pub struct Section {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub length: Option<f64>,
+    /// Extra length in mm for conductors and cables, separate from the span.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub allowance: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub label: Option<String>,
@@ -312,7 +322,7 @@ pub fn labels(
     if let Some(part) = stated.get("conductor") {
         for conductor in conductors
             .iter()
-            .filter(|c| c.by == "conductor" && within(&c.owner, path))
+            .filter(|c| c.by == "conductor" && builder(&index, c) == Some(path))
         {
             for end in conductor.ends() {
                 let [port] = &end.lands[..] else { continue };
@@ -345,7 +355,7 @@ pub fn labels(
     }
     if let Some(part) = stated.get("cable") {
         let cables: BTreeSet<&str> = (conductors.iter())
-            .filter(|c| within(&c.owner, path))
+            .filter(|c| builder(&index, c) == Some(path))
             .filter_map(|c| c.cable.as_deref())
             .collect();
         for cable in cables {
@@ -796,7 +806,10 @@ pub fn route(
         for (id, segment) in &board.segments {
             for entry in &segment.carries {
                 let path = absolute(entry);
-                if within(&carrier.path, &path) || carrier.members.iter().any(|c| c.id == path) {
+                if within(&carrier.path, &path)
+                    || carrier.placed == path
+                    || carrier.members.iter().any(|c| c.id == path)
+                {
                     through.insert(id.as_str());
                 }
             }
@@ -851,6 +864,7 @@ pub fn route(
             to: None,
             segments: vec![],
             length: None,
+            allowance: None,
             cut,
         };
         let (from, to) = match (at(0), at(1)) {
@@ -911,6 +925,11 @@ pub fn route(
         let lengths: Option<Vec<f64>> = run.iter().map(|id| board.segments[*id].length).collect();
         found.segments = run.iter().map(|id| (*id).to_owned()).collect();
         found.length = lengths.map(|lengths| lengths.iter().sum());
+        let extra: f64 = run
+            .iter()
+            .filter_map(|id| board.segments[*id].allowance)
+            .sum();
+        found.allowance = (extra > 0.0).then_some(extra);
         for id in &run {
             carried
                 .entry(id)
@@ -925,7 +944,16 @@ pub fn route(
                 _ => format!("{name} runs from {from} to {to} through {}", run.join(", ")),
             },
         );
-        match (found.length, cut) {
+        let requirement = |total| match found.allowance {
+            Some(extra) => format!("{} including {} allowance", mm(total), mm(extra)),
+            None => mm(total),
+        };
+        match (found.required(), cut) {
+            (Some(0.0), None) => report(
+                "route-length",
+                Outcome::Insufficient,
+                format!("{name} stays at {from}, so its jumper needs an explicit cut length"),
+            ),
             (None, _) => report(
                 "route-length",
                 Outcome::Insufficient,
@@ -938,22 +966,19 @@ pub fn route(
                         .join(", ")
                 ),
             ),
-            // One the sheet states no length for is cut to its route.
+            // For a split cable this is the requirement for one core.
             (Some(routed), None) => report(
                 "route-length",
                 Outcome::NotApplicable,
-                format!(
-                    "{name} states no length and is cut to its route, {}",
-                    mm(routed)
-                ),
+                format!("{name} requires {} from its route", requirement(routed)),
             ),
-            (Some(routed), Some(cut)) if cut < routed => report(
+            (Some(routed), Some(cut)) if cut + 1e-9 < routed => report(
                 "route-length",
                 Outcome::Fail,
                 format!(
                     "{name} is cut {} and routed {}: {} short",
                     mm(cut),
-                    mm(routed),
+                    requirement(routed),
                     mm(routed - cut)
                 ),
             ),
@@ -963,7 +988,7 @@ pub fn route(
                 format!(
                     "{name} is cut {} and routed {}: {} to spare",
                     mm(cut),
-                    mm(routed),
+                    requirement(routed),
                     mm(cut - routed)
                 ),
             ),
@@ -1012,6 +1037,7 @@ pub fn route(
                     from: segment.from.clone(),
                     to: segment.to.clone(),
                     length: segment.length,
+                    allowance: segment.allowance,
                     label: segment.label.clone(),
                     carries,
                     members,
@@ -1153,18 +1179,56 @@ pub fn layout_findings(design: &Design, harness: &Harness) -> Vec<Finding> {
     findings
 }
 
-/// Give each carrier whose sheet states no length the length its route
-/// derives, recorded as derived by this crate: a cable's on the cable and
-/// its conductors, a wire's on the wire. A stated length stands; the route
-/// is checked against it.
-pub fn annotate(design: &mut Design, harnesses: &[Harness]) {
-    let derived: BTreeMap<&str, f64> = (harnesses.iter())
-        .flat_map(|h| &h.routes)
-        .filter(|route| route.cut.is_none())
-        .filter_map(|route| Some((route.carrier.as_str(), route.length?)))
+/// A cable whose ends fan out is still cut once. Keep the longest
+/// required run for the cutting table, withholding a derived length when
+/// any of the runs is unknown.
+fn cut_routes<'a>(design: &Design, harnesses: &'a [Harness]) -> BTreeMap<String, &'a Route> {
+    let cables: HashMap<_, _> = design
+        .connections
+        .iter()
+        .filter_map(|c| Some((c.id.as_str(), c.cable.as_deref()?)))
         .collect();
-    let rounded =
-        |length: f64| serde_json::json!({"value": (length * 10.0).round() / 10.0, "unit": "mm"});
+    let mut groups = BTreeMap::<String, Vec<&Route>>::new();
+    for route in harnesses.iter().flat_map(|h| &h.routes) {
+        let path = cables
+            .get(route.carrier.as_str())
+            .copied()
+            .unwrap_or(&route.carrier);
+        groups.entry(path.to_owned()).or_default().push(route);
+    }
+    groups
+        .into_iter()
+        .filter_map(|(path, runs)| {
+            if runs.len() > 1 && runs.iter().any(|r| r.required().is_none_or(|n| n <= 0.0)) {
+                return None;
+            }
+            let longest = runs
+                .into_iter()
+                .max_by(|a, b| a.required().partial_cmp(&b.required()).unwrap())?;
+            Some((path, longest))
+        })
+        .collect()
+}
+
+/// Apply a derived length to both the cable and its conductors, or to a
+/// loose conductor. Never infer a zero-length cut for a local jumper.
+pub fn annotate(design: &mut Design, harnesses: &[Harness]) {
+    let derived: BTreeMap<String, f64> = cut_routes(design, harnesses)
+        .into_iter()
+        .filter_map(|(path, route)| {
+            Some((
+                path,
+                route
+                    .required()
+                    .filter(|l| *l > 0.0 && route.cut.is_none())?,
+            ))
+        })
+        .collect();
+    // Round up to a tenth to avoid silently deriving a cut shorter than its span.
+    let rounded = |length: f64| {
+        let tenths = (length * 10.0 - 1e-9).ceil().max(1.0);
+        serde_json::json!({"value": tenths / 10.0, "unit": "mm"})
+    };
     for instance in &mut design.instances {
         if let Some(length) = derived.get(instance.path.as_str()) {
             instance.derive("length", rounded(*length), TOOL);

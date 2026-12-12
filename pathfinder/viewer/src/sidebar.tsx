@@ -1161,6 +1161,9 @@ function findingsTab(path: string): Tab {
   const list = idx.instances.has(path)
     ? PF.findings(idx, path)
     : idx.findings.filter(finding => (finding.subjects || []).includes(path));
+  return findingsList(idx, list);
+}
+function findingsList(idx: PF.Index, list: Finding[]): Tab {
   return {
     id: "Findings",
     name: "Findings",
@@ -1995,6 +1998,21 @@ function connection(idx: PF.Index, record: Connection): Shown {
             .join(" · "),
         ]);
     }
+    if (found) {
+      const {length, allowance, cut} = found.route;
+      const mm = (value: number) => quantity({value: Math.round(value * 1000) / 1000, unit: "mm"});
+      const derived = objectOf(one?.attributes?.length);
+      const actual = cut ?? (derived.unit === "mm" && typeof derived.value === "number" ? derived.value : undefined);
+      facts.push(["Route length", length === undefined ? "Unknown" : mm(length)]);
+      if (allowance) facts.push(["Allowance", mm(allowance)]);
+      if (actual !== undefined) {
+        facts.push([cut === undefined ? "Derived cut" : "Cut length", mm(actual)]);
+        if (length !== undefined) {
+          const spare = actual - length - (allowance || 0);
+          if (Math.abs(spare) > 1e-6) facts.push([spare < 0 ? "Short by" : "Spare", mm(Math.abs(spare))]);
+        }
+      }
+    }
     if (found)
       facts.push([
         "Runs through",
@@ -2166,7 +2184,7 @@ function section(idx: PF.Index, harness: string, id: string): Shown {
     members.sort((x, y) =>
       PF.connectionName(idx, x.path).localeCompare(PF.connectionName(idx, y.path), undefined, {numeric: true}),
     );
-  const cover = objectOf(idx.harnesses.get(harness)?.covers?.[id]);
+  const cover = objectOf(idx.harnesses.get(harness)?.covers?.[ids[0]]);
   const sleeve = cover.mpn || cover.designation || cover.kind;
   const cut: CrossSection = {
     name: pigtail ? "Open leads" : id,
@@ -2176,6 +2194,7 @@ function section(idx: PF.Index, harness: string, id: string): Shown {
   };
   const attributes: Fact[] = [];
   if (typeof segment?.length === "number") attributes.push(["length", `${segment.length} mm`]);
+  if (segment?.allowance) attributes.push(["allowance", quantity({value: segment.allowance, unit: "mm"})]);
   if (cut.diameter) attributes.push(["estimated diameter", `${cut.diameter} mm`]);
   if (cut.cover) attributes.push(["cover", cut.cover]);
   if (Array.isArray(cover.expansion)) attributes.push(["cover range", cover.expansion.map(quantity).join(" – ")]);
@@ -2185,6 +2204,12 @@ function section(idx: PF.Index, harness: string, id: string): Shown {
       "unknown diameter",
       missing.map(m => (m.kind === "cable" ? localName(m.path) : PF.connectionName(idx, m.path))).join(", "),
     ]);
+  const checks = new Set(
+    ids.flatMap(key => [`harness-cover:${harness}#${key}.cover`, `harness-layout:${harness}#${key}`]),
+  );
+  for (const route of idx.harnesses.get(harness)?.routes || [])
+    if (route.segments.some(key => ids.includes(key))) checks.add(`route-length:${route.carrier}`);
+  const issues = idx.findings.filter(f => (f.outcome === "fail" || f.outcome === "insufficient") && checks.has(f.id));
   const to = pigtail ? `${ids.length} open leads` : segment ? end(segment.to) : "";
   return {
     key: `section:${harness}:${id}`,
@@ -2210,7 +2235,7 @@ function section(idx: PF.Index, harness: string, id: string): Shown {
         },
         attributes,
       }),
-      NO_FINDINGS,
+      findingsList(idx, issues),
     ),
   };
 }
