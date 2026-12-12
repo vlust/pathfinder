@@ -44,7 +44,7 @@ if (what==='project' && act==='add') {
   }
   const prompt=input(),id='mcp:thread-'+(threads.length+1);
   threads.push({threadId:id,title:rest[rest.indexOf('--title')+1],status:'completed',link:'https://t3.example/'+id,
-    updatedAt:new Date().toISOString(),messages:[{role:'user',text:prompt},{role:'assistant',text:'**PR1** is set on line 18.'}]});
+    updatedAt:new Date().toISOString(),messages:[{role:'user',text:prompt},{role:'assistant',text:'**PR1** is set on line 18. [Design](t3-thread://v2/demo/mcp:thread-1)'}]});
   save();console.log(JSON.stringify({threadId:id}));
 } else if (act==='list') console.log(JSON.stringify(threads.map(bare)));
 else if (act==='show') {
@@ -93,9 +93,15 @@ async function frame(page,key) {
   await inside.waitForFunction(()=>document.getElementById('canvas')?.dataset.render && window.pfViewer);
   return inside;
 }
-const changed=(page,files)=>page.waitForFunction(n=>(document.querySelector('.nav-item[data-env=changes] .count')?.textContent??'')===n,String(files||''));
-const files=page=>page.locator('.mode',{hasText:'Files'}).click();
-const drawing=page=>page.locator('.mode',{hasText:'Drawing'}).click();
+const changed=(page,files)=>page.waitForFunction(n=>parseInt(document.querySelector('.diff-toggle')?.textContent||'0',10)===n,files);
+const files=async page=>{
+  if(!await page.locator('.file-head').isVisible())await page.locator('.diff-toggle').click();
+  await page.locator('.file-head').waitFor();
+};
+const drawing=async page=>{
+  await page.locator('.nav-item[data-env=design]').click();
+  await page.locator('iframe[data-frame^="design:"]:visible').waitFor();
+};
 const browse=async(page,query)=>{
   await page.getByLabel('Browse designs').click();
   await page.getByLabel('Find a design').fill(query);
@@ -112,7 +118,7 @@ test('one command makes a project, commits it, and opens its workspace on the de
     await page.waitForFunction(()=>document.querySelector('.switcher .state-mark')?.dataset.state==='ready');
     const view=await frame(page,'design:purge-bench');
     assert.equal(await view.evaluate(()=>window.pfViewer.root()),'plant');
-    // One workspace switch governs the drawing, review and library, even when hidden.
+    // One workspace switch governs the drawing, chat and library, even when hidden.
     const theme=frame=>frame.locator('html').getAttribute('data-theme');
     assert.equal(await view.locator('#theme').count(),0);
     assert.equal(await theme(page),'dark');
@@ -135,8 +141,9 @@ test('one command makes a project, commits it, and opens its workspace on the de
     await page.emulateMedia({colorScheme:'dark'});
     await page.getByLabel('Switch to light theme').waitFor();
     for(const frame of [page,view,library])assert.equal(await theme(frame),'dark');
-    await page.locator('.nav-item[data-env=changes]').click();
-    await page.locator('.review-status',{hasText:'No file changes'}).waitFor();
+    await drawing(page);
+    assert.equal(await page.locator('.diff-toggle').count(),0);
+    assert.equal(await page.locator('.session').count(),0);
     assert.equal(await page.locator('.records').count(),0);
     assert.equal(await page.locator('iframe[data-frame^="design:"]:visible').count(),1);
     await page.getByLabel('Switch to light theme').click();
@@ -180,7 +187,12 @@ test('a saved change shows before it is committed: the file, its lines, the reco
     assert.equal(await reads('baseline.json'),0,'an unchanged drawing needs no second copy');
     writeFileSync(sheet(),text.replace('outlet_pressure = bar(4)','outlet_pressure = bar(6)')+'h2 = Lamp("H2", a = plus, b = zero)\n');
     await changed(page,1);
-    await page.locator('.nav-item[data-env=changes]').click();
+    await live.waitForFunction(()=>window.pfViewer.affected().includes('plant/H2'));
+    assert.equal(await page.locator('.session').count(),0);
+    assert.equal(await page.locator('.records').count(),0);
+    // The change is visible without opening Chat or the source diff.
+    await live.locator('[data-domain-choice="electrical"]').click();
+    await live.locator('#canvas g[data-instance="plant/H2"] rect.added').first().waitFor();
     await files(page);
     const row=page.locator('.file-head');
     assert.equal(await row.locator('select').inputValue(),'purge-bench/plant.star');
@@ -191,8 +203,10 @@ test('a saved change shows before it is committed: the file, its lines, the reco
     assert(added.some(one=>one.includes('h2 = Lamp("H2"')),added.join('\n'));
     assert.deepEqual(await page.locator('tr.line mark').allTextContents(),['4','6']);
     // The records the change moved, each field as it was and as it is.
-    await drawing(page);
+    await page.locator('.session-toggle').click();
+    await page.locator('.records summary').click();
     await page.locator('.record',{hasText:'PR1'}).click();
+    await page.locator('iframe[data-frame^="design:"]:visible').waitFor();
     const records=await page.locator('.record').evaluateAll(rows=>rows.map(one=>one.textContent.replace(/\s+/g,' ').trim()));
     assert(records.includes('+instanceH2'),records.join(' | '));
     assert(records.includes('~instancePR1'),records.join(' | '));
@@ -230,6 +244,7 @@ test('asking about a changed line starts a thread on it, and a reply goes to the
     await page.locator('.session .about').waitFor();
     assert.equal(await page.locator('.session .about').textContent(),'plant.star:18');
     await page.locator('.message.assistant',{hasText:'PR1 is set on line 18.'}).waitFor();
+    assert.equal(await page.locator('.message.assistant a').getAttribute('href'),'t3-thread://v2/demo/mcp:thread-1');
     // The agent was told the line, as it reads now, and where the person reads it.
     assert.equal(readFileSync(threads+'.project','utf8'),project);
     const [started]=JSON.parse(readFileSync(threads,'utf8'));
@@ -252,10 +267,19 @@ test('a part comment can wait, then joins the active design session in order',as
   try {
     const view=await frame(page,'design:purge-bench');
     await view.evaluate(()=>window.pfViewer.select('instances','plant/SV1'));
-    await view.locator('.identity-comment').click();
-    await page.locator('.target',{hasText:'SV1'}).waitFor();
-    await page.getByLabel('Message').fill('Is SV1 rated for 6 bar?');
-    await page.getByText('Save for later').click();
+    const frameBox=()=>page.locator('iframe[data-frame="design:purge-bench"]').boundingBox();
+    const before=await frameBox();
+    await view.locator('.identity-comment').focus();
+    await page.keyboard.press('c');
+    await view.locator('#composer-on',{hasText:'SV1'}).waitFor();
+    await view.locator('#composer-text').fill('Is SV1 rated for 6 bar?');
+    assert.equal(await page.locator('.session').count(),0);
+    assert.deepEqual(await frameBox(),before);
+    await view.getByText('Save for later').click();
+    await page.locator('.receipt',{hasText:'Comment saved'}).waitFor();
+    assert.deepEqual(await frameBox(),before);
+    assert.equal(await page.locator('.session').count(),0);
+    await page.locator('.session-toggle').click();
     const waiting=page.locator('.comment[data-state=open]',{hasText:'Is SV1 rated for 6 bar?'});
     await waiting.waitFor();
     await waiting.getByText('Send',{exact:true}).click();
@@ -269,7 +293,39 @@ test('a part comment can wait, then joins the active design session in order',as
   } finally {await page.close();}
 });
 
-test('a sheet that does not build says so in the browser and in Changes, and builds again when fixed',async()=>{
+test('a popup sends to the same conversation without stealing the chat draft or duplicating a failed send',async()=>{
+  const {page,errors}=await open('#design');
+  try {
+    const view=await frame(page,'design:purge-bench');
+    await view.evaluate(()=>window.pfViewer.select('instances','plant/H2'));
+    await page.locator('.session-toggle').click();
+    await page.getByLabel('Message').fill('Draft about another part');
+    const before=await page.locator('iframe[data-frame="design:purge-bench"]').boundingBox();
+    await view.locator('.identity-comment').click();
+    await view.locator('#composer-text').fill('Check the new lamp');
+    await page.route('**/comments/sessions',route=>route.fulfill({status:503,json:{error:'No connection'}}),{times:1});
+    await view.locator('#composer-text').press('Control+Enter');
+    await view.locator('#composer-status',{hasText:'No connection'}).waitFor();
+    await view.locator('#composer-start').click();
+    await page.locator('.receipt',{hasText:'Sent to chat'}).waitFor();
+    assert.equal(await page.getByLabel('Message').inputValue(),'Draft about another part');
+    assert.deepEqual(await page.locator('iframe[data-frame="design:purge-bench"]').boundingBox(),before);
+    const comments=(await (await page.request.get(served+'workspace/threads')).json()).comments;
+    assert.equal(comments.filter(one=>one.text==='Check the new lamp').length,1);
+    const all=JSON.parse(readFileSync(threads,'utf8'));
+    assert.equal(all.length,1);
+    assert.match(all[0].messages.at(-2).text,/plant\/H2/);
+    await page.locator('.session-toggle').click();
+    await view.locator('.identity-comment').click();
+    await view.locator('#composer-text').fill('Cancel this comment');
+    await view.locator('#composer-text').press('Escape');
+    await view.locator('#composer-text').waitFor({state:'hidden'});
+    assert.equal(await page.locator('.session').count(),0);
+    assert.deepEqual(errors,[]);
+  } finally {await page.close();}
+});
+
+test('a sheet that does not build says so in the browser and in the diff, and builds again when fixed',async()=>{
   const good=readFileSync(sheet(),'utf8');
   writeFileSync(sheet(),good+'broken = Lamp("H3", a = nowhere)\n');
   const {page,errors}=await open('#changes');
@@ -289,8 +345,8 @@ test('approval goes to the session, and its commit updates the review baseline',
   try {
     await changed(page,1);
     assert.equal(await page.locator('#commit-message').count(),0);
-    await page.locator('.approve').click();
-    await page.locator('.message.user',{hasText:'LGTM · Commit'}).waitFor();
+    await page.getByRole('button',{name:'Approve & commit'}).click();
+    await page.locator('.message.user',{hasText:'Approved · Commit requested'}).waitFor();
     const all=JSON.parse(readFileSync(threads,'utf8'));
     assert.equal(all.length,1);
     assert.match(all[0].messages.at(-2).text,/Commit only the reviewed changes for design purge-bench/);
@@ -303,7 +359,7 @@ test('approval goes to the session, and its commit updates the review baseline',
     await page.locator('.base-button').click();
     await page.locator('.base-menu button',{hasText:'A new Pathfinder project'}).click();
     await changed(page,1);
-    await drawing(page);
+    await page.locator('.records summary').click();
     await page.locator('.record[title="plant/H2"]').waitFor();
     assert.equal(await page.locator('.approve').count(),0);
     await page.locator('.base-button').click();
@@ -348,7 +404,6 @@ test('create, ask, switch and reload keep drafts, diffs and sessions scoped to t
     await browse(page,'purge');
     await page.locator('.session .about',{hasText:'SV1'}).waitFor();
     assert.equal(await page.getByLabel('Message').inputValue(),'');
-    await page.locator('[data-env=changes].nav-item').click();
     await files(page);
     await page.locator('.file-head select').waitFor();
     assert.deepEqual(await page.locator('.file-head option').allTextContents(),['pathfinder.json']);
@@ -367,7 +422,7 @@ test('create, ask, switch and reload keep drafts, diffs and sessions scoped to t
     await page.locator('.message.assistant',{hasText:'Done: Change the lamp'}).waitFor();
     await page.getByLabel('Message').fill('lgtm');
     await page.getByLabel('Message').press('Control+Enter');
-    await page.locator('.message.user',{hasText:'LGTM · Commit'}).waitFor();
+    await page.locator('.message.user',{hasText:'Approved · Commit requested'}).waitFor();
     const updated=JSON.parse(readFileSync(threads,'utf8'));
     assert.equal(updated.length,2);
     assert.deepEqual(updated[0],all[0]);

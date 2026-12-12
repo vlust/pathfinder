@@ -32,7 +32,8 @@ export interface Viewer {
 
 /** The workspace, as a viewer in it tells it things. */
 export interface Host {
-  compose(design: string, on: CommentTarget, label: string): void;
+  /** A popup saved a comment without opening or resizing the conversation. */
+  commentsChanged(design: string, sent: boolean): void;
   /** The reader asked for the comments: show the threads. */
   openThreads(design: string): void;
 }

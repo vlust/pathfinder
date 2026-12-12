@@ -4,9 +4,8 @@
 :root {
   font:var(--w-text) 12px/1.5 var(--sans);
   color-scheme:dark;
-  /* Neutral greys, a hair cool. The pane ground and the recessed ground
-     are one black; panes are told apart by their lines. */
-  --paper:#0a0a0b; --well:#0a0a0b; --sheet:#0a0a0b; --surface:#141517; --hover:#1f2023; --selection:#2e3034;
+  /* A continuous drawing surface behind the parts and their wires. */
+  --paper:#0a0a0b; --well:#0a0a0b; --sheet:#121416; --surface:#141517; --hover:#1f2023; --selection:#2e3034;
   --line:#43464b; --control-line:#9a9ea5; --frame:#9a9ea5; --grid:#383a3f; --band:#141517;
   --ink:#ededed; --ink-strong:#ffffff; --ink-2:#e4e5e7; --muted:#c3c6cb; --symbol:#e4e5e7;
   /* Light ink on black reads thinner than dark on white. */
@@ -32,7 +31,7 @@
 }
 :root[data-theme=light] {
   color-scheme:light;
-  --paper:#ffffff; --well:#ffffff; --sheet:#ffffff; --surface:#f3f4ee; --hover:#e9ebe0; --selection:#d9dccc;
+  --paper:#ffffff; --well:#ffffff; --sheet:#f6f7f3; --surface:#f3f4ee; --hover:#e9ebe0; --selection:#d9dccc;
   /* Tiling lines recede; outlines stay black. */
   --line:#aeb3a6; --control-line:#000000; --frame:#000000; --grid:#c4c7ba; --band:#f3f4ee;
   --ink:#000000; --ink-strong:#000000; --ink-2:#0b0d09; --muted:#23271f; --symbol:#0b0d09;

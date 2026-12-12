@@ -101,7 +101,7 @@ export async function create(name: string) {
 }
 
 export const approvalText = (current: S.DesignSummary) =>
-  `LGTM. Commit only the reviewed changes for design ${current.name} (${current.root}), including its manifest entry if new. Leave unrelated edits and staged changes untouched. Do not push.`;
+  `Approved. Commit only the reviewed changes for design ${current.name} (${current.root}), including its manifest entry if new. Leave unrelated edits and staged changes untouched. Do not push.`;
 
 export async function send(name: string, action: "send" | "save" | "approve" | number = "send") {
   if (name !== S.design.value) return;

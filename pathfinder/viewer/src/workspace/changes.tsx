@@ -33,6 +33,7 @@ const value = (v: unknown): string => {
 // --- Picking a change -------------------------------------------------------------
 /** Show a record in the drawing, and the line it is written at. */
 function pick(design: string, kind: string, id: string) {
+  S.showDrawing();
   S.picked.value = {design, kind, id};
   S.scrolledTo.value = null;
   const plural = PLURAL[kind];
@@ -84,7 +85,7 @@ function BasePicker() {
         type="button"
         class="base-button"
         aria-expanded={open}
-        title="What the changes are compared with"
+        title={base ? `Compare with ${reference} · ${base.subject}` : "Choose comparison commit"}
         onClick={async () => {
           setOpen(!open);
           // Read each time it opens: a commit made since is one to choose.
@@ -245,7 +246,6 @@ function LineRow({file, line, lines}: {file: S.FileChange; line: Line; lines: Li
           return;
         const id = viewer(`design:${sheet.design}`)?.instanceAt(sheet.label, number);
         if (id) {
-          S.reviewMode.value = "drawing";
           pick(sheet.design, "instance", id);
         }
       }}
@@ -283,7 +283,7 @@ function LineRow({file, line, lines}: {file: S.FileChange; line: Line; lines: Li
   );
 }
 
-function Sheets() {
+export function Sheets() {
   const files = S.files.value;
   const to = S.scrolledTo.value;
   const file = files.find(one => one.path === to?.path) ?? files[0];
@@ -299,6 +299,9 @@ function Sheets() {
     <section class="changes-code" ref={pane} aria-label="Sheets">
       <article class="file-diff">
         <header class="file-head">
+          <button type="button" class="back-to-design" onClick={S.showDrawing}>
+            ← Design
+          </button>
           <span class="file-status" data-status={file.status}>
             {STATUS[file.status]}
           </span>
@@ -340,83 +343,86 @@ function Sheets() {
   );
 }
 
-export function ChangesEnvironment() {
-  const current = S.current.value;
-  const drawing = S.drawing.value;
+/** A direct route to the diff, even when the conversation is closed. */
+export function DiffButton() {
+  const files = S.files.value;
+  if (!files.length) return null;
+  const added = files.reduce((n, file) => n + file.additions, 0);
+  const removed = files.reduce((n, file) => n + file.deletions, 0);
+  const open = S.showingDiff.value;
+  return (
+    <button
+      class="diff-toggle"
+      type="button"
+      aria-pressed={open}
+      title={open ? "Back to the drawing" : "Review source changes"}
+      onClick={() => {
+        if (open) S.showDrawing();
+        else {
+          S.environment.value = "changes";
+          if (matchMedia("(max-width:1050px)").matches) S.threadsOpen.value = false;
+        }
+      }}
+    >
+      <Icon name="changes" size={15} />
+      <span>
+        {files.length} {files.length === 1 ? "file" : "files"}
+      </span>
+      <span class="added">+{added}</span>
+      <span class="removed">−{removed}</span>
+    </button>
+  );
+}
+
+/** Git state belongs to this design's conversation. The live viewer already
+ * marks additions, removals and changed values as its graph updates. */
+export function GitReview({design}: {design: S.DesignSummary}) {
+  const git = S.summary.value?.git;
+  if (!git) return null;
   const files = S.files.value;
   const count = S.records.value;
   const approve =
-    current &&
     S.session.value?.thread &&
     S.summary.value?.sessions.t3 === "here" &&
-    current.state === "ready" &&
+    design.state === "ready" &&
     S.changes.value?.reference === "HEAD" &&
     S.changes.value.base?.reference === "HEAD" &&
     files.some(file => S.sheetOf(file.path));
   return (
     <>
-      <header class="review-bar">
-        {files.length || count ? (
-          <>
-            <button
-              type="button"
-              class="mode"
-              title={count ? "Show changes on the drawing" : "Show the current drawing"}
-              aria-pressed={drawing}
-              onClick={() => {
-                S.reviewMode.value = "drawing";
-              }}
-            >
-              Drawing {count > 0 && <span>{count}</span>}
-            </button>
-            <button
-              type="button"
-              class="mode"
-              disabled={!files.length}
-              aria-pressed={!drawing}
-              onClick={() => {
-                S.reviewMode.value = "files";
-              }}
-            >
-              Files <span>{files.length}</span>
-            </button>
-          </>
-        ) : (
-          <span class="review-status">
-            {!S.changes.value
-              ? "Checking changes…"
-              : !S.changes.value.base
-                ? "No commit to compare"
-                : "No file changes"}
-          </span>
-        )}
-        {S.summary.value?.git && <BasePicker />}
-        {approve && (
-          <button
-            type="button"
-            class="approve"
-            disabled={S.forDesign(current.name).busy.value}
-            title="Ask this session to commit the reviewed changes"
-            onClick={() => {
-              S.threadsOpen.value = true;
-              Api.send(current.name, "approve");
-            }}
-          >
-            LGTM · Commit
-          </button>
-        )}
-      </header>
+      <div class="review-bar">
+        <span class="branch" title={git.branch ?? "Detached HEAD"}>
+          {git.branch ?? "Detached"}
+        </span>
+        <BasePicker />
+      </div>
       {S.said.value && (
         <div role="alert" class="error banner">
           {S.said.value.text}
         </div>
       )}
-      {drawing && current && count > 0 && (
-        <div class="records">
-          <DesignRecords key={current.name} name={current.name} />
+      {files.length > 0 && (
+        <div class="review-actions">
+          <DiffButton />
+          {approve && (
+            <button
+              type="button"
+              class="approve"
+              disabled={S.forDesign(design.name).busy.value}
+              title="Ask this design’s chat to commit the reviewed changes without pushing"
+              onClick={() => Api.send(design.name, "approve")}
+            >
+              Approve &amp; commit
+            </button>
+          )}
         </div>
       )}
-      {!drawing && <Sheets />}
+      {count > 0 && (
+        <details class="records">
+          <summary>Drawing changes · {count}</summary>
+          <DesignRecords key={design.name} name={design.name} />
+        </details>
+      )}
     </>
   );
 }
