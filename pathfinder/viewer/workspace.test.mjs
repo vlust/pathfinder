@@ -114,7 +114,7 @@ test('one command makes a project, commits it, and opens its workspace on the de
   const {page,errors}=await open();
   try {
     assert.deepEqual((await page.locator('.topbar nav button').allTextContents()).map(text=>text.trim()),['Design','Library']);
-    assert.equal(await page.locator('.project strong').textContent(),'bench');
+    assert.equal(await page.locator('.project').textContent(),'bench');
     assert.equal(await page.locator('.session-toggle').getAttribute('aria-expanded'),'false');
     await page.locator('.switcher',{hasText:'purge-bench'}).waitFor();
     await page.waitForFunction(()=>document.querySelector('.switcher .state-mark')?.dataset.state==='ready');
@@ -132,7 +132,7 @@ test('one command makes a project, commits it, and opens its workspace on the de
     await page.locator('.nav-item[data-env=library]').click();
     const library=page.frameLocator('iframe[data-frame="library:parts"]');
     assert.equal(await page.locator('.session-toggle').count(),0);
-    await library.locator('#database',{hasText:'out/library.sqlite'}).waitFor();
+    await library.locator('#library',{hasText:'parts'}).waitFor();
     assert.equal(await page.getByLabel('Select library').count(),0);
     const top=await page.locator('.topbar').boundingBox();
     assert.equal((await page.locator('iframe[data-frame="library:parts"]').boundingBox()).y,top.y+top.height);
