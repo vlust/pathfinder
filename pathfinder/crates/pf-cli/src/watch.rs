@@ -127,18 +127,18 @@ pub fn watch(watch: &Watch) -> Result<(), Box<dyn Error>> {
     let mut viewed = viewer();
     let mut last = None;
     let rebuild = |last: &mut Option<pf_build::Built>| -> Result<(), Box<dyn Error>> {
-        publish_status(&output, "building", None)?;
+        publish_status(&output, "building", None, None)?;
         match build_against(args, comparison.as_ref()) {
             Ok(built) => *last = Some(built),
             Err(error) => {
-                publish_status(&output, "failed", Some(&error.to_string()))?;
+                publish_status(&output, "failed", Some(&error.to_string()), None)?;
                 eprintln!("error: {error}");
             }
         }
         Ok(())
     };
     rebuild(&mut last)?;
-    // The viewer polls design.json over HTTP, so watching without serving would
+    // The viewer polls build-status.json over HTTP, so watching without serving would
     // leave the live preview to a second tool. Losing the port must not cost the
     // rebuild loop, so a failed bind is reported and watching continues.
     if !watch.no_serve {
@@ -186,9 +186,9 @@ pub fn watch(watch: &Watch) -> Result<(), Box<dyn Error>> {
                     viewed = current;
                     match &last {
                         Some(built) => {
-                            let html = pf_build::render_html_against(built, comparison.as_ref())?;
-                            publish(&output.join("index.html"), &html)?;
-                            publish_status(&output, "ready", None)?;
+                            let page = pf_build::render_live_html(built, comparison.as_ref())?;
+                            publish(&output.join("index.html"), &page.html)?;
+                            publish_status(&output, "ready", None, Some(&page))?;
                             eprintln!("viewer changed: page written again");
                         }
                         None => rebuild(&mut last)?,
@@ -201,6 +201,7 @@ pub fn watch(watch: &Watch) -> Result<(), Box<dyn Error>> {
                     &output,
                     "failed",
                     Some(&format!("watch scan failed: {error}")),
+                    None,
                 )?;
                 eprintln!("watch scan failed: {error}");
             }

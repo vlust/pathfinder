@@ -87,6 +87,11 @@ struct DesignState {
     /// `waiting`, `building`, `ready` or `failed`.
     state: &'static str,
     error: Option<String>,
+    /// Revisions of the last successfully published page.
+    #[serde(skip)]
+    graph: Option<String>,
+    #[serde(skip)]
+    viewer: Option<String>,
     /// How the build differs from the commit compared with, counted.
     changes: Option<Value>,
     /// The findings that fail, and those that lack what they need.
@@ -586,7 +591,10 @@ impl Workspace {
         let output = &design.output;
         let result = (|| -> Result<pf_build::Built, Box<dyn Error>> {
             let built = pf_build::load(&design.root, BTreeMap::new(), &[])?;
-            publish(&output.join("index.html"), &pf_build::render_html(&built)?)?;
+            let page = pf_build::render_live_html(&built, None)?;
+            publish(&output.join("index.html"), &page.html)?;
+            state.graph = Some(page.graph);
+            state.viewer = Some(page.viewer);
             publish(
                 &output.join("design.json"),
                 &(serde_json::to_string(&built)? + "\n"),
@@ -727,6 +735,8 @@ impl Workspace {
                 .map_or(0, |d| d.as_nanos())
                 .to_string(),
             "error": state.error,
+            "graph": state.graph,
+            "viewer": state.viewer,
             "baseline": if design.output.join("baseline.json").is_file() { state.base.clone() } else { None },
         });
         let _ = publish(

@@ -613,14 +613,14 @@ fn build_against(build: &Build, previous: Option<&Built>) -> Result<Built, Box<d
         let _span = pf_eval::timing::span("design.json");
         serde_json::to_string_pretty(&built)? + "\n"
     };
-    let html = {
+    let page = {
         let _span = pf_eval::timing::span("index.html");
-        pf_build::render_html_against(&built, previous)?
+        pf_build::render_live_html(&built, previous)?
     };
     let _span = pf_eval::timing::span("write");
     fs::create_dir_all(&build.output)?;
     // Rename complete files so HTTP polling never reads a partial JSON write.
-    publish(&build.output.join("index.html"), &html)?;
+    publish(&build.output.join("index.html"), &page.html)?;
     publish(&build.output.join("design.json"), &json)?;
     // The sheets beside the design, so a page that is watching shows the
     // source of the build it shows.
@@ -628,7 +628,7 @@ fn build_against(build: &Build, previous: Option<&Built>) -> Result<Built, Box<d
         &build.output.join("sources.json"),
         &serde_json::to_string(&built.sources)?,
     )?;
-    publish_status(&build.output, "ready", None)?;
+    publish_status(&build.output, "ready", None, Some(&page))?;
     print!("{}", pf_build::summary(&built, previous));
     println!("viewer: {}", build.output.join("index.html").display());
     Ok(built)
@@ -665,7 +665,12 @@ fn draw(args: Render) -> Result<(), Box<dyn Error>> {
 
 /// Published separately from the last good graph so a failed source build can
 /// never leave its old engineering results looking current.
-fn publish_status(output: &Path, state: &str, error: Option<&str>) -> Result<(), Box<dyn Error>> {
+fn publish_status(
+    output: &Path,
+    state: &str,
+    error: Option<&str>,
+    page: Option<&pf_build::LivePage>,
+) -> Result<(), Box<dyn Error>> {
     fs::create_dir_all(output)?;
     let revision = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)?
@@ -673,8 +678,10 @@ fn publish_status(output: &Path, state: &str, error: Option<&str>) -> Result<(),
         .to_string();
     // The viewer the page is assembled from: a page served live reloads
     // itself when it changes, as it does under `PF_VIEWER`.
-    let viewer = pf_build::viewer_revision();
-    let status = serde_json::json!({"version":1, "state":state, "revision":revision, "error":error, "viewer":viewer});
+    let status = serde_json::json!({
+        "version": 1, "state": state, "revision": revision, "error": error,
+        "viewer": page.map(|p| &p.viewer), "graph": page.map(|p| &p.graph),
+    });
     publish(
         &output.join("build-status.json"),
         &serde_json::to_string(&status)?,
