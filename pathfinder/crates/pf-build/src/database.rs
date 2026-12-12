@@ -197,6 +197,7 @@ fn compiler(project: &Path) -> Result<String, Box<dyn Error>> {
 /// Record both file contents and directory listings, including absent files
 /// such as the local manifest. Publish them atomically with the type rows.
 pub fn compile(project: &Path) -> Result<Written, Box<dyn Error>> {
+    let _reading = pf_eval::timing::span("libraries read");
     let project = project.canonicalize()?;
     let path = path(&project);
     std::fs::create_dir_all(path.parent().unwrap())?;
@@ -210,6 +211,7 @@ pub fn compile(project: &Path) -> Result<Written, Box<dyn Error>> {
 }
 
 fn current(path: &Path, key: &str) -> Result<Option<Vec<Library>>, Box<dyn Error>> {
+    let _reading = pf_eval::timing::span("libraries read back");
     let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let tx = db.unchecked_transaction()?;
     let deps: String = tx.query_row(
@@ -371,6 +373,19 @@ fn write_with_inputs(
     }
     std::fs::rename(&partial, path)?;
     Ok(written)
+}
+
+/// Keep pictures beside a packaged family. Flat files retain the original
+/// picture tree. In both cases the public URL names the source and export.
+pub fn picture_directory(file: &str, name: &str) -> PathBuf {
+    let source = Path::new(file);
+    if let Some(parent) = source
+        .parent()
+        .filter(|p| p.file_name() == source.file_stem())
+    {
+        return parent.join(name).join("pictures");
+    }
+    Path::new("pictures").join(file).join(name)
 }
 
 pub fn is_picture(path: &Path) -> bool {
@@ -537,11 +552,7 @@ fn insert(
         ],
     )?;
     let id = tx.last_insert_rowid();
-    let directory = catalogue
-        .root
-        .join("pictures")
-        .join(file)
-        .join(&defined.name);
+    let directory = catalogue.root.join(picture_directory(file, &defined.name));
     for entry in std::fs::read_dir(directory).into_iter().flatten().flatten() {
         let Ok(name) = entry.file_name().into_string() else {
             continue;

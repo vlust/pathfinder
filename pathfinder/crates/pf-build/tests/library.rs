@@ -240,3 +240,35 @@ def catalogue_variants():
     let file = &catalogue.iter().find(|l| l.name == "@parts").unwrap().files[0];
     assert!(file.error.as_deref().unwrap().contains("duplicate variant"));
 }
+
+#[test]
+fn packaging_a_family_keeps_flat_imports_and_only_lists_it_once() {
+    let library = Library::new(&[
+        ("pathfinder.json", r#"{"libraries":{"parts":"."}}"#),
+        (
+            "relays/relays.star",
+            "def Coil(name):\n    \"\"\"One relay coil.\"\"\"\n    return Component(name)\n",
+        ),
+        ("relays/Coil/pictures/front.png", "image"),
+        (
+            "tests/before.star",
+            "load('@parts/relays.star', 'Coil')\nCoil('K1')\n",
+        ),
+        (
+            "tests/after.star",
+            "load('@parts/relays/relays.star', 'Coil')\nCoil('K1')\n",
+        ),
+    ]);
+    for sheet in ["tests/before.star", "tests/after.star"] {
+        pf_build::load(&library.0.join(sheet), Default::default(), &[]).unwrap();
+    }
+    pf_build::database::compile(&library.0).unwrap();
+    let compiled =
+        pf_build::database::read_library(&pf_build::database::path(&library.0), &library.0)
+            .unwrap();
+    assert_eq!(compiled.library.files.len(), 1);
+    assert_eq!(
+        compiled.pictures["relays/relays.star:Coil"],
+        ["pictures/relays/relays.star/Coil/front.png"]
+    );
+}
