@@ -17,6 +17,7 @@ function frame(key: string, src: string, title: string): HTMLIFrameElement {
   if (!one) {
     one = document.createElement("iframe");
     one.className = "env-frame";
+    one.allowFullscreen = true;
     one.dataset.frame = key;
     one.title = title;
     one.src = src;

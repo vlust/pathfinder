@@ -499,3 +499,17 @@ test('CAB-1 stands on its enclosure\'s plate with a duct down each side, and its
   }
   assert.deepEqual(errors,[]);await page.close();
 });
+
+test('the source button opens the corresponding sheet and returns to the same drawing',async()=>{
+  const {page,errors}=await open('methalox');
+  await enter(page,'plant/STATION/CAB-1');
+  for (const [drawing,file] of [['layout','station/cabinet.layout.star'],['schematic','station/cabinet.star']]) {
+    await view(page,drawing);
+    await view(page,'source');
+    assert.equal(await page.locator('#canvas').getAttribute('data-file'),file);
+    await page.locator('#source-tool button').click();
+    await page.waitForFunction(name=>document.getElementById('canvas').dataset.view===name,drawing);
+    assert.equal(await page.locator('#canvas').getAttribute('data-scope'),'plant/STATION/CAB-1');
+  }
+  assert.deepEqual(errors,[]);await page.close();
+});

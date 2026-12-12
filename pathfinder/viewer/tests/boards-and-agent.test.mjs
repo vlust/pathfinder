@@ -439,7 +439,7 @@ test('an agent reads the view, the domain, the scope and the drawing as the buil
     assert.deepEqual(of('View').value,['schematic']);
     assert.deepEqual(of('Domain').value,['electrical']);
     const toggles=snapshot.filter(one=>one.component==='toggle' && 'pressed' in one);
-    assert.deepEqual(toggles.map(one=>one.label),['Schematic','Layout','3D','BOM','Source','Validation','Electrical','Fluidic','Network']);
+    assert.deepEqual(toggles.map(one=>one.label),['Schematic','Layout','3D','BOM','Validation','Electrical','Fluidic','Network']);
     assert.equal(of('3D').disabled,true,'stand-1 made no 3D of the plant');
     assert.equal(of('Scope').value,'plant');
     assert(of('Scope').items.some(item=>item.value==='plant/CAB-1'),'a module is named by its path');

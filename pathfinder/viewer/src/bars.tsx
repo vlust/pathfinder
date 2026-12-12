@@ -11,7 +11,8 @@ import * as Controls from "./controls.ts";
 import {ctx, offered} from "./context.ts";
 import * as PF from "./model.ts";
 import * as S from "./state.ts";
-import {Icon, Picture, type PictureName} from "./pictures.tsx";
+import * as PFSource from "./source.tsx";
+import {Fullscreen, Icon, Picture, type PictureName} from "./pictures.tsx";
 import {domainLabel} from "./ui.ts";
 // The SDK elements the bars are made of are defined before they render.
 import "./elements.ts";
@@ -37,10 +38,11 @@ function ViewChoices() {
       class="view-tabs"
       aria-label="View"
       deselectable="false"
-      value={[view]}
+      value={view === "source" ? [] : [view]}
       onvaluechange={event => chosen(event, S.isView, Actions.setView)}
     >
       {(Object.entries(S.VIEWS) as [S.View, string][]).map(([name, label]) => {
+        if (name === "source") return null;
         const disabled = !offered(name);
         return (
           <ui-toggle key={name} value={name} disabled={disabled}>
@@ -148,6 +150,9 @@ function Zoom() {
       <ui-toolbar-button>
         <Icon id="fit" name="fit" label="Fit" title="Fit the sheet to the view" onClick={Canvas.fit} />
       </ui-toolbar-button>
+      <ui-toolbar-button>
+        <Fullscreen target="drawing-main" />
+      </ui-toolbar-button>
     </span>
   );
 }
@@ -158,6 +163,17 @@ export function Toolbar() {
   return (
     <>
       <ViewChoices />
+      <ui-toolbar-button id="source-tool">
+        <Icon
+          name="code"
+          label="Source"
+          data-view-choice="source"
+          aria-pressed={S.view.value === "source"}
+          title={S.view.value === "source" ? `Back to ${S.VIEWS[S.lastDrawing.value]}` : "View source"}
+          disabled={!offered("source") && S.view.value !== "source"}
+          onClick={() => PFSource.toggle(ctx)}
+        />
+      </ui-toolbar-button>
       <DomainChoices />
       <Frames />
       <Zoom />
@@ -283,9 +299,9 @@ function Freshness() {
       } as const
     )[freshness.state as "offline"] || "ready";
   return (
-    <span id="freshness" title={meaning} data-state={freshness.state}>
+    <span id="freshness" role="status" aria-label={said} title={meaning} data-state={freshness.state}>
       <Picture name={icon} class="status-mark" />
-      {said}
+      {freshness.state === "ready" || freshness.state === "unknown" ? null : said}
     </span>
   );
 }

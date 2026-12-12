@@ -158,9 +158,12 @@ pf-split-edge:is([data-hovering],[data-dragging],:focus-visible)::after { conten
    the drawing surface with a margin to the frame, right of the
    faces' chips where a part has several. */
 #picture { position:relative; flex:0 0 var(--picture-height,240px) !important; display:flex; flex-direction:column; padding:0; }
-#picture-bar { display:flex; align-items:stretch; height:34px; flex:none; padding:0; border-bottom:1px solid var(--line); }
+#picture-bar { display:flex; align-items:stretch; flex-wrap:wrap; min-height:34px; flex:none; padding:0; border-bottom:1px solid var(--line); }
 #picture-views,#picture-tabs { display:flex; flex:1; }
-#picture-fit { width:36px; height:auto; border:0; }
+#picture-bar :is(#picture-fit,.fullscreen) { width:30px; height:auto; border:0; }
+#picture-tabs { min-height:33px; }
+:fullscreen { background:var(--paper); }
+#picture:fullscreen,main:fullscreen { width:100%; height:100%; max-height:none; max-width:none; }
 #picture-fit:disabled { opacity:.45; cursor:default; color:var(--muted); background:transparent; }
 /* The side a part is shown from, its table and its drawing: two small
    choices between the views and Fit, the one shown on a raised ground,
@@ -169,6 +172,14 @@ pf-split-edge:is([data-hovering],[data-dragging],:focus-visible)::after { conten
 .side-choice { display:inline-flex; align-items:center; height:26px; padding:0 9px; border:0; color:var(--muted); background:transparent; font:500 9.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; white-space:nowrap; }
 .side-choice:hover { color:var(--ink-strong); background:var(--hover); }
 .side-choice[aria-pressed=true],.side-choice[aria-pressed=true]:hover { color:var(--ink-strong); background:var(--selection); }
+@container sidebar (max-width:390px) {
+  #picture-bar .picture-tab { padding:0 6px; font-size:12px; }
+  #side-choices .side-choice { padding:0 4px; letter-spacing:0; }
+}
+@container sidebar (max-width:320px) {
+  #side-choices { order:1; flex-basis:100%; padding:0; }
+  #side-choices .side-choice { flex:1; }
+}
 #picture-frame { position:relative; flex:1; min-height:0; overflow:hidden; cursor:grab; touch-action:none;
   background:var(--paper); }
 #picture-frame.panning { cursor:grabbing; }
@@ -352,7 +363,8 @@ summary { cursor:pointer; }
 /* A module above the open one is a way up: pointing at it underlines it. */
 #crumbs [data-crumb] { cursor:pointer; }
 #crumbs [data-crumb]:hover { color:var(--ink-strong); text-decoration:underline; text-underline-offset:3px; }
-#view-choices { margin-right:auto; }
+#source-tool { margin-right:auto; display:flex; align-items:center; padding-right:4px; }
+#source-tool button[aria-pressed=true] { color:var(--paper); background:var(--ink); }
 .view-tabs { display:inline-flex; align-items:stretch; padding:0 6px; }
 .view-tab { height:auto; padding:0 13px; font:500 11px var(--mono); text-transform:uppercase; letter-spacing:.055em; }
 .view-tab:is(:disabled,[aria-disabled=true]) { color:var(--muted); opacity:.4; cursor:default; }
@@ -409,10 +421,10 @@ button.icon:is(:disabled,[aria-disabled=true]),button.icon:is(:disabled,[aria-di
 .source-file { color:var(--ink-strong); text-transform:none; letter-spacing:0; font-size:11.5px; }
 /* A schematic and its layout sheet, side by side: the one shown is ink and
    underlined, the other muted until hovered. */
-.source-head button.source-file,.source-head button.source-tab { padding:0 0 2px; font:500 11.5px var(--mono); text-transform:none; letter-spacing:0; line-height:inherit; }
+.source-head button.source-file,.source-head button.source-tab { border:0; background:none; padding:0 2px 2px; font:500 11.5px var(--mono); text-transform:none; letter-spacing:0; line-height:inherit; }
 .source-head button.source-file { box-shadow:inset 0 -2px var(--ink-strong); cursor:default; }
 .source-head button.source-tab { color:var(--muted); }
-.source-head button.source-tab:hover { color:var(--ink-strong); }
+.source-head button.source-tab:hover { color:var(--ink-strong); background:var(--hover); }
 .source-count { color:var(--muted); text-transform:uppercase; }
 .source-status { color:var(--muted); text-transform:none; letter-spacing:0; margin-left:auto; }
 .source { padding:10px 0 20px; font:11.5px/1.6 var(--mono); color:var(--ink); }
@@ -979,16 +991,6 @@ g[data-section]:hover .route-fill { stroke:var(--loom-shell); }
 .view-controls-toggle.layer-courtyard { --sw:var(--crtyd); } .view-controls-toggle.layer-ratsnest { --sw:var(--warn); }
 .view-controls-toggle.layer-silkscreen { margin-top:4px; box-shadow:0 -1px var(--line); }
 .view-controls-note { margin:0; padding:7px 12px; border-top:1px solid var(--line); color:var(--warn); font:11px var(--mono); letter-spacing:0; }
-/* A module with no layout of its own, seen in its parent's: a card in the
-   sheet's lower corner, clear of what a fitted drawing puts first, says
-   whose layout it is, and opens that one. */
-.view-borrowed { position:absolute; z-index:5; bottom:12px; left:12px; max-width:calc(100% - 24px); margin:0; padding:7px 10px;
-  background:var(--paper); border:1px solid var(--line); font:400 11.5px var(--mono); color:var(--muted); }
-.view-borrowed[hidden] { display:none; }
-.view-borrowed strong { font-weight:600; color:var(--ink-strong); }
-.view-borrowed-open { padding:0; border:0; background:none; font:600 11.5px var(--mono); letter-spacing:0; text-transform:none; color:var(--ink-strong);
-  text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
-.view-borrowed-open:hover { color:var(--ink); }
 .view-note { position:absolute; z-index:4; left:50%; top:45%; transform:translate(-50%,-50%); width:min(480px,calc(100% - 48px)); padding:22px 26px;
   background:var(--paper); border:1px solid var(--line); }
 .view-note h2 { margin:0 0 .7rem; font:600 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--ink-strong); }

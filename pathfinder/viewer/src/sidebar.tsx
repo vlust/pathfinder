@@ -48,7 +48,7 @@ import type {
 import {drawPhysical} from "./inspector.ts";
 import * as PF from "./model.ts";
 import * as PFPanel from "./panel.ts";
-import {Icon} from "./pictures.tsx";
+import {Fullscreen, Icon} from "./pictures.tsx";
 import * as PFScene from "./scene.ts";
 import * as PFSource from "./source.tsx";
 import * as S from "./state.ts";
@@ -889,18 +889,14 @@ function PictureBar() {
         </pf-tab-list>
       </pf-tabs>
       {sides && path ? <SideChoices sides={sides} shown={faceShown(sides, path)} path={path} /> : null}
-      <button
+      <Icon
         id="picture-fit"
-        class="icon"
-        type="button"
-        aria-label="Fit"
-        title="Fit the face to the view"
+        name="fit"
+        label="Fit"
+        title="Fit the component to the view"
         onClick={() => (S.pictureShows.value === "3d" ? solidView?.fit() : framing.fit())}
-      >
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" />
-        </svg>
-      </button>
+      />
+      <Fullscreen target="picture" disabled={!has[shows]} />
     </>
   );
 }

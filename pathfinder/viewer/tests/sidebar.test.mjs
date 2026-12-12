@@ -23,7 +23,7 @@ test('each of the four regions holds only what its row allows',async()=>{
   assert.equal(await page.locator('body > header, .workspace > header, main > header').count(),0);
   const children=region=>page.locator(`[data-region="${region}"]`).evaluate(node=>
     [...node.children].filter(one=>!one.hidden).map(one=>one.id));
-  assert.deepEqual(await children('toolbar'),['view-choices','domain-choices','frames','zoom']);
+  assert.deepEqual(await children('toolbar'),['view-choices','source-tool','domain-choices','frames','zoom']);
   assert.deepEqual(await children('drawing'),['breadcrumb','components']);
   assert.deepEqual(await page.locator('[data-region="bottom"]').evaluate(node=>[...node.children].map(one=>one.id)),
     ['followed','finding-counts','comments-open','freshness','theme']);
@@ -1015,5 +1015,21 @@ test('a part\'s layout fills each pin with what is on it: its conductor\'s colou
   const followed=await pins();
   assert.equal(followed['back.A'].red,false,'a followed pin is lit, not coloured');
   assert.equal(followed['back.B'].pin,'wired');
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('the component layout and 3D preview share fullscreen and retain their tools',async()=>{
+  const {page,errors}=await open('methalox');
+  await pick(page,'plant/STATION/CAB-1/K2');
+  const fullscreen=page.locator('#picture-bar .fullscreen');
+  for(const name of ['layout','3d']) {
+    await page.locator(`#picture-tabs [data-view="${name}"]`).click();
+    await fullscreen.click();
+    await page.waitForFunction(()=>document.fullscreenElement?.id==='picture');
+    await page.locator('#picture-fit').click();
+    await fullscreen.click();
+    await page.waitForFunction(()=>!document.fullscreenElement);
+    assert.equal(await selectedPath(page),'plant/STATION/CAB-1/K2');
+  }
   assert.deepEqual(errors,[]);await page.close();
 });

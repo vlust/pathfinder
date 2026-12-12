@@ -64,7 +64,7 @@ test('a comment on a part and on lines of a sheet starts a T3 Code thread, or a 
     // which C comments on; Ctrl+Enter keeps it and starts a thread on it.
     await page.locator('.source-line[data-line="1"] .source-number').click();
     await page.locator('.source-line[data-line="2"] .source-number').click({modifiers:['Shift']});
-    assert.equal(await page.locator('.source-comment').textContent(),'Comment on lines 1-2');
+    assert.equal(await page.locator('.source-comment,.source-clear').count(),0);
     await page.keyboard.press('c');
     assert.equal(await writing.locator('.source-thread-head').textContent(),'Comment on lines 1-2');
     await focused();
