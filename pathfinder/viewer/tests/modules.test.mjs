@@ -413,7 +413,7 @@ test('a splice on the board shows the ends entering each side, and each part say
 
 test('printing an assembly gives whole A3 pages with a title block: the pilot harness and cabinet',async()=>{
   // Each is printed from its own tab: a browser fires beforeprint once a tab.
-  for (const [id,count,sheet,first] of [['plant/VEHICLE/W-VEH-1',8,'vehicle/harness.star','Board'],
+  for (const [id,count,sheet,first] of [['plant/VEHICLE/W-VEH-1',8,'vehicle/harness.star','Harness layout'],
     ['plant/STATION/CAB-1',7,'station/cabinet.star','Mounting plate']]) {
     const {page,errors}=await open('methalox');
     await enter(page,id);
@@ -478,8 +478,13 @@ test('the harness board is drawn out of scale, each section labelled with its le
   const long=loom.sections.reduce((a,b)=>a.length.value>b.length.value?a:b), short_=loom.sections.reduce((a,b)=>a.length.value<b.length.value?a:b);
   assert(long.length.value/short_.length.value>10,'the board has a long trunk and short breakouts');
   assert(drawn(long)/drawn(short_)<5,'drawn, they are within a few times of each other');
-  for (const point of loom.points) assert(point.mm,'where each node is in mm stays on it');
+  assert.equal(new Set(loom.points.map(p=>String(p.at))).size,loom.points.length,'separate places for every node');
   assert.match(await page.locator('#canvas').getAttribute('aria-label'),/not to scale/);
+  const boxes=await page.locator('#canvas :is(.route-caption rect,.route-placement,.route-branch)').evaluateAll(rects=>
+    rects.map(rect=>rect.getBoundingClientRect().toJSON()));
+  assert.equal(boxes.length,loom.points.length+loom.sections.length);
+  for (const [i,a] of boxes.entries()) for (const b of boxes.slice(i+1))
+    assert(a.right<=b.left || b.right<=a.left || a.bottom<=b.top || b.bottom<=a.top,'no dimension or node overlaps another');
   assert.deepEqual(errors,[]);await page.close();
 });
 
