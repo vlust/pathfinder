@@ -657,6 +657,7 @@ function render(ctx: Context, ticket: number, capability: Offered<"panel">) {
         viewBox: `0 0 ${face.width} ${face.height}`,
         "aria-label": `${face.label} of ${path}`,
         "data-representation": face.id,
+        style: `--face-scale:${Math.min(box.width / face.width, box.height / face.height)}`,
       });
       // The face is the part seen from the front: a click on it selects the
       // part, and a click on one of its ports selects the part with

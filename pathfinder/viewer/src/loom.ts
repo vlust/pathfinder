@@ -811,6 +811,7 @@ function render(ctx: Context, ticket: number, capability: Offered<"loom" | "comp
         viewBox: `0 0 ${representation.width} ${representation.height}`,
         "aria-label": `${representation.label} of ${facePath}`,
         "data-representation": representation.id,
+        style: `--face-scale:${Math.min((w - 24) / representation.width, (h - 52) / representation.height)}`,
       });
       drawPhysical(ctx, face, representation, facePath, {idx: merged, filterDomains: true});
       face.addEventListener("click", () => ctx.pick("instances", point.instance));

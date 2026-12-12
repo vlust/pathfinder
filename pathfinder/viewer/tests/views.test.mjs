@@ -562,6 +562,27 @@ test('a pipe and a conductor each say what they are',async()=>{
   assert.deepEqual(errors,[]);await page.close();
 });
 
+test('cabinet pin rims scale down with their cavities and markings return when there is room',async()=>{
+  const {page,errors}=await open('methalox');
+  await enter(page,'plant/STATION/CAB-1');await view(page,'layout');
+  await page.locator('#fit').click();
+  const pin=page.locator('#canvas [data-placed="plant/STATION/CAB-1/K3"] .pin-region.wired').first();
+  const measure=()=>pin.evaluate(one=>({
+    size:one.getBoundingClientRect().width, rim:parseFloat(getComputedStyle(one).strokeWidth),
+    label:Number(getComputedStyle(one.nextElementSibling).opacity),
+  }));
+  const small=await measure();
+  assert.ok(small.rim>0 && small.rim<=small.size/4,'the centre stays open at fit');
+  assert.equal(small.label,0);
+  for(let n=0;n<9;n++) await page.locator('#zoom-in').click();
+  const large=await measure();
+  assert.ok(large.rim>small.rim && large.rim<=2.5);
+  assert.equal(large.label,1);
+  await page.locator('#fit').click();
+  assert.deepEqual(await measure(),small);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
 // A pin is a way in wherever a part is drawn with its pins: on its face on
 // the cabinet's plate, and on its card in Schematic.
 test('a port on a part in the cabinet Layout and its pin in Schematic select the part and highlight the port',async()=>{
