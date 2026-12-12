@@ -45,7 +45,6 @@ Presentation(kind = "control cabinet", lens = ELECTRICAL)
 # The power contacts run along the EtherCAT block behind the terminals.
 pc_24v = Net("PC24")
 pc_0v = Net("PC0")
-pc_pe = Net("PC-PE")
 
 # The supply's output before and after its fuse, and the 0 V rail.
 psu_p = Dc24("+24V")
@@ -79,9 +78,9 @@ minus = rail(PT_2_5_BU, "M", zero_v, "0 V distribution")
 
 # --- EtherCAT block ------------------------------------------------------------
 coupler = EK1100("K1", us_p = fused, up_p = fused, us_n = zero_v, up_n = zero_v,
-    pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pc_pe)
-inputs = EL1008("K2", pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pc_pe)
-outputs = EL2008("K3", pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pc_pe)
+    pc_24v = pc_24v, pc_0v = pc_0v)
+inputs = EL1008("K2", pc_24v = pc_24v, pc_0v = pc_0v)
+outputs = EL2008("K3", pc_24v = pc_24v, pc_0v = pc_0v)
 endcap = EL9011("K4")
 
 # --- Interface relays ----------------------------------------------------------

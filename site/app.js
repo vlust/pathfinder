@@ -164,7 +164,7 @@
     'valve = DigitalOut24V("valve")',
     ["", { cls: "gap" }],
     'k4 = EL2008("K4",',
-    "    pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail)",
+    "    pc_24v = pc_24v, pc_0v = pc_0v)",
     'x1_5 = TopJobS_2002_1201("X1.5", p1 = valve.out,',
     "    [[h:p2 = k4.out1]])",
   ], 31);
@@ -482,7 +482,7 @@
           ["    purge = purge,", { cls: "add" }],
         ], 62);
         code(b, [
-          'k4 = EL2008("K4", pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail)',
+          'k4 = EL2008("K4", pc_24v = pc_24v, pc_0v = pc_0v)',
           ["", { cls: "gap" }],
           ['x1_13 = TopJobS_2002_1201("X1.13", p1 = purge.out, p2 = k4.out3)', { cls: "add" }],
           ['x1_14 = TopJobS_2002_1204("X1.14", p1 = purge.ret, p2 = k6.p3)', { cls: "add" }],
