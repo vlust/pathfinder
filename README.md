@@ -56,13 +56,17 @@ claude plugin install pathfinder@pathfinder
 pathfinder/run new ~/purge-bench
 ```
 
-`pf new` writes a project with one design and a library of its parts,
-commits it, and opens its workspace: every design and library of the project
-in one page, each sheet rebuilt as it is saved, and what changed since the
-last commit shown in its lines, its records and its drawing before it is
-committed. A comment on a part or on a line starts a thread with an agent
-beside the work. `pf develop` opens the workspace of an existing project,
-`pathfinder/run develop` this repository's examples.
+`pf new` creates and commits a project with one design and a library of
+its parts, then opens the workspace. Click the design name to browse the
+project or **+** to create a design. Each sheet rebuilds as you save it.
+
+With T3 Code, each design has its own **Session**. Ask for a change there
+or comment directly on a part or source line. Open **Review** to see
+what changed in the drawing or files. When the changes look good, send
+`LGTM` to ask the session to commit them locally.
+
+Run `pf develop` to open an existing project or `pathfinder/run develop`
+to open this repository's examples.
 
 ## Build an example
 

@@ -33,6 +33,7 @@
  * can be done with it, and those lines are marked.
  */
 import {render as draw, type VNode} from "preact";
+import * as Workspace from "./workspace/viewer.ts";
 import * as PFComments from "./comments.tsx";
 import {type Context, ctx as context} from "./context.ts";
 import type {Comment, Instance, Sheet} from "./design.gen.ts";
@@ -298,6 +299,12 @@ function columnAt(body: HTMLElement, event: MouseEvent) {
 function writeUnder(ctx: SourceContext, file: string, from: number, to: number) {
   const state = stateOf(ctx);
   state.lines = {from, to, anchor: from};
+  const sheet = shown(ctx);
+  if (Workspace.host() && sheet) {
+    PFComments.compose(PFComments.lines(ctx.scope, file, sheet.text, from, to));
+    ctx.redraw();
+    return;
+  }
   state.composing = {file, from, to, draft: state.composing?.draft || "", focus: true};
   ctx.redraw();
 }

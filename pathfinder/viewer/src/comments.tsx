@@ -215,6 +215,8 @@ const onLines = (file: string) =>
 /** Open the composer on a comment about `on`. */
 function compose(on: CommentTarget | null) {
   if (!S.served.value || !on) return;
+  const host = Workspace.host();
+  if (host) return host.compose(Workspace.designOf(location), on, label(on));
   S.composerText.value = "";
   S.composerSaid.value = "";
   S.composing.value = on;
@@ -230,11 +232,7 @@ async function save(start: boolean) {
     if (start) await session("t3", [comment.id]);
     S.composing.value = null;
     await refresh();
-    // The thread just started is linked from the list, where it is kept;
-    // a workspace shows it in its own threads, beside the design.
-    const workspace = Workspace.host();
-    if (start && workspace) workspace.started(Workspace.designOf(location), comment.id);
-    else if (start) S.commentsOpen.value = true;
+    if (start) S.commentsOpen.value = true;
   } catch (error) {
     S.composerSaid.value = message(error);
   }
@@ -315,7 +313,6 @@ async function post(on: CommentTarget, text: string, start: boolean) {
   const comment = await call<Comment>("POST", "comments", {text, on});
   if (start) await session("t3", [comment.id]);
   await refresh();
-  if (start) Workspace.host()?.started(Workspace.designOf(location), comment.id);
   return comment;
 }
 
@@ -364,6 +361,12 @@ async function startChosen(via: SessionVia) {
 /** What can be done with a comment: follow its thread, or start one, and
  * resolve or delete it. */
 function CommentActions({comment}: {comment: Comment}) {
+  if (Workspace.host())
+    return (
+      <button type="button" class="comment-action" onClick={toggle}>
+        Open session
+      </button>
+    );
   const t3 = S.served.value?.sessions?.t3;
   const thread = comment.session?.via === "t3" ? comment.session : null;
   const resolved = comment.state === "resolved";

@@ -93,6 +93,14 @@ fn object(
     Ok((file, text, object))
 }
 
+/// A design name is also a single path segment in a workspace URL.
+pub fn design_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+}
+
 /// The designs a project's manifest names, by name: each
 /// by its name and its root sheet, resolved against the manifest. A name is
 /// what the workspace shows and addresses it by, so it is a word: letters,
@@ -114,11 +122,7 @@ pub fn designs(manifest: &Path) -> Result<Vec<(String, PathBuf)>, Refused> {
                 at: place(&file, &text, name, None),
                 message: format!("design {name:?}: {message}"),
             };
-            if name.is_empty()
-                || !name
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
-            {
+            if !design_name(name) {
                 return Err(refuse(
                     "a design's name is letters, digits, '-' and '_'".into(),
                 ));

@@ -1,7 +1,7 @@
 /* Talking to `pf develop`: reading the project as it changes, and what the
- * person does that the server carries out (commit, discard, ask, reply).
+ * person does that the server carries out (create, ask, reply).
  */
-import type {CommentTarget} from "../design.gen.ts";
+
 import * as S from "./state.ts";
 
 const message = (error: unknown) => String((error as Error)?.message || error);
@@ -14,25 +14,32 @@ export async function call<T = unknown>(method: string, path: string, body?: unk
     headers: body ? {"Content-Type": "application/json"} : {},
     body: body ? JSON.stringify(body) : undefined,
   });
-  const answer = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(answer.error || `HTTP ${response.status}`);
-  return answer as T;
+  if (!response.ok) {
+    const failure = await response.json().catch(() => null);
+    throw new Error(failure?.error || `HTTP ${response.status}`);
+  }
+  return response.json();
 }
 
 // --- Reading -------------------------------------------------------------------
 let revision = -1;
+let generation = 0;
 /** Read the project's state, and what moved with it. */
 export async function poll() {
   try {
+    const before = generation;
     const next = await call<S.Summary>("GET", "/workspace/state");
+    if (before !== generation) return;
+    const moved = !S.reachable.value || next.revision !== revision;
     S.reachable.value = true;
-    const moved = next.revision !== revision;
+
     revision = next.revision;
     if (moved) {
       S.summary.value = next;
       settle(next);
-      await Promise.all([readChanges(), readThreads()]);
+      await readChanges();
     }
+    if (moved || !S.threads.value) await readThreads();
   } catch (_) {
     S.reachable.value = false;
   }
@@ -54,16 +61,21 @@ export async function readChanges() {
   }
 }
 
+let reading = 0;
 export async function readThreads() {
+  const request = ++reading;
   try {
-    S.threads.value = await call<S.Threads>("GET", "/workspace/threads");
+    const next = await call<S.Threads>("GET", "/workspace/threads");
+    if (request === reading) S.threads.value = next;
   } catch (_) {
     /* Read again with the next revision. */
   }
 }
 
 /** One thread and its messages, as T3 has it now. */
-export const readThread = (thread: string) => call<S.Shown>("GET", `/workspace/threads/${encodeURIComponent(thread)}`);
+const threadPath = (name: string, thread: string) =>
+  `/workspace/threads/${encodeURIComponent(thread)}/${encodeURIComponent(name)}`;
+export const readThread = (name: string, thread: string) => call<S.Shown>("GET", threadPath(name, thread));
 
 // --- Doing ----------------------------------------------------------------------
 /** The design in front of the person: an agent's `pf mcp` reaches it. */
@@ -82,87 +94,74 @@ export async function chooseBase(reference: string) {
   }
 }
 
-export async function commit() {
-  const files = (S.changes.value?.files ?? []).map(one => one.path).filter(path => !S.leftOut.value.has(path));
+export async function create(name: string) {
+  const next = await call<S.Summary>("POST", "/workspace/designs", {name});
+  generation++;
+  S.summary.value = next;
+}
+
+export const approvalText = (current: S.DesignSummary) =>
+  `LGTM. Commit only the reviewed changes for design ${current.name} (${current.root}), including its manifest entry if new. Leave unrelated edits and staged changes untouched. Do not push.`;
+
+export async function send(name: string, action: "send" | "save" | "approve" | number = "send") {
+  if (name !== S.design.value) return;
+  const draft = S.forDesign(name);
+  if (draft.busy.value) return;
+  const thread = S.summary.value?.sessions.t3 && S.session.value?.thread;
+  const text = draft.text.value.trim();
+  const target = draft.target.value;
+  const current = S.current.value;
+  if (!current) return;
+  draft.busy.value = true;
+  draft.error.value = "";
   try {
-    const done = await call<{commit: string}>("POST", "/workspace/commit", {
-      message: S.commitMessage.value,
-      files,
-    });
-    S.commitMessage.value = "";
-    S.leftOut.value = new Set();
-    S.said.value = {text: `Committed ${done.commit.slice(0, 7)}`};
-    await poll();
+    if (action === "approve" || (action === "send" && thread && !target)) {
+      if (!thread) return;
+      const approval = action === "approve" || /^lgtm[.!]?$/i.test(text);
+      const reply = approval ? approvalText(current) : text;
+      await call("POST", threadPath(name, thread), {text: reply});
+      if (action === "send") draft.text.value = "";
+    } else {
+      let id: number;
+      if (typeof action === "number") id = action;
+      else {
+        const on = target?.on ?? {
+          kind: "instance",
+          path: current.instance ?? "plant",
+          sheet: current.root.split("/").at(-1),
+        };
+        const comment = await call<{id: number}>("POST", `/designs/${encodeURIComponent(name)}/comments`, {on, text});
+        id = comment.id;
+        draft.text.value = "";
+        if (draft.target.value === target) draft.target.value = null;
+      }
+      if (action !== "save") {
+        const via = S.summary.value?.sessions.t3 ? "t3" : "command";
+        const answer = await call<{session: {command?: string}}>("POST", "/workspace/start", {
+          design: name,
+          comments: [id],
+          via,
+        });
+        draft.command.value = answer.session.command ?? "";
+      }
+    }
+    draft.refresh.value++;
   } catch (error) {
-    S.said.value = {text: message(error), error: true};
+    draft.error.value = message(error);
+  } finally {
+    await readThreads();
+    draft.busy.value = false;
   }
 }
 
-export async function discard(file: string) {
+export async function resolve(one: S.WorkspaceComment) {
+  const draft = S.forDesign(one.design);
   try {
-    await call("POST", "/workspace/discard", {file});
-    await poll();
-  } catch (error) {
-    S.said.value = {text: message(error), error: true};
-  }
-}
-
-/** Write a comment about `on` in `design` and give it to a new session
- * at once: a question becomes a thread. */
-export async function ask(design: string, on: CommentTarget, text: string) {
-  const via = S.threads.value?.sessions.t3 ? "t3" : "command";
-  const answer = await call<{comment: number; session: {thread?: string; command?: string}}>("POST", "/workspace/ask", {
-    design,
-    on,
-    text,
-    via,
-  });
-  if (answer.session.command) await copy(answer.session.command);
-  await readThreads();
-  S.threadsOpen.value = true;
-  S.conversation.value = answer.session.thread ?? `${design}#${answer.comment}`;
-  return answer;
-}
-
-/** Start one thread per design on the comments chosen. */
-export async function startChosen() {
-  const byDesign = new Map<string, number[]>();
-  for (const key of S.chosen.value) {
-    const [design, id] = key.split("#");
-    byDesign.set(design, [...(byDesign.get(design) ?? []), Number(id)]);
-  }
-  const via = S.threads.value?.sessions.t3 ? "t3" : "command";
-  let last: string | null = null;
-  for (const [design, comments] of byDesign) {
-    const answer = await call<{session: {thread?: string; command?: string}}>("POST", "/workspace/start", {
-      design,
-      comments,
-      via,
-    });
-    if (answer.session.command) await copy(answer.session.command);
-    last = answer.session.thread ?? `${design}#${comments[0]}`;
-  }
-  S.chosen.value = new Set();
-  await readThreads();
-  if (last) S.conversation.value = last;
-}
-
-export async function reply(thread: string, text: string) {
-  await call("POST", `/workspace/threads/${encodeURIComponent(thread)}`, {text});
-}
-
-export async function resolve(comments: S.WorkspaceComment[], resolved = true) {
-  for (const one of comments)
     await call("POST", `/workspace/comments/${encodeURIComponent(one.design)}/${one.id}`, {
-      state: resolved ? "resolved" : one.session ? "sent" : "open",
+      state: one.state === "resolved" ? (one.session ? "sent" : "open") : "resolved",
     });
-  await readThreads();
-}
-
-async function copy(text: string) {
-  try {
-    await navigator.clipboard.writeText(text);
-  } catch (_) {
-    /* Shown to copy by hand. */
+    await readThreads();
+  } catch (error) {
+    draft.error.value = message(error);
   }
 }

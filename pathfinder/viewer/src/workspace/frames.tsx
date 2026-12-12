@@ -4,8 +4,7 @@
  * same one `pf watch` and `pf library serve` serve, in a frame of its own.
  * A frame is made the first time it is shown and kept after, hidden, so
  * going back to a design finds it as it was left: its sheet, its selection,
- * its zoom. The Changes environment has a second frame of each design it
- * shows, which it drives to what a change is about.
+ * its zoom. Review uses this same drawing to show a selected change.
  */
 import {useLayoutEffect, useRef} from "preact/hooks";
 import type {Viewer} from "./viewer.ts";

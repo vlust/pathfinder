@@ -1,19 +1,9 @@
-/* Changes: everything that differs from the commit compared with, before
- * it is committed, in the sheets and in the drawing at once.
- *
- * At the left, the commit to make and what it holds: the files, and per
- * design the records their builds differ in, field by field, and the
- * findings whose outcome moved. In the middle, the lines of every file
- * that changed. At the right, the design drawn, its changes marked as the
- * viewer marks them against a previous build. The three follow each
- * other: a record picked at the left is selected in the drawing and its
- * line scrolled to in the sheets; a line pressed in the sheets selects the
- * part it writes. A line can be asked about, which starts a thread.
- */
+/* Review one design at a time. Picking a record selects it on the live drawing
+ * and locates its source when the reader switches to Files. */
 import {useEffect, useRef, useState} from "preact/hooks";
 import * as Api from "./api.ts";
 import {hunks, type Line} from "./diff.ts";
-import {Frames, viewer, whenReady} from "./frames.tsx";
+import {viewer, whenReady} from "./frames.tsx";
 import {Icon} from "./icons.tsx";
 import * as S from "./state.ts";
 
@@ -44,20 +34,39 @@ const value = (v: unknown): string => {
 /** Show a record in the drawing, and the line it is written at. */
 function pick(design: string, kind: string, id: string) {
   S.picked.value = {design, kind, id};
-  S.reviewing.value = design;
+  S.scrolledTo.value = null;
   const plural = PLURAL[kind];
   if (!plural) return;
-  whenReady(`review:${design}`, view => {
+  whenReady(`design:${design}`, view => {
     view.select(plural, id);
     if (kind !== "instance") return;
     const at = view.writtenAt(id);
-    if (at) S.scrolledTo.value = {path: S.fileOf(design, at.file), line: at.line};
+    if (at && S.design.value === design) S.scrolledTo.value = {path: S.fileOf(design, at.file), line: at.line};
   });
 }
 
 // --- The commit ------------------------------------------------------------------
 function BasePicker() {
   const [open, setOpen] = useState(false);
+  const menu = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: Event) => {
+      if (!menu.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", onEscape);
+    const close = () => setOpen(false);
+    window.addEventListener("blur", close);
+    return () => {
+      window.removeEventListener("blur", close);
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", onEscape);
+    };
+  }, [open]);
   const [references, setReferences] = useState<{
     branch: string | null;
     branches: {name: string; commit: string; when: string; subject: string}[];
@@ -70,7 +79,7 @@ function BasePicker() {
     Api.chooseBase(name);
   };
   return (
-    <div class="base">
+    <div class="base" ref={menu}>
       <button
         type="button"
         class="base-button"
@@ -79,7 +88,13 @@ function BasePicker() {
         onClick={async () => {
           setOpen(!open);
           // Read each time it opens: a commit made since is one to choose.
-          if (!open) setReferences(await Api.call("GET", "/workspace/references"));
+          if (!open)
+            try {
+              setReferences(await Api.call("GET", "/workspace/references"));
+            } catch (error) {
+              setOpen(false);
+              S.said.value = {text: (error as Error).message, error: true};
+            }
         }}
       >
         <span class="base-ref">{reference}</span>
@@ -117,136 +132,21 @@ function BasePicker() {
   );
 }
 
-function Commit() {
-  const files = S.changes.value?.files ?? [];
-  const taken = files.filter(one => !S.leftOut.value.has(one.path)).length;
-  const said = S.said.value;
-  return (
-    <div class="commit">
-      <textarea
-        id="commit-message"
-        rows={3}
-        aria-label="Commit message"
-        placeholder="What this change does"
-        value={S.commitMessage.value}
-        onInput={event => {
-          S.commitMessage.value = event.currentTarget.value;
-        }}
-        onKeyDown={event => {
-          if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && taken) {
-            event.preventDefault();
-            Api.commit();
-          }
-        }}
-      />
-      <div class="commit-foot">
-        <span class={`said${said?.error ? " error" : ""}`} role="status">
-          {said?.text ?? ""}
-        </span>
-        <button
-          id="commit"
-          type="button"
-          class="primary"
-          disabled={!taken || !S.commitMessage.value.trim()}
-          title="Commit the files ticked (Ctrl+Enter)"
-          onClick={Api.commit}
-        >
-          Commit {taken} {taken === 1 ? "file" : "files"}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function Files() {
-  const files = S.changes.value?.files ?? [];
-  const atHead = (S.changes.value?.reference ?? "HEAD") === "HEAD";
-  if (!files.length) return null;
-  return (
-    <section class="list-section">
-      <h3 class="list-key">
-        Files <span class="key-count">{files.length}</span>
-      </h3>
-      {files.map(file => (
-        <div class="file-row" key={file.path} data-status={file.status}>
-          <input
-            type="checkbox"
-            checked={!S.leftOut.value.has(file.path)}
-            aria-label={`Commit ${file.path}`}
-            onChange={event => {
-              const next = new Set(S.leftOut.value);
-              if (event.currentTarget.checked) next.delete(file.path);
-              else next.add(file.path);
-              S.leftOut.value = next;
-            }}
-          />
-          <span class="file-status" title={file.status}>
-            {STATUS[file.status]}
-          </span>
-          <button
-            type="button"
-            class="link file-path"
-            title={file.path}
-            onClick={() => {
-              S.scrolledTo.value = {path: file.path, line: 0};
-              const sheet = S.sheetOf(file.path);
-              if (sheet) S.reviewing.value = sheet.design;
-            }}
-          >
-            {file.path}
-          </button>
-          <span class="file-counts">
-            <span class="added">+{file.additions}</span> <span class="removed">−{file.deletions}</span>
-          </span>
-          {atHead ? (
-            <button
-              type="button"
-              class="icon file-discard"
-              title={`Discard the changes to ${file.path}`}
-              aria-label={`Discard ${file.path}`}
-              onClick={() => {
-                if (confirm(`Discard every change to ${file.path}? This cannot be undone.`)) Api.discard(file.path);
-              }}
-            >
-              <Icon name="discard" size={14} />
-            </button>
-          ) : null}
-        </div>
-      ))}
-    </section>
-  );
-}
-
 function DesignRecords({name}: {name: string}) {
   const changes = S.changes.value?.designs[name];
-  const summary = S.designs.value.find(one => one.name === name);
+
   const [all, setAll] = useState(false);
   if (!changes || (!changes.records.length && !changes.findings.length)) return null;
-  const records = changes.records.filter(one => one.kind !== "type" || all);
-  const shown = all ? records : records.slice(0, 40);
+  const main = changes.records.filter(one => one.kind !== "type" && one.kind !== "port");
+  const compact = (main.length ? main : changes.records).slice(0, 8);
+  const shown = all ? changes.records : compact;
+  const findings = all ? changes.findings : changes.findings.slice(0, 3);
+  const extra =
+    changes.records.length + changes.findings.length - compact.length - Math.min(3, changes.findings.length);
   const picked = S.picked.value;
   return (
     <section class="list-section" data-design={name}>
-      <h3 class="list-key design-key">
-        <button
-          type="button"
-          class="link"
-          aria-pressed={S.reviewing.value === name}
-          onClick={() => {
-            S.reviewing.value = name;
-          }}
-        >
-          {name}
-        </button>
-        {summary?.changes ? (
-          <span class="key-count">
-            {summary.changes.added ? <span class="added">+{summary.changes.added}</span> : null}
-            {summary.changes.changed ? <span class="changed">~{summary.changes.changed}</span> : null}
-            {summary.changes.removed ? <span class="removed">−{summary.changes.removed}</span> : null}
-          </span>
-        ) : null}
-      </h3>
-      {changes.findings.map(finding => (
+      {findings.map(finding => (
         <button
           type="button"
           key={finding.id}
@@ -276,9 +176,12 @@ function DesignRecords({name}: {name: string}) {
             <span class="record-kind">{record.kind}</span>
             <span class="record-id">{localName(record.id)}</span>
           </button>
-          {record.fields?.length ? (
+          {record.fields?.length &&
+          picked?.design === name &&
+          picked.kind === record.kind &&
+          picked.id === record.id ? (
             <ul class="fields">
-              {record.fields.slice(0, 6).map(field => (
+              {record.fields.map(field => (
                 <li key={field.field}>
                   <span class="field-name">{field.field}</span>
                   <span class="field-old">{value(field.old)}</span>
@@ -286,279 +189,232 @@ function DesignRecords({name}: {name: string}) {
                   <span class="field-new">{value(field.new)}</span>
                 </li>
               ))}
-              {record.fields.length > 6 ? <li class="field-more">{record.fields.length - 6} more</li> : null}
             </ul>
           ) : null}
         </div>
       ))}
-      {records.length > shown.length || changes.records.some(one => one.kind === "type") ? (
+      {extra > 0 ? (
         <button type="button" class="link more" onClick={() => setAll(!all)}>
-          {all ? "Fewer" : `All ${changes.records.length}, types too`}
+          {all ? "Show fewer" : `+${extra} more`}
         </button>
       ) : null}
     </section>
   );
 }
 
-function ChangeList() {
-  const designs = S.designs.value.filter(one => {
-    const changes = S.changes.value?.designs[one.name];
-    return changes && (changes.records.length || changes.findings.length);
-  });
-  const files = S.changes.value?.files ?? [];
-  const failed = S.designs.value.filter(one => one.state === "failed");
-  return (
-    <aside class="changes-list" aria-label="Changes">
-      <header class="pane-head">
-        <BasePicker />
-      </header>
-      <div class="changes-scroll">
-        <Commit />
-        {failed.map(one => (
-          <div class="build-failed" key={one.name}>
-            <span class="build-failed-name">{one.name} does not build</span>
-            <pre>{one.error}</pre>
-          </div>
-        ))}
-        <Files />
-        {designs.map(one => (
-          <DesignRecords key={one.name} name={one.name} />
-        ))}
-        {!files.length && !designs.length ? (
-          <p class="empty">
-            Nothing differs from {S.changes.value?.reference ?? "HEAD"}
-            {S.changes.value?.base ? ` · ${short(S.changes.value.base.commit)}` : ""}.
-          </p>
-        ) : null}
-      </div>
-    </aside>
-  );
-}
-
-// --- The sheets -------------------------------------------------------------------
-function Asking({path}: {path: string}) {
-  const asking = S.asking.value;
-  const [text, setText] = useState("");
-  const [error, setError] = useState("");
-  if (!asking || asking.path !== path) return null;
-  const send = async () => {
-    const sheet = S.sheetOf(path);
-    if (!sheet || !text.trim()) return;
-    const root =
-      viewer(`review:${sheet.design}`)?.root() ??
-      S.designs.value.find(one => one.name === sheet.design)?.instance ??
-      "";
-    try {
-      await Api.ask(
-        sheet.design,
-        {kind: "lines", scope: root, file: sheet.label, from: asking.from, to: asking.to, quote: asking.text},
-        text,
-      );
-      S.asking.value = null;
-      setText("");
-    } catch (failure) {
-      setError(String((failure as Error).message || failure));
-    }
-  };
-  return (
-    <div class="asking">
-      <div class="asking-head">Lines {asking.from === asking.to ? asking.from : `${asking.from}–${asking.to}`}</div>
-      <textarea
-        rows={3}
-        aria-label="Question"
-        placeholder="Ask about these lines, or say what should change"
-        value={text}
-        ref={element => element?.focus()}
-        onInput={event => setText(event.currentTarget.value)}
-        onKeyDown={event => {
-          if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-            event.preventDefault();
-            send();
-          }
-          if (event.key === "Escape") S.asking.value = null;
-        }}
-      />
-      <div class="asking-foot">
-        <span class="said error">{error}</span>
-        <button type="button" onClick={() => (S.asking.value = null)}>
-          Cancel
-        </button>
-        <button type="button" class="primary" disabled={!text.trim()} onClick={send}>
-          Ask
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function LineRow({path, line, lines}: {path: string; line: Line; lines: Line[]}) {
-  const asking = S.asking.value;
-  const to = S.scrolledTo.value;
-  const target = to?.path === path && line.new !== null && line.new === to.line;
-  const chosen = asking?.path === path && line.new !== null && line.new >= asking.from && line.new <= asking.to;
+function LineRow({file, line, lines}: {file: S.FileChange; line: Line; lines: Line[]}) {
+  const sheet = S.sheetOf(file.path);
+  const number = line.new;
+  const target = S.scrolledTo.value;
+  const design = S.current.value;
+  const anchor = design ? S.forDesign(design.name).target.value?.on : null;
+  const selected =
+    anchor?.kind === "lines" &&
+    anchor.file === sheet?.label &&
+    number !== null &&
+    number >= anchor.from &&
+    number <= anchor.to;
+  function ask(extend: boolean) {
+    if (!sheet || !design || number === null) return;
+    const previous =
+      extend && anchor?.kind === "lines" && anchor.file === sheet.label && lines.some(row => row.new === anchor.from)
+        ? anchor
+        : null;
+    const from = Math.min(previous?.from ?? number, number),
+      to = Math.max(previous?.to ?? number, number);
+    const quote = lines
+      .filter(row => row.new !== null && row.new >= from && row.new <= to)
+      .map(row => row.text)
+      .join("\n");
+    S.compose(design.name, {
+      label: `${sheet.label}:${from}${from === to ? "" : `–${to}`}`,
+      on: {kind: "lines", scope: design.instance ?? "plant", file: sheet.label, from, to, quote},
+    });
+  }
   return (
     <tr
       class={`line ${line.kind}`}
-      data-new={line.new ?? undefined}
-      data-target={target || undefined}
-      data-chosen={chosen || undefined}
+      data-new={number ?? undefined}
       onClick={event => {
-        if ((event.target as Element).closest("button") || line.new === null) return;
-        const sheet = S.sheetOf(path);
-        if (!sheet) return;
-        S.reviewing.value = sheet.design;
-        whenReady(`review:${sheet.design}`, view => {
-          const path = view.instanceAt(sheet.label, line.new!);
-          if (path) {
-            S.picked.value = {design: sheet.design, kind: "instance", id: path};
-            view.select("instances", path);
-          }
-        });
+        if (
+          !sheet ||
+          number === null ||
+          (event.target as Element).closest("button") ||
+          window.getSelection()?.toString()
+        )
+          return;
+        const id = viewer(`design:${sheet.design}`)?.instanceAt(sheet.label, number);
+        if (id) {
+          S.reviewMode.value = "drawing";
+          pick(sheet.design, "instance", id);
+        }
       }}
+      data-target={(target?.path === file.path && target.line === number) || undefined}
+      data-chosen={selected || undefined}
     >
       <td class="no">{line.old ?? ""}</td>
-      <td class="no">{line.new ?? ""}</td>
+      <td class="no">{number ?? ""}</td>
       <td class="gutter">
-        {line.new !== null && S.sheetOf(path) ? (
+        {number !== null && sheet && (
           <button
-            type="button"
             class="ask-line"
-            title="Ask about this line; Shift-click to take every line from the one chosen"
-            aria-label={`Ask about line ${line.new}`}
-            onClick={event => {
-              const n = line.new!;
-              const from = event.shiftKey && asking?.path === path ? Math.min(asking.from, n) : n;
-              const last = event.shiftKey && asking?.path === path ? Math.max(asking.to, n) : n;
-              const text = lines
-                .filter(one => one.new !== null && one.new >= from && one.new <= last)
-                .map(one => one.text)
-                .join("\n");
-              S.asking.value = {path, from, to: last, text};
-            }}
+            type="button"
+            aria-label={`Ask about line ${number}`}
+            title="Ask about this line · Shift-click to extend"
+            onClick={e => ask(e.shiftKey)}
           >
             +
           </button>
-        ) : null}
+        )}
       </td>
       <td class="code">
         <span class="sign">{line.kind === "added" ? "+" : line.kind === "removed" ? "−" : " "}</span>
-        {line.text}
+        {line.edit ? (
+          <>
+            {line.edit.before}
+            {line.edit.changed && <mark>{line.edit.changed}</mark>}
+            {line.edit.after}
+          </>
+        ) : (
+          line.text
+        )}
       </td>
     </tr>
   );
 }
 
-function FileDiff({file}: {file: S.FileChange}) {
-  const all = hunks(file.patch);
-  const lines = all.flatMap(one => one.lines);
-  const asking = S.asking.value;
-  return (
-    <article class="file-diff" data-path={file.path} id={`diff:${file.path}`}>
-      <header class="file-head">
-        <span class="file-status" data-status={file.status}>
-          {STATUS[file.status]}
-        </span>
-        <span class="file-name">{file.from ? `${file.from} → ${file.path}` : file.path}</span>
-        <span class="file-counts">
-          <span class="added">+{file.additions}</span> <span class="removed">−{file.deletions}</span>
-        </span>
-      </header>
-      {file.binary ? <p class="empty">A binary file: no lines to show.</p> : null}
-      <table class="hunks">
-        {all.map(hunk => (
-          <tbody key={hunk.header}>
-            <tr class="hunk-head">
-              <td colSpan={3} />
-              <td>{hunk.section || hunk.header}</td>
-            </tr>
-            {hunk.lines.map((line, n) => {
-              const row = <LineRow key={n} path={file.path} line={line} lines={lines} />;
-              // The question is written under the last line it is about.
-              return asking?.path === file.path && line.new === asking.to ? (
-                <>
-                  {row}
-                  <tr class="asking-row">
-                    <td colSpan={4}>
-                      <Asking path={file.path} />
-                    </td>
-                  </tr>
-                </>
-              ) : (
-                row
-              );
-            })}
-          </tbody>
-        ))}
-      </table>
-    </article>
-  );
-}
-
 function Sheets() {
-  const files = S.changes.value?.files ?? [];
-  const pane = useRef<HTMLElement>(null);
+  const files = S.files.value;
   const to = S.scrolledTo.value;
+  const file = files.find(one => one.path === to?.path) ?? files[0];
+  const pane = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (!to || !pane.current) return;
-    const file = pane.current.querySelector(`[id="diff:${CSS.escape(to.path)}"]`);
-    const line = to.line ? file?.querySelector(`tr[data-new="${to.line}"]`) : null;
-    (line ?? file)?.scrollIntoView({block: line ? "center" : "start", behavior: "smooth"});
-  }, [to?.path, to?.line]);
+    const line = pane.current?.querySelector("tr[data-target]");
+    if (line) line.scrollIntoView({block: "center"});
+    else pane.current?.scrollTo(0, 0);
+  }, [file?.path, to?.line]);
+  if (!file)
+    return (
+      <div class="empty centred">
+        {!S.summary.value?.git
+          ? "Open a Git project to compare changes."
+          : !S.changes.value?.base
+            ? "No comparison commit available."
+            : `No file changes for ${S.design.value ?? "this project"} since ${S.changes.value.reference}.`}
+      </div>
+    );
+  const all = hunks(file.patch);
   return (
     <section class="changes-code" ref={pane} aria-label="Sheets">
-      {files.map(file => (
-        <FileDiff key={file.path} file={file} />
-      ))}
-      {files.length ? null : <p class="empty">No file differs.</p>}
-    </section>
-  );
-}
-
-// --- The drawing -------------------------------------------------------------------
-function Drawing() {
-  const changed = S.designs.value.filter(one => one.changes?.records || one.state === "failed");
-  const shown = S.reviewing.value ?? changed[0]?.name ?? S.design.value;
-  useEffect(() => {
-    if (!S.reviewing.value && shown) S.reviewing.value = shown;
-  }, [shown]);
-  const tabs = changed.some(one => one.name === shown)
-    ? changed
-    : [...changed, ...S.designs.value.filter(one => one.name === shown)];
-  return (
-    <section class="changes-visual" aria-label="Drawing">
-      <div class="pane-head tabs" role="tablist">
-        {tabs.map(one => (
-          <button
-            key={one.name}
-            type="button"
-            role="tab"
-            class="env-tab"
-            aria-selected={one.name === shown}
-            data-state={one.state}
-            onClick={() => {
-              S.reviewing.value = one.name;
+      <article class="file-diff">
+        <header class="file-head">
+          <span class="file-status" data-status={file.status}>
+            {STATUS[file.status]}
+          </span>
+          <select
+            aria-label="Changed file"
+            value={file.path}
+            onChange={event => {
+              S.scrolledTo.value = {path: event.currentTarget.value, line: 0};
             }}
           >
-            <span class="state-mark" data-state={one.state} data-changed={!!one.changes?.records || undefined} />
-            {one.name}
-          </button>
-        ))}
-      </div>
-      <Frames
-        active={shown ? `review:${shown}` : null}
-        src={key => `/designs/${encodeURIComponent(key.slice("review:".length))}/`}
-        title={key => `${key.slice("review:".length)}, its changes`}
-      />
+            {files.map(item => (
+              <option key={item.path} value={item.path}>
+                {item.from ? `${item.from} → ` : ""}
+                {item.path}
+              </option>
+            ))}
+          </select>
+          {!S.sheetOf(file.path) && <span class="shared">Shared</span>}
+          <span class="file-counts">
+            <span class="added">+{file.additions}</span> <span class="removed">−{file.deletions}</span>
+          </span>
+        </header>
+        {!all.length && <p class="empty">{file.binary ? "Binary file" : "No line changes"}</p>}
+        <table class="hunks">
+          {all.map(hunk => (
+            <tbody key={hunk.header}>
+              <tr class="hunk-head">
+                <td colSpan={3} />
+                <td>{hunk.section || hunk.header}</td>
+              </tr>
+              {hunk.lines.map((line, n) => (
+                <LineRow key={n} line={line} file={file} lines={hunk.lines} />
+              ))}
+            </tbody>
+          ))}
+        </table>
+      </article>
     </section>
   );
 }
 
 export function ChangesEnvironment() {
+  const current = S.current.value;
+  const drawing = S.drawing.value;
+  const files = S.files.value;
+  const approve =
+    current &&
+    S.session.value?.thread &&
+    S.summary.value?.sessions.t3 === "here" &&
+    current.state === "ready" &&
+    S.changes.value?.reference === "HEAD" &&
+    S.changes.value.base?.reference === "HEAD" &&
+    files.some(file => S.sheetOf(file.path));
   return (
-    <section class="env changes" data-env="changes">
-      <ChangeList />
-      <Sheets />
-      <Drawing />
-    </section>
+    <>
+      <header class="review-bar">
+        <button
+          type="button"
+          class="mode"
+          aria-pressed={drawing}
+          onClick={() => {
+            S.reviewMode.value = "drawing";
+          }}
+        >
+          Drawing <span>{S.records.value}</span>
+        </button>
+        <button
+          type="button"
+          class="mode"
+          aria-pressed={!drawing}
+          onClick={() => {
+            S.reviewMode.value = "files";
+          }}
+        >
+          Files <span>{files.length}</span>
+        </button>
+        {S.summary.value?.git && <BasePicker />}
+        {approve && (
+          <button
+            type="button"
+            class="approve"
+            disabled={S.forDesign(current.name).busy.value}
+            title="Ask this session to commit the reviewed changes"
+            onClick={() => {
+              S.threadsOpen.value = true;
+              Api.send(current.name, "approve");
+            }}
+          >
+            LGTM · Commit
+          </button>
+        )}
+      </header>
+      {S.said.value && (
+        <div role="alert" class="error banner">
+          {S.said.value.text}
+        </div>
+      )}
+      {drawing ? (
+        <div class="records">
+          {current && <DesignRecords key={current.name} name={current.name} />}
+          {!S.records.value && (
+            <p class="empty">{S.delta.value?.base ? "No changes in the drawing." : "No baseline drawing available."}</p>
+          )}
+        </div>
+      ) : (
+        <Sheets />
+      )}
+    </>
   );
 }

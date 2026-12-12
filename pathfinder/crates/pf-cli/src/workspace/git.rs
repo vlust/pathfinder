@@ -1,5 +1,5 @@
 //! The workspace's git: the commit its changes are compared with, the
-//! sheets as they were there, what changed since, and committing it.
+//! sheets as they were there, what changed since, and their differences.
 //!
 //! Everything runs the system `git` in the project's folder, so it works on
 //! whatever repository the project is in, a subfolder of a larger one too,
@@ -7,14 +7,11 @@
 
 use std::{
     fs,
-    io::Write as _,
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
 
 use serde::Serialize;
-
-use crate::comments::Refused;
 
 /// The repository a project is in, from the project's folder.
 #[derive(Clone, Debug)]
@@ -215,85 +212,6 @@ impl Repo {
             "commits": rows(&["log", "-n", "25", "--format=%h%x09%h%x09%cr%x09%s", "HEAD", "--"]),
         })
     }
-
-    /// Commit exactly `files`, from the project's folder, as they are in the
-    /// working tree, with `message`; what else is staged stays staged.
-    pub fn commit(&self, message: &str, files: &[String]) -> Result<String, Refused> {
-        let message = message.trim();
-        if message.is_empty() {
-            return Err(Refused::new(400, "a commit says what it changes"));
-        }
-        if files.is_empty() {
-            return Err(Refused::new(400, "there is nothing to commit"));
-        }
-        for file in files {
-            checked(file)?;
-        }
-        let mut add = vec!["add", "-A", "--"];
-        add.extend(files.iter().map(String::as_str));
-        git(&self.project, &add).map_err(|e| Refused::new(409, e))?;
-        let mut commit = vec!["commit", "--quiet", "-F", "-", "--"];
-        commit.extend(files.iter().map(String::as_str));
-        git_with_input(&self.project, &commit, message).map_err(|e| Refused::new(409, e))?;
-        git(&self.project, &["rev-parse", "--short=12", "HEAD"]).map_err(|e| Refused::new(500, e))
-    }
-
-    /// Put `file` back as the last commit has it; one no commit has is
-    /// removed.
-    pub fn discard(&self, file: &str) -> Result<(), Refused> {
-        checked(file)?;
-        let committed = git(
-            &self.project,
-            &["cat-file", "-e", &format!("HEAD:./{file}")],
-        )
-        .is_ok();
-        if committed {
-            git(
-                &self.project,
-                &[
-                    "restore",
-                    "--source=HEAD",
-                    "--staged",
-                    "--worktree",
-                    "--",
-                    file,
-                ],
-            )
-            .map_err(|e| Refused::new(409, e))?;
-        } else {
-            let _ = git(
-                &self.project,
-                &["rm", "--cached", "--quiet", "-f", "--", file],
-            );
-            let path = self.project.join(file);
-            if path.is_file() {
-                fs::remove_file(path)?;
-            }
-        }
-        Ok(())
-    }
-}
-
-/// A path the reader names, from the project's folder: never one that
-/// climbs out of it, and never a design file it does not show.
-fn checked(file: &str) -> Result<(), Refused> {
-    let path = Path::new(file);
-    if file.is_empty()
-        || path.is_absolute()
-        || path
-            .components()
-            .any(|c| matches!(c, std::path::Component::ParentDir))
-        || file.starts_with('-')
-    {
-        return Err(Refused::new(
-            400,
-            format!("{file:?} is not a file of the project"),
-        ));
-    }
-    if !is_design_file(file) {
-        return Err(Refused::new(400, format!("{file} is not a design file")));
-    }
-    Ok(())
 }
 
 /// A file no commit has, as a diff that adds each of its lines.
@@ -401,29 +319,6 @@ pub fn git(folder: &Path, args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim_end().to_owned())
 }
 
-fn git_with_input(folder: &Path, args: &[&str], input: &str) -> Result<String, String> {
-    let mut child = Command::new("git")
-        .arg("-C")
-        .arg(folder)
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("cannot run git: {e}"))?;
-    child
-        .stdin
-        .take()
-        .expect("piped")
-        .write_all(input.as_bytes())
-        .map_err(|e| e.to_string())?;
-    let out = child.wait_with_output().map_err(|e| e.to_string())?;
-    if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).trim_end().to_owned())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -471,39 +366,6 @@ mod tests {
         assert!(changes[1]
             .patch
             .starts_with("@@ -1,3 +1,3 @@\n a = 1\n-b = 2\n+b = 20\n"));
-        fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn a_commit_takes_only_the_files_named_and_discard_puts_one_back() {
-        let (dir, repo) = repo("commit");
-        fs::write(dir.join("rig/plant.star"), "a = 10\n").unwrap();
-        fs::write(dir.join("rig/cabinet.star"), "x = 1\n").unwrap();
-        fs::write(dir.join("rig/strip.star"), "y = 1\n").unwrap();
-        repo.commit(
-            "Cabinet and plant",
-            &["plant.star".into(), "cabinet.star".into()],
-        )
-        .unwrap();
-        let base = repo.resolve("HEAD").unwrap();
-        assert_eq!(base.subject, "Cabinet and plant");
-        let left: Vec<_> = repo
-            .changes(&base.commit)
-            .unwrap()
-            .into_iter()
-            .map(|c| c.path)
-            .collect();
-        assert_eq!(left, ["strip.star"]);
-        repo.discard("strip.star").unwrap();
-        fs::write(dir.join("rig/plant.star"), "a = 11\n").unwrap();
-        repo.discard("plant.star").unwrap();
-        assert_eq!(
-            fs::read_to_string(dir.join("rig/plant.star")).unwrap(),
-            "a = 10\n"
-        );
-        assert!(repo.changes(&base.commit).unwrap().is_empty());
-        assert!(repo.discard("../outside.star").is_err());
-        assert!(repo.commit("x", &["notes.txt".into()]).is_err());
         fs::remove_dir_all(dir).unwrap();
     }
 

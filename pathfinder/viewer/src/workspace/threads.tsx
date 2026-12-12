@@ -1,13 +1,5 @@
-/* Threads: the conversations comments started, beside whatever the person
- * is looking at.
- *
- * A comment is about one thing of one design. Written and not yet sent, it
- * waits here to be chosen, with others, for one thread; asked (the
- * viewer's composer, a line of the changes) it starts its thread at once.
- * A thread is shown as the comments it was given, what it is about, and
- * then the conversation as T3 Code has it, which the person answers here.
- * What a comment is about is a link: it opens the design and shows it.
- */
+/* One conversation per design. A viewer comment is a message with a
+ * clickable reference to a part or a range of source lines. */
 import {useEffect, useRef, useState} from "preact/hooks";
 import * as Api from "./api.ts";
 import {whenReady} from "./frames.tsx";
@@ -18,306 +10,248 @@ import * as S from "./state.ts";
 const STATUS: Record<string, string> = {
   running: "Working",
   starting: "Starting",
-  completed: "Answered",
-  waiting: "Waiting for you",
+  completed: "Ready",
+  idle: "Ready",
+  waiting: "Waiting",
   error: "Failed",
   failed: "Failed",
   interrupted: "Stopped",
-  idle: "Answered",
-};
-const ago = (seconds: number) => {
-  const passed = Date.now() / 1000 - seconds;
-  if (passed < 60) return "now";
-  if (passed < 3600) return `${Math.floor(passed / 60)} min`;
-  if (passed < 86400) return `${Math.floor(passed / 3600)} h`;
-  return `${Math.floor(passed / 86400)} d`;
 };
 
-/** Open the design a comment is about, and show the thing there. */
-export function reveal(comment: S.WorkspaceComment) {
-  S.environment.value = "design";
-  S.design.value = comment.design;
-  Api.focus(comment.design);
-  whenReady(`design:${comment.design}`, view => view.reveal(comment.on));
-}
-
-function About({comment}: {comment: S.WorkspaceComment}) {
+function Comment({one}: {one: S.WorkspaceComment}) {
+  const draft = S.forDesign(one.design);
   return (
-    <button
-      type="button"
-      class="about"
-      title={`Show ${comment.label} in ${comment.design}`}
-      onClick={() => reveal(comment)}
-    >
-      <span class="about-design">{comment.design}</span>
-      <span class="about-label">{comment.label}</span>
-    </button>
-  );
-}
-
-// --- The list --------------------------------------------------------------------
-function Waiting() {
-  const waiting = (S.threads.value?.comments ?? []).filter(one => one.state === "open" && !one.session);
-  if (!waiting.length) return null;
-  const chosen = S.chosen.value;
-  return (
-    <section class="thread-section">
-      <h3 class="list-key">
-        Not sent <span class="key-count">{waiting.length}</span>
-      </h3>
-      {waiting.map(comment => {
-        const key = `${comment.design}#${comment.id}`;
-        return (
-          <div class="waiting" key={key}>
-            <input
-              type="checkbox"
-              checked={chosen.has(key)}
-              aria-label={`Choose the comment on ${comment.label}`}
-              onChange={event => {
-                const next = new Set(S.chosen.value);
-                if (event.currentTarget.checked) next.add(key);
-                else next.delete(key);
-                S.chosen.value = next;
-              }}
-            />
-            <div class="waiting-body">
-              <About comment={comment} />
-              <p class="comment-text">{comment.text}</p>
-            </div>
-          </div>
-        );
-      })}
-      <div class="thread-foot">
+    <div class="message user comment" data-state={one.state}>
+      <div class="comment-head">
         <button
+          class="about"
           type="button"
-          class="primary"
-          disabled={!chosen.size}
-          onClick={() => Api.startChosen()}
-          title={
-            S.threads.value?.sessions.t3 ? "One T3 Code thread per design" : "A command that starts an agent on them"
-          }
+          title={`Show ${one.label}`}
+          onClick={() => {
+            S.environment.value = "design";
+            whenReady(`design:${one.design}`, view => view.reveal(one.on));
+          }}
         >
-          Start a thread on {chosen.size || "the chosen"}
+          {one.label}
+        </button>
+        {one.state === "open" && !one.session && (
+          <button class="link" type="button" disabled={draft.busy.value} onClick={() => Api.send(one.design, one.id)}>
+            {S.summary.value?.sessions.t3 ? "Send" : "Get command"}
+          </button>
+        )}
+        <button type="button" class="link" onClick={() => Api.resolve(one)}>
+          {one.state === "resolved" ? "Reopen" : "Resolve"}
         </button>
       </div>
-    </section>
-  );
-}
-
-function ThreadRow({id, comments}: {id: string; comments: S.WorkspaceComment[]}) {
-  const info = S.threads.value?.threads[id];
-  const first = comments[0];
-  const resolved = comments.every(one => one.state === "resolved");
-  const status = resolved ? "resolved" : (info?.status ?? (first.session?.via === "command" ? "command" : "sent"));
-  return (
-    <button
-      type="button"
-      class="thread-row"
-      data-status={status}
-      aria-current={S.conversation.value === id}
-      onClick={() => {
-        S.conversation.value = id;
-      }}
-    >
-      <span class="thread-mark" data-status={status} />
-      <span class="thread-about">
-        {first.design} · {first.label}
-        {comments.length > 1 ? ` and ${comments.length - 1} more` : ""}
-      </span>
-      <span class="thread-when">{ago(first.created)}</span>
-      <span class="thread-text">{first.text}</span>
-      <span class="thread-status">
-        {resolved ? "Resolved" : (STATUS[status] ?? (status === "command" ? "Started from a command" : status))}
-      </span>
-    </button>
-  );
-}
-
-function List() {
-  const all = [...S.conversations.value.entries()].filter(([, comments]) => comments[0].session);
-  const shown = all.filter(([, comments]) => S.showResolved.value || comments.some(one => one.state !== "resolved"));
-  return (
-    <div class="threads-scroll">
-      <Waiting />
-      <section class="thread-section">
-        <h3 class="list-key">
-          Threads <span class="key-count">{shown.length}</span>
-          <button type="button" class="link key-action" onClick={() => (S.showResolved.value = !S.showResolved.value)}>
-            {S.showResolved.value ? "Open only" : "Show resolved"}
-          </button>
-        </h3>
-        {shown.map(([id, comments]) => (
-          <ThreadRow key={id} id={id} comments={comments} />
-        ))}
-        {shown.length ? null : (
-          <p class="empty">
-            Select a part in a design and press C to ask about it, or press + on a line of the changes.
-          </p>
-        )}
-      </section>
+      <p class="comment-text">{one.text}</p>
     </div>
   );
 }
 
-// --- One thread --------------------------------------------------------------------
-/** A user message that is the prompt the comments were sent with: shown as
- * the comments themselves, which are already above. */
-const isPrompt = (text: string) => /^(A comment|Comments) from the Pathfinder viewer/.test(text);
+// Replace generated prompts in place, keeping replies between their questions.
+// Older sessions have no comment IDs in their opening prompt.
+function Transcript({messages, thread}: {messages: S.Message[]; thread: string}) {
+  const comments = S.comments.value.filter(one => one.session?.thread === thread);
+  const known = new Map(comments.map(one => [one.id, one]));
+  const approval = S.current.value && Api.approvalText(S.current.value);
+  const rows = messages.map((message, index) => {
+    if (message.role === "user" && /^(A comment|Comments) from the Pathfinder viewer/.test(message.text)) {
+      const ids = message.text.match(/^Pathfinder comments \[([\d,]+)\]$/m)?.[1];
+      if (!ids) return null;
+      return ids.split(",").map(id => {
+        const one = known.get(Number(id));
+        if (!one) return null;
+        known.delete(one.id);
+        return <Comment key={one.id} one={one} />;
+      });
+    }
+    return (
+      <div class={`message ${message.role}`} key={index}>
+        {message.role === "assistant" ? (
+          <Markdown text={message.text} />
+        ) : (
+          <p class="comment-text">{message.text === approval ? "LGTM · Commit" : message.text}</p>
+        )}
+      </div>
+    );
+  });
+  return (
+    <>
+      {[...known.values()].reverse().map(one => (
+        <Comment key={one.id} one={one} />
+      ))}
+      {rows}
+    </>
+  );
+}
 
-function Conversation({id, comments}: {id: string; comments: S.WorkspaceComment[]}) {
+export function Session({design}: {design: S.DesignSummary}) {
+  const name = design.name;
+  const draft = S.forDesign(name);
+  const target = draft.target.value;
+  const sessions = S.summary.value?.sessions;
+  const thread = sessions?.t3 ? S.session.value?.thread : undefined;
   const [shown, setShown] = useState<S.Shown | null>(null);
   const [error, setError] = useState("");
-  const [reply, setReply] = useState("");
-  const [sending, setSending] = useState(false);
-  const bottom = useRef<HTMLDivElement>(null);
-  const session = comments[0].session;
-  const t3 = session?.via === "t3" && session.thread;
+  const refresh = draft.refresh.value;
+  const log = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!t3) return;
+    if (!thread) return;
     let stop = false;
-    const read = async () => {
+    let timer: ReturnType<typeof setTimeout>;
+    async function read(id: string) {
       try {
-        const next = await Api.readThread(t3);
+        const result = await Api.readThread(name, id);
         if (!stop) {
-          setShown(next);
+          setShown(result);
           setError("");
         }
       } catch (failure) {
-        if (!stop) setError(String((failure as Error).message || failure));
+        if (!stop) setError((failure as Error).message);
       }
-      if (!stop) setTimeout(read, 2500);
-    };
-    read();
+      if (!stop) timer = setTimeout(() => read(id), 2500);
+    }
+    read(thread);
     return () => {
       stop = true;
+      clearTimeout(timer);
     };
-  }, [t3]);
-  const count = shown?.messages.length ?? 0;
-  useEffect(() => bottom.current?.scrollIntoView({block: "end"}), [count]);
-  const status = shown?.thread.status ?? S.threads.value?.threads[id]?.status;
-  const link = shown?.thread.link ?? session?.link;
-  const resolved = comments.every(one => one.state === "resolved");
-  const send = async () => {
-    if (!t3 || !reply.trim()) return;
-    setSending(true);
-    try {
-      await Api.reply(t3, reply);
-      setReply("");
-      setShown(await Api.readThread(t3));
-    } catch (failure) {
-      setError(String((failure as Error).message || failure));
-    } finally {
-      setSending(false);
-    }
-  };
+  }, [name, thread, refresh]);
+  const active = shown?.thread.id === thread ? shown : null;
+  const messages = active?.messages ?? [];
+  const status = active?.thread.status;
+  const link = active?.thread.link ?? S.session.value?.link;
+  const notes = S.comments.value.filter(one => !thread || one.session?.thread !== thread);
+  const waiting = notes.filter(one => one.state === "open" && !one.session);
+  const past = notes.filter(one => !!one.session || one.state === "resolved");
+  useEffect(() => {
+    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [messages.length, waiting.length, refresh]);
+  const canSend = !!draft.text.value.trim() && !draft.busy.value;
   return (
-    <div class="conversation">
-      <header class="conversation-head">
-        <button
-          type="button"
-          class="icon"
-          aria-label="All threads"
-          title="All threads"
-          onClick={() => (S.conversation.value = null)}
-        >
-          <Icon name="back" size={16} />
-        </button>
-        <span class="conversation-title">{shown?.thread.title ?? comments[0].label}</span>
-        {status ? (
-          <span class="thread-status" data-status={status}>
+    <aside class="session" aria-label="Design session">
+      <header class="session-head">
+        <strong>{name}</strong>
+        {status && (
+          <span class="thread-status">
             <span class="thread-mark" data-status={status} />
             {STATUS[status] ?? status}
           </span>
-        ) : null}
-        {link ? (
+        )}
+        {link && (
           <a
             class="icon-link"
             href={link}
             target="_blank"
             rel="noopener noreferrer"
-            title="Open in T3 Code"
             aria-label="Open in T3 Code"
+            title="Open in T3 Code"
           >
             <Icon name="external" size={15} />
           </a>
-        ) : null}
+        )}
+        <button
+          class="icon"
+          type="button"
+          aria-label="Close session"
+          onClick={() => {
+            S.threadsOpen.value = false;
+          }}
+        >
+          <Icon name="close" size={16} />
+        </button>
       </header>
-      <div class="messages">
-        {comments.map(comment => (
-          <div class="message user comment" key={`${comment.design}#${comment.id}`}>
-            <About comment={comment} />
-            <p class="comment-text">{comment.text}</p>
+      <div class="messages" ref={log}>
+        {past.length > 0 && (
+          <details>
+            <summary>Earlier comments · {past.length}</summary>
+            {past.map(one => (
+              <Comment key={one.id} one={one} />
+            ))}
+          </details>
+        )}
+        {thread ? (
+          <Transcript messages={messages} thread={thread} />
+        ) : (
+          <div class="start">
+            <Icon name="threads" size={24} />
+            <h2>{sessions?.t3 ? "Start a session" : "Work from a terminal"}</h2>
+            <p>
+              Describe what to build or select a part and press <kbd>C</kbd> to ask about it.
+            </p>
+            {!sessions?.t3 && <p>Run the generated command in a terminal to start {sessions?.agent}.</p>}
           </div>
-        ))}
-        {session?.via === "command" ? (
-          <p class="empty">Started from a command in a terminal: its conversation is there.</p>
-        ) : null}
-        {(shown?.messages ?? [])
-          .filter(one => !(one.role === "user" && isPrompt(one.text)))
-          .map((one, n) => (
-            <div class={`message ${one.role}`} key={n}>
-              {one.role === "assistant" ? <Markdown text={one.text} /> : <p class="comment-text">{one.text}</p>}
-            </div>
-          ))}
-        {status === "running" || status === "starting" ? <div class="message working">Working…</div> : null}
-        {error ? <p class="said error">{error}</p> : null}
-        <div ref={bottom} />
+        )}
+        {sessions?.t3 === "worktree" && <p>Separate worktree selected. Its edits won’t appear in this drawing.</p>}
+        {waiting.length > 0 && (
+          <section>
+            <h3>Unsent · {waiting.length}</h3>
+            {waiting.map(one => (
+              <Comment key={one.id} one={one} />
+            ))}
+          </section>
+        )}
+        {error && (
+          <p role="alert" class="error">
+            {error}
+          </p>
+        )}
+        {draft.command.value && (
+          <label>
+            Run in a terminal
+            <textarea readOnly rows={4} value={draft.command.value} onFocus={e => e.currentTarget.select()} />
+          </label>
+        )}
       </div>
       <footer class="reply">
-        {t3 ? (
-          <textarea
-            rows={3}
-            aria-label="Reply"
-            placeholder="Answer, or ask for more (Ctrl+Enter)"
-            value={reply}
-            onInput={event => setReply(event.currentTarget.value)}
-            onKeyDown={event => {
-              if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-                event.preventDefault();
-                send();
-              }
-            }}
-          />
-        ) : null}
-        <div class="reply-foot">
-          <button type="button" onClick={() => Api.resolve(comments, !resolved)}>
-            {resolved ? "Reopen" : "Resolve"}
-          </button>
-          {t3 ? (
-            <button type="button" class="primary" disabled={!reply.trim() || sending} onClick={send}>
-              Send
-            </button>
-          ) : null}
-        </div>
-      </footer>
-    </div>
-  );
-}
-
-export function ThreadsDrawer() {
-  const id = S.conversation.value;
-  const comments = id ? S.conversations.value.get(id) : null;
-  return (
-    <aside class="threads" aria-label="Threads">
-      {comments ? (
-        <Conversation key={id} id={id!} comments={comments} />
-      ) : (
-        <>
-          <header class="pane-head">
-            <span class="pane-title">Threads</span>
+        {draft.error.value && (
+          <p class="error" role="alert">
+            {draft.error.value}
+          </p>
+        )}
+        {target && (
+          <div class="target">
+            <span>{target.label}</span>
             <button
               type="button"
               class="icon"
-              aria-label="Close the threads"
-              title="Close"
-              onClick={() => (S.threadsOpen.value = false)}
+              aria-label="Remove reference"
+              onClick={() => {
+                draft.target.value = null;
+              }}
             >
-              <Icon name="close" size={16} />
+              <Icon name="close" size={14} />
             </button>
-          </header>
-          <List />
-        </>
-      )}
+          </div>
+        )}
+        <textarea
+          rows={3}
+          aria-label="Message"
+          value={draft.text.value}
+          disabled={draft.busy.value}
+          placeholder={target || thread ? "Ask a question or request a change…" : "What do you want to build?"}
+          onInput={e => {
+            draft.text.value = e.currentTarget.value;
+          }}
+          onKeyDown={e => {
+            if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+              e.preventDefault();
+              if (canSend) Api.send(name);
+            }
+          }}
+        />
+        <div class="reply-foot">
+          {target && (
+            <button type="button" class="link" disabled={!canSend} onClick={() => Api.send(name, "save")}>
+              Save for later
+            </button>
+          )}
+          <span class="spacer" />
+          <button type="button" class="primary" title="Ctrl + Enter" disabled={!canSend} onClick={() => Api.send(name)}>
+            {draft.busy.value ? "Sending…" : !sessions?.t3 ? "Get command" : thread ? "Send" : "Start session"}
+          </button>
+        </div>
+      </footer>
     </aside>
   );
 }

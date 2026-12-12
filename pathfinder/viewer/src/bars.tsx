@@ -2,6 +2,7 @@
  * scope is drawn as, and the bottom bar below, which says what state the
  * reader is in. Both read the state and set it only through actions.
  */
+import * as Workspace from "./workspace/viewer.ts";
 import * as Actions from "./actions.ts";
 import * as Canvas from "./canvas.ts";
 import * as PFComments from "./comments.tsx";
@@ -325,7 +326,7 @@ export function BottomBar() {
       <FindingCounts />
       <CommentsCount />
       <Freshness />
-      <Theme />
+      {!Workspace.host() && <Theme />}
     </>
   );
 }
