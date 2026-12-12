@@ -349,6 +349,23 @@ function glyphOf(merged: PF.Index, point: Placement, body: Body): GlyphKind {
   if (/cable|cord/.test(kind)) return "cable";
   return "part";
 }
+// A wire placed at its own end may already have a termination on the
+// parent assembly. Show the hardware on that end only.
+function externalRings(idx: PF.Index, scope: string) {
+  const rings = new Map<string, string>();
+  for (const finish of idx.design.derived.terminations || []) {
+    if (finish.form !== "lug" || !finish.at) continue;
+    const port = idx.ports.get(finish.at);
+    if (!port || PF.within(port.instance, scope)) continue;
+    for (const part of finish.parts || []) {
+      if (!part || typeof part !== "object" || Array.isArray(part) || part.shape !== "ring") continue;
+      const label = [part.stud, "ring", "·", localName(port.instance)].filter(Boolean).join(" ");
+      for (const end of finish.ends) rings.set(end.slice(0, end.lastIndexOf("#")), label);
+    }
+  }
+  return rings;
+}
+
 // Called by the Layout dispatch with the capability it already resolved, so
 // the sheet never has to decide whether it is the right drawing for a scope.
 function render(ctx: Context, ticket: number, capability: Offered<"loom" | "component">) {
@@ -373,6 +390,7 @@ function render(ctx: Context, ticket: number, capability: Offered<"loom" | "comp
   canvas.replaceChildren();
   canvas.setAttribute("aria-label", `${capability.label} of ${scope}`);
   const harness = merged.harnesses.get(scope);
+  const rings = harness ? externalRings(merged, scope) : undefined;
   const arrangement =
     provider === "loom" && harness && loom.points.length ? positions(ctx, merged, harness, loom.points) : null;
   const bounds = arrangement?.bounds ?? loom.bounds;
@@ -515,7 +533,11 @@ function render(ctx: Context, ticket: number, capability: Offered<"loom" | "comp
     activate(hit, () => ctx.selectSection(scope, section.id));
     group.appendChild(hit);
     const measure = section.length ? quantity(section.length) : "Unmeasured";
-    const name = section.id.includes("+") ? `${section.carries.length} leads` : short(section.id, 12);
+    const only = section.conductors.length === 1 ? section.conductors[0] : null;
+    const screen = only?.cable && Array.isArray(only.attributes?.encloses) ? localName(only.cable) : null;
+    const name = section.id.includes("+")
+      ? `${section.carries.length} leads`
+      : [short(section.id, 12), screen && `${short(screen, 10)} screen`].filter(Boolean).join(" · ");
     const across = Math.abs(x2 - x1) > Math.abs(y2 - y1);
     const w = across ? (name.length * 7 + measure.length * 7 + 10) / 2 : Math.max(name.length, measure.length) * 3.65;
     const h = across ? 9 : 16;
@@ -653,7 +675,8 @@ function render(ctx: Context, ticket: number, capability: Offered<"loom" | "comp
     const {facePath, representation} = body;
     const [w, h] = body.size;
     if (routed) {
-      const kind = glyphOf(merged, point, body),
+      const ring = end && rings?.get(point.instance);
+      const kind = ring ? "ring" : glyphOf(merged, point, body),
         glyph = GLYPHS[kind];
       // A wrapper says only that it is a module; the part it wraps says
       // what is actually on the end of the run.
@@ -695,7 +718,7 @@ function render(ctx: Context, ticket: number, capability: Offered<"loom" | "comp
         width: 42,
         height: 42,
         class: `box route-placement loom-target ${ctx.mark("instances", point.instance)} ${chosen ? "selected" : ""} ${followed ? "highlight" : ""}`,
-        "aria-label": `${end ? named : subject} · ${kindOf}`,
+        "aria-label": [end ? named : subject, kindOf, ring].filter(Boolean).join(" · "),
       });
       activate(frame, () => pickPoint(subject));
       const art = svg("g", {
@@ -704,7 +727,7 @@ function render(ctx: Context, ticket: number, capability: Offered<"loom" | "comp
       });
       art.append(...glyph.draw(sides));
       const title = short(named, 16);
-      const detail = short(point.label || (/^(connector|splice)$/i.test(kindOf) ? "" : kindOf), 20);
+      const detail = short(point.label || ring || (/^(connector|splice)$/i.test(kindOf) ? "" : kindOf), 20);
       const [tx, ty] = beside(point, Math.max(title.length * 4.8, detail.length * 3.4), detail ? 19 : 9);
       const name = svg(
         "text",
@@ -721,6 +744,7 @@ function render(ctx: Context, ticket: number, capability: Offered<"loom" | "comp
         said(
           end ? named : point.instance,
           identity.type,
+          ring,
           CHANGES[ctx.mark("instances", point.instance)],
           ...point.labels,
         ),
