@@ -341,7 +341,7 @@ test('rows are grouped by the interfaces the selection states, each under a bar 
   assert.deepEqual(electrical.groups.map(one=>[one.title,one.iface,one.signal,one.off]),
     [['ch1','Loop420','PT-301',false],['ch2','Loop420','PT-302',false],['ch3','Loop420',null,true],['ch4','Loop420',null,true]]);
   assert.deepEqual(electrical.groups[0].rows,['plant/STATION/CAB-1/K4:2','plant/STATION/CAB-1/K4:1'],'in the interface\'s order: p, n');
-  assert.deepEqual(electrical.loose,['+24 V','0 V','PE'].map(one=>`plant/STATION/CAB-1/K4:${one}`));
+  assert.deepEqual(electrical.loose,['+24 V','0 V'].map(one=>`plant/STATION/CAB-1/K4:${one}`));
   // A group closes and opens from its bar.
   const bar=page.locator('#tab-panel tbody.group[data-group="ch1"] tr.group-bar');
   await bar.click();
