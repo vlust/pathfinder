@@ -17,8 +17,8 @@
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use starlark::docs::{DocItem, DocMember, DocString};
-use starlark::syntax::ast::{AssignTargetP, AstLiteral, Expr, Stmt};
+use starlark::docs::{DocFunction, DocItem, DocMember, DocString};
+use starlark::syntax::ast::{AssignTargetP, AstLiteral, Expr, ParameterP, Stmt};
 use starlark::syntax::{AstModule, Dialect};
 use std::collections::BTreeMap;
 
@@ -448,9 +448,16 @@ fn usages(library: &mut Library) {
         let label = format!("{}/{}", library.name, file.path);
         for defined in &mut file.defines {
             defined.usage = match defined.kind {
-                Kind::Function => (defined.record.as_ref())
-                    .and_then(|r| r["maker"]["example"].as_str())
-                    .map(|example| format!("load(\"{label}\", \"{}\")\n{example}", defined.name)),
+                Kind::Function => (defined.record.as_ref()).and_then(|r| {
+                    let maker = &r["maker"];
+                    let name = &defined.name;
+                    let call = maker["example"].as_str().map(str::to_owned).or_else(|| {
+                        maker["signature"]
+                            .as_str()
+                            .map(|args| format!("{name}({args})"))
+                    })?;
+                    Some(format!("load(\"{label}\", \"{name}\")\n{call}"))
+                }),
                 _ => crate::usage::usage(&label, defined, &loads),
             };
             if defined.kind == Kind::Module {
@@ -630,6 +637,12 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
                 // A part is its own record: what each one is, as the bill
                 // carries it.
                 record: match kind {
+                    Kind::Function => match value.value().documentation() {
+                        DocItem::Member(DocMember::Function(doc)) => Some(serde_json::json!({
+                            "maker": function_doc(&doc, Some((&ast, name))),
+                        })),
+                        _ => None,
+                    },
                     Kind::Part => (value.value().to_json_value().ok())
                         .map(|part| serde_json::json!({"aspects": {"part": part}})),
                     // A module a file exports: the sheet it makes, and what
@@ -1011,47 +1024,80 @@ fn functions(store: &Store, path: &Path, names: &[&str]) -> BTreeMap<String, ser
     let Some(dict) = DictRef::from_value(functions.value()) else {
         return found;
     };
-    let said = |docs: &Option<DocString>| {
-        docs.as_ref().map(|d| match &d.details {
-            Some(details) => format!("{}\n\n{details}", d.summary),
-            None => d.summary.clone(),
-        })
-    };
     for (name, function) in dict.iter() {
         let (Some(name), DocItem::Member(DocMember::Function(doc))) =
             (name.unpack_str(), function.documentation())
         else {
             continue;
         };
-        let params = &doc.params;
-        let parameters: Vec<serde_json::Value> = (params.pos_only.iter())
-            .chain(&params.pos_or_named)
-            .chain(&params.args)
-            .chain(&params.named_only)
-            .chain(&params.kwargs)
-            .map(|p| {
-                serde_json::json!({
-                    "name": p.name,
-                    "doc": p.docs.as_ref().map(|d| match &d.details {
-                        Some(details) => format!("{} {details}", d.summary),
-                        None => d.summary.clone(),
-                    }),
-                    "default": p.default_value,
-                })
-            })
-            .collect();
-        // The doc's own text, without the parameters it lists apart.
-        let doc_text = said(&doc.docs).map(|text| {
-            text.split("\nArgs:")
-                .next()
-                .unwrap_or_default()
-                .trim_end()
-                .to_owned()
-        });
-        found.insert(
-            name.to_owned(),
-            serde_json::json!({"doc": doc_text, "parameters": parameters}),
-        );
+        found.insert(name.to_owned(), function_doc(&doc, None));
     }
     found
+}
+
+/// Keep the call syntax alongside the parameter table. A positional rest
+/// argument, a keyword-only marker and a keyword rest argument differ.
+fn function_doc(doc: &DocFunction, source: Option<(&AstModule, &str)>) -> serde_json::Value {
+    let said = |docs: &Option<DocString>| {
+        docs.as_ref().map(|d| match &d.details {
+            Some(details) => format!("{}\n\n{details}", d.summary),
+            None => d.summary.clone(),
+        })
+    };
+    let p = &doc.params;
+    let mut parameters: Vec<_> = p
+        .pos_only
+        .iter()
+        .chain(&p.pos_or_named)
+        .chain(&p.args)
+        .chain(&p.named_only)
+        .chain(&p.kwargs)
+        .map(|param| {
+            serde_json::json!({
+                "name": param.name,
+                "doc": said(&param.docs).map(|s| s.replace("\n\n", " ")),
+                "default": param.default_value,
+            })
+        })
+        .collect();
+    // Starlark normalizes *items to *args and evaluates default expressions.
+    // Read the original spelling, including keyword-only markers, from the AST.
+    let signature = source.and_then(|(ast, name)| {
+        let Stmt::Statements(stmts) = &ast.statement().node else {
+            return None;
+        };
+        let def = stmts.iter().find_map(|s| match &s.node {
+            Stmt::Def(d) if d.name.node.ident == name => Some(d),
+            _ => None,
+        })?;
+        let text = |span| ast.file_span(span).source_span().to_owned();
+        for (row, param) in parameters
+            .iter_mut()
+            .zip(def.params.iter().filter(|p| p.node.ident().is_some()))
+        {
+            match &param.node {
+                ParameterP::Args(..) | ParameterP::KwArgs(..) => {
+                    row["name"] = text(param.span).into()
+                }
+                ParameterP::Normal(_, _, Some(value)) => row["default"] = text(value.span).into(),
+                _ => {}
+            }
+        }
+        Some(
+            def.params
+                .iter()
+                .map(|p| text(p.span))
+                .collect::<Vec<_>>()
+                .join(", "),
+        )
+    });
+    // The doc's own text, without the parameters it lists apart.
+    let doc_text = said(&doc.docs).map(|text| {
+        text.split("\nArgs:")
+            .next()
+            .unwrap_or_default()
+            .trim_end()
+            .to_owned()
+    });
+    serde_json::json!({"doc": doc_text, "parameters": parameters, "signature": signature})
 }

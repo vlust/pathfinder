@@ -148,3 +148,21 @@ fn a_modules_layout_sheet_is_read_with_its_sheet_and_not_as_a_file_of_its_own() 
     assert!(!passed, "{report}");
     assert!(report.contains("orphan.layout.star"), "{report}");
 }
+
+#[test]
+fn documented_helpers_show_their_call_syntax_and_parameters() {
+    let library = Library::new(&[("pathfinder.json", "{}")]);
+    let catalogue = pf_build::catalogue(&library.0).unwrap();
+    let face = pf_build::finding::show(&catalogue, "Face");
+    assert!(face.contains("Face(*items)"), "{face}");
+    let gland = pf_build::finding::show_json(&catalogue, "Gland");
+    let ty = &gland["types"][0];
+    assert!(
+        ty["usage"]
+            .as_str()
+            .unwrap()
+            .ends_with("Gland(part, cable)"),
+        "{ty}"
+    );
+    assert_eq!(ty["parameters"][1]["name"], "cable");
+}
