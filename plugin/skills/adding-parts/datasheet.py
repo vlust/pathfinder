@@ -1,9 +1,10 @@
 """Keep a part's datasheet in its library, converted so it can be read and
 grepped.
 
-    python3 -I datasheet.py <url-or-file> --into <library> --mpn <mpn> [--pages 3,7]
+    python3 -I datasheet.py <url-or-file> --into <library> --mpn <mpn> [--family <family>] [--pages 3,7]
 
-writes `<library>/datasheets/<mpn>/`:
+writes `<library>/<family>/<mpn>/datasheets/` with --family. Without it,
+reuse a unique existing part folder or use `<library>/datasheets/<mpn>/`.
 
 - the original: `source.pdf`, `source.html` for a product page, or
   `rows.json` for the rows a browser recipe read (`browser/*.js`);
@@ -68,6 +69,7 @@ def main():
     parser.add_argument("--into", required=True, type=pathlib.Path,
                         help="the library's directory, which holds its pathfinder.json")
     parser.add_argument("--mpn", required=True, help="the part's mpn exactly as its type states it")
+    parser.add_argument("--family", help="family folder containing <family>.star, for example beckhoff")
     parser.add_argument("--pages", default="", help="pages to render as images, \"3,7\" or \"3-5\"")
     parser.add_argument("--url", help="the link a local file came from")
     parser.add_argument("--header", action="append", default=[],
@@ -86,11 +88,38 @@ def main():
     _warn_lfs(args.into)
 
 
+def _destination(library, mpn, family):
+    name = _folder_name(mpn)
+    legacy = library / "datasheets" / name
+    def package(path):
+        return (not path.name.startswith(".") and not path.is_symlink()
+                and (path / (path.name + ".star")).is_file())
+
+    if family is not None:
+        if not family or "/" in family or "\\" in family or not package(library / family):
+            raise Failure("--family must name a family directory containing <family>.star")
+        candidates = [library / family / name]
+    else:
+        candidates = [p / name for p in library.iterdir() if package(p) and (p / name).is_dir()]
+        if legacy.is_dir():
+            candidates = [p for p in candidates if (p / "datasheets").is_dir()]
+            if candidates:
+                raise Failure("multiple datasheets for %s; select one with --family" % mpn)
+        if not candidates:
+            return legacy
+        if len(candidates) > 1:
+            raise Failure("multiple part folders for %s; select one with --family" % mpn)
+    part = candidates[0]
+    if part.is_symlink() or (part / "datasheets").is_symlink():
+        raise Failure("cannot store datasheets through a symbolic link")
+    return part / "datasheets"
+
+
 def intake(args):
     library = args.into.resolve()
     if not (library / "pathfinder.json").is_file():
         raise Failure("%s is not a library: it has no pathfinder.json" % library)
-    folder = library / "datasheets" / _folder_name(args.mpn)
+    folder = _destination(library, args.mpn, args.family)
     pages = _pages(args.pages)
     kept = _read_json(folder / "source.json") if folder.is_dir() else None
 
