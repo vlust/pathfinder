@@ -20,7 +20,14 @@ export const pf=process.env.PF_BIN || join(root,'pathfinder/target/debug/pf');
 export const source=join(root,'examples/stand-1-configurable/plant.star');
 export let browser, temp;
 export const build=(out,...args)=>execFileSync(pf,['build',source,'-o',join(temp,out),...args],{encoding:'utf8'});
-export const artifact=(dir,file)=>{need(dir);return join(temp,dir,file);};
+// CI builds the read-only example pages once for all browser processes.
+// Modified fixtures and standalone runs still use the suite's own directory.
+const examples=process.env.PF_TEST_EXAMPLES;
+export const artifact=(dir,file)=>{
+  if(examples && ['one','two','explicit','harness','cabinet-io','branched','methalox','panel'].includes(dir))
+    return join(examples,dir,file);
+  need(dir);return join(temp,dir,file);
+};
 // No check engine ships with the kernel: a build carries the requirements
 // nobody verified and nothing else. Most Validation tests
 // are about the view and not about any one check, so they hand the view
@@ -486,10 +493,9 @@ function copyOf(example,name) {
   return copy;
 }
 const BUILDS=[
-  [['one','two','removed'],()=>{
-    build('one');build('two','--config','n_probes=2','--against',artifact('one','design.json'));
-    build('removed','--against',artifact('two','design.json'));
-  }],
+  [['one'],()=>build('one')],
+  [['two'],()=>build('two','--config','n_probes=2','--against',artifact('one','design.json'))],
+  [['removed'],()=>build('removed','--against',artifact('two','design.json'))],
   [['harness'],()=>make(ex('harnessing'),'harness')],
   [['explicit'],()=>make(ex('stand-1'),'explicit')],
   [['cabinet-io'],()=>make(ex('cabinet-io'),'cabinet-io')],

@@ -1,0 +1,7 @@
+# The same interpreter runs hundreds of sheets across the Rust tests and
+# the CLI. Optimize it once while keeping workspace crates quick to compile.
+[profile.dev.package.starlark]
+opt-level = 2
+
+[profile.dev.package.starlark_syntax]
+opt-level = 1
