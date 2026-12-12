@@ -890,10 +890,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
                     serde_json::to_string_pretty(&pf_build::database::catalogue(&project)?)?
                 );
             } else {
-                print!(
-                    "{}",
-                    pf_build::finding::overview(&pf_build::database::catalogue(&project)?)
-                )
+                print!("{}", pf_build::database::overview(&project)?)
             }
         }
         Command::Library(Library {
@@ -908,7 +905,6 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
                 }),
             ..
         }) => {
-            let libraries = pf_build::database::catalogue(&project)?;
             let query = pf_build::finding::Query {
                 words,
                 kinds: kind,
@@ -916,8 +912,8 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
                 all,
             };
             match json {
-                true => println!("{:#}", pf_build::finding::find_json(&libraries, &query)),
-                false => print!("{}", pf_build::finding::find(&libraries, &query)),
+                true => println!("{:#}", pf_build::database::find_json(&project, &query)?),
+                false => print!("{}", pf_build::database::find(&project, &query)?),
             }
         }
         Command::Library(Library {
@@ -928,13 +924,10 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
                     project,
                 }),
             ..
-        }) => {
-            let libraries = pf_build::database::catalogue(&project)?;
-            match json {
-                true => println!("{:#}", pf_build::finding::show_json(&libraries, &name)),
-                false => print!("{}", pf_build::finding::show(&libraries, &name)),
-            }
-        }
+        }) => match json {
+            true => println!("{:#}", pf_build::database::show_json(&project, &name)?),
+            false => print!("{}", pf_build::database::show(&project, &name)?),
+        },
         Command::Library(Library {
             command: Some(LibraryCommand::Build { project }),
             ..
