@@ -19,6 +19,7 @@ export interface Row {
   cells: string[];
   fields?: Field[][];
   hint?: string;
+  landings?: string[];
   instance?: string;
   connection?: string;
   mounting?: string;
@@ -276,7 +277,7 @@ function placement(one: Bench): View {
     for (const point of block?.points ?? []) {
       points.push([
         `Point ${point.point}`,
-        point.wires?.map(w => `${w.conductor} → ${w.to.join(", ")}`).join("\n") || "—",
+        point.wires?.map(w => `${w.conductor} — ${w.to.join(", ")}`).join("\n") || "—",
       ]);
       if (point.fitted?.length) points.push(["Fitted", point.fitted.join("\n")]);
     }
@@ -344,12 +345,12 @@ function placement(one: Bench): View {
 }
 
 function cabinet(one: Bench): View[] {
-  function end(label: string, value?: WireEnd): Field[] {
+  function end(value?: WireEnd): Field[] {
     const lands: Field[] = [];
     for (const point of value?.lands ?? []) {
-      lands.push([label, `${point.part}:${point.port}`], ["Strip", strip(point.strip)]);
+      lands.push(["Terminal", `${point.part}:${point.port}`], ["Strip", strip(point.strip)]);
     }
-    if (!lands.length) lands.push([label, "Landing missing"]);
+    if (!lands.length) lands.push(["Terminal", "Landing missing"]);
     return [...lands, ...termination(value)];
   }
   const routes = new Map(one.layout?.estimates?.map(route => [route.conductor, route]));
@@ -358,7 +359,7 @@ function cabinet(one: Bench): View[] {
     placement(one),
     {
       title: "Wiring",
-      columns: ["Wire", "From", "To"],
+      columns: ["Wire", "End 1", "End 2"],
       groups: [
         {
           title: "Point to point",
@@ -367,17 +368,17 @@ function cabinet(one: Bench): View[] {
                 const route = routes.get(row.connection);
                 const blocked = !row.from?.lands?.length || !row.to?.lands?.length;
                 const conductor = wire(row, !!route && route.authored == null);
-                const from = end("From", row.from),
-                  to = end("To", row.to);
+                const ends = [end(row.from), end(row.to)];
                 const landings = [row.from, row.to].map(
                   e => e?.lands?.map(l => `${l.part}:${l.port}`).join(", ") || "—",
                 );
                 return {
                   connection: row.connection,
-                  hint: landings.join(" → "),
+                  landings,
+                  hint: landings.join(" — "),
                   colour: row.colour,
-                  fields: [conductor, from, to],
-                  cells: [lines(row.conductor, describe(conductor)), describe(from), describe(to)],
+                  fields: [conductor, ...ends],
+                  cells: [lines(row.conductor, describe(conductor)), ...ends.map(describe)],
                   blocked,
                   issue: join(
                     blocked ? "Landing missing" : "",
