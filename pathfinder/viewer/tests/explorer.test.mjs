@@ -65,4 +65,19 @@ Bare = ComponentType("acme.Bare", parent = RELAY, pins = ["1"], part = Part(manu
   assert.deepEqual(await page.locator('.type .name').allTextContents(),['Bare','Flat']);
   await page.getByText('1 no layout').click();
   assert.deepEqual(await page.locator('.type .name').allTextContents(),['Bare']);
+  // Missing drawings do not switch subsequent parts permanently to Source.
+  await page.getByRole('button',{name:'Reset',exact:true}).click();
+  await page.locator('.type').filter({hasText:'Bare'}).click();
+  await page.locator('.pin-map').waitFor();
+  await page.locator('.type').filter({hasText:'Contact'}).click();
+  await page.locator('.model-front').waitFor();
+  assert.match(await page.locator('#drawing-info').innerText(),/sample.stl/);
+  assert.equal(await page.locator('#database').innerText(),'out/library.sqlite');
+  await page.locator('#availability').selectOption('hasmodel');
+  assert.deepEqual(await page.locator('.type .name').allTextContents(),['Contact','Shell']);
+  await page.locator('#filter').fill('nothing-matches');
+  await page.getByRole('button',{name:'Clear filters'}).click();
+  assert.equal(await page.locator('.type[data-kind=component]').count(),4);
+  await page.setViewportSize({width:830,height:760});
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),830);
 });
