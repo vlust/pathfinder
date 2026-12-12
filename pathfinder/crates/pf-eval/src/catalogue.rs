@@ -17,8 +17,8 @@
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use starlark::docs::{DocItem, DocMember, DocString};
-use starlark::syntax::ast::{AssignTargetP, AstLiteral, Expr, Stmt};
+use starlark::docs::{DocFunction, DocItem, DocMember, DocString};
+use starlark::syntax::ast::{AssignTargetP, AstLiteral, AstStmt, Expr, ParameterP, Stmt};
 use starlark::syntax::{AstModule, Dialect};
 use std::collections::BTreeMap;
 
@@ -175,7 +175,9 @@ pub fn libraries(project: &Path) -> Result<Vec<Library>, EvalError> {
     kept(b"libraries", &project, || read_libraries(&project))
 }
 
-fn read_libraries(project: &Path) -> Result<Vec<Library>, EvalError> {
+/// Evaluate without the JSON cache when the caller records the dependencies
+/// of a compiled database of its own.
+pub fn read_libraries(project: &Path) -> Result<Vec<Library>, EvalError> {
     let (store, named) = store(project)?;
     let mut found = vec![("@pf".to_owned(), standard_root()?)];
     found.extend(
@@ -447,10 +449,20 @@ fn usages(library: &mut Library) {
     for file in &mut library.files {
         let label = format!("{}/{}", library.name, file.path);
         for defined in &mut file.defines {
+            if defined.usage.is_some() {
+                continue;
+            }
             defined.usage = match defined.kind {
-                Kind::Function => (defined.record.as_ref())
-                    .and_then(|r| r["maker"]["example"].as_str())
-                    .map(|example| format!("load(\"{label}\", \"{}\")\n{example}", defined.name)),
+                Kind::Function => (defined.record.as_ref()).and_then(|r| {
+                    let maker = &r["maker"];
+                    let name = &defined.name;
+                    let call = maker["example"].as_str().map(str::to_owned).or_else(|| {
+                        maker["signature"]
+                            .as_str()
+                            .map(|args| format!("{name}({args})"))
+                    })?;
+                    Some(format!("load(\"{label}\", \"{name}\")\n{call}"))
+                }),
                 _ => crate::usage::usage(&label, defined, &loads),
             };
             if defined.kind == Kind::Module {
@@ -487,15 +499,15 @@ fn files(root: &Path) -> Vec<PathBuf> {
     let mut found = vec![];
     let mut pending = vec![root.to_owned()];
     let tests = root.join(TESTS);
-    // The scratch sheets of a concurrent `pf library check` disappear
-    // while the explorer is reading them. They are never library types.
-    let usages = root.join("out/usages");
+    // Build output changes when we publish the catalogue itself.
+    let output = root.join("out");
+    let git = root.join(".git");
     while let Some(dir) = pending.pop() {
         let Ok(entries) = crate::cache::list(&dir) else {
             continue;
         };
         for path in entries {
-            if path == tests || path == usages {
+            if path == tests || path == output || path == git {
                 continue;
             }
             if crate::cache::is_dir(&path) {
@@ -630,6 +642,12 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
                 // A part is its own record: what each one is, as the bill
                 // carries it.
                 record: match kind {
+                    Kind::Function => match value.value().documentation() {
+                        DocItem::Member(DocMember::Function(doc)) => Some(serde_json::json!({
+                            "maker": function_doc(&doc, Some((&ast, name))),
+                        })),
+                        _ => None,
+                    },
                     Kind::Part => (value.value().to_json_value().ok())
                         .map(|part| serde_json::json!({"aspects": {"part": part}})),
                     // A module a file exports: the sheet it makes, and what
@@ -731,6 +749,11 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
         defined.record = Some(described.clone());
         true
     });
+    if exported.iter().any(|name| name == "catalogue_variants") {
+        if let Err(message) = variants(store, path, &mut defines) {
+            return failed(format!("catalogue_variants: {message}"));
+        }
+    }
     File {
         path: relative,
         defines,
@@ -739,6 +762,83 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
         choices,
         names: exported,
     }
+}
+
+/// A family enumerates its own combinations at catalogue build time only.
+/// Each part has an exact number, a type id and a reference to a shared
+/// pin map and drawing. The factory takes (name, mpn, **connections).
+fn variants(store: &Store, path: &Path, defines: &mut Vec<Defined>) -> Result<(), String> {
+    #[derive(Deserialize)]
+    struct Family {
+        factory: String,
+        family: String,
+        profiles: BTreeMap<String, serde_json::Value>,
+        variants: Vec<Variant>,
+    }
+    #[derive(Deserialize)]
+    struct Variant {
+        id: String,
+        profile: String,
+        part: serde_json::Value,
+    }
+    let label = store.roots.label(path);
+    let source =
+        format!("load({label:?}, \"catalogue_variants\")\nlisting = catalogue_variants()\n");
+    let snippet = store.roots.project_root.join("_pf_library_variants.star");
+    let module = store
+        .evaluate_library_source(&snippet, source, "pf library")
+        .map_err(|e| e.diagnostic.message)?;
+    let listing = module.get("listing").map_err(|e| e.to_string())?;
+    let family: Family =
+        serde_json::from_value(listing.value().to_json_value().map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+    let factory = family.factory;
+    let maker = defines
+        .iter_mut()
+        .find(|d| d.name == factory && d.kind == Kind::Function)
+        .ok_or_else(|| format!("{factory} must be a documented public function in this file"))?;
+    let line = maker.line;
+    let generic = Generic {
+        name: factory.clone(),
+        file: label.clone(),
+        line,
+    };
+    let mut names = std::collections::BTreeSet::new();
+    let mut numbers = std::collections::BTreeSet::new();
+    let mut rows = vec![];
+    for Variant { id, profile, part } in family.variants {
+        let mpn = part["mpn"]
+            .as_str()
+            .filter(|v| !v.is_empty())
+            .ok_or("missing mpn")?;
+        if !names.insert(id.clone()) || !numbers.insert(mpn.to_owned()) {
+            return Err(format!("duplicate variant {id} or part number {mpn}"));
+        }
+        let profile_type = family
+            .profiles
+            .get(&profile)
+            .and_then(|v| v.get("type"))
+            .ok_or_else(|| format!("{mpn}: missing profile {profile}"))?;
+        let mut lineage = profile_type["lineage"].clone();
+        if let Some(last) = lineage.as_array_mut().and_then(|v| v.last_mut()) {
+            *last = id.clone().into();
+        }
+        let usage = format!("load({label:?}, {factory:?})\n{factory}(\"J1\", {mpn:?})");
+        rows.push(Defined {
+            name: id.rsplit('.').next().unwrap().to_owned(), kind:Kind::Component,
+            doc:Some(format!("{} · {profile}", family.family)), line, id:Some(id.clone()),
+            made_by:vec![generic.clone()], usage:Some(usage), example:None,
+            record:Some(serde_json::json!({
+                "variant":{"family":family.family, "factory":factory,"profile":profile},
+                "type":{"name":id,"lineage":lineage,"parent":profile_type["parent"],"datasheet":part["datasheet"]},
+                "aspects":{"part":part}
+            })),
+        });
+    }
+    maker.record.as_mut().ok_or("missing factory record")?["profiles"] =
+        serde_json::json!(family.profiles);
+    defines.extend(rows);
+    Ok(())
 }
 
 /// The line each function is defined at, by the file its body is in, read
@@ -766,11 +866,17 @@ impl Defs {
     }
 }
 
+/// A single definition can be the root of the syntax tree itself.
+fn statements(ast: &AstModule) -> &[AstStmt] {
+    match &ast.statement().node {
+        Stmt::Statements(stmts) => stmts,
+        _ => std::slice::from_ref(ast.statement()),
+    }
+}
+
 /// Whether a file declares `config` or `io` at its top level: a sheet.
 fn declares(ast: &AstModule) -> bool {
-    let Stmt::Statements(stmts) = &ast.statement().node else {
-        return false;
-    };
+    let stmts = statements(ast);
     stmts.iter().any(|stmt| match &stmt.node {
         Stmt::Assign(assign) => match &assign.rhs.node {
             Expr::Call(callee, _) => matches!(&callee.node,
@@ -795,9 +901,7 @@ fn sheet_record(store: &Store, sheet: &Path) -> serde_json::Value {
 /// arguments as the sheet writes them), the condition it is declared under
 /// where it is `io(T) if flag else None`, and the doc above it.
 fn parameters(ast: &AstModule) -> Vec<serde_json::Value> {
-    let Stmt::Statements(stmts) = &ast.statement().node else {
-        return vec![];
-    };
+    let stmts = statements(ast);
     let docs = docs::assigned(ast);
     let text = |span| ast.file_span(span).source_span().to_owned();
     let mut found = vec![];
@@ -841,9 +945,7 @@ fn parameters(ast: &AstModule) -> Vec<serde_json::Value> {
 /// The line, counted from 1, where a file first assigns or defines `name`
 /// at its top level; none when it does not.
 fn assigned_at(ast: &AstModule, name: &str) -> Option<u32> {
-    let Stmt::Statements(stmts) = &ast.statement().node else {
-        return None;
-    };
+    let stmts = statements(ast);
     stmts
         .iter()
         .find(|stmt| match &stmt.node {
@@ -942,9 +1044,7 @@ fn described(store: &Store, path: &Path, names: &[&str]) -> BTreeMap<String, ser
 /// name, as written: a type-making function's usage is its example.
 fn def_docstrings(ast: &AstModule) -> BTreeMap<String, String> {
     let mut found = BTreeMap::new();
-    let Stmt::Statements(stmts) = &ast.statement().node else {
-        return found;
-    };
+    let stmts = statements(ast);
     for stmt in stmts {
         let Stmt::Def(def) = &stmt.node else {
             continue;
@@ -1011,47 +1111,78 @@ fn functions(store: &Store, path: &Path, names: &[&str]) -> BTreeMap<String, ser
     let Some(dict) = DictRef::from_value(functions.value()) else {
         return found;
     };
-    let said = |docs: &Option<DocString>| {
-        docs.as_ref().map(|d| match &d.details {
-            Some(details) => format!("{}\n\n{details}", d.summary),
-            None => d.summary.clone(),
-        })
-    };
     for (name, function) in dict.iter() {
         let (Some(name), DocItem::Member(DocMember::Function(doc))) =
             (name.unpack_str(), function.documentation())
         else {
             continue;
         };
-        let params = &doc.params;
-        let parameters: Vec<serde_json::Value> = (params.pos_only.iter())
-            .chain(&params.pos_or_named)
-            .chain(&params.args)
-            .chain(&params.named_only)
-            .chain(&params.kwargs)
-            .map(|p| {
-                serde_json::json!({
-                    "name": p.name,
-                    "doc": p.docs.as_ref().map(|d| match &d.details {
-                        Some(details) => format!("{} {details}", d.summary),
-                        None => d.summary.clone(),
-                    }),
-                    "default": p.default_value,
-                })
-            })
-            .collect();
-        // The doc's own text, without the parameters it lists apart.
-        let doc_text = said(&doc.docs).map(|text| {
-            text.split("\nArgs:")
-                .next()
-                .unwrap_or_default()
-                .trim_end()
-                .to_owned()
-        });
-        found.insert(
-            name.to_owned(),
-            serde_json::json!({"doc": doc_text, "parameters": parameters}),
-        );
+        found.insert(name.to_owned(), function_doc(&doc, None));
     }
     found
+}
+
+/// Keep the call syntax alongside the parameter table. A positional rest
+/// argument, a keyword-only marker and a keyword rest argument differ.
+fn function_doc(doc: &DocFunction, source: Option<(&AstModule, &str)>) -> serde_json::Value {
+    let said = |docs: &Option<DocString>| {
+        docs.as_ref().map(|d| match &d.details {
+            Some(details) => format!("{}\n\n{details}", d.summary),
+            None => d.summary.clone(),
+        })
+    };
+    let p = &doc.params;
+    let mut parameters: Vec<_> = p
+        .pos_only
+        .iter()
+        .chain(&p.pos_or_named)
+        .chain(&p.args)
+        .chain(&p.named_only)
+        .chain(&p.kwargs)
+        .map(|param| {
+            serde_json::json!({
+                "name": param.name,
+                "doc": said(&param.docs).map(|s| s.replace("\n\n", " ")),
+                "default": param.default_value,
+            })
+        })
+        .collect();
+    // Starlark normalizes *items to *args and evaluates default expressions.
+    // Read the original spelling, including keyword-only markers, from the AST.
+    let signature = source.and_then(|(ast, name)| {
+        let stmts = statements(ast);
+        let def = stmts.iter().find_map(|s| match &s.node {
+            Stmt::Def(d) if d.name.node.ident == name => Some(d),
+            _ => None,
+        })?;
+        let text = |span| ast.file_span(span).source_span().to_owned();
+        for (row, param) in parameters
+            .iter_mut()
+            .zip(def.params.iter().filter(|p| p.node.ident().is_some()))
+        {
+            match &param.node {
+                ParameterP::Args(..) | ParameterP::KwArgs(..) => {
+                    row["name"] = text(param.span).into()
+                }
+                ParameterP::Normal(_, _, Some(value)) => row["default"] = text(value.span).into(),
+                _ => {}
+            }
+        }
+        Some(
+            def.params
+                .iter()
+                .map(|p| text(p.span))
+                .collect::<Vec<_>>()
+                .join(", "),
+        )
+    });
+    // The doc's own text, without the parameters it lists apart.
+    let doc_text = said(&doc.docs).map(|text| {
+        text.split("\nArgs:")
+            .next()
+            .unwrap_or_default()
+            .trim_end()
+            .to_owned()
+    });
+    serde_json::json!({"doc": doc_text, "parameters": parameters, "signature": signature})
 }

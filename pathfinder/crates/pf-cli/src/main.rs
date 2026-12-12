@@ -646,8 +646,26 @@ fn draw(args: Render) -> Result<(), Box<dyn Error>> {
         output: args.output,
         against: None,
     };
-    build_against(&build, None)?;
+    // Rendering a JSON snapshot must not overwrite it or its source map.
+    let snapshot = if build
+        .source
+        .root
+        .extension()
+        .is_some_and(|ext| ext == "json")
+    {
+        let built = load(&build.source)?;
+        print!("{}", pf_build::summary(&built, None));
+        Some(if build.source.input.is_empty() {
+            pf_build::render_snapshot(&built, &design(&build.source.root)?)?
+        } else {
+            pf_build::render_html(&built)?
+        })
+    } else {
+        build_against(&build, None)?;
+        None
+    };
     let written = render::render(&render::Request {
+        snapshot,
         page: &build.output.join("index.html"),
         images: &images,
         scope: args.scope.as_deref(),
@@ -964,12 +982,12 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             if json {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&pf_build::catalogue(&project)?)?
+                    serde_json::to_string_pretty(&pf_build::database::catalogue(&project)?)?
                 );
             } else {
                 print!(
                     "{}",
-                    pf_build::finding::overview(&pf_build::catalogue(&project)?)
+                    pf_build::finding::overview(&pf_build::database::catalogue(&project)?)
                 )
             }
         }
@@ -985,7 +1003,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
                 }),
             ..
         }) => {
-            let libraries = pf_build::catalogue(&project)?;
+            let libraries = pf_build::database::catalogue(&project)?;
             let query = pf_build::finding::Query {
                 words,
                 kinds: kind,
@@ -1006,7 +1024,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
                 }),
             ..
         }) => {
-            let libraries = pf_build::catalogue(&project)?;
+            let libraries = pf_build::database::catalogue(&project)?;
             match json {
                 true => println!("{:#}", pf_build::finding::show_json(&libraries, &name)),
                 false => print!("{}", pf_build::finding::show(&libraries, &name)),
@@ -1017,7 +1035,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             ..
         }) => {
             let path = pf_build::database::path(&project);
-            let written = pf_build::database::write(&pf_build::catalogue(&project)?, &path)?;
+            let written = pf_build::database::compile(&project)?;
             let path = path.canonicalize().unwrap_or(path);
             println!("wrote {}: {} types", path.display(), written.types);
             for unreadable in &written.unreadable {

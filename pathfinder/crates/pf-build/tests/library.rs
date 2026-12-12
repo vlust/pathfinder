@@ -148,3 +148,127 @@ fn a_modules_layout_sheet_is_read_with_its_sheet_and_not_as_a_file_of_its_own() 
     assert!(!passed, "{report}");
     assert!(report.contains("orphan.layout.star"), "{report}");
 }
+
+#[test]
+fn documented_helpers_show_their_call_syntax_and_parameters() {
+    let library = Library::new(&[("pathfinder.json", "{}")]);
+    let catalogue = pf_build::catalogue(&library.0).unwrap();
+    let face = pf_build::finding::show(&catalogue, "Face");
+    assert!(face.contains("Face(*items)"), "{face}");
+    let gland = pf_build::finding::show_json(&catalogue, "Gland");
+    let ty = &gland["types"][0];
+    assert!(
+        ty["usage"]
+            .as_str()
+            .unwrap()
+            .ends_with("Gland(part, cable)"),
+        "{ty}"
+    );
+    assert_eq!(ty["parameters"][1]["name"], "cable");
+}
+
+#[test]
+fn discovery_uses_sqlite_until_a_source_or_export_changes() {
+    use pf_build::database::{catalogue, path};
+    let library = Library::new(&[
+        ("pathfinder.json", r#"{"libraries":{"parts":"."}}"#),
+        (
+            "parts.star",
+            "def Pick(item):\n    \"\"\"Pick one.\"\"\"\n    return item\n",
+        ),
+    ]);
+    let root = &library.0;
+    let lookup =
+        |name| pf_build::finding::show_json(&catalogue(root).unwrap(), name)["types"].clone();
+    assert_eq!(lookup("Pick")[0]["doc"], "Pick one.");
+    let db = rusqlite::Connection::open(path(root)).unwrap();
+    db.execute("UPDATE types SET summary='Compiled.' WHERE name='Pick'", [])
+        .unwrap();
+    drop(db);
+    if std::env::var("PF_CACHE").as_deref() != Ok("off") {
+        assert_eq!(lookup("Pick")[0]["doc"], "Compiled.");
+    }
+    fs::write(
+        root.join("parts.star"),
+        "def Pick(item):\n    \"\"\"Changed.\"\"\"\n    return item\n",
+    )
+    .unwrap();
+    assert_eq!(lookup("Pick")[0]["doc"], "Changed.");
+    fs::write(
+        root.join("extra.star"),
+        "def Another(item):\n    \"\"\"Added.\"\"\"\n    return item\n",
+    )
+    .unwrap();
+    assert_eq!(lookup("Another")[0]["doc"], "Added.");
+    fs::remove_file(root.join("extra.star")).unwrap();
+    assert!(lookup("Another").as_array().unwrap().is_empty());
+}
+
+#[test]
+fn an_indexed_variant_loads_the_factory_and_shares_its_profile() {
+    let library = Library::new(&[
+        ("pathfinder.json", r#"{"libraries":{"parts":"."}}"#),
+        (
+            "parts.star",
+            r#"
+def Socket(name, mpn):
+    """Build a socket from the part number."""
+    return Component(name)
+
+def catalogue_variants():
+    return dict(factory="Socket", family="Socket", profiles={"2-way": {"type": {"ports":{"1":{"domain":"electrical","parameter":"p1"}}}}},
+        variants=[dict(id="acme.S" + n, profile="2-way", part=dict(kind="socket",mpn="S/" + n)) for n in ["1", "2"]])
+"#,
+        ),
+    ]);
+    let catalogue = pf_build::database::catalogue(&library.0).unwrap();
+    let hit = &pf_build::finding::show_json(&catalogue, "S/2")["types"][0];
+    assert_eq!(hit["load"], r#"load("@parts/parts.star", "Socket")"#);
+    assert_eq!(hit["ports"].as_array().unwrap().len(), 1);
+    let star = library.0.join("out/instance.star");
+    fs::write(&star, format!("{}\n", hit["usage"].as_str().unwrap())).unwrap();
+    pf_build::load(&star, Default::default(), &[]).unwrap();
+    let path = library.0.join("parts.star");
+    fs::write(
+        &path,
+        fs::read_to_string(&path)
+            .unwrap()
+            .replace(r#"["1", "2"]"#, r#"["1", "1"]"#),
+    )
+    .unwrap();
+    let catalogue = pf_build::database::catalogue(&library.0).unwrap();
+    let file = &catalogue.iter().find(|l| l.name == "@parts").unwrap().files[0];
+    assert!(file.error.as_deref().unwrap().contains("duplicate variant"));
+}
+
+#[test]
+fn packaging_a_family_keeps_flat_imports_and_only_lists_it_once() {
+    let library = Library::new(&[
+        ("pathfinder.json", r#"{"libraries":{"parts":"."}}"#),
+        (
+            "relays/relays.star",
+            "def Coil(name):\n    \"\"\"One relay coil.\"\"\"\n    return Component(name)\n",
+        ),
+        ("relays/Coil/pictures/front.png", "image"),
+        (
+            "tests/before.star",
+            "load('@parts/relays.star', 'Coil')\nCoil('K1')\n",
+        ),
+        (
+            "tests/after.star",
+            "load('@parts/relays/relays.star', 'Coil')\nCoil('K1')\n",
+        ),
+    ]);
+    for sheet in ["tests/before.star", "tests/after.star"] {
+        pf_build::load(&library.0.join(sheet), Default::default(), &[]).unwrap();
+    }
+    pf_build::database::compile(&library.0).unwrap();
+    let compiled =
+        pf_build::database::read_library(&pf_build::database::path(&library.0), &library.0)
+            .unwrap();
+    assert_eq!(compiled.library.files.len(), 1);
+    assert_eq!(
+        compiled.pictures["relays/relays.star:Coil"],
+        ["pictures/relays/relays.star/Coil/front.png"]
+    );
+}

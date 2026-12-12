@@ -35,6 +35,28 @@ struct Entry<'a> {
 }
 
 impl<'a> Entry<'a> {
+    /// Expand the selected variant only. Search never copies every pin map.
+    fn expanded(&self, all: &[Entry]) -> Option<Defined> {
+        let variant = self.record()?.get("variant")?;
+        let factory = variant["factory"].as_str()?;
+        let source = all.iter().find(|e| {
+            e.library == self.library && e.file == self.file && e.defined.name == factory
+        })?;
+        let profile = &source.record()?["profiles"][variant["profile"].as_str()?];
+        let mut defined = self.defined.clone();
+        let data = defined.record.as_mut()?;
+        for key in ["type", "aspects"] {
+            if let Some(fields) = profile[key].as_object() {
+                let target = data[key].as_object_mut()?;
+                for (field, v) in fields {
+                    target.entry(field).or_insert_with(|| v.clone());
+                }
+            }
+        }
+        data["takes"] = profile["takes"].clone();
+        Some(defined)
+    }
+
     fn record(&self) -> Option<&'a Value> {
         self.defined.record.as_ref()
     }
@@ -1001,6 +1023,9 @@ pub fn show(libraries: &[Library], name: &str) -> String {
 }
 
 fn whole(entry: &Entry, all: &[Entry]) -> String {
+    let expanded = entry.expanded(all);
+    let selected = expanded.as_ref().map(|defined| Entry { defined, ..*entry });
+    let entry = selected.as_ref().unwrap_or(entry);
     let defined = entry.defined;
     let record = entry.record();
     // A sheet is made with Module(...); a module a file exports, and every
@@ -1008,10 +1033,7 @@ fn whole(entry: &Entry, all: &[Entry]) -> String {
     let sheet = record.and_then(|r| r["sheet"].as_str());
     let usage = match sheet {
         Some(sheet) if defined.line.is_none() => format!("Module(\"{sheet}\")"),
-        _ => format!(
-            "load(\"{}/{}\", \"{}\")",
-            entry.library, entry.file, defined.name
-        ),
+        _ => load_line(entry),
     };
     let mut text = format!("{}  {usage}\n", defined.name);
     // How a sheet uses it, under the line that loads it.
@@ -1041,7 +1063,7 @@ fn whole(entry: &Entry, all: &[Entry]) -> String {
         let own = generics.last().expect("a group has a function");
         let siblings: Vec<&str> = (all.iter())
             .filter(|e| e.group() == Some((library, generics, kind)))
-            .filter(|e| !std::ptr::eq(e.defined, defined))
+            .filter(|e| e.defined.name != defined.name)
             .map(|e| e.defined.name.as_str())
             .collect();
         let names: Vec<&str> = generics.iter().map(|g| g.name.as_str()).collect();
@@ -1053,7 +1075,11 @@ fn whole(entry: &Entry, all: &[Entry]) -> String {
             if siblings.is_empty() {
                 "no other type".to_owned()
             } else {
-                siblings.join(", ")
+                if siblings.len() > 12 {
+                    format!("{} other types", siblings.len())
+                } else {
+                    siblings.join(", ")
+                }
             }
         );
     }
@@ -1584,7 +1610,12 @@ fn load_line(entry: &Entry) -> String {
         (Some(sheet), None) => format!("Module(\"{sheet}\")"),
         _ => format!(
             "load(\"{}/{}\", \"{}\")",
-            entry.library, entry.file, entry.defined.name
+            entry.library,
+            entry.file,
+            entry
+                .record()
+                .and_then(|r| r["variant"]["factory"].as_str())
+                .unwrap_or(&entry.defined.name)
         ),
     }
 }
@@ -1647,6 +1678,23 @@ pub fn find_json(libraries: &[Library], query: &Query) -> Value {
         scored.sort_by_key(|(_, score, lacks)| (lacks.len(), std::cmp::Reverse(*score)));
         scored.truncate(PARTIAL);
     }
+    let mut omitted = 0;
+    if !query.all {
+        let mut families = BTreeMap::new();
+        scored.retain(|(e, _, _)| {
+            let Some(factory) = e.record().and_then(|r| r["variant"]["factory"].as_str()) else {
+                return true;
+            };
+            let n = families.entry((e.library, e.file, factory)).or_insert(0);
+            *n += 1;
+            if *n > 20 {
+                omitted += 1;
+                false
+            } else {
+                true
+            }
+        });
+    }
     let rows: Vec<Value> = (scored.iter())
         .map(|(entry, _, lacks)| {
             let mut row = row(entry);
@@ -1656,7 +1704,11 @@ pub fn find_json(libraries: &[Library], query: &Query) -> Value {
             row
         })
         .collect();
-    json!({"every_word": every, "rows": rows})
+    let mut result = json!({"every_word": every, "rows": rows});
+    if omitted > 0 {
+        result["omitted_variants"] = omitted.into();
+    }
+    result
 }
 
 /// Each type `name` names, whole, as [`show`] prints it: where it stands
@@ -1692,6 +1744,9 @@ pub fn show_json(libraries: &[Library], name: &str) -> Value {
 }
 
 fn whole_json(entry: &Entry, all: &[Entry]) -> Value {
+    let expanded = entry.expanded(all);
+    let selected = expanded.as_ref().map(|defined| Entry { defined, ..*entry });
+    let entry = selected.as_ref().unwrap_or(entry);
     let record = entry.record();
     let ty = record.map(|r| &r["type"]).unwrap_or(&Value::Null);
     let mut out = row(entry);

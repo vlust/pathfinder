@@ -79,7 +79,7 @@ fn library_tools() -> Vec<Value> {
 /// A library tool's answer, read from the libraries of the project in
 /// `project`, as the CLI's `--json` prints it.
 fn library_call(project: &std::path::Path, name: &str, input: &Value) -> Result<Value, String> {
-    let libraries = pf_build::catalogue(project).map_err(|e| e.to_string())?;
+    let libraries = pf_build::database::catalogue(project).map_err(|e| e.to_string())?;
     let strings = |key: &str| -> Vec<String> {
         (input[key].as_array().into_iter().flatten())
             .filter_map(|v| v.as_str().map(str::to_owned))
@@ -443,7 +443,7 @@ mod tests {
             "library_find",
             json!({"words": ["9a"], "kind": ["contactor"]}),
         );
-        let libraries = pf_build::catalogue(&root).unwrap();
+        let libraries = pf_build::database::catalogue(&root).unwrap();
         let query = pf_build::finding::Query {
             words: vec!["9a".to_owned()],
             kinds: vec!["contactor".to_owned()],
