@@ -75,6 +75,11 @@ CREATE TABLE types (
   maker_chain JSON,          -- all makers, outermost first
   FOREIGN KEY(library, file) REFERENCES library_files(library, file)
 );
+CREATE TABLE pictures (
+  type INTEGER REFERENCES types(id),
+  file TEXT                  -- relative to the library root
+);
+CREATE INDEX pictures_type ON pictures(type);
 CREATE TABLE ports (
   -- Each port of a type, in its order.
   type INTEGER REFERENCES types(id),
@@ -264,7 +269,7 @@ pub fn write(libraries: &[Library], path: &Path) -> Result<Written, Box<dyn Erro
                     written.unreadable.push(format!("{at}: {error}"));
                 }
                 for defined in &file.defines {
-                    insert(&tx, &library.name, &file.path, defined)?;
+                    insert(&tx, library, &file.path, defined)?;
                     written.types += 1;
                 }
             }
@@ -275,9 +280,25 @@ pub fn write(libraries: &[Library], path: &Path) -> Result<Written, Box<dyn Erro
     Ok(written)
 }
 
+pub fn is_picture(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| {
+            matches!(
+                ext.to_ascii_lowercase().as_str(),
+                "png" | "jpg" | "jpeg" | "webp"
+            )
+        })
+}
+
+pub struct Compiled {
+    pub library: Library,
+    pub pictures: std::collections::BTreeMap<String, Vec<String>>,
+}
+
 /// Read a compiled catalogue for display, including files with no types.
 /// Evaluation-only exports (names and choices) are already reflected in usage.
-pub fn read_library(path: &Path, root: &Path) -> Result<Library, Box<dyn Error>> {
+pub fn read_library(path: &Path, root: &Path) -> Result<Compiled, Box<dyn Error>> {
     let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let tx = db.unchecked_transaction()?;
     let name: String = tx.query_row(
@@ -319,19 +340,29 @@ pub fn read_library(path: &Path, root: &Path) -> Result<Library, Box<dyn Error>>
             names: vec![],
         });
     }
-    Ok(Library {
-        name,
-        root: root.to_owned(),
-        files,
+    let mut pictures = std::collections::BTreeMap::<String, Vec<String>>::new();
+    let mut query = tx.prepare("SELECT t.file || ':' || t.name, p.file FROM pictures p JOIN types t ON p.type=t.id WHERE t.library=?1 ORDER BY p.file")?;
+    let mut rows = query.query([&name])?;
+    while let Some(row) = rows.next()? {
+        pictures.entry(row.get(0)?).or_default().push(row.get(1)?);
+    }
+    Ok(Compiled {
+        library: Library {
+            name,
+            root: root.to_owned(),
+            files,
+        },
+        pictures,
     })
 }
 
 fn insert(
     tx: &rusqlite::Transaction,
-    library: &str,
+    catalogue: &Library,
     file: &str,
     defined: &Defined,
 ) -> rusqlite::Result<()> {
+    let library = &catalogue.name;
     let raw = defined.record.clone().unwrap_or(Value::Null);
     let record = canonical(&raw);
     let ty = &record["type"];
@@ -394,6 +425,25 @@ fn insert(
         ],
     )?;
     let id = tx.last_insert_rowid();
+    let directory = catalogue
+        .root
+        .join("pictures")
+        .join(file)
+        .join(&defined.name);
+    for entry in std::fs::read_dir(directory).into_iter().flatten().flatten() {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        if !name.starts_with('.')
+            && is_picture(&entry.path())
+            && entry.file_type().is_ok_and(|t| t.is_file())
+        {
+            tx.execute(
+                "INSERT INTO pictures VALUES (?1,?2)",
+                params![id, format!("pictures/{file}/{}/{name}", defined.name)],
+            )?;
+        }
+    }
     ports(tx, id, &raw["type"])?;
     for parameter in raw["maker"]["parameters"].as_array().into_iter().flatten() {
         tx.execute(

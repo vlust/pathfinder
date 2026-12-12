@@ -14,6 +14,7 @@ mod editor;
 mod explore;
 mod mcp;
 mod model;
+mod pictures;
 mod relay;
 mod render;
 mod requests;
