@@ -108,13 +108,15 @@ test('the trunk of the vehicle harness carries four cables, each with its conduc
     'W11','  W11/1 WHRD','  W11/2 WHBU','  W11/S','W12','  W12/1 WHRD','  W12/2 WHBU','  W12/S',
     'W3 OG','W5 OG','W7 BU','W13 OG','W15 OG','W17 BU']);
   assert.equal(await page.locator('#tab-panel .carries-count').textContent(),'4 cables · 18 conductors');
+  assert.deepEqual(await page.locator('.carries .connection-link').evaluateAll(links=>
+    links.filter(link=>link.scrollWidth>link.clientWidth+1).map(link=>link.textContent)),[],'core designators fit the default sidebar');
   // The section's sidebar holds no sentence: a name, the count line and
   // the table; its ends and its length are in About.
   assert.deepEqual(await identityLines(page),['S4','Harness section','plant / VEHICLE / W-VEH-1','']);
   assert.equal(await page.locator('#inspector p').count(),0);
   await page.locator('#tab-bar .tab[data-tab="About"]').click();
   const about=await aboutBlocks(page);
-  assert.deepEqual([about[0].values,about[1].values],[[['from','B1'],['to','B2']],[['length','1800 mm']]]);
+  assert.deepEqual([about[0].values,about[1].values],[[['from','B1'],['to','B2']],[['length','1800 mm'],['estimated diameter','8.7 mm'],['cover','PTN0.50'],['cover range','6.35 mm – 19.05 mm']]]);
   assert.equal(await page.locator('#inspector p').count(),0);
   // The members are the build's, derived in pf-harness, not rebuilt here,
   // and its bundle's diameter is derived from what each member states.
@@ -124,6 +126,18 @@ test('the trunk of the vehicle harness carries four cables, each with its conduc
     ['W1','W2','W11','W12','connection:W3','connection:W5','connection:W7','connection:W13','connection:W15','connection:W17']);
   assert.equal(trunk.without_diameter,undefined);
   assert.equal(trunk.diameter,8.7);
+  const cut=page.locator('#picture [data-face="cross-section"]');
+  assert.equal(await cut.locator('[data-cross-member]').count(),22,'four jackets and eighteen conductors');
+  assert.equal(await cut.locator('.cross-screen').count(),4);
+  assert.ok(await cut.locator('text').evaluateAll(nodes=>nodes.length>0 && nodes.every(n=>getComputedStyle(n).stroke==='none')));
+  assert.match(await cut.textContent(),/8\.7 mm.*PTN0\.50/);
+  const path='plant/VEHICLE/W-VEH-1';
+  await cut.locator(`[data-cross-member="${path}/W1"]`).press('Enter');await ready(page);
+  assert.equal(await selectedPath(page),path+'/W1');
+  assert.equal(await cut.locator('[data-cross-member]').count(),4);
+  await cut.locator(`[data-cross-member="${path}/connection:W1.1"]`).click();await ready(page);
+  assert.equal(await selectedPath(page),'connections:'+path+'/connection:W1.1');
+  assert.equal(await page.locator('#canvas path.route-conductor[data-conductor]').count(),3);
   assert.deepEqual(errors,[]);await page.close();
 });
 
@@ -548,6 +562,27 @@ test('a pipe and a conductor each say what they are',async()=>{
   assert.deepEqual(errors,[]);await page.close();
 });
 
+test('cabinet pin rims scale down with their cavities and markings return when there is room',async()=>{
+  const {page,errors}=await open('methalox');
+  await enter(page,'plant/STATION/CAB-1');await view(page,'layout');
+  await page.locator('#fit').click();
+  const pin=page.locator('#canvas [data-placed="plant/STATION/CAB-1/K3"] .pin-region.wired').first();
+  const measure=()=>pin.evaluate(one=>({
+    size:one.getBoundingClientRect().width, rim:parseFloat(getComputedStyle(one).strokeWidth),
+    label:Number(getComputedStyle(one.nextElementSibling).opacity),
+  }));
+  const small=await measure();
+  assert.ok(small.rim>0 && small.rim<=small.size/4,'the centre stays open at fit');
+  assert.equal(small.label,0);
+  for(let n=0;n<9;n++) await page.locator('#zoom-in').click();
+  const large=await measure();
+  assert.ok(large.rim>small.rim && large.rim<=2.5);
+  assert.equal(large.label,1);
+  await page.locator('#fit').click();
+  assert.deepEqual(await measure(),small);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
 // A pin is a way in wherever a part is drawn with its pins: on its face on
 // the cabinet's plate, and on its card in Schematic.
 test('a port on a part in the cabinet Layout and its pin in Schematic select the part and highlight the port',async()=>{
@@ -606,7 +641,7 @@ test('no control in the toolbar moves when the view changes',async()=>{
   assert.deepEqual(errors,[]);await page.close();
 });
 
-test('a harness connector stands at the end of its branch, and a ground lead leaves at its splice as a wire end',async()=>{
+test('a harness connector stands at the end of its branch, and a ground lead runs from its splice to a ring lug',async()=>{
   const {page,errors}=await open('methalox');
   await enter(page,'plant/VEHICLE/W-VEH-1');await view(page,'layout');
   const placed=await page.evaluate(()=>{
@@ -629,7 +664,8 @@ test('a harness connector stands at the end of its branch, and a ground lead lea
   // W29 ends as a conductor's end, at the end of its own run from SP3:
   // there it leaves the harness for the structure's ground stud.
   assert.equal(placed['SP3']?.runs,2,'SP3');
-  assert.deepEqual(placed['W29'],{glyph:'end',runs:1},'W29');
+  assert.deepEqual(placed['W29'],{glyph:'ring',runs:1},'W29');
+  assert.equal(await page.locator('[data-section-caption="S19"] .route-name').textContent(),'S19 · W27 screen');
   await page.locator('#fit').click();
   await page.screenshot({path:join(root,'out/viewer-methalox-harness.png')});
   assert.deepEqual(errors,[]);await page.close();

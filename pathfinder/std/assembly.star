@@ -98,7 +98,9 @@ def Rack(**attrs):
 def Harness(**attrs):
     """This module is built as one harness.
 
-    `pf-harness` routes it on the `.formboard.json` beside its sheet.
+    `pf-harness` routes its conductors through the layout sheet's Sections.
+    A `.formboard.json` beside the sheet can pin diagram points or supply
+    the whole layout when there are no Sections.
 
     Args:
       **attrs: what the module's own sheet says about the unit, such as its

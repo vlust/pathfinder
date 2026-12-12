@@ -433,12 +433,13 @@ test('on the skid\'s Schematic a cordset is one box its conductors pass through'
   assert.deepEqual(errors,[]);await page.close();
 });
 
-test('on the harness Layout a conductor\'s own end is named by its designator and its type',async()=>{
+test('on the harness Layout a terminated lead names its destination and keeps its type on hover',async()=>{
   const {page,errors}=await open('methalox');
   await enter(page,'plant/VEHICLE/W-VEH-1');await view(page,'layout');
   const end=page.locator('#canvas g[data-placed="plant/VEHICLE/W-VEH-1/connection:W29"]');
   assert.equal(await end.locator('.route-part-name').textContent(),'W29');
-  assert.equal(await end.locator('.route-part-type').textContent(),'M22759_16_22_5');
+  assert.equal(await end.locator('.route-part-type').textContent(),'M5 ring · GND-1');
+  assert.match(await end.locator('title').textContent(),/M22759_16_22_5/);
   const text=await page.locator('#canvas').evaluate(node=>[node.textContent,...[...node.querySelectorAll('[aria-label]')].map(one=>one.getAttribute('aria-label'))].join('\n'));
   assert.doesNotMatch(text,/connection:/,'no label shows an internal id');
   assert.deepEqual(errors,[]);await page.close();

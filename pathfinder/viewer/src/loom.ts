@@ -10,7 +10,8 @@
  * dimension shown is the authored length of a section, and no length is ever
  * read back out of the drawing.
  */
-import type {Context} from "./context.ts";
+import {positions} from "./loom-positions.ts";
+import type {PhysicalContext} from "./context.ts";
 import type {Offered} from "./layout.ts";
 import * as PF from "./model.ts";
 import * as PFUI from "./ui.ts";
@@ -36,12 +37,10 @@ interface Body {
 }
 // What a part's side view is drawn as.
 export type GlyphKind = "connector" | "ring" | "leads" | "splice" | "cable" | "sleeve" | "end" | "part";
-// A side view: the box around its art, how far it reaches, whether it is
-// centred on its point, and its art.
+// A side view, its bounds, and how far it reaches on a system drawing.
 interface Glyph {
   box: [number, number, number, number];
   tip: number;
-  centred?: boolean;
   draw(sides?: Sides): SVGElement[];
 }
 // How many ends enter a splice on each side.
@@ -191,7 +190,6 @@ const GLYPHS: Record<GlyphKind, Glyph> = {
   splice: {
     box: [-14, -12, 14, 12],
     tip: 14,
-    centred: true,
     draw: (info = {a: 1, b: 1}) => {
       const leads = (count: number, from: number, to: number) =>
         Array.from({length: count}, (_, i) => {
@@ -221,7 +219,6 @@ const GLYPHS: Record<GlyphKind, Glyph> = {
   sleeve: {
     box: [-16, -10, 16, 10],
     tip: 16,
-    centred: true,
     draw: () => [
       svg("rect", {x: -16, y: -9, width: 32, height: 18, rx: 4, class: "loom-boot"}),
       ...[-8, 0, 8].map(x => svg("path", {d: `M${x},-9 V9`, class: "loom-rib"})),
@@ -237,7 +234,6 @@ const GLYPHS: Record<GlyphKind, Glyph> = {
   part: {
     box: [-14, -11, 14, 11],
     tip: 14,
-    centred: true,
     draw: () => [svg("rect", {x: -14, y: -11, width: 28, height: 22, rx: 4, class: "loom-shell"})],
   },
 };
@@ -353,77 +349,26 @@ function glyphOf(merged: PF.Index, point: Placement, body: Body): GlyphKind {
   if (/cable|cord/.test(kind)) return "cable";
   return "part";
 }
-// Which way a part faces: away from the run that reaches it. A part with no
-// run takes its authored rotation, and one between two runs lies along them.
-function facing(
-  sections: PF.LoomSection[],
-  point: PF.LoomPoint,
-  at: (point: PF.LoomPoint) => Pt,
-): {dir: Pt; inline: boolean} {
-  const [x, y] = at(point);
-  const toward = sections
-    .filter(one => one.from && one.to && (one.from === point || one.to === point))
-    .map((one): Pt => {
-      const [ox, oy] = at(one.from === point ? one.to! : one.from!);
-      const length = Math.hypot(x - ox, y - oy) || 1;
-      return [(x - ox) / length, (y - oy) / length];
-    });
-  if (!toward.length) {
-    const turn = ((point.rotation || 0) * Math.PI) / 180;
-    return {dir: [Math.cos(turn), Math.sin(turn)], inline: false};
-  }
-  return {dir: toward[0], inline: toward.length > 1};
-}
-// A breakout is the moulded boot where the bundle divides: a sleeve along
-// the run that goes straight through it, and a stub out along each leg that
-// leaves. Where no two runs line up, every leg gets a stub off a square hub.
-function boot(directions: Pt[]) {
-  let trunk: [number, number] | null = null,
-    best = -0.6;
-  for (const [i, a] of directions.entries())
-    for (const [j, b] of directions.slice(i + 1).entries()) {
-      const dot = a[0] * b[0] + a[1] * b[1];
-      if (dot < best) {
-        best = dot;
-        trunk = [i, i + 1 + j];
-      }
+// A wire placed at its own end may already have a termination on the
+// parent assembly. Show the hardware on that end only.
+function externalRings(idx: PF.Index, scope: string) {
+  const rings = new Map<string, string>();
+  for (const finish of idx.design.derived.terminations || []) {
+    if (finish.form !== "lug" || !finish.at) continue;
+    const port = idx.ports.get(finish.at);
+    if (!port || PF.within(port.instance, scope)) continue;
+    for (const part of finish.parts || []) {
+      if (!part || typeof part !== "object" || Array.isArray(part) || part.shape !== "ring") continue;
+      const label = [part.stud, "ring", "·", localName(port.instance)].filter(Boolean).join(" ");
+      for (const end of finish.ends) rings.set(end.slice(0, end.lastIndexOf("#")), label);
     }
-  const degrees = ([dx, dy]: Pt) => (Math.atan2(dy, dx) * 180) / Math.PI;
-  const parts = [];
-  if (trunk) {
-    const [a, b] = trunk.map(i => directions[i]);
-    parts.push({from: -17, to: 17, thick: 21, angle: degrees([a[0] - b[0], a[1] - b[1]])});
-  } else parts.push({from: -10.5, to: 10.5, thick: 21, angle: directions.length ? degrees(directions[0]) : 0});
-  directions.forEach((dir, i) => {
-    if (!trunk?.includes(i)) parts.push({from: 0, to: 20, thick: 17, angle: degrees(dir)});
-  });
-  return parts;
-}
-
-// Where a breakout's name goes: beside the run that passes through it, on
-// the side fewer legs leave from, and along it away from those legs, so
-// the name lies on bare sheet rather than across a bundle.
-function branchCaption(directions: Pt[], x: number, y: number) {
-  const parts = boot(directions),
-    trunk = parts[0];
-  if (!directions.length) return {x, y: y + 30, "text-anchor": "middle"};
-  const turn = (trunk.angle * Math.PI) / 180,
-    u = [Math.cos(turn), Math.sin(turn)];
-  let n: Pt = [-u[1], u[0]];
-  if (n[1] < 0 || (n[1] === 0 && n[0] < 0)) n = [-n[0], -n[1]];
-  const legs = directions.filter(d => Math.abs(d[0] * u[0] + d[1] * u[1]) < 0.95);
-  const side = legs.filter(d => d[0] * n[0] + d[1] * n[1] > 0).length;
-  if (side > legs.length - side) n = [-n[0], -n[1]];
-  const pull = legs.reduce((sum, d) => sum + d[0] * u[0] + d[1] * u[1], 0);
-  const along: Pt = Math.abs(pull) < 0.1 ? [0, 0] : [-Math.sign(pull) * u[0], -Math.sign(pull) * u[1]];
-  const [px, py] = [x + n[0] * 22 + along[0] * 12, y + n[1] * 22 + along[1] * 12];
-  const anchor = along[0] > 0.3 ? "start" : along[0] < -0.3 ? "end" : "middle";
-  return {x: px, y: py + (n[1] > 0.3 ? 8 : n[1] < -0.3 ? 0 : 4), "text-anchor": anchor};
+  }
+  return rings;
 }
 
 // Called by the Layout dispatch with the capability it already resolved, so
 // the sheet never has to decide whether it is the right drawing for a scope.
-function render(ctx: Context, ticket: number, capability: Offered<"loom" | "component">) {
+function render(ctx: PhysicalContext, ticket: number, capability: Offered<"loom" | "component">) {
   const canvas = PFUI.$("canvas"),
     merged = capability.idx,
     scope = ctx.scope;
@@ -444,25 +389,99 @@ function render(ctx: Context, ticket: number, capability: Offered<"loom" | "comp
     : null;
   canvas.replaceChildren();
   canvas.setAttribute("aria-label", `${capability.label} of ${scope}`);
-  const {bounds} = loom;
+  const harness = merged.harnesses.get(scope);
+  const rings = harness ? externalRings(merged, scope) : undefined;
+  const arrangement =
+    provider === "loom" && harness && loom.points.length && ctx.redraw
+      ? positions({redraw: ctx.redraw}, merged, harness, loom.points)
+      : null;
+  const bounds = arrangement?.bounds ?? loom.bounds;
   // A routed loom draws its parts as small side views, so the authored
   // arrangement is drawn as it is. Cards with faces need the room `sized` finds.
   const routed = provider === "loom";
   const {bodies, spread: roomy} = sized(merged, loom.points);
   const spread = routed ? 1 : roomy;
-  // A side view is captioned beside the part rather than inside it, so a
-  // routed loom keeps more sheet around its outermost parts.
-  const margin = routed ? MARGIN + 60 : MARGIN;
+  const margin = routed ? 94 : MARGIN;
   const width = (bounds.maxX - bounds.minX) * spread + 2 * margin;
   const height = (bounds.maxY - bounds.minY) * spread + 2 * margin;
-  const at = (point: PF.LoomPoint): Pt => [
-    (point.at[0] - bounds.minX) * spread + margin,
-    (point.at[1] - bounds.minY) * spread + margin,
-  ];
+  const at = (point: PF.LoomPoint): Pt => {
+    const [x, y] = arrangement?.location(point) ?? point.at;
+    return [(x - bounds.minX) * spread + margin, (y - bounds.minY) * spread + margin];
+  };
   ctx.setLayout({width: Math.max(width, 400), height: Math.max(height, 250)});
 
   // Sections first, so the hardware they run between sits on top of them.
   const captions: SVGGElement[] = [];
+  // Keep the text upright and on bare paper, even if a pinned node
+  // changes the direction of a leg. Test the separating axes of each
+  // label and run, including the normal to the run.
+  const occupied = loom.points.map(point => {
+    const [x, y] = at(point);
+    const r = point.kind === "branch" ? 9 : 19;
+    return {x, y, w: r, h: r};
+  });
+  const lines = loom.sections.flatMap(s => (s.from && s.to ? [[at(s.from), at(s.to)]] : []));
+  function place(options: Pt[], w: number, h: number): Pt {
+    const free = ([x, y]: Pt) =>
+      x > w &&
+      x < width - w &&
+      y > h &&
+      y < height - h &&
+      !occupied.some(b => Math.abs(x - b.x) < b.w + w + 3 && Math.abs(y - b.y) < b.h + h + 3);
+    const clear = ([x, y]: Pt) =>
+      !lines.some(([[ax, ay], [bx, by]]) => {
+        const dx = bx - ax,
+          dy = by - ay;
+        return (
+          Math.abs(x - (ax + bx) / 2) <= w + Math.abs(dx) / 2 + 7 &&
+          Math.abs(y - (ay + by) / 2) <= h + Math.abs(dy) / 2 + 7 &&
+          Math.abs((x - ax) * dy - (y - ay) * dx) <= Math.abs(dx) * h + Math.abs(dy) * w + 7 * Math.hypot(dx, dy)
+        );
+      });
+    const [x, y] = options.find(p => free(p) && clear(p)) || options.find(free) || options[0];
+    occupied.push({x, y, w, h});
+    return [x, y];
+  }
+  const adjacent = new Map<PF.LoomPoint, Pt[]>();
+  for (const {from, to} of loom.sections) {
+    if (!from || !to) continue;
+    for (const [a, b] of [
+      [from, to],
+      [to, from],
+    ]) {
+      const [x, y] = at(a),
+        [u, v] = at(b);
+      if (!adjacent.has(a)) adjacent.set(a, []);
+      adjacent.get(a)!.push([x - u, y - v]);
+    }
+  }
+  function beside(point: PF.LoomPoint, w: number, h: number): Pt {
+    const [x, y] = at(point);
+    const [dx, dy] = adjacent.get(point)?.[0] || [1, 0];
+    const pad = point.kind === "branch" ? 14 : 23;
+    const sx = dx < 0 ? -1 : 1,
+      sy = dy > 0 ? 1 : -1;
+    const horiz: Pt[] = [
+      [sx * (w + pad), 0],
+      [-sx * (w + pad), 0],
+    ];
+    const vert: Pt[] = [
+      [0, sy * (h + pad)],
+      [0, -sy * (h + pad)],
+    ];
+    const options = Math.abs(dx) > Math.abs(dy) ? [...horiz, ...vert] : [...vert, ...horiz];
+    for (const a of [-1, 1]) for (const b of [-1, 1]) options.push([a * (w + pad * 0.8), b * (h + pad * 0.8)]);
+    if (point.kind === "branch") {
+      for (const extent of [18, 30, 44])
+        for (const u of [1, -1]) for (const v of [-1, 1]) options.push([u * (w + extent), v * (h + 11)]);
+    }
+    const [tx, ty] = place(
+      options.map(([u, v]) => [x + u, y + v]),
+      w,
+      h,
+    );
+    return [tx - x, ty - y];
+  }
   for (const section of loom.sections) {
     if (!section.from || !section.to) continue;
     const [x1, y1] = at(section.from),
@@ -478,7 +497,11 @@ function render(ctx: Context, ticket: number, capability: Offered<"loom" | "comp
       const net = PF.netOf(merged, one);
       return shown.has(net === undefined ? undefined : merged.nets.get(net)?.domain);
     });
+    const covered = !!harness?.covers?.[section.id.split("+")[0]];
+    const thickness = Math.min(13, 4 + Math.sqrt(section.carries.length) * 2);
     const group = svg("g", {
+      style: `--bundle:${thickness}px`,
+      "data-covered": String(covered),
       "data-section": section.id,
       "data-carries": (section.carries || []).join(" "),
       class: followed.length || chosen ? "on-trace" : "",
@@ -511,39 +534,37 @@ function render(ctx: Context, ticket: number, capability: Offered<"loom" | "comp
     });
     activate(hit, () => ctx.selectSection(scope, section.id));
     group.appendChild(hit);
-    // The length is what a formboard is read for, so it leads, set along
-    // the run and turned to stay upright; the run's name follows it, quieter.
-    const angle = (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI;
-    const upright = angle >= 90 ? angle - 180 : angle < -90 ? angle + 180 : angle;
-    const lift = (upright * Math.PI) / 180;
-    const [lx, ly] = [(x1 + x2) / 2 + Math.sin(lift) * 15, (y1 + y2) / 2 - Math.cos(lift) * 15];
-    const caption = svg("text", {
-      x: lx,
-      y: ly + 4,
-      "text-anchor": "middle",
-      class: "route-label",
-      transform: `rotate(${upright} ${lx} ${ly})`,
-    });
-    const measure = section.length ? quantity(section.length) : "length not authored";
-    // A pigtail's run is named by the leads it carries, not the sections
-    // it stands for.
-    const pigtail = section.id.includes("+");
-    const name = pigtail
+    const measure = section.length ? quantity(section.length) : "Unmeasured";
+    const only = section.conductors.length === 1 ? section.conductors[0] : null;
+    const screen = only?.cable && Array.isArray(only.attributes?.encloses) ? localName(only.cable) : null;
+    const name = section.id.includes("+")
       ? `${section.carries.length} leads`
-      : short([section.id, section.label].filter(Boolean).join(" · "), 34);
-    caption.appendChild(svg("tspan", {class: section.length ? "route-length" : "route-length unset"}, measure));
-    // A short run keeps its length and gives up its name, rather than
-    // letting the caption reach under the boot or part at either end.
-    if (measure.length * 6.6 + 7 + name.length * 6 <= length - 44)
-      caption.appendChild(svg("tspan", {class: "route-name", dx: 7}, name));
-    caption.addEventListener("click", () => ctx.selectSection(scope, section.id));
-    // Captions are laid over everything else, so a boot or a part at the
-    // end of a short run never covers the length it is read for.
+      : [short(section.id, 12), screen && `${short(screen, 10)} screen`].filter(Boolean).join(" · ");
+    const across = Math.abs(x2 - x1) > Math.abs(y2 - y1);
+    const w = across ? (name.length * 7 + measure.length * 7 + 10) / 2 : Math.max(name.length, measure.length) * 3.65;
+    const h = across ? 9 : 16;
+    const options: Pt[] = [];
+    const gap = 11 + Math.abs(normal[0]) * w + Math.abs(normal[1]) * h;
+    const side = across ? (normal[1] > 0 ? -1 : 1) : normal[0] > 0 ? 1 : -1;
+    for (const t of [0.5, 0.63, 0.37, 0.73, 0.27])
+      for (const sign of [side, -side]) {
+        const offset = sign * gap;
+        options.push([x1 + (x2 - x1) * t + normal[0] * offset, y1 + (y2 - y1) * t + normal[1] * offset]);
+      }
+    const [lx, ly] = place(options, w, h);
     const captionGroup = svg("g", {
       "data-section-caption": section.id,
-      class: followed.length || chosen ? "on-trace" : "",
+      transform: `translate(${lx},${ly})`,
+      class: `route-caption ${followed.length || chosen ? "on-trace" : ""} ${chosen ? "selected" : ""}`,
     });
-    captionGroup.appendChild(caption);
+    const text = svg("text", {"text-anchor": "middle", class: "route-label"});
+    text.append(
+      svg("tspan", {x: 0, y: across ? 4 : -2, class: section.length ? "route-length" : "route-length unset"}, measure),
+      svg("tspan", {class: "route-name", ...(across ? {dx: 8} : {x: 0, y: 12})}, name),
+    );
+    captionGroup.append(svg("rect", {x: -w, y: -h, width: 2 * w, height: 2 * h, fill: "transparent"}), text);
+    if (section.label) captionGroup.append(svg("title", {}, section.label));
+    captionGroup.addEventListener("click", () => ctx.selectSection(scope, section.id));
     captions.push(captionGroup);
     group.appendChild(
       svg(
@@ -615,52 +636,20 @@ function render(ctx: Context, ticket: number, capability: Offered<"loom" | "comp
       );
       group.setAttribute("aria-label", `Pigtail · ${point.label}`);
       if (run) activate(group, () => ctx.selectSection(scope, run.id));
+      arrangement?.bind(group, point, [x, y], adjacent.get(point) || []);
       canvas.appendChild(group);
       continue;
     }
     if (!isPlacement(point)) {
-      const chosen = false;
-      const group = svg("g", {"data-branch": point.id});
-      const directions = loom.sections
-        .filter(one => one.from && one.to && (one.from === point || one.to === point))
-        .map((one): Pt => {
-          const [ox, oy] = at(one.from === point ? one.to! : one.from!),
-            length = Math.hypot(ox - x, oy - y) || 1;
-          return [(ox - x) / length, (oy - y) / length];
-        });
-      // The boot is a place in the harness, not a joint: the bundle divides
-      // here and the conductors run on through it untouched.
-      const shape = svg("g", {class: `route-branch ${chosen ? "selected" : ""}`});
-      const parts = boot(directions);
-      for (const layer of ["loom-boot-casing", "loom-boot"])
-        for (const part of parts)
-          shape.appendChild(
-            svg("rect", {
-              x: part.from,
-              y: -part.thick / 2,
-              width: part.to - part.from,
-              height: part.thick,
-              rx: 3,
-              class: layer,
-              transform: `translate(${x},${y}) rotate(${part.angle})`,
-            }),
-          );
-      shape.appendChild(
-        svg(
-          "title",
-          {},
-          `${point.label || point.id}\nThe bundle divides here; the ${PF.words("electrical").built}s do not.`,
-        ),
-      );
-      shape.setAttribute("aria-label", `Breakout ${point.label || point.id}`);
+      const label = short(point.label || point.id, 15);
+      const [tx, ty] = beside(point, label.length * 4, 8);
+      const group = svg("g", {"data-branch": point.id, transform: `translate(${x},${y})`});
       group.append(
-        shape,
-        svg(
-          "text",
-          {...branchCaption(directions, x, y), class: "route-point-label"},
-          short(point.label || point.id, 24),
-        ),
+        svg("circle", {r: 7, class: "route-branch"}),
+        svg("text", {x: tx, y: ty + 4, "text-anchor": "middle", class: "branch-name"}, label),
+        svg("title", {}, `Breakout ${point.label || point.id} · ${adjacent.get(point)?.length} sections`),
       );
+      arrangement?.bind(group, point, [x, y], adjacent.get(point) || []);
       canvas.appendChild(group);
       continue;
     }
@@ -688,7 +677,8 @@ function render(ctx: Context, ticket: number, capability: Offered<"loom" | "comp
     const {facePath, representation} = body;
     const [w, h] = body.size;
     if (routed) {
-      const kind = glyphOf(merged, point, body),
+      const ring = end && rings?.get(point.instance);
+      const kind = ring ? "ring" : glyphOf(merged, point, body),
         glyph = GLYPHS[kind];
       // A wrapper says only that it is a module; the part it wraps says
       // what is actually on the end of the run.
@@ -700,9 +690,7 @@ function render(ctx: Context, ticket: number, capability: Offered<"loom" | "comp
       // whose face it is, so the panel opens on that face and its pins.
       const subject = body.representation ? body.facePath : point.instance;
       const chosen = selected || ctx.selects(subject);
-      const {dir, inline} = facing(loom.sections, point, at);
-      const centred = glyph.centred || inline;
-      const shift = centred && !glyph.centred ? -(glyph.box[0] + glyph.box[2]) / 2 : 0;
+
       // A module at the end of a run (a cable's flying-lead end) is
       // entered by a double click.
       const group = svg("g", {
@@ -723,54 +711,49 @@ function render(ctx: Context, ticket: number, capability: Offered<"loom" | "comp
               return {a: ports.length - b, b};
             })()
           : undefined;
-      const {art, frame} = glyphArt(kind, dir, {
-        shift,
-        sides,
-        followed: !!followed,
-        frameClass: `${ctx.mark("instances", point.instance)} ${chosen ? "selected" : ""}`,
+      const neighbours = adjacent.get(point) || [];
+      const [dx, dy] = neighbours[0] || [1, 0];
+      const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
+      const frame = svg("rect", {
+        x: -21,
+        y: -21,
+        width: 42,
+        height: 42,
+        class: `box route-placement loom-target ${ctx.mark("instances", point.instance)} ${chosen ? "selected" : ""} ${followed ? "highlight" : ""}`,
+        "aria-label": [end ? named : subject, kindOf, ring].filter(Boolean).join(" · "),
       });
-      const [x0, , x1] = glyph.box;
       activate(frame, () => pickPoint(subject));
-      frame.setAttribute("aria-label", `${end ? named : subject} · ${kindOf}`);
-      // The caption stands just past the part, on the side it points to.
-      const reach = (centred ? Math.max(Math.abs(x0), Math.abs(x1)) : glyph.tip + shift) + 9;
-      const [cx, cy] = [dir[0] * reach, dir[1] * reach];
-      const across = Math.abs(dir[0]) >= 0.45;
-      const anchor = across ? (dir[0] > 0 ? "start" : "end") : "middle";
-      const lines = across ? [cy - 1, cy + 13] : dir[1] > 0 ? [cy + 11, cy + 25] : [cy - 17, cy - 3];
-      const name = svg("text", {x: cx, y: lines[0], "text-anchor": anchor, class: "route-part-name"}, short(named, 22));
+      const art = svg("g", {
+        class: `loom-glyph ${followed ? "highlight" : ""}`,
+        transform: `rotate(${angle}) scale(.9) translate(${-(glyph.box[0] + glyph.box[2]) / 2},0)`,
+      });
+      art.append(...glyph.draw(sides));
+      const title = short(named, 16);
+      const detail = short(point.label || ring || (/^(connector|splice)$/i.test(kindOf) ? "" : kindOf), 20);
+      const [tx, ty] = beside(point, Math.max(title.length * 4.8, detail.length * 3.4), detail ? 19 : 9);
+      const name = svg(
+        "text",
+        {x: tx, y: ty + (detail ? -4 : 5), "text-anchor": "middle", class: "route-part-name"},
+        title,
+      );
       name.addEventListener("click", () => pickPoint(subject));
-      // The labels fitted here, by count; their texts are the title's and
-      // the label list's.
-      const marked = point.labels?.length
-        ? svg(
-            "text",
-            {
-              x: cx,
-              y: lines[1] + 13,
-              "text-anchor": anchor,
-              class: "route-part-labels",
-              "data-labels": String(point.labels.length),
-            },
-            `${point.labels.length} label${point.labels.length === 1 ? "" : "s"}`,
-          )
-        : null;
-      if (marked) marked.appendChild(svg("title", {}, point.labels.join("\n")));
-      group.append(
-        art,
-        name,
-        ...(marked ? [marked] : []),
-        svg(
-          "text",
-          {x: cx, y: lines[1], "text-anchor": anchor, class: "route-part-type"},
-          short(point.label || kindOf, 30),
-        ),
-        svg(
-          "title",
-          {},
-          said(end ? named : point.instance, identity.type, CHANGES[ctx.mark("instances", point.instance)]),
+      group.append(frame, art, name);
+      if (detail)
+        group.append(svg("text", {x: tx, y: ty + 15, "text-anchor": "middle", class: "route-part-type"}, detail));
+      const tip = svg(
+        "title",
+        {},
+        said(
+          end ? named : point.instance,
+          identity.type,
+          ring,
+          CHANGES[ctx.mark("instances", point.instance)],
+          ...point.labels,
         ),
       );
+      if (point.labels.length) tip.dataset.labels = String(point.labels.length);
+      group.append(tip);
+      arrangement?.bind(group, point, [x, y], adjacent.get(point) || []);
       canvas.appendChild(group);
       continue;
     }
@@ -830,6 +813,7 @@ function render(ctx: Context, ticket: number, capability: Offered<"loom" | "comp
         viewBox: `0 0 ${representation.width} ${representation.height}`,
         "aria-label": `${representation.label} of ${facePath}`,
         "data-representation": representation.id,
+        style: `--face-scale:${Math.min((w - 24) / representation.width, (h - 52) / representation.height)}`,
       });
       drawPhysical(ctx, face, representation, facePath, {idx: merged, filterDomains: true});
       face.addEventListener("click", () => ctx.pick("instances", point.instance));

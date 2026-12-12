@@ -14,86 +14,10 @@
  * to the next page, and the page count is the same in every browser.
  */
 import type {Commit, JsonValue} from "./design.gen.ts";
+import {type Bench, type BenchPart, type WireEnd, local, part, size, strip, text} from "./bench.ts";
 import * as PFUI from "./ui.ts";
 const {el} = PFUI;
 
-// What this page reads of the `bench` record pf-build writes into it. The
-// record is JSON the build assembles by hand, so its values are read for
-// what they turn out to be: any of them may be missing.
-/** A quantity as the build writes it: a value and its unit. */
-interface Amount {
-  value: number;
-  unit?: string;
-}
-/** A part as its record states it. */
-interface BenchPart {
-  mpn?: unknown;
-  designation?: unknown;
-  kind?: unknown;
-  standard?: unknown;
-  manufacturer?: unknown;
-  spec?: {conductors?: Record<string, {gauge?: unknown; colour?: unknown}>} | string;
-}
-/** One line of the bill: a part, how many, and where each is. */
-interface BillItem {
-  part?: BenchPart;
-  quantity: number;
-  total_length?: Amount;
-  instances?: unknown[];
-  mounted?: unknown[];
-  labels?: unknown[];
-  parts?: unknown[];
-  terminations?: unknown[];
-}
-/** How one end of a conductor is finished. */
-interface Finished {
-  form?: string;
-  parts?: BenchPart[];
-}
-/** A conductor's end as the wire list states it: where it lands, and how
- * it is finished. */
-interface WireEnd extends Finished {
-  lands?: {part: string; port: string}[];
-}
-/** One assembly as a bench builds it: a harness or a cabinet, with its
- * tables. */
-interface Bench {
-  assembly: string;
-  name?: string | null;
-  sheet?: string | null;
-  kind: "harness" | "cabinet" | "rack";
-  bill?: BillItem[];
-  cutlist?: {
-    designator?: string;
-    instance?: string;
-    part?: BenchPart;
-    length?: Amount;
-    route?: {length?: Amount; segments?: string[]};
-  }[];
-  terminations?: {
-    designator: string;
-    part?: BenchPart;
-    rows?: ({
-      cavity: string;
-      conductor?: string;
-      spare?: boolean;
-      colour?: string;
-      gauge?: Amount;
-      strip?: [Amount, Amount];
-    } & Finished)[];
-  }[];
-  labels?: {text: string; part?: BenchPart; at?: string; on?: string}[];
-  wires?: {conductor: string; colour?: string; gauge?: Amount; length?: Amount; from?: WireEnd; to?: WireEnd}[];
-  strips?: {
-    strip: string;
-    rail: string;
-    blocks?: {
-      block: string;
-      purpose?: string;
-      points?: {point: string; wires?: {conductor: string; to: string[]}[]; fitted?: string[]}[];
-    }[];
-  }[];
-}
 /** A table: its caption, its columns as [heading, width in %, value], and
  * its rows. */
 interface Table<Row> {
@@ -131,36 +55,34 @@ const read = (id: string): unknown => {
   }
 };
 // What the build wrote: `{commit, bench}`.
-const data = (read("bench") || {bench: [], commit: null}) as {bench?: Bench[]; commit: Commit | null};
-const entry = (path: string) => (data.bench || []).find(one => one.assembly === path) || null;
-
-const UNITS: Record<string, string | undefined> = {mm2: "mm²"};
-const isAmount = (value: unknown): value is Amount => !!value && typeof value === "object" && "value" in value;
-const size = (value: unknown) =>
-  isAmount(value) ? `${Math.round(value.value * 10) / 10} ${UNITS[value.unit ?? ""] ?? value.unit ?? ""}`.trim() : "";
-const text = (value: unknown) => (typeof value === "string" ? value : typeof value === "number" ? String(value) : "");
-const strip = (range?: readonly (Amount | undefined)[]) =>
-  !Array.isArray(range)
-    ? ""
-    : range[0]?.value === range[1]?.value
-      ? size(range[0])
-      : `${range[0]?.value}–${size(range[1])}`;
-// A part by what orders it: its part number and designation; a generic
-// part by its kind and what its spec says, a wire by its size and colour.
-function part(one: BenchPart | null | undefined) {
-  if (!one) return "";
-  const named = [text(one.mpn), text(one.designation)].filter(Boolean).join(" ");
-  if (named) return named;
-  const cores = Object.values((typeof one.spec === "object" ? one.spec.conductors : undefined) || {});
-  const spec =
-    cores.length === 1 ? [size(cores[0].gauge), text(cores[0].colour)].filter(Boolean).join(" ") : text(one.spec);
-  return [text(one.kind), spec, text(one.standard)].filter(Boolean).join(" ");
+export interface Tables {
+  bench: Bench[];
+  commit: Commit | null;
 }
+let data = (read("bench") || {bench: [], commit: null}) as Tables;
+export function replaceTables(tables: Tables | null) {
+  data = tables && Array.isArray(tables.bench) ? tables : {bench: [], commit: null};
+}
+const entry = (path: string) =>
+  (data.bench || []).find(one => one.assembly === path && one.has_layout !== false) || null;
+
+/** Export the selected scope from a saved viewer as well as a live one.
+ * Only the work records and the independent document template travel. */
+export function manufacturing(scope: string) {
+  const entries = (data.bench ?? []).filter(
+    one => one.kind !== "rack" && (one.assembly === scope || one.assembly.startsWith(`${scope}/`)),
+  );
+  if (!entries.length) return null;
+  return () => {
+    const [head, tail] = read("manufacturing") as [string, string];
+    const bench = entries.map(({bill, ...one}) => one);
+    const json = JSON.stringify({commit: data.commit, bench}).replaceAll("<", "\\u003c");
+    return head + json + tail;
+  };
+}
+
 const finish = (form: string | undefined, parts: BenchPart[] | undefined) =>
   [...(parts || []).map(part), (parts || []).length ? "" : form || ""].filter(Boolean).join(" + ");
-const local = (path: string | null | undefined, assembly: string) =>
-  path?.startsWith(`${assembly}/`) ? path.slice(assembly.length + 1) : path || "";
-
 const table = <Row>(caption: string, columns: Table<Row>["columns"], rows: Row[]): Table<Row> => ({
   caption,
   columns,

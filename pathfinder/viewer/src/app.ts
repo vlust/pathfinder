@@ -146,7 +146,9 @@ function printDrawings(one: {assembly: string; kind: string}) {
     // A page's copy holds only what it shows: a viewBox that does not
     // match the page's shape would show what stands beside it.
     const cut = (title: string, elements: SVGGraphicsElement[]) => {
-      const at = box(elements);
+      // The harness is one drawing. Measure its children in the sheet's
+      // coordinates so translated names and plugs are inside the page.
+      const at = box(one.kind === "harness" ? [canvas] : elements);
       if (!at) return null;
       const copy = canvas.cloneNode(false) as SVGSVGElement;
       for (const child of canvas.children)
@@ -182,7 +184,7 @@ function printDrawings(one: {assembly: string; kind: string}) {
         })
         .filter(one => one !== null);
     }
-    if (one.kind !== "cabinet") return [cut("Board", drawn)].filter(one => one !== null);
+    if (one.kind !== "cabinet") return [cut("Harness layout", drawn)].filter(one => one !== null);
     const faces = drawn.filter(child => child.matches("[data-face]"));
     return [
       cut(
@@ -319,6 +321,7 @@ if (location.protocol === "http:" || location.protocol === "https:") {
       let next = S.build.value.design;
       let sources: S.Sources | null = null;
       let raw: string | undefined;
+      let bench: PFPrint.Tables | null = null;
       if (reload) {
         if (before) next = await readJSON("design.json");
         else {
@@ -339,8 +342,10 @@ if (location.protocol === "http:" || location.protocol === "https:") {
           ![next.instances, next.ports, next.nets].every(Array.isArray)
         )
           throw new Error("Invalid design graph");
-        if (before?.graph) sources = await readJSON("sources.json");
-        else sources = await readJSON("sources.json").catch(() => null);
+        if (before?.graph) {
+          sources = await readJSON("sources.json");
+          bench = await readJSON("bench.json").catch(() => null);
+        } else sources = await readJSON("sources.json").catch(() => null);
       }
 
       let previous = S.build.value.previous;
@@ -350,6 +355,7 @@ if (location.protocol === "http:" || location.protocol === "https:") {
         Actions.setFreshness({state: "building"});
         return;
       }
+      if (reload && before?.graph) PFPrint.replaceTables(bench);
       Actions.loadBuild(next, sources, previous);
       Canvas.forgetGone(path => S.indexes.value.merged.instances.has(path));
       graph = revision;

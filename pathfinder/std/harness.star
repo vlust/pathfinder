@@ -10,7 +10,7 @@ the screen, and the cable has one screen end per side.
 """
 load("@pf/components.star", "ConductorType", "Part", "Setting", "datasheet_fields", "declaration", "part_is",
      "part_of", "part_with")
-load("@pf/generics.star", "CABLE", "CONDUCTOR", "MARKER")
+load("@pf/generics.star", "CABLE", "CONDUCTOR", "MARKER", "SLEEVE")
 load("@pf/colours.star", _colour = "colour")
 load("@pf/text.star", "clean")
 load("@pf/domains.star", "words")
@@ -315,12 +315,14 @@ def _section_end(value, label):
         return {"breakout": value["name"]}
     fail("%s of a Section is a connector, a splice, a cable's side (w1.b), a lead (w2) or a Breakout; got %s" % (label, type(value)))
 
-def Section(a, b, length, cover = None):
+def Section(a, b, length, cover = None, name = None, label = None, allowance = None, carries = []):
     """One section of a harness: the bundle between two points of it, as
     long as it is. A harness states its breakouts and sections flat, one
     line each, so one change is one line; `pf-harness` derives which
     conductors run in each section, its diameter, every cut length and the
-    board drawing. A splice in a branch is two sections meeting at it.
+    layout drawing. A splice in a branch is two sections meeting at it.
+    The first section starts the diagram. A .formboard.json file beside
+    the sheet can pin individual points without changing any lengths.
 
     Args:
       a: where it starts: a connector, a splice, a cable's side, a lead
@@ -330,22 +332,51 @@ def Section(a, b, length, cover = None):
       length: how long it is, `mm(...)`.
       cover: the sleeving over it, a library's part; it is cut to the
         section's length and is on the harness's bill.
+      name: stable section identifier, e.g. "TRUNK". Defaults to S1, S2, ...
+        in declaration order. Names must be unique.
+      label: description for the section inspector.
+      allowance: extra conductor or cable length, mm(...), for a service
+        loop or slack in this section. Added once per traversal to the
+        required cut, leaving the span and sleeving unchanged.
+      carries: cables and loose conductors explicitly routed here. If you
+        list a carrier, list it on every section of its intended path.
+        Other carriers still take the shortest path.
 
     Examples:
 
     ```python
     b1 = Breakout("B1")
     Section(p1, b1, mm(800))
-    Section(b1, p2, mm(300), cover = BRAID_12)
+    Section(b1, p2, mm(300), cover = BRAID_12, name = "LEG", allowance = mm(20))
     ```
     """
     layout_only("Section(...) says how the harness is built")
     if not hasattr(length, "unit") or length.unit != "mm" or length.value <= 0:
         fail("a Section's length is a positive mm(...)")
+    options = {}
+    if name != None:
+        if type(name) != "string" or not name.strip() or "+" in name or "#" in name:
+            fail("a Section name needs text without + or #")
+        options["name"] = name.strip()
+    if label != None:
+        if type(label) != "string" or not label.strip():
+            fail("a Section label needs text")
+        options["label"] = label.strip()
     if cover != None:
-        cover = part_of(cover, "a Section's cover")
+        sleeve = part_of(cover, "a Section's cover")
+        if not part_is(sleeve, SLEEVE):
+            fail("a Section's cover takes a sleeve under SLEEVE of @pf/generics.star")
+        options["cover"] = sleeve
+    if allowance != None:
+        if not hasattr(allowance, "unit") or allowance.unit != "mm" or allowance.value < 0:
+            fail("a Section's allowance is a non-negative mm(...)")
+        options["allowance"] = {"value": allowance.value, "unit": "mm"}
+    if carries:
+        if type(carries) not in ["list", "tuple"] or any([type(c) not in ["cable", "conductor"] for c in carries]):
+            fail("a Section carries a list of cables or loose conductors")
+        options["carries"] = list(carries)
     aspect("pf.sections", {"a": _section_end(a, "end a"), "b": _section_end(b, "end b"),
-        "length": {"value": length.value, "unit": "mm"}} | ({"cover": cover} if cover != None else {}),
+        "length": {"value": length.value, "unit": "mm"}} | options,
         append = True)
 
 def Labels(conductor = None, cable = None):
