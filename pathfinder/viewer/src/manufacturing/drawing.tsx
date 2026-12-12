@@ -55,8 +55,6 @@ export function Drawing({one, group, active, pick, checked, children}: DrawingPr
   const face = useRef<SVGSVGElement>(null);
   const canvas = useRef<SVGSVGElement>(null);
   const full = useRef("");
-  const labels = useRef<HTMLDivElement>(null);
-  const positionLabels = useRef(() => {});
   const [follow, setFollow] = useState(true);
   const [enlarged, setEnlarged] = useState(false);
   const [side, setSide] = useState("wire-entry");
@@ -136,70 +134,9 @@ export function Drawing({one, group, active, pick, checked, children}: DrawingPr
       full.current = [x - pad, y - pad, width + pad * 2, height + pad * 2].join(" ");
       sheet.setAttribute("viewBox", full.current);
     }
-    // Place readable endpoint names in screen pixels. A wire between
-    // different faces may have no route at all. Never draw a guessed path.
-    const wire = layout && active.connection && idx.conductors.get(active.connection);
     if (layout && follow) {
-      if (wire) followWire(sheet, full.current);
+      if (active.connection && idx.conductors.has(active.connection)) followWire(sheet, full.current);
       else sheet.setAttribute("viewBox", full.current);
-    }
-    if (wire && labels.current) {
-      const anchors = [wire.a, wire.b].map(end => {
-        const id = end.lands[0];
-        if (!id) return null;
-        const path = CSS.escape(idx.ports.get(id)?.instance ?? "");
-        return (
-          sheet.querySelector(`[data-placed="${path}"] .panel-part, [data-on-face="${path}"]`) ??
-          sheet.querySelector(`[data-port-id="${CSS.escape(id)}"]`)
-        );
-      });
-      const names = labels.current;
-      positionLabels.current = () => {
-        const bounds = sheet.getBoundingClientRect();
-        // Label the upper component above and the lower one below. Wire
-        // direction does not tell us which end is higher on the panel.
-        const boxes = anchors.map(anchor => anchor?.getBoundingClientRect());
-        const upper = (boxes[0]?.top ?? 0) <= (boxes[1]?.top ?? 0) ? 0 : 1;
-        boxes.forEach((box, i) => {
-          const label = names.children[i] as HTMLElement;
-          label.hidden =
-            !box ||
-            box.right < bounds.left ||
-            box.left > bounds.right ||
-            box.bottom < bounds.top ||
-            box.top > bounds.bottom;
-          if (!box || label.hidden) return;
-          label.style.left = `${Math.max(0, Math.min(bounds.width - label.offsetWidth, box.left - bounds.left + (box.width - label.offsetWidth) / 2))}px`;
-          const above = box.top - bounds.top - label.offsetHeight - 6,
-            below = box.bottom - bounds.top + 6;
-          const limit = bounds.height - label.offsetHeight;
-          const y = (i === upper && above >= 0) || below > limit ? above : below;
-          label.style.top = `${Math.max(0, Math.min(limit, y))}px`;
-        });
-        // Both components may be against the same edge after a pan.
-        const a = names.children[upper] as HTMLElement;
-        const b = names.children[1 - upper] as HTMLElement;
-        if (a.hidden || b.hidden) return;
-        const first = a.getBoundingClientRect(),
-          second = b.getBoundingClientRect();
-        if (
-          first.right <= second.left ||
-          second.right <= first.left ||
-          first.bottom <= second.top ||
-          second.bottom <= first.top
-        )
-          return;
-        const top = Math.max(0, Math.min(first.top - bounds.top, bounds.height - first.height - second.height - 3));
-        a.style.top = `${top}px`;
-        b.style.top = `${top + first.height + 3}px`;
-      };
-      const observer = new ResizeObserver(() => positionLabels.current());
-      observer.observe(sheet);
-      positionLabels.current();
-      return () => {
-        observer.disconnect();
-        positionLabels.current = () => {};
-      };
     }
     const detail = face.current;
     if (detail && chosen && path) {
@@ -226,7 +163,6 @@ export function Drawing({one, group, active, pick, checked, children}: DrawingPr
     box.y += (point.y - box.y) * (1 - scale);
     box.width *= scale;
     box.height *= scale;
-    positionLabels.current();
   }
   return (
     <>
@@ -247,19 +183,12 @@ export function Drawing({one, group, active, pick, checked, children}: DrawingPr
               onClick={() => {
                 setFollow(false);
                 canvas.current!.setAttribute("viewBox", full.current);
-                positionLabels.current();
               }}
             />
           </div>
         )}
       </header>
       <div class="sheet" hidden={!hasSheet || (enlarged && !!active.cavity && !!chosen)}>
-        {layout && active.connection && (
-          <div class="landings" ref={labels}>
-            <span>{active.landings?.[0]}</span>
-            <span>{active.landings?.[1]}</span>
-          </div>
-        )}
         <svg
           ref={canvas}
           id="canvas"
@@ -283,7 +212,6 @@ export function Drawing({one, group, active, pick, checked, children}: DrawingPr
             const scale = svg.getScreenCTM()!.a;
             box.x -= dx / scale;
             box.y -= dy / scale;
-            positionLabels.current();
             drag.current = {x: e.clientX, y: e.clientY};
           }}
           onPointerUp={() => {

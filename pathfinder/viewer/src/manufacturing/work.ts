@@ -19,7 +19,6 @@ export interface Row {
   cells: string[];
   fields?: Field[][];
   hint?: string;
-  landings?: string[];
   instance?: string;
   connection?: string;
   mounting?: string;
@@ -375,7 +374,6 @@ function cabinet(one: Bench): View[] {
                 );
                 return {
                   connection: row.connection,
-                  landings,
                   hint: landings.join(" → "),
                   colour: row.colour,
                   fields: [conductor, from, to],

@@ -855,21 +855,6 @@ input:disabled:not(:checked) {
     font-size: 8pt;
   }
 }
-.landings {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  overflow: hidden;
-}
-.landings span {
-  position: absolute;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  background: var(--run-fill);
-  color: #111;
-  font: 600 13px var(--mono);
-  padding: 2px 6px;
-}
 #canvas .panel-wire-label {
   display: none;
 }
