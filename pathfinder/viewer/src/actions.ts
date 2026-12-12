@@ -226,7 +226,7 @@ export function enter(path: string) {
   batch(() => {
     scope.value = path;
     selected.value = NOTHING;
-    if (!offered(view.value, path)) view.value = lastDrawing.value = "schematic";
+    if (!offered(view.value, path, true)) view.value = lastDrawing.value = "schematic";
   });
 }
 /** Change the question, never the answer found: the selection and the
