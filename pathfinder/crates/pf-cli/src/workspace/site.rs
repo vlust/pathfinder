@@ -134,8 +134,8 @@ impl Site for Workspace {
             ("GET" | "HEAD", "threads") => match parts.next() {
                 None | Some("") => serve::json(self.threads_answer()?),
                 Some(thread) => {
-                    self.check_thread(parts.next(), thread)?;
-                    serve::json(self.threads.show(thread)?)
+                    let thread = self.design_thread(thread, parts.next())?;
+                    serve::json(self.threads.show(&thread)?)
                 }
             },
             ("POST", "threads") => {
@@ -144,9 +144,8 @@ impl Site for Workspace {
                 struct Reply {
                     text: String,
                 }
-                let thread = parts.next().unwrap_or_default();
-                self.check_thread(parts.next(), thread)?;
-                self.threads.send(thread, &body::<Reply>(request)?.text)?;
+                let thread = self.design_thread(parts.next().unwrap_or_default(), parts.next())?;
+                self.threads.send(&thread, &body::<Reply>(request)?.text)?;
                 serve::json(json!({"sent": thread}))
             }
             ("POST", "start") => {
@@ -212,17 +211,31 @@ fn origin(request: &Request, design: &str) -> String {
 }
 
 impl Workspace {
-    fn check_thread(&self, design: Option<&str>, thread: &str) -> Result<(), Refused> {
-        let mount = self.store(design.unwrap_or_default())?;
-        if self.sessions.t3.is_none()
-            || comments_of(&mount)?.active_thread()?.as_deref() != Some(thread)
-        {
+    /// The browser encodes the colon in a T3 id such as `mcp:…`. Match the
+    /// decoded path segment against the design's saved id before using it.
+    fn design_thread(&self, encoded: &str, design: Option<&str>) -> Result<String, Refused> {
+        let design = design.unwrap_or_default();
+        let mount = self.store(design)?;
+        if self.sessions.t3.is_none() {
             return Err(Refused::new(
                 409,
-                "This session is not active for this design.",
+                "T3 Code sessions are disabled in this workspace.",
             ));
         }
-        Ok(())
+        let requested = serve::decode(encoded)
+            .ok_or_else(|| Refused::new(400, "Invalid session ID in the URL."))?;
+        let active = comments_of(&mount)?.active_thread()?.ok_or_else(|| {
+            Refused::new(409, format!("No T3 Code session has started for {design}."))
+        })?;
+        if requested != active {
+            return Err(Refused::new(
+                409,
+                format!(
+                    "This session does not match {design}. Reload to open its current session."
+                ),
+            ));
+        }
+        Ok(active)
     }
 
     /// The mount of a design that keeps comments: its store is
