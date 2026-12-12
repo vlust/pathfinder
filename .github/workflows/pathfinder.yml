@@ -2,59 +2,90 @@ name: Pathfinder
 
 on:
   push:
-    paths: ["pathfinder/**", "examples/**", "libraries/**", "pathfinder.json", ".github/workflows/pathfinder.yml"]
+    branches: [main]
+    paths: ["pathfinder/**", "examples/**", "libraries/**", "pathfinder.json", "rust-toolchain.toml", ".github/workflows/pathfinder.yml"]
   pull_request:
-    paths: ["pathfinder/**", "examples/**", "libraries/**", "pathfinder.json", ".github/workflows/pathfinder.yml"]
+    paths: ["pathfinder/**", "examples/**", "libraries/**", "pathfinder.json", "rust-toolchain.toml", ".github/workflows/pathfinder.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pathfinder-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Fresh runners don't need incremental state or debug symbols. Keep debug
+# assertions and overflow checks in both the tests and the CLI they exercise.
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
 
 jobs:
   test:
-    # Pinned: ubuntu-latest moved to 26.04, where Playwright 1.58 refuses to
-    # install Chromium. Move on together with a Playwright that supports it.
+    name: ${{ matrix.suite }}
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [checks, rust, viewer]
     runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: pathfinder
     steps:
       - uses: actions/checkout@v4
-      - name: Install Rust checks
+        with:
+          persist-credentials: false
+      - name: Install Rust
         run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
-      - name: Check formatting
-        run: cargo +stable fmt --all -- --check
-      # The viewer is bundled by pf-build's build script, so its packages are
-      # installed before anything runs cargo.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: pathfinder
+          key: ${{ matrix.suite }}-${{ hashFiles('pathfinder/ci.toml') }}
+      # pf-build bundles the viewer, so every suite needs its packages.
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Install viewer packages
-        run: npm ci --ignore-scripts --prefix viewer
-      - name: Typecheck viewer
-        working-directory: pathfinder/viewer
-        run: npm run typecheck
-      - name: Lint viewer
-        working-directory: pathfinder/viewer
-        run: npm run lint
-      - name: Lint
-        run: cargo +stable clippy --locked --workspace --all-targets -- -D warnings
-      - name: Test
-        run: cargo +stable test --locked --workspace
-      - name: Install the browser for the viewer's tests
-        working-directory: pathfinder/viewer
-        run: npx playwright install --with-deps chromium
-      - name: Test viewer and offline demo in Chromium
-        run: npm test --prefix viewer
-      - name: Build stand-1
+          cache: npm
+          cache-dependency-path: pathfinder/viewer/package-lock.json
+      - run: npm ci --ignore-scripts --prefix viewer
+
+      - name: Check formatting, viewer types and lint
+        if: matrix.suite == 'checks'
         run: |
-          cargo +stable run --locked -p pf-cli -- build ../examples/stand-1/plant.star -o ../out/stand-1
-          cargo +stable run --locked -p pf-cli -- build ../examples/stand-1-configurable/plant.star -o ../out/stand-1-configurable
-          cargo +stable run --locked -p pf-cli -- build ../examples/stand-1-configurable/plant.star --config n_probes=2 --against ../out/stand-1-configurable/design.json -o ../out/stand-1-two
-          cargo +stable run --locked -p pf-cli -- build ../examples/harnessing/plant.star -o ../out/harnessing
-          cargo +stable run --locked -p pf-cli -- build ../examples/cabinet-io/plant.star -o ../out/cabinet-io
-          cargo +stable run --locked -p pf-cli -- build ../examples/branched-harness/plant.star -o ../out/branched-harness
-      - name: Build the methalox pilot and its documents
+          cargo +stable fmt --all -- --check
+          npm run check --prefix viewer
+          cargo +stable clippy --locked --workspace --all-targets -- -D warnings
+
+      - name: Test Rust workspace
+        if: matrix.suite == 'rust'
+        run: cargo +stable --config ci.toml test --locked --workspace
+
+      - name: Build CLI and install Chromium
+        if: matrix.suite == 'viewer'
         run: |
-          cargo +stable run --locked -p pf-cli -- build ../examples/methalox/plant.star -o ../out/methalox
+          cargo +stable --config ci.toml build --locked -p pf-cli
+          cd viewer
+          npx playwright install --with-deps --only-shell chromium
+      - name: Build shared examples and Methalox documents
+        if: matrix.suite == 'viewer'
+        run: |
+          out="$RUNNER_TEMP/examples"
+          pf=target/debug/pf
+          "$pf" build ../examples/stand-1/plant.star -o "$out/explicit"
+          "$pf" build ../examples/stand-1-configurable/plant.star -o "$out/one"
+          "$pf" build ../examples/stand-1-configurable/plant.star --config n_probes=2 --against "$out/one/design.json" -o "$out/two"
+          "$pf" build ../examples/harnessing/plant.star -o "$out/harness"
+          "$pf" build ../examples/cabinet-io/plant.star -o "$out/cabinet-io"
+          "$pf" build ../examples/branched-harness/plant.star -o "$out/branched"
+          "$pf" build ../examples/explicit-panel/plant.star -o "$out/panel"
+          "$pf" build ../examples/explicit-panel/cabinet.star -o "$out/cabinet"
+          "$pf" build ../examples/methalox/plant.star -o "$out/methalox"
           for document in connections cutlist bom findings terminations labels; do
-            cargo +stable run --locked -p pf-cli -- $document ../out/methalox/design.json > ../out/methalox/$document.json
+            "$pf" "$document" "$out/methalox/design.json" > "$out/methalox/$document.json"
           done
-      - name: Build explicit-panel
-        run: cargo +stable run --locked -p pf-cli -- build ../examples/explicit-panel/cabinet.star -o ../out/explicit-panel
+      - name: Test viewer and offline demo in Chromium
+        if: matrix.suite == 'viewer'
+        env:
+          PF_TEST_EXAMPLES: ${{ runner.temp }}/examples
+        run: npm test --prefix viewer

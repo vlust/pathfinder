@@ -2,11 +2,10 @@
    the base of every control. The viewer and the library explorer both
    include it; each page lays itself out. */
 :root {
-  font:var(--w-text) 11px/1.45 var(--sans);
+  font:var(--w-text) 12px/1.5 var(--sans);
   color-scheme:dark;
-  /* Neutral greys, a hair cool. The pane ground and the recessed ground
-     are one black; panes are told apart by their lines. */
-  --paper:#0a0a0b; --well:#0a0a0b; --sheet:#0a0a0b; --surface:#141517; --hover:#1f2023; --selection:#2e3034;
+  /* A continuous drawing surface behind the parts and their wires. */
+  --paper:#0a0a0b; --well:#0a0a0b; --sheet:#121416; --surface:#141517; --hover:#1f2023; --selection:#2e3034;
   --line:#43464b; --control-line:#9a9ea5; --frame:#9a9ea5; --grid:#383a3f; --band:#141517;
   --ink:#ededed; --ink-strong:#ffffff; --ink-2:#e4e5e7; --muted:#c3c6cb; --symbol:#e4e5e7;
   /* Light ink on black reads thinner than dark on white. */
@@ -21,30 +20,22 @@
   --added:var(--ok); --removed:var(--fault); --changed:var(--warn);
   /* What an agent (or the reader) marked to be seen together. */
   --mark:#c77dff;
-  --shadow:none;
-  --radius:0; --head:44px;
+  --rule:color-mix(in srgb,var(--line) 38%,var(--paper));
+  --dim:#9a9ea5;
+  --head:44px;
   --sans:"Hanken Grotesk",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;
   --mono:"Red Hat Mono","SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
-  /* Registration marks on the corners of what floats above the panes. */
-  --ticks:
-    linear-gradient(var(--ink),var(--ink)) left top / 12px 1px no-repeat,
-    linear-gradient(var(--ink),var(--ink)) left top / 1px 12px no-repeat,
-    linear-gradient(var(--ink),var(--ink)) right top / 12px 1px no-repeat,
-    linear-gradient(var(--ink),var(--ink)) right top / 1px 12px no-repeat,
-    linear-gradient(var(--ink),var(--ink)) left bottom / 12px 1px no-repeat,
-    linear-gradient(var(--ink),var(--ink)) left bottom / 1px 12px no-repeat,
-    linear-gradient(var(--ink),var(--ink)) right bottom / 12px 1px no-repeat,
-    linear-gradient(var(--ink),var(--ink)) right bottom / 1px 12px no-repeat;
   /* Reserved for what is actually in fault. */
   --hazard:repeating-linear-gradient(-45deg,var(--fault-fill) 0 10px,transparent 10px 20px);
   color:var(--ink); background:var(--paper);
 }
 :root[data-theme=light] {
   color-scheme:light;
-  --paper:#ffffff; --well:#ffffff; --sheet:#ffffff; --surface:#f3f4ee; --hover:#e9ebe0; --selection:#d9dccc;
+  --paper:#ffffff; --well:#ffffff; --sheet:#f6f7f3; --surface:#f3f4ee; --hover:#e9ebe0; --selection:#d9dccc;
   /* Tiling lines recede; outlines stay black. */
   --line:#aeb3a6; --control-line:#000000; --frame:#000000; --grid:#c4c7ba; --band:#f3f4ee;
   --ink:#000000; --ink-strong:#000000; --ink-2:#0b0d09; --muted:#23271f; --symbol:#0b0d09;
+  --dim:#5c6156;
   --w-text:400;
   --accent:#000000; --accent-hover:#2c3126; --on-accent:#ffffff;
   --run:#4f6400; --run-bg:#eef7b4; --active-bg:#f3f8c9;
@@ -62,7 +53,7 @@ button,input,select { font:inherit; }
 /* Labels and controls: uppercase mono. What the design names stays as
    written. A button is outlined, and fills white under the pointer. */
 button { color:var(--ink); background:transparent; border:1px solid var(--control-line); padding:0 10px; height:28px; cursor:pointer;
-  font:500 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; }
+  font:500 11px var(--mono); letter-spacing:.06em; text-transform:uppercase; }
 button:hover { color:var(--paper); background:var(--ink); border-color:var(--ink); }
 :focus-visible { outline:2px solid var(--run); outline-offset:1px; }
 ::selection { background:var(--run-bg); }
@@ -73,3 +64,13 @@ h1,h2,h3 { font-family:var(--sans); letter-spacing:-.005em; }
 h2 { font-size:11px; font-weight:600; margin:.3rem 0 1rem; }
 h3 { font-size:11px; font-weight:600; }
 p { line-height:1.5; }
+
+/* The theme is one button at the end of the bar: a sun while dark, a
+   moon while light. */
+#theme { display:inline-flex; align-items:center; justify-content:center; width:32px; height:auto; padding:0;
+  color:var(--muted); background:transparent; border:0; }
+#theme:hover { color:var(--ink-strong); background:var(--hover); }
+#theme svg { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+#theme .theme-moon { display:none; }
+:root[data-theme=light] #theme .theme-sun { display:none; }
+:root[data-theme=light] #theme .theme-moon { display:block; }

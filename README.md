@@ -50,6 +50,37 @@ claude plugin marketplace add vlust/pathfinder
 claude plugin install pathfinder@pathfinder
 ```
 
+## Start a project
+
+```sh
+pathfinder/run new ~/purge-bench
+```
+
+`pf new` creates and commits a project with one design and a library of
+its parts, then opens the workspace. Click the design name to browse the
+project or **+** to create a design. Each sheet rebuilds as you save it.
+
+Select a part and switch between **Electrical**, **Fluidic** and **Network**
+to see its connections on the schematic and in the inspector. For example,
+switching a valve from Electrical to Fluidic replaces the coil pins with
+the process ports. The physical layout and reports still show the full assembly.
+
+Use the `</>` button to open the source for the current drawing. Press it
+again to return. Entering a module without its own layout opens its schematic.
+Choose **Layout** to locate its parts in the parent assembly when available.
+
+With T3 Code, each design has its own conversation in **Chat**. The first
+message registers the project folder with T3 Code if needed. Select a part
+or source line and press `C` to write a comment. Send it or save it for later.
+
+The drawing highlights changes as the design rebuilds. Click the changed
+file count to see the source diff. In **Chat**, you can choose a comparison
+commit or use **Approve & commit** to ask the session to commit the reviewed
+changes locally.
+
+Run `pf develop` to open an existing project or `pathfinder/run develop`
+to open this repository's examples.
+
 ## Build an example
 
 ```sh

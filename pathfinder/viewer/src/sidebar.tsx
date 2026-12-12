@@ -1,9 +1,7 @@
 /* The sidebar: the selected thing, and only that.
  *
- * One structure for every selection, so a thing is found by where it is:
- * three zones, always drawn and always in this order, none of which moves or
- * changes height because a selection has nothing for it. Identity, four
- * lines (name, type, where it is, purpose). Tabs, the same ones in the same
+ * The identity shows the name and any details the selection supplies.
+ * The space it leaves goes to the tabs. They appear in the same
  * order for every part and module: Pinout (IO for a module), Channels,
  * About, Findings; a tab with nothing in it is dimmed and keeps its place.
  * And at the foot the view, Layout and 3D, at the height the reader gave it:
@@ -12,7 +10,7 @@
  *
  * Two kinds of table, and which one a selection gets depends only on what
  * it is. A thing with pins, a part or a module, gets its pinout: one table
- * per domain under its band, Pin · Signal · Via · To · Net · Description
+ * in the selected domain, Pin · Signal · Via · To · Net · Description
  * (Port · Via · To · Line · Description where fluidic), its rows grouped by
  * the interfaces it states. A thing made of connections, a cable, a net or
  * a harness section, gets Connection · Signal · From · To. Every row is one
@@ -50,7 +48,7 @@ import type {
 import {drawPhysical} from "./inspector.ts";
 import * as PF from "./model.ts";
 import * as PFPanel from "./panel.ts";
-import {Icon} from "./pictures.tsx";
+import {Fullscreen, Icon} from "./pictures.tsx";
 import * as PFScene from "./scene.ts";
 import * as PFSource from "./source.tsx";
 import * as S from "./state.ts";
@@ -75,10 +73,10 @@ function toggle(state: State<ReadonlySet<string>>, key: string) {
   if (!next.delete(key)) next.add(key);
   state.value = next;
 }
-// A face chosen: a side is the reader's for every part, any other face
-// the part's own.
+// Domain and connector side are shared. Cable ends belong to one part.
 function chooseFace(path: string, face: Face) {
-  if (face.side) S.partSide.value = face.side;
+  if (face.domain) S.domain.value = face.domain;
+  else if (face.side) S.partSide.value = face.side;
   else S.faceChosen.value = new Map(S.faceChosen.value).set(path, face.id);
 }
 function chooseSolid(path: string, solid: string) {
@@ -618,21 +616,17 @@ function facesOf(idx: PF.Index, record: Instance | undefined): Face[] | null {
     ports: ports.filter(port => port.domain === domain),
   }));
 }
-// The face of a part shown now, in its drawing and its table alike: of a
-// part with sides, the side the reader chose last on any part, else its
-// first; of a part with other faces, the one chosen on it, else its first.
+// A part follows the toolbar domain, the shared connector side, or
+// the last physical end chosen on this particular part.
 function faceShown(faces: Face[] | null, path: string): Face | null {
   if (!faces) return null;
+  if (faces[0].domain) return faces.find(one => one.domain === S.shownDomain.value) || faces[0];
   const chosen = faces[0].side ? faces.find(one => one.side === S.partSide.value) : null;
   return chosen || faces.find(one => one.id === S.faceChosen.value.get(path)) || faces[0];
 }
 
 // --- Zone 1: Identity --------------------------------------------------------
-// Four lines, each at its own place for every selection and never
-// labelled, since the place says what a line is: the name, the type, where
-// it is, and its purpose in this project. A line with nothing for this
-// selection stays, empty, so the next one never moves. A value the sheet
-// gives it is in About, not here.
+// The name, then the type, location and purpose when supplied.
 interface Lines {
   name?: string;
   type?: string;
@@ -725,8 +719,8 @@ const attributeRows = (record: {attributes?: JsonObject} | undefined): Fact[] =>
 // between the table and the drawing: the drawing is that side, the wire
 // entry the mating face mirrored, and the Pinout table lists that side's
 // pins with what is at each. The side is the reader's and carries to the
-// next part, as Layout or 3D does. A part with other faces, its domains or
-// a moulded cable's two ends, chooses among them by a stack of chips in
+// next part, as Layout or 3D does. A part with ports in several domains follows
+// the toolbar. A moulded cable chooses its end by a stack of chips in
 // the frame's corner, which changes the drawing alone. A part placed
 // on a board is drawn as it is placed, its footprint alone, and a board as
 // it is laid out, each by what draws the board in the main view; each pad
@@ -808,7 +802,7 @@ const picture = computed(() => {
     solid,
     has,
     shows,
-    hidden: !!record && !views && !board,
+    hidden: (!!record && !views && !board) || (!!face?.domain && !chosen && !own),
     laid: shows === "layout" ? laid : null,
     view: shows === "layout" && !laid ? chosen : null,
     model:
@@ -895,18 +889,14 @@ function PictureBar() {
         </pf-tab-list>
       </pf-tabs>
       {sides && path ? <SideChoices sides={sides} shown={faceShown(sides, path)} path={path} /> : null}
-      <button
+      <Icon
         id="picture-fit"
-        class="icon"
-        type="button"
-        aria-label="Fit"
-        title="Fit the face to the view"
+        name="fit"
+        label="Fit"
+        title="Fit the component to the view"
         onClick={() => (S.pictureShows.value === "3d" ? solidView?.fit() : framing.fit())}
-      >
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" />
-        </svg>
-      </button>
+      />
+      <Fullscreen target="picture" disabled={!has[shows]} />
     </>
   );
 }
@@ -965,8 +955,8 @@ function PictureFrame() {
         </pf-tab-list>
       </pf-tabs>
     );
-  // A part's sides are chosen in the bar, not here.
-  if (shown.shows !== "layout" || !faces || faces[0].side || !path) return null;
+  // The toolbar chooses the domain and the side bar chooses the physical side.
+  if (shown.shows !== "layout" || !faces || faces[0].side || faces[0].domain || !path) return null;
   return (
     <pf-tabs
       id="picture-face-tabs"
@@ -1492,39 +1482,39 @@ function GroupBar({group, shut, span}: {group: Group; shut: boolean; span: numbe
     </tr>
   );
 }
-// One table per domain, each under its band, electrical over fluidic. A
-// domain the selection has nothing in keeps its band, dimmed, and no
-// table. In a table the groups come first, each under its bar, then the
-// pins in none.
-function domainTables({groups, loose, first, face}: {groups: Group[]; loose: Row[]; first?: string; face?: string}) {
-  return PF.DOMAINS.map(domain => {
-    const sections = [
-      ...groups
-        .map((group): Section | null => {
-          const rows = group.rows.filter(row => row.domain === domain);
-          return rows.length ? {bar: group, rows} : null;
-        })
-        .filter(present),
-      {rows: loose.filter(row => row.domain === domain)},
-    ].filter(section => section.bar || section.rows.length);
-    return (
-      <Fragment key={domain}>
-        <div class={`domain-band ${domain}${sections.length ? "" : " off"}`} data-domain={domain}>
+// The toolbar already names the active domain. Only label the table when
+// inspecting a part outside that lens (for example a tank found via search).
+function domainTable({groups, loose, first, face}: {groups: Group[]; loose: Row[]; first?: string; face?: string}) {
+  const lens = S.shownDomain.value;
+  const has = (domain: PF.Domain) =>
+    loose.some(row => row.domain === domain) || groups.some(group => group.rows.some(row => row.domain === domain));
+  const domain = has(lens) ? lens : PF.DOMAINS.find(has);
+  if (!domain) return null;
+  const sections = groups
+    .map((group): Section | null => {
+      const rows = group.rows.filter(row => row.domain === domain);
+      return rows.length ? {bar: group, rows} : null;
+    })
+    .filter(present);
+  const rows = loose.filter(row => row.domain === domain);
+  if (rows.length) sections.push({rows});
+  return (
+    <>
+      {domain !== lens && (
+        <div class={`domain-band ${domain}`}>
           <i />
-          <span>{domainLabel(domain)}</span>
+          {domainLabel(domain)}
         </div>
-        {sections.length ? (
-          <Grid
-            columns={portColumns(domain, first)}
-            sections={sections}
-            class={`connections ports ${domain}`}
-            domain={domain}
-            face={face}
-          />
-        ) : null}
-      </Fragment>
-    );
-  });
+      )}
+      <Grid
+        columns={portColumns(domain, first)}
+        sections={sections}
+        class={`connections ports ${domain}`}
+        domain={domain}
+        face={face}
+      />
+    </>
+  );
 }
 // A part's pinout: the groups its type states, a circuit or a channel,
 // each its interface's fields on their pins, and then every pin in none,
@@ -1610,7 +1600,7 @@ function partPinout(idx: PF.Index, record: Instance): Tab["fill"] {
         );
       }
     }
-    return domainTables({groups, loose, face: side?.id});
+    return domainTable({groups, loose, face: side?.id});
   };
 }
 // How a module states an io: where it stands, its fields, its interface.
@@ -1765,7 +1755,7 @@ function moduleIo(idx: PF.Index, record: Instance): Tab["fill"] {
         ),
       });
     }
-    return domainTables({groups, loose, first: "Io"});
+    return domainTable({groups, loose, first: "Io"});
   };
 }
 // The Channels tab: Channel · Signal · Pins · Interface, one channel a
@@ -1778,8 +1768,11 @@ const CHANNEL_COLUMNS: Column[] = [
   ["iface", "Interface"],
 ];
 function channelsTab(idx: PF.Index, record: Instance): Tab {
-  const path = record.path,
-    list = PF.channelsIn(idx, path);
+  const path = record.path;
+  const domain = S.shownDomain.value;
+  const list = PF.channelsIn(idx, path).filter(channel =>
+    channel.fields.some(field => idx.nodes.get(field.node)?.domain === domain),
+  );
   if (!list.length) return NO_CHANNELS;
   const own = record.kind === "component" ? markedNames(portsOf(idx, record)) : null;
   // What an io of the module carries: the first port inside on its net
@@ -1893,12 +1886,11 @@ interface Shown {
   tabs: Tab[];
 }
 const NO_PICTURE = {record: null, views: true};
-// A part: its pinout, of the side it is shown from where it has sides,
-// else the same tables whichever face the view shows.
+// The pinout follows the active domain and, for connectors, the chosen side.
 function component(idx: PF.Index, record: Instance): Shown {
   const path = record.path;
   return {
-    key: `instances:${path}`,
+    key: `instances:${path}:${S.shownDomain.value}`,
     lines: {
       name: localName(path),
       type: typeLine(record),
@@ -1939,7 +1931,7 @@ function contents(idx: PF.Index, path: string): Fact[] {
 function module(idx: PF.Index, record: Instance): Shown {
   const path = record.path;
   return {
-    key: `instances:${path}`,
+    key: `instances:${path}:${S.shownDomain.value}`,
     lines: {
       name: localName(path),
       type: typeLine(record),

@@ -13,6 +13,8 @@ const TEMPLATE: &str = include_str!("../../../viewer/index.html");
 const VIEWER_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/viewer/viewer.css"));
 const VIEWER_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/viewer/viewer.js"));
 const EXPLORER_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/viewer/explorer.js"));
+const WORKSPACE_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/viewer/workspace.js"));
+const WORKSPACE_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/viewer/workspace.css"));
 // The viewer's two typefaces, vendored beside it under the SIL Open Font
 // License 1.1 (viewer/fonts/LICENSE-*.txt), so the page needs no network.
 const RED_HAT_MONO: &[u8] = include_bytes!("../../../viewer/fonts/red-hat-mono.woff2");
@@ -21,6 +23,7 @@ const HANKEN_GROTESK: &[u8] = include_bytes!("../../../viewer/fonts/hanken-grote
 // copy, since it is published without this crate.
 const ICON: &str = include_str!("../../../viewer/icon.svg");
 const EXPLORER: &str = include_str!("../../../explorer/index.html");
+const WORKSPACE: &str = include_str!("../../../workspace/index.html");
 
 /// The variable that names a viewer directory (`pathfinder/viewer`) to
 /// assemble pages from instead of the viewer this binary was built with.
@@ -242,6 +245,21 @@ pub fn render_html_against(
     design: &Built,
     previous: Option<&Built>,
 ) -> Result<String, serde_json::Error> {
+    Ok(render_live_html(design, previous)?.html)
+}
+
+/// A page and the revisions already in it. A live viewer can check the small
+/// build status without downloading and comparing the graph it opened with.
+pub struct LivePage {
+    pub html: String,
+    pub graph: String,
+    pub viewer: String,
+}
+
+pub fn render_live_html(
+    design: &Built,
+    previous: Option<&Built>,
+) -> Result<LivePage, serde_json::Error> {
     viewer_html(design, previous, inline_build(design)?)
 }
 
@@ -258,14 +276,14 @@ pub fn render_snapshot(
     {
         value["derived"]["scenes"] = serde_json::Value::Array(scenes.clone());
     }
-    viewer_html(design, None, inline_json(&value)?)
+    Ok(viewer_html(design, None, inline_json(&value)?)?.html)
 }
 
 fn viewer_html(
     design: &Built,
     previous: Option<&Built>,
     json: String,
-) -> Result<String, serde_json::Error> {
+) -> Result<LivePage, serde_json::Error> {
     // Replace template tokens in a single pass: authored token-like text must
     // never be interpreted as a second template substitution.
     let comparison = match previous {
@@ -281,7 +299,14 @@ fn viewer_html(
     let icon = icon_url();
     let viewer = Viewer::current();
     let revision = viewer.revision();
+    // Include source-only edits. Changing the comparison alone must not
+    // invalidate the current drawing.
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    json.hash(&mut hash);
+    sources.hash(&mut hash);
+    let graph = format!("{:016x}", hash.finish());
     let replacements = [
+        ("__PF_GRAPH_REVISION__", graph.as_str()),
         ("__PF_DESIGN_JSON__", json.as_str()),
         ("__PF_VIEWER_REVISION__", revision.as_str()),
         ("__PF_PREVIOUS_JSON__", comparison.as_str()),
@@ -307,7 +332,11 @@ fn viewer_html(
             html.push_str(line);
         }
     }
-    Ok(html)
+    Ok(LivePage {
+        html,
+        graph,
+        viewer: revision,
+    })
 }
 
 /// The library explorer's page: one library, read live from the files
@@ -326,6 +355,32 @@ pub fn render_explorer() -> String {
     ];
     viewer
         .explorer
+        .split_inclusive('\n')
+        .map(|line| {
+            for (token, value) in replacements {
+                if line.contains(token) {
+                    return line.replacen(token, value, 1);
+                }
+            }
+            line.to_owned()
+        })
+        .collect()
+}
+
+/// The workspace's page: the rail of environments and the frames each
+/// design's viewer and each library's explorer are shown in, read live
+/// from what `pf develop` serves beside it. Like the explorer's, it carries no
+/// data of its own.
+pub fn render_workspace() -> String {
+    let fonts = fonts_css();
+    let icon = icon_url();
+    let replacements = [
+        ("__PF_ICON__", icon.as_str()),
+        ("__PF_FONTS_CSS__", fonts.as_str()),
+        ("__PF_WORKSPACE_CSS__", WORKSPACE_CSS),
+        ("__PF_WORKSPACE_JS__", WORKSPACE_JS),
+    ];
+    WORKSPACE
         .split_inclusive('\n')
         .map(|line| {
             for (token, value) in replacements {

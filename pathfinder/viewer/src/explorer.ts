@@ -37,8 +37,8 @@
  * a part with a part number leaves open a value a type it is under requires (a
  * gap), amber where its source does not state a value, a red outline where a bought part has no
  * datasheet, red where its file does not read, a green outline where the
- * day its values were read is recorded. The bottom bar counts the types
- * with each, and a count pressed lists only those.
+ * day its values were read is recorded. The availability menu counts the
+ * types with each mark and filters the list.
  */
 import type {
   BoardLayout,
@@ -59,6 +59,9 @@ import type {
 import type {SymbolArt, ViewDef} from "./model.ts";
 import type {SourceState, Sources} from "./state.ts";
 import * as PFUI from "./ui.ts";
+import {h, render} from "preact";
+import {Fullscreen, Icon} from "./pictures.tsx";
+import {startTheme, ThemeButton} from "./theme.tsx";
 import * as PFBoard from "./board.ts";
 import * as PFScene from "./scene.ts";
 import * as PFSource from "./source.tsx";
@@ -129,7 +132,6 @@ interface Drawings {
  * keeps by part number, and the files beside the page by footprint and by
  * type. */
 interface Catalogue extends Library {
-  database?: string;
   pictures?: Record<string, string[]>;
   datasheets?: Record<string, string[] | undefined>;
   footprints?: Record<string, Beside | undefined>;
@@ -197,9 +199,10 @@ let library: Catalogue | null = null,
 const linkedView = new URL(location.href).searchParams.get("view");
 let preferredView =
     linkedView && VIEWS.some(([name]) => name === linkedView) ? linkedView : stored("pf-explorer-view", "symbol"),
+  previousView = "symbol",
   view = preferredView,
   tab = stored("pf-explorer-tab", "pins");
-// Which state the list is narrowed to, by a count pressed in the bottom bar.
+// Which availability filter is active.
 let only: string | null = null;
 // What the server says about requests: whether it takes them, the
 // sessions it can start, and the requests made so far.
@@ -344,7 +347,6 @@ function included(file: LibraryFile, type: LibraryType) {
 function filterBy(next: string | null) {
   only = next;
   ($("availability") as HTMLSelectElement).value = only || "";
-  counts();
   reveal();
 }
 function resetFilters() {
@@ -612,14 +614,15 @@ function row(cells: Cell[], className?: string) {
   }
   return node;
 }
-const value = (v: JsonValue | undefined) =>
-  v && typeof v === "object" && !Array.isArray(v) && "value" in v
-    ? `${v.value} ${v.unit || ""}`.trim()
-    : Array.isArray(v)
-      ? v.join(", ")
-      : typeof v === "object"
-        ? JSON.stringify(v)
-        : String(v);
+function value(v: JsonValue | undefined): string {
+  if (v == null) return "—";
+  if (Array.isArray(v)) return v.map(value).join(", ");
+  if (typeof v !== "object") return String(v);
+  if ("value" in v) return `${value(v.value)} ${v.unit || ""}`.trim();
+  return Object.entries(v)
+    .map(([field, item]) => `${field} ${value(item)}`)
+    .join(" · ");
+}
 function block(title: string | null, ...content: Node[]) {
   const node = el("div", undefined, "doc-block");
   if (title) node.append(el("h3", title));
@@ -762,10 +765,19 @@ function sidebar(found: Found | null) {
 }
 
 // --- The views ------------------------------------------------------------
+function chooseView(name: string) {
+  if (name === "source" && view !== "source") previousView = view;
+  preferredView = name;
+  keep("pf-explorer-view", name);
+  const url = new URL(location.href);
+  url.searchParams.set("view", name);
+  history.replaceState(null, "", url);
+  draw();
+}
 function toolbar(found: Found | null) {
   const choices = $("view-choices");
   choices.replaceChildren(
-    ...VIEWS.map(([name, title]) => {
+    ...VIEWS.filter(([name]) => name !== "source").map(([name, title]) => {
       if (name === "symbol" && found && !symbolsOf(found.type).length && wired(found.type).length) title = "Pin map";
       const choice = el("button", title, "view-tab");
       if (name === "pictures" && found && picturesOf(found).length) {
@@ -776,17 +788,20 @@ function toolbar(found: Found | null) {
       choice.type = "button";
       choice.setAttribute("aria-pressed", String(name === view));
       choice.disabled = !found || !offered(found, name);
-      choice.addEventListener("click", () => {
-        preferredView = name;
-        view = name;
-        keep("pf-explorer-view", view);
-        const url = new URL(location.href);
-        url.searchParams.set("view", view);
-        history.replaceState(null, "", url);
-        draw();
-      });
+      choice.addEventListener("click", () => chooseView(name));
       return choice;
     }),
+  );
+  render(
+    h(Icon, {
+      name: "code",
+      label: "Source",
+      title: view === "source" ? "Back to drawing" : "View source",
+      "aria-pressed": view === "source",
+      disabled: !found || !offered(found, "source"),
+      onClick: () => chooseView(view === "source" ? previousView : "source"),
+    }),
+    $("source-tool"),
   );
   $("zoom").classList.toggle("idle", view === "source");
   const info = $("drawing-info");
@@ -808,7 +823,9 @@ function toolbar(found: Found | null) {
             : "No layout",
     solid?.error || fp?.error || (fp?.solid ? "3D in footprint" : modelPath(type) || "No 3D model"),
   ];
-  for (const item of items) info.append(el("span", item));
+  const details = items.join("  ·  ");
+  info.append(el("span", details));
+  info.title = details;
 }
 // What the viewer's modules read of the shell: one scope, the type, with
 // nothing selected or followed, the file it is defined in as its sheet,
@@ -909,10 +926,7 @@ function drawPicture(found: Found, mine: number) {
   if (!files.includes(picture)) picture = files[0] || "";
   if (!picture) {
     framing!.clear();
-    return note(
-      "No pictures attached",
-      "Choose a picture above, drop it here or paste from your clipboard. PNG, JPEG or WebP up to 8 MiB each.",
-    );
+    return note("No pictures attached", "PNG, JPEG or WebP · 8 MiB max");
   }
   select.value = picture;
   const path = picture,
@@ -986,12 +1000,7 @@ async function draw(): Promise<void> {
   $("canvas").removeAttribute("viewBox");
   if (!found) {
     toolbar(found);
-    note(
-      "Choose a type",
-      selected()
-        ? "This entry is unavailable. Select another type from the catalogue."
-        : "Select a library entry to see its drawings and source.",
-    );
+    if (selected()) note("Type unavailable", selected());
     $("components").hidden = false;
     $("report").hidden = $("scene").hidden = true;
     framing!.clear();
@@ -1103,7 +1112,7 @@ function pinMap(type: LibraryType): Item {
   return {
     width,
     height,
-    caption: "Generated pin map · declaration order",
+    caption: "",
     draw(g) {
       const art = svg("g", {class: "symbol pin-map"});
       art.append(svg("path", {d: `M12 0 H${width - 12} V${height} H12 Z`, class: "fill-surface"}));
@@ -1167,7 +1176,7 @@ function drawSymbols(found: Found) {
     }),
   );
   if (!items.length) items.push(pinMap(found.type));
-  sheet(`symbol|${key(found.file, found.type)}`, items, 60, 7);
+  sheet(`symbol|${key(found.file, found.type)}`, items, 60, items[0].caption ? 7 : 0);
 }
 // Each face of a cabinet or harness part, in millimetres, to one scale.
 const mmText = (value: number) => Number(value.toFixed(2));
@@ -1280,7 +1289,7 @@ async function requests() {
   asking = answer?.ok ? ((await answer.json()) as Asking) : null;
   $("add")?.toggleAttribute("hidden", !asking);
   const open = $("requests-open");
-  open.hidden = !asking;
+  open.hidden = !asking?.requests.length;
   if (asking) {
     const n = asking.requests.length;
     open.replaceChildren(statusIcon("comment", "status-mark"), String(n));
@@ -1364,8 +1373,7 @@ function drawRequests() {
 }
 
 // --- The bottom bar -----------------------------------------------------------
-// Beside each mark, how many types carry it; pressed, the list shows
-// only those.
+// Keep coverage counts beside their filters, out of the drawing.
 function counts() {
   const tally = {pinmap: 0, read: 0, gap: 0, unread: 0, missing: 0, failed: 0, model: 0, layout: 0, projection: 0};
   for (const file of library!.files) {
@@ -1382,45 +1390,10 @@ function counts() {
       if (drawingFilter(file, type, "projection")) tally.projection++;
     }
   }
-  const words: Record<string, string> = {
-    read: "with the day their source was read",
-    gap: "leaving open a value a type they are under requires",
-    unread: "with values their source does not state",
-    missing: "bought parts with no datasheet",
-    failed: "files that do not read",
-    pinmap: "with wired ports and no library symbol",
-    model: "with a part number and no usable 3D model",
-    layout: "with a part number and no face, footprint or model projection",
-    projection: "with a model projection but no authored face or footprint",
-  };
-  $("state-counts").replaceChildren(
-    ...Object.entries(tally).map(([name, n]) => {
-      const count = el("button", undefined, "count");
-      count.type = "button";
-      count.dataset.count = String(n);
-      count.setAttribute("aria-pressed", String(only === name));
-      count.title = `${n} ${name === "failed" ? "" : "types "}${words[name]}`;
-      if (name === "model" || name === "layout") count.append(`${n} no ${name === "model" ? "3D" : "layout"}`);
-      else if (name === "projection") count.append(`${n} projection only`);
-      else if (name === "pinmap") count.append(`${n} pin maps`);
-      else
-        count.append(
-          square(name),
-          n +
-            " " +
-            (
-              {gap: "gaps", unread: "unread", failed: "failed", missing: "no sheet", read: "read"} as Record<
-                string,
-                string
-              >
-            )[name],
-        );
-      count.addEventListener("click", () => {
-        filterBy(only === name ? null : name);
-      });
-      return count;
-    }),
-  );
+  for (const [name, count] of Object.entries(tally)) {
+    const option = document.querySelector<HTMLOptionElement>(`#availability option[value="${name}"]`);
+    if (option) option.label = `${option.text} (${count})`;
+  }
 }
 function freshness(status: Status | null) {
   const [state, said, mark] = !status
@@ -1430,7 +1403,8 @@ function freshness(status: Status | null) {
       : ["ready", "Up to date", "ready"];
   const node = $("freshness");
   node.dataset.state = state;
-  node.replaceChildren(statusIcon(mark, "status-mark"), said);
+  node.setAttribute("aria-label", said);
+  node.replaceChildren(statusIcon(mark, "status-mark"), state === "ready" ? "" : said);
   node.title = !status
     ? "The explorer's server is not answering: this is the library as it was last read"
     : status.state === "failed"
@@ -1471,15 +1445,14 @@ async function load() {
   sources = text || {};
   drawings.clear();
   sourceStates.clear();
+  counts();
   document.title = library.name;
   $("library").textContent = library.name;
-  $("database").textContent = library.database || "";
   if (!selected()) {
     const all = library.files.flatMap(file => file.defines.map(type => ({file, type})));
     const first = all.find(f => part(f.type).mpn && offered(f, preferredView) && offered(f, "layout")) || all[0];
     if (first) history.replaceState(null, "", `#${encodeURIComponent(key(first.file, first.type))}`);
   }
-  counts();
   reveal();
   show();
 }
@@ -1556,15 +1529,35 @@ function begin() {
     reveal(false);
     show();
   });
-  $("theme").addEventListener("click", () => {
-    const light = document.documentElement.dataset.theme !== "light";
-    document.documentElement.dataset.theme = light ? "light" : "dark";
-    keep("pf-theme", light ? "light" : "dark");
-    if (view !== "scene") draw();
+  const embedded = startTheme(() => {
+    if (library && view !== "scene") draw();
   });
-  $("zoom-in").addEventListener("click", () => (view === "scene" ? PFScene.zoomBy(1 / 1.25) : framing!.zoom(1 / 1.25)));
-  $("zoom-out").addEventListener("click", () => (view === "scene" ? PFScene.zoomBy(1.25) : framing!.zoom(1.25)));
-  $("fit").addEventListener("click", () => (view === "scene" ? PFScene.fit() : framing!.fit()));
+  if (!embedded) render(h(ThemeButton, null), $("theme-slot"));
+  render(
+    [
+      h(Icon, {
+        id: "zoom-out",
+        name: "zoomOut",
+        label: "Zoom out",
+        onClick: () => (view === "scene" ? PFScene.zoomBy(1.25) : framing!.zoom(1 / 1.25)),
+      }),
+      h(Icon, {
+        id: "zoom-in",
+        name: "zoomIn",
+        label: "Zoom in",
+        onClick: () => (view === "scene" ? PFScene.zoomBy(1 / 1.25) : framing!.zoom(1.25)),
+      }),
+      h(Icon, {
+        id: "fit",
+        name: "fit",
+        label: "Fit",
+        title: "Fit the drawing to the view",
+        onClick: () => (view === "scene" ? PFScene.fit() : framing!.fit()),
+      }),
+      h(Fullscreen, {target: "drawing-main"}),
+    ],
+    $("zoom"),
+  );
   PFUI.sizeBy($("sidebar-edge"), {
     key: "pf-sidebar-width",
     property: "--sidebar-width",

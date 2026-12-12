@@ -126,6 +126,14 @@ test('a part opens the lines of its layout sheet that name it, and those lines l
   // The head names both sheets, the one shown pressed.
   assert.deepEqual(await page.locator('.source-head [aria-pressed]').evaluateAll(tabs=>tabs.map(tab=>[tab.textContent,tab.getAttribute('aria-pressed')])),
     [['station/cabinet.star','false'],['station/cabinet.layout.star','true']]);
+  const activeFile=page.locator('.source-head .source-file');
+  for (const mode of ['dark','light']) {
+    await theme(page,mode);
+    await activeFile.hover();
+    assert.notEqual(await activeFile.evaluate(el=>getComputedStyle(el).color),
+      await page.locator('.source-head').evaluate(el=>getComputedStyle(el).backgroundColor),
+      `the active filename stays visible on hover in ${mode} mode`);
+  }
   // Each line that names the part is marked, and ends in its name.
   assert((await about()).includes(String(named)));
   assert.equal(await page.locator(`.source-line[data-line="${named}"] .source-instance`).textContent(),'G1');
@@ -496,6 +504,20 @@ test('CAB-1 stands on its enclosure\'s plate with a duct down each side, and its
     const front=page.locator(`#canvas [data-on-face="plant/STATION/CAB-1/${part}"]`);
     const [w,h,rx]=await front.evaluate(node=>['width','height','rx'].map(name=>Number(node.getAttribute(name))));
     assert.equal(w,h,part);assert.equal(rx,w/2,`${part} is round`);
+  }
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('the source button opens the corresponding sheet and returns to the same drawing',async()=>{
+  const {page,errors}=await open('methalox');
+  await enter(page,'plant/STATION/CAB-1');
+  for (const [drawing,file] of [['layout','station/cabinet.layout.star'],['schematic','station/cabinet.star']]) {
+    await view(page,drawing);
+    await view(page,'source');
+    assert.equal(await page.locator('#canvas').getAttribute('data-file'),file);
+    await page.locator('#source-tool button').click();
+    await page.waitForFunction(name=>document.getElementById('canvas').dataset.view===name,drawing);
+    assert.equal(await page.locator('#canvas').getAttribute('data-scope'),'plant/STATION/CAB-1');
   }
   assert.deepEqual(errors,[]);await page.close();
 });

@@ -152,8 +152,9 @@ test('printed parts are made, not bought, and fitted and standalone ones stand w
   assert.ok(supply.slice(first).every(([one])=>one==='make'),'made after bought');
   assert.deepEqual(await page.locator('.bom-table tr.bom-make th').allTextContents(),['Made']);
   const guard=page.locator('.bom-table tr[data-supply="make"]').filter({hasText:'printed-guard'});
-  assert.match(await guard.locator('[data-field="made process"] dd').textContent(),/3D print/);
-  assert.match(await guard.locator('[data-field="made source"] dd').textContent(),/bnc-guard\.scad$/);
+  await guard.locator('.bom-part').click();
+  assert.match(await page.locator('.bom-details [data-field="made process"] dd').textContent(),/3D print/);
+  assert.match(await page.locator('.bom-details [data-field="made source"] dd').textContent(),/bnc-guard\.scad$/);
   assert.equal(await guard.locator('[data-bom-instance]').textContent(),'BNC guard of M1');
   // On the Layout: the stand as its model, the guard over M1.
   await view(page,'layout');

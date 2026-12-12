@@ -11,7 +11,7 @@ import type {SelectionKind} from "./state.ts";
 import * as PF from "./model.ts";
 import * as PFUI from "./ui.ts";
 import * as Arrange from "./arrange/index.ts";
-const {svg, activate, short, localName, domainLabel, wrapText, roundedPath, CHANGES, said, ticks, paint} = PFUI;
+const {svg, activate, short, localName, domainLabel, wrapText, roundedPath, CHANGES, said, paint} = PFUI;
 
 /** What a sheet is drawn from. The page hands it the whole context; a
  * module's sheet beside the tree and a trace hand it their own, with the
@@ -41,6 +41,7 @@ export interface SheetContext
   projection(): PF.Projection & {domain: string};
   pick(kind: SelectionKind, id: string): void;
   select(kind: SelectionKind, id: string, net?: string | null): void;
+  affected?: ReadonlySet<string>;
   toggleFrame?(path: string): void;
 }
 /** What is followed, as a sheet lights it. */
@@ -1524,16 +1525,9 @@ async function render(ctx: SheetContext, ticket: number) {
         captionAbove();
         group.appendChild(svg("title", {}, said(path!, captionOf(box), null, CHANGES[mark("instances", path!)])));
       } else if (box.cable) {
-        group.append(
-          svg("path", {class: "card-ticks", d: ticks(placed.width, frameHeight)}),
-          svg("title", {}, said(path!, box.identity!.type, null, CHANGES[mark("instances", path!)])),
-        );
+        group.append(svg("title", {}, said(path!, box.identity!.type, null, CHANGES[mark("instances", path!)])));
       } else if (!box.junction) {
-        // The head sits just inside the frame so the frame stays one
-        // unbroken line, and ends where the first port row begins; a
-        // rule divides what the part is from the ports it offers. A card
-        // carries registration marks on its corners, as a panel floating
-        // above tesco's panes does.
+        // A selected header fills the space just inside the frame.
         const band = box.purposeLines.length * 14 + 55,
           w = placed.width,
           i = 0.75;
@@ -1541,7 +1535,6 @@ async function render(ctx: SheetContext, ticket: number) {
           svg("path", {class: "node-header", d: `M${i},${band} V${i} H${w - i} V${band} Z`}),
           svg("path", {class: "node-rule", d: `M0,${band} H${w}`}),
         );
-        if (!box.boundary) group.appendChild(svg("path", {class: "card-ticks", d: ticks(w, frameHeight)}));
         const subtitle = box.boundary ? `${localName(path!)} · ${box.field}` : box.identity!.type;
         group.append(
           svg(
@@ -1883,19 +1876,28 @@ async function render(ctx: SheetContext, ticket: number) {
 }
 // The one control that opens or closes one module's box in place. It
 // changes what this sheet draws and nothing else: no selection, no file.
-function toggle(ctx: Pick<SheetContext, "toggleFrame">, path: string, open: boolean, x: number, y: number) {
+function toggle(
+  ctx: Pick<SheetContext, "toggleFrame" | "affected">,
+  path: string,
+  open: boolean,
+  x: number,
+  y: number,
+) {
   const control = svg("g", {
     class: "frame-toggle",
     "data-frame-toggle": path,
     "data-frame-open": String(open),
     transform: `translate(${x},${y})`,
   });
+  const changed = !open && ctx.affected?.has(path);
+  if (changed) control.setAttribute("data-affected", "true");
+  const hint = changed ? " · Changes inside" : "";
   control.append(
     svg("rect", {width: 18, height: 18, class: "frame-toggle-box"}),
     svg("path", {d: open ? "M 5 9 H 13" : "M 5 9 H 13 M 9 5 V 13", class: "frame-toggle-mark"}),
-    svg("title", {}, `${open ? "Close" : "Open"} ${localName(path)} in place`),
+    svg("title", {}, `${open ? "Close" : "Open"} ${localName(path)} in place${hint}`),
   );
-  control.setAttribute("aria-label", `${open ? "Close" : "Open"} ${path} in place`);
+  control.setAttribute("aria-label", `${open ? "Close" : "Open"} ${path} in place${hint}`);
   activate(control, (event?: Event) => {
     event?.stopPropagation?.();
     ctx.toggleFrame!(path);

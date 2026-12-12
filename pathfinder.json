@@ -1,4 +1,17 @@
 {
+  "designs": {
+    "bom-review": "examples/bom-review/plant.star",
+    "branched-harness": "examples/branched-harness/plant.star",
+    "cabinet-io": "examples/cabinet-io/plant.star",
+    "explicit-panel": "examples/explicit-panel/plant.star",
+    "harnessing": "examples/harnessing/plant.star",
+    "layout-placements": "examples/layout-placements/plant.star",
+    "methalox": "examples/methalox/plant.star",
+    "relay-cabinet": "examples/relay-cabinet/plant.star",
+    "stand-1": "examples/stand-1/plant.star",
+    "stand-1-configurable": "examples/stand-1-configurable/plant.star",
+    "validation-review": "examples/validation-review/plant.star"
+  },
   "libraries": {
     "hardware": "libraries/hardware"
   }

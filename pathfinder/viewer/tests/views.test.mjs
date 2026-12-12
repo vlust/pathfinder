@@ -149,10 +149,16 @@ test('the schematic shows one domain, each arranged on its own, and switching ke
   assert(both.length>=3,`parts drawn in both domains: ${both.join(', ')}`);
   assert(!fluidic.includes('plant/VEHICLE/W-VEH-1'),'a part in one domain is not drawn in the other');
   assert.equal(await page.locator('#canvas g[data-edge-id] path.edge.electrical').count(),0);
-  // The domain switch is only in Schematic.
+  // The inspector keeps its lens in a physical view and in reports.
+  await pick(page,'plant/VEHICLE/FV-101');
   for (const name of ['layout','bom','validation']) {
     await view(page,name);
-    assert.equal(await switcher.isVisible(),false,`no domain switch in ${name}`);
+    assert.equal(await switcher.isVisible(),true,name);
+    for(const lens of ['electrical','fluidic']) {
+      await switcher.locator(`[data-domain-choice="${lens}"]`).click();
+      await page.locator(`#tab-panel table[data-domain="${lens}"]`).waitFor();
+      assert.equal(await page.locator('#canvas').getAttribute('data-view'),name);
+    }
   }
   // A scope without the domain chosen shows the first it has, and says so;
   // one it has nothing of cannot be chosen.
@@ -463,11 +469,8 @@ test('a module looks the same opened as selected from its parent, its findings i
   assert.deepEqual(errors,[]);await page.close();
 });
 
-// The identity zone is four lines, found by where they are: name, type,
-// where it is, purpose. None is labelled, and none moves; a line a
-// selection has nothing for stays, empty. A value the sheet gives a thing
-// is in About, not here.
-test('the identity has four unlabelled lines at the same place for every kind of selection',async()=>{
+// Identity details stay in the same order, with no gaps for absent fields.
+test('the inspector shows only the populated identity lines, in order',async()=>{
   const {page,errors}=await open('methalox');
   const lines=()=>page.locator('#identity > *').evaluateAll(nodes=>nodes.map(one=>{
     const box=one.getBoundingClientRect();
@@ -493,8 +496,17 @@ test('the identity has four unlabelled lines at the same place for every kind of
   await enter(page,'plant/STATION/CAB-1');
   await page.locator('#canvas [data-rail] rect.panel-rail').first().dispatchEvent('click');await ready(page);
   await record('a rail');
-  const places=now=>now.map(([line,top,height])=>[line,top,height]);
-  for (const [what,now] of seen) assert.deepEqual(places(now),places(seen[0][1]),what);
+  for (const [what,now] of seen) {
+    let bottom=0;
+    for (const [line,top,height,value] of now) {
+      if (!value) {
+        assert.equal(height,0,what+' reserves space for an empty '+line);
+        continue;
+      }
+      assert(height>0&&top>=bottom&&top-bottom<=4,what+' '+line);
+      bottom=top+height;
+    }
+  }
   for (const [what,now] of seen) for (const [,,,text] of now)
     assert(!/^(Name|Type|Where|Parent|Purpose|Attributes|Tag)\b/.test(text),`${what}: a labelled line, ${text}`);
   const text=what=>seen.find(([one])=>one===what)[1].map(one=>one[3]);
@@ -586,8 +598,8 @@ test('no control in the toolbar moves when the view changes',async()=>{
   for (const name of ['layout','bom','source','validation']) {
     await view(page,name);
     const here=await edges();
-    // The domain and the frames are a schematic's alone, and leave with it.
-    assert(!('Electrical' in here) && !('collapse-all' in here),name);
+    // The shared lens stays put. Only the frame controls leave.
+    assert('Electrical' in here && !('collapse-all' in here),name);
     for (const [control,left] of Object.entries(here)) if (control in schematic)
       assert.equal(left,schematic[control],`${control} in ${name}`);
   }
@@ -638,9 +650,11 @@ test('a measured cabinet keeps its hardware in place and places nothing it was n
   assert.equal(await selectedPath(page),'plant/CAB-1/V1');
   await page.locator('#fit').click();
   await page.screenshot({path:join(root,'out/viewer-placements.png')});
-  // A board nobody has laid out keeps Layout, which says so: entering it
-  // stays in Layout, and no board is drawn.
+  // Enter an unplaced board on its schematic. Explicitly choosing Layout
+  // still exposes the missing board information.
   await enter(page,'plant/CAB-1/PCB-1');
+  assert.equal(await page.locator('#canvas').getAttribute('data-view'),'schematic');
+  await view(page,'layout');
   assert.equal(await page.locator('#canvas').getAttribute('data-view'),'layout');
   assert.equal(await page.locator('#canvas').getAttribute('data-provider'),'board');
   assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'unavailable');

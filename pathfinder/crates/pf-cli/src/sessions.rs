@@ -88,15 +88,52 @@ pub fn start_t3(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = command
-        .spawn()
-        .map_err(|error| Refused::new(502, format!("cannot run t3: {error}")))?;
-    child
-        .stdin
-        .take()
-        .expect("stdin is piped")
-        .write_all(prompt.as_bytes())?;
-    let out = child.wait_with_output()?;
+    let mut start = || -> Result<_, Refused> {
+        let mut child = command
+            .spawn()
+            .map_err(|error| Refused::new(502, format!("cannot run t3: {error}")))?;
+        // T3 may refuse the folder before it reads stdin. Collect its error
+        // even when writing a long prompt then encounters a closed pipe.
+        let written = child
+            .stdin
+            .take()
+            .expect("stdin is piped")
+            .write_all(prompt.as_bytes());
+        let out = child.wait_with_output()?;
+        if out.status.success() {
+            written?;
+        }
+        Ok(out)
+    };
+    let mut out = start()?;
+    // A folder created by pf new may never have been opened in T3. Register
+    // it only on an explicit first send, and only retry a known rejection
+    // before thread creation. Retrying an ambiguous failure could send twice.
+    if !out.status.success()
+        && String::from_utf8_lossy(&out.stderr)
+            .trim()
+            .starts_with(&format!(
+                "No T3 Code project matches '{}'.",
+                folder.display()
+            ))
+    {
+        let added = Command::new("t3")
+            .args(["project", "add"])
+            .arg(folder)
+            .current_dir(folder)
+            .output()?;
+        if !added.status.success() {
+            return Err(Refused::new(
+                502,
+                format!(
+                    "Could not add {} to T3 Code: {}",
+                    folder.display(),
+                    String::from_utf8_lossy(&added.stderr).trim()
+                ),
+            ));
+        }
+        out = start()?;
+    }
     if !out.status.success() {
         return Err(Refused::new(
             502,

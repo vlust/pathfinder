@@ -66,7 +66,9 @@ described layout always wins over a solver's choice.
 - `viewer/src/design.gen.ts` is generated from the Rust types: after
   changing a serialized type, run
   `PF_UPDATE_TYPES=1 cargo test -p pf-cli types -j 2`.
-- `pf mcp` gives an agent the viewer the person has open under `pf watch`
+- `pf new` makes a project and `pf develop` serves its workspace: designs,
+  libraries, and the uncommitted changes. `pf mcp` gives an agent the viewer
+  the person has open under `pf develop` or `pf watch`
   (see `.mcp.json`): show what you mean there, and read what they picked.
 - `PF_UPDATE_GOLDEN=1` regenerates the conformance goldens; only for an
   intended change, and say in the pull request what changed.

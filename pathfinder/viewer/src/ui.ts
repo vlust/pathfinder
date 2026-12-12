@@ -50,7 +50,9 @@ const ICONS = {
   // The drawing's own: zoom, fit the whole in view, and open in the drawing.
   zoomIn: "M3.5 8h9M8 3.5v9",
   zoomOut: "M3.5 8h9",
-  fit: "M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10",
+  fit: "M9 2h5v5M7 14H2V9",
+  fullscreen: "M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4",
+  shrink: "M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4",
   enter: "M7 2.5h6.5v11H7M2.5 8h7M7 5.5 9.5 8 7 10.5",
   // A mark set on things to be seen together.
   mark: "M8 2.5 13.5 8 8 13.5 2.5 8Z",
@@ -345,15 +347,6 @@ const CHANGES: Readonly<Record<string, string>> = {
   changed: "Changed since the previous build",
 };
 const said = (...lines: (string | null | undefined | false)[]) => lines.filter(Boolean).join("\n");
-// Registration marks on a card's four corners, as the test tooling marks
-// what stands apart from the sheet it lies on.
-const ticks = (width: number, height: number, size = 10) =>
-  [
-    `M0,${size} V0 H${size}`,
-    `M${width - size},0 H${width} V${size}`,
-    `M${width},${height - size} V${height} H${width - size}`,
-    `M${size},${height} H0 V${height - size}`,
-  ].join(" ");
 // A symbol's art, as every drawing paints it: its paths, a fill of its
 // own colour where it has one, an LED's light, and its words, a pin's
 // name and number where the drawing places them. A word reading upward
@@ -473,7 +466,6 @@ export {
   STATES,
   CHANGES,
   said,
-  ticks,
   paint,
   paintView,
 };

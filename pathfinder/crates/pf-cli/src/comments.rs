@@ -19,10 +19,11 @@ use std::{
     fmt::Write as _,
     fs,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Arc, Mutex},
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use crate::workspace::threads::Threads;
 use pf_build::Commit;
 
 use crate::sessions::{self, Session, Sessions, Via};
@@ -67,7 +68,7 @@ pub enum On {
 
 impl On {
     /// The thing as a reader names it, for a title and a list.
-    fn label(&self) -> String {
+    pub(crate) fn label(&self) -> String {
         match self {
             On::Instance { path, .. } => path.clone(),
             On::Net { label, .. } | On::Connection { label, .. } => label.clone(),
@@ -169,6 +170,16 @@ struct File {
     comments: Vec<Comment>,
 }
 
+impl File {
+    fn latest_thread(&self) -> Option<&Session> {
+        self.comments
+            .iter()
+            .rev()
+            .filter_map(|one| one.session.as_ref())
+            .find(|session| matches!(session, Session::T3 { .. }))
+    }
+}
+
 /// A new comment, as the viewer sends it.
 #[derive(Deserialize, ts_rs::TS)]
 #[ts(rename = "NewComment")]
@@ -229,7 +240,18 @@ pub struct Store {
     root: PathBuf,
     project: PathBuf,
     sessions: Sessions,
+    /// What a session is told of where the person reads the design, beyond
+    /// the comments: the workspace that holds it, where one does.
+    workspace: Option<DesignSession>,
     lock: Mutex<()>,
+}
+
+struct DesignSession {
+    name: String,
+    reading: String,
+    threads: Arc<Threads>,
+    // Serialize the first send across tabs without blocking reads of comments.
+    sending: Mutex<()>,
 }
 
 const MAX_TEXT: usize = 20_000;
@@ -243,7 +265,31 @@ impl Store {
             root: root.to_owned(),
             project,
             sessions,
+            workspace: None,
             lock: Mutex::new(()),
+        }
+    }
+
+    /// The store of one design of a workspace: kept beside its root sheet,
+    /// its sessions started in the project's folder, and told how the
+    /// person reads it.
+    pub fn in_workspace(
+        root: &Path,
+        project: &Path,
+        sessions: Sessions,
+        reading: String,
+        threads: Arc<Threads>,
+        name: String,
+    ) -> Self {
+        Self {
+            project: project.to_owned(),
+            workspace: Some(DesignSession {
+                reading,
+                threads,
+                name,
+                sending: Mutex::new(()),
+            }),
+            ..Self::new(root, sessions)
         }
     }
 
@@ -345,7 +391,11 @@ impl Store {
     }
 
     fn prompt_of(&self, comments: &[&Comment]) -> String {
-        let root = self.root.file_name().unwrap_or_default().to_string_lossy();
+        let root = self
+            .root
+            .strip_prefix(&self.project)
+            .unwrap_or(&self.root)
+            .to_string_lossy();
         let mut out = format!(
             "{} from the Pathfinder viewer of `{root}`, in `{}`.\n",
             if comments.len() == 1 {
@@ -373,6 +423,14 @@ impl Store {
                 }
             );
         }
+        if let Some(workspace) = &self.workspace {
+            let ids = comments
+                .iter()
+                .map(|one| one.id.to_string())
+                .collect::<Vec<_>>()
+                .join(",");
+            let _ = writeln!(out, "Pathfinder comments [{ids}]\n{}", workspace.reading);
+        }
         let _ = writeln!(
             out,
             "Act on {}: change the sheets where it asks for a change, and answer where it asks a question.",
@@ -391,10 +449,17 @@ impl Store {
         out
     }
 
-    /// Give comments to a session. A T3 Code thread is started here, and its
-    /// id kept on each comment; a command is returned for the reader to run,
-    /// which reads the prompt from `origin`, the address the viewer reached.
+    /// Reuse the last T3 thread recorded beside this root, even after a
+    /// restart or after all its comments have been resolved.
+    pub fn active_thread(&self) -> Result<Option<String>, Refused> {
+        Ok(match self.read()?.latest_thread() {
+            Some(Session::T3 { thread, .. }) => Some(thread.clone()),
+            _ => None,
+        })
+    }
+
     pub fn start(&self, start: Start, origin: &str) -> Result<serde_json::Value, Refused> {
+        let _sending = self.workspace.as_ref().map(|ws| ws.sending.lock().unwrap());
         let file = self.read()?;
         let chosen = chosen(&file.comments, &start.comments)?;
         let (session, reply) = match start.via {
@@ -405,15 +470,35 @@ impl Store {
                         "T3 Code sessions are not enabled: start pf watch with --t3 here or --t3 worktree",
                     ));
                 };
-                let title = match chosen.as_slice() {
-                    [one] => format!("Comment on {}", one.on.label()),
-                    [first, rest @ ..] => {
-                        format!("Comments on {} and {} more", first.on.label(), rest.len())
+                let prompt = self.prompt_of(&chosen);
+                let (thread, link) = if let Some(workspace) = &self.workspace {
+                    if chosen
+                        .iter()
+                        .any(|one| matches!(one.session, Some(Session::T3 { .. })))
+                    {
+                        return Err(Refused::new(409, "Already sent to the design session."));
                     }
-                    [] => unreachable!("chosen is never empty"),
+                    if let Some(Session::T3 { thread, link }) = file.latest_thread() {
+                        workspace.threads.send(thread, &prompt)?;
+                        (thread.clone(), link.clone())
+                    } else {
+                        sessions::start_t3(
+                            place,
+                            &self.project,
+                            &format!("Design · {}", workspace.name),
+                            &prompt,
+                        )?
+                    }
+                } else {
+                    let title = match chosen.as_slice() {
+                        [one] => format!("Comment on {}", one.on.label()),
+                        [first, rest @ ..] => {
+                            format!("Comments on {} and {} more", first.on.label(), rest.len())
+                        }
+                        [] => unreachable!("chosen is never empty"),
+                    };
+                    sessions::start_t3(place, &self.project, &title, &prompt)?
                 };
-                let (thread, link) =
-                    sessions::start_t3(place, &self.project, &title, &self.prompt_of(&chosen))?;
                 let reply = serde_json::json!({"thread": thread, "link": link});
                 (Session::T3 { thread, link }, reply)
             }

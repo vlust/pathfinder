@@ -7,18 +7,20 @@
  */
 import {type ComponentChild, render as mount} from "preact";
 import type {Context} from "./context.ts";
-import type {Part} from "./design.gen.ts";
+
 import * as PF from "./model.ts";
 import {
   csv,
   deltaText,
   ends,
   fields,
+  type Item,
   lengthText,
   named,
   ordered,
   type Report,
   type ReportRow,
+  type Summary,
   relative,
   report,
 } from "./bom.ts";
@@ -86,27 +88,40 @@ export function save(text: string, type: string, name: string) {
 }
 
 // --- The bill of materials ---------------------------------------------------
-const SORTS = [
-  ["part", "Part"],
-  ["quantity", "Quantity"],
-  ["length", "Material length"],
-] as const;
+type Shown = Pick<Context, "merged" | "select" | "selected" | "updateReport">;
 
-/** A part's record, each value under its key, and its datasheet where it
- * links to one. */
-function Fields({part}: {part: Part}) {
-  const datasheet = typeof part.datasheet === "string" && /^https?:\/\//.test(part.datasheet) ? part.datasheet : null;
+// A catalogue number identifies a bought part. For stock without one,
+// show the specification that tells two cuts or fittings apart.
+function description(row: ReportRow, specs: Map<string, string>) {
+  const keys = row.part.mpn
+    ? ["kind", "designation"]
+    : ["kind", "series", "spec", "specification", "gauge", "colour", "dn", "pn"];
+  const values = keys.flatMap(key => {
+    const value = specs.get(key);
+    if (!value || value === named(row.part)) return [];
+    if (key === "gauge" && specs.get("spec")?.includes(value)) return [];
+    return [
+      key === "kind"
+        ? value.replaceAll("-", " ").replace(/^io /, "I/O ").replace(/^din /, "DIN ").replace(/^pe /, "PE ")
+        : value,
+    ];
+  });
+  return [...new Set(values)].join(" · ");
+}
+
+function Fields({specs, row}: {specs: Map<string, string>; row: ReportRow}) {
+  const url = row.part.datasheet;
   return (
     <dl class="bom-fields">
-      {fields(part).map(([key, text]) => (
+      {[...specs].map(([key, text]) => (
         <div class="bom-field" data-field={key} key={key}>
-          <dt>{key}</dt>
+          <dt>{key.replaceAll("_", " ")}</dt>
           <dd>{text}</dd>
         </div>
       ))}
-      {datasheet && (
+      {typeof url === "string" && /^https?:\/\//.test(url) && (
         <div class="bom-field">
-          <a class="datasheet-link" href={datasheet} target="_blank" rel="noopener noreferrer">
+          <a class="datasheet-link" href={url} target="_blank" rel="noopener noreferrer">
             Datasheet
           </a>
         </div>
@@ -115,47 +130,157 @@ function Fields({part}: {part: Part}) {
   );
 }
 
-/** What a row is: the ends a termination finishes, the places mounting
- * hardware sits, the components a part is fitted to, else the instances,
- * each of which selects itself. */
-function Sources({row, scope, merged, select}: {row: ReportRow; scope: string} & Pick<Context, "merged" | "select">) {
-  const items = row.current.quantity ? row.current.items : row.previous.items;
-  if (row.termination)
+function Length({summary}: {summary: Summary}) {
+  if (!summary.known_length)
     return (
-      <div class="bom-sources">
-        {items.flatMap(item => (item.termination ? [ends(item.termination, scope)] : [])).join(", ")}
-      </div>
+      <span class="bom-missing" role="img" title="Not recorded" aria-label="Not recorded">
+        —
+      </span>
     );
-  if (row.mounting)
-    return (
-      <div class="bom-sources">{items.flatMap(item => (item.mounting ? [item.mounting.label] : [])).join(", ")}</div>
-    );
+  if (summary.total_length) return <>{lengthText(summary)}</>;
   return (
-    <div class="bom-sources">
-      {items.map((item, n) => {
-        const kind = merged.connections.has(item.path) ? "connections" : "instances";
-        const who = kind === "connections" ? PF.connectionName(merged, item.path) : relative(item.path, scope);
-        const label = item.fitted ? `${item.fitted.role} of ${who}` : who;
-        return [
-          n ? ", " : null,
-          <button
-            key={item.path}
-            class="link"
-            type="button"
-            data-bom-instance={item.path}
-            onClick={() => select(kind, item.path)}
-          >
-            {label}
-          </button>,
-        ];
-      })}
-    </div>
+    <>
+      {summary.known_length.value} mm known<small>{summary.missing_lengths} unrecorded</small>
+    </>
   );
 }
 
-/** One table for the scope: a heading row per assembly, a row per part,
- * what is made after what is bought under a heading of its own. The
- * sortable columns sort on a click and reverse on the next. */
+// Keep comparisons next to the values that changed. Never subtract
+// partial measurements or treat an unrecorded length as zero.
+function Change({before, delta, unit = ""}: {before: string; delta: number | null; unit?: string}) {
+  return (
+    <small>
+      was {before}
+      {delta !== null && delta !== 0 && (
+        <span class={delta > 0 ? "bom-increase" : "bom-decrease"}>
+          {" "}
+          ({deltaText(delta)}
+          {unit})
+        </span>
+      )}
+    </small>
+  );
+}
+
+interface Line {
+  row: ReportRow;
+  specs: Map<string, string>;
+  detail: string;
+  items: Item[];
+}
+
+// Rank references within a matching row, keeping the complete row for export.
+function lineFor(row: ReportRow, words: string[]): Line | null {
+  const specs = new Map(fields(row.part));
+  const detail = description(row, specs);
+  const items = row.current.quantity ? row.current.items : row.previous.items;
+  if (!words.length) return {row, specs, detail, items};
+  const part = [row.assembly, named(row.part), detail, ...[...specs].flat()].join(" ").toLowerCase();
+  const remaining = words.filter(word => !part.includes(word));
+  if (!remaining.length) return {row, specs, detail, items};
+  const matches: Item[] = [],
+    others: Item[] = [];
+  for (const item of items) {
+    const label = `${item.tag} ${item.path}`.toLowerCase();
+    if (remaining.every(word => label.includes(word))) matches.push(item);
+    else others.push(item);
+  }
+  return matches.length ? {row, specs, detail, items: matches.concat(others)} : null;
+}
+
+function PartRow({line, comparison, state, ctx}: {line: Line; comparison: boolean; state: BomState; ctx: Shown}) {
+  const {row, specs, detail, items} = line;
+  const {current, previous} = row;
+  const open = state.expandedRows.has(row.id);
+  const toggle = () => {
+    const expandedRows = new Set(state.expandedRows);
+    if (open) expandedRows.delete(row.id);
+    else expandedRows.add(row.id);
+    ctx.updateReport({expandedRows});
+  };
+  const references = (list: typeof items) =>
+    list.map((item, n) => {
+      if (item.termination)
+        return (
+          <span key={n} title={item.termination.label}>
+            {ends(item.termination, row.assembly)}
+          </span>
+        );
+      if (item.mounting)
+        return (
+          <span key={n} title={item.mounting.where}>
+            {item.mounting.label}
+          </span>
+        );
+      const kind = ctx.merged.connections.has(item.path) ? "connections" : "instances";
+      const who =
+        kind === "connections"
+          ? PF.connectionName(ctx.merged, item.path)
+          : item.path === row.assembly
+            ? item.path.split("/").at(-1)
+            : relative(item.path, row.assembly);
+      return (
+        <button
+          key={n}
+          class="link"
+          type="button"
+          title={item.path}
+          data-bom-instance={item.path}
+          aria-current={ctx.selected.kind === kind && ctx.selected.id === item.path ? "true" : undefined}
+          onClick={() => ctx.select(kind, item.path)}
+        >
+          {item.fitted ? `${item.fitted.role} of ${who}` : who}
+        </button>
+      );
+    });
+  const limit = row.termination ? 0 : 2;
+  const more = items.length - limit;
+  return (
+    <>
+      <tr data-bom-row={row.id} data-supply={row.made ? "make" : "buy"} class={open ? "bom-open" : ""}>
+        <td>
+          <button type="button" class="bom-part" aria-expanded={open} onClick={toggle}>
+            <span class="bom-title">{named(row.part)}</span>
+            <span class="bom-description">{detail}</span>
+          </button>
+        </td>
+        <td>
+          <div class="bom-sources">
+            {references(items.slice(0, limit))}
+            {more > 0 && (
+              <button class="bom-more" type="button" aria-expanded={open} onClick={toggle}>
+                {row.termination ? `${more} termination${more === 1 ? "" : "s"}` : open ? "Less" : `+${more}`}
+              </button>
+            )}
+          </div>
+        </td>
+        <td class="bom-qty">
+          {current.quantity}
+          {comparison && row.delta !== 0 && <Change before={String(previous.quantity)} delta={row.delta} />}
+        </td>
+        <td class="bom-length">
+          <Length summary={current} />
+          {comparison && lengthText(previous) !== lengthText(current) && (
+            <Change before={lengthText(previous)} delta={row.lengthDelta} unit=" mm" />
+          )}
+        </td>
+      </tr>
+      {open && (
+        <tr class="bom-details">
+          <td colSpan={4}>
+            <Fields row={row} specs={specs} />
+            {more > 0 && (
+              <div class={row.termination ? "bom-sources bom-ends" : "bom-sources"}>
+                {references(items.slice(limit))}
+              </div>
+            )}
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
+
 function BomReport({
   data,
   rows,
@@ -167,74 +292,81 @@ function BomReport({
   rows: ReportRow[];
   scope: string;
   state: BomState;
-  ctx: Pick<Context, "merged" | "select" | "updateReport">;
+  ctx: Shown;
 }) {
-  const groups = new Map<string, ReportRow[]>();
-  for (const row of rows) groups.set(row.assembly, [...(groups.get(row.assembly) ?? []), row]);
+  const words = state.filter.toLowerCase().split(/\s+/).filter(Boolean);
+  const groups = new Map<string, Line[]>();
+  const visible: ReportRow[] = [];
+  for (const row of rows) {
+    const line = lineFor(row, words);
+    if (!line) continue;
+    const group = groups.get(row.assembly) ?? [];
+    group.push(line);
+    groups.set(row.assembly, group);
+    visible.push(row);
+  }
+  const header = (name: string, label: string) => (
+    <th scope="col" aria-sort={state.sort === name ? (state.descending ? "descending" : "ascending") : undefined}>
+      <SortButton name={name} label={label} state={state} update={ctx.updateReport} />
+    </th>
+  );
   return (
     <>
-      <div class="report-controls">
+      <div class="report-controls bom-controls">
+        <input
+          type="search"
+          aria-label="Filter parts"
+          placeholder="Filter parts or references"
+          value={state.filter}
+          data-report-focus="filter"
+          onInput={event => ctx.updateReport({filter: event.currentTarget.value, top: 0})}
+        />
         <button
           class="report-action"
           type="button"
           data-report-focus="export"
-          onClick={() => save(csv(data, rows), "text/csv;charset=utf-8", `${scope.replaceAll("/", "-")}-bom.csv`)}
+          disabled={!visible.length}
+          onClick={() => save(csv(data, visible), "text/csv;charset=utf-8", `${scope.replaceAll("/", "-")}-bom.csv`)}
         >
           Export CSV
         </button>
       </div>
-      <table class="bom-table">
+      <table class="bom-table materials">
+        <colgroup>
+          <col />
+          <col class="bom-ref-col" />
+          <col class="bom-qty-col" />
+          <col class="bom-length-col" />
+        </colgroup>
         <thead>
           <tr>
-            {SORTS.map(([name, label]) => (
-              <th scope="col" key={name}>
-                <SortButton name={name} label={label} state={state} update={ctx.updateReport} />
-              </th>
-            ))}
-            {data.comparison &&
-              ["Previous", "Δ quantity", "Previous length", "Δ length"].map(name => (
-                <th scope="col" key={name}>
-                  {name}
-                </th>
-              ))}
+            {header("part", "Part")}
+            <th scope="col">References</th>
+            {header("quantity", "Qty")}
+            {header("length", "Length")}
           </tr>
         </thead>
         {[...groups].map(([assembly, items]) => (
           <tbody data-assembly={assembly} key={assembly}>
             <tr class="bom-group">
-              <th colSpan={data.comparison ? 7 : 3} scope="rowgroup">
-                {relative(assembly, scope)}
+              <th colSpan={4} scope="rowgroup">
+                {assembly === scope ? scope.split("/").at(-1) : relative(assembly, scope)}
               </th>
             </tr>
-            {items.map((row, n) => [
-              row.made && !items[n - 1]?.made ? (
+            {items.map((line, n) => [
+              line.row.made && !items[n - 1]?.row.made ? (
                 <tr class="bom-make" key="made">
-                  <th colSpan={data.comparison ? 7 : 3} scope="rowgroup">
+                  <th colSpan={4} scope="rowgroup">
                     Made
                   </th>
                 </tr>
               ) : null,
-              <tr data-bom-row={row.id} data-supply={row.made ? "make" : "buy"} key={row.id}>
-                <td>
-                  <div class="bom-title">{named(row.part)}</div>
-                  <Fields part={row.part} />
-                  <Sources row={row} scope={scope} merged={ctx.merged} select={ctx.select} />
-                </td>
-                <td>{String(row.current.quantity)}</td>
-                <td>{lengthText(row.current)}</td>
-                {data.comparison && [
-                  <td key="previous">{String(row.previous.quantity)}</td>,
-                  <td key="delta">{deltaText(row.delta)}</td>,
-                  <td key="previous-length">{lengthText(row.previous)}</td>,
-                  <td key="length-delta">
-                    {row.lengthDelta === null ? "Not recorded" : `${deltaText(row.lengthDelta)} mm`}
-                  </td>,
-                ]}
-              </tr>,
+              <PartRow key={line.row.id} line={line} comparison={data.comparison} state={state} ctx={ctx} />,
             ])}
           </tbody>
         ))}
       </table>
+      {!visible.length && <div class="report-empty">{words.length ? "No matching parts" : "No parts"}</div>}
     </>
   );
 }
@@ -247,7 +379,7 @@ export function render(ctx: Context, ticket: number) {
   const rows = ordered(data, state);
   // What the table reads of the state, read here: the table is drawn
   // again when the drawing is, and never on its own.
-  const shown = {merged: ctx.merged, select: ctx.select, updateReport: ctx.updateReport};
+  const shown = {merged: ctx.merged, selected: ctx.selected, select: ctx.select, updateReport: ctx.updateReport};
   showReport(
     <BomReport data={data} rows={rows} scope={scope} state={state} ctx={shown} />,
     `Bill of materials of ${scope}`,

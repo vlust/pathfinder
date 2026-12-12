@@ -33,8 +33,9 @@
  * can be done with it, and those lines are marked.
  */
 import {render as draw, type VNode} from "preact";
+import * as Workspace from "./workspace/viewer.ts";
 import * as PFComments from "./comments.tsx";
-import {type Context, ctx as context} from "./context.ts";
+import {type Context, ctx as context, offered} from "./context.ts";
 import type {Comment, Instance, Sheet} from "./design.gen.ts";
 import {Icon, Picture} from "./pictures.tsx";
 import * as S from "./state.ts";
@@ -194,6 +195,20 @@ function namedBy(sheet: Sheet, layout: Sheet): Map<number, string[]> {
   return out;
 }
 const stateOf = (ctx: Pick<SourceContext, "scope" | "reportState">) => ctx.reportState(ctx.scope, "source");
+// A toolbar visit starts on the file for the visible drawing. A direct
+// jump from a part or comment still opens the exact file and line it names.
+export function toggle(ctx: Context) {
+  if (ctx.view === "source") {
+    ctx.setView(offered(ctx.lastDrawing) ? ctx.lastDrawing : "schematic");
+    return;
+  }
+  const own = sheetOf(ctx);
+  if (!own) return;
+  const file = ctx.view === "layout" && layoutOf(ctx, own) ? own.layout : null;
+  const state = stateOf(ctx);
+  if (state.file !== file) Object.assign(state, {file, lines: null, back: [], top: 0, left: 0});
+  ctx.setView("source");
+}
 // The file shown: one a name led to, or else the open module's sheet.
 function shown(ctx: SourceContext) {
   const file = stateOf(ctx).file;
@@ -298,10 +313,16 @@ function columnAt(body: HTMLElement, event: MouseEvent) {
 function writeUnder(ctx: SourceContext, file: string, from: number, to: number) {
   const state = stateOf(ctx);
   state.lines = {from, to, anchor: from};
+  const sheet = shown(ctx);
+  if (Workspace.host() && sheet) {
+    PFComments.compose(PFComments.lines(ctx.scope, file, sheet.text, from, to));
+    ctx.redraw();
+    return;
+  }
   state.composing = {file, from, to, draft: state.composing?.draft || "", focus: true};
   ctx.redraw();
 }
-/** C, or the head's button: a comment under the lines picked. */
+/** C comments on the selected lines. */
 function comment(ctx: SourceContext) {
   const picked = stateOf(ctx).lines,
     sheet = shown(ctx);
@@ -345,10 +366,9 @@ interface Drawn {
 }
 
 // The head: the file, how long it is, and what can be done from here.
-function SourceHead({ctx, sheet, state, backTo, commenting, pair}: Drawn) {
+function SourceHead({ctx, sheet, state, backTo, pair}: Drawn) {
   const picked = state.lines,
     n = tokenized(sheet).length;
-  const lines = picked && span(picked.from, picked.to);
   return (
     <div class="report-controls source-head">
       {backTo === null ? null : (
@@ -382,27 +402,6 @@ function SourceHead({ctx, sheet, state, backTo, commenting, pair}: Drawn) {
           class="source-editor"
           onClick={() => openInEditor(sheet.file, picked?.from || 1, 1)}
         />
-      ) : null}
-      {commenting && picked ? (
-        <>
-          <button
-            class="report-action source-comment"
-            type="button"
-            title={`Comment on ${lines} (C)`}
-            onClick={() => writeUnder(ctx, sheet.file, picked.from, picked.to)}
-          >
-            {`Comment on ${lines}`}
-          </button>
-          <Icon
-            name="clear"
-            label="Clear the lines picked"
-            class="source-clear"
-            onClick={() => {
-              state.lines = null;
-              ctx.redraw();
-            }}
-          />
-        </>
       ) : null}
       <span class="source-status">{S.sourceSaid.value}</span>
     </div>

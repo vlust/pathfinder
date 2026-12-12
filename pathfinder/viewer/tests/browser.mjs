@@ -20,7 +20,14 @@ export const pf=process.env.PF_BIN || join(root,'pathfinder/target/debug/pf');
 export const source=join(root,'examples/stand-1-configurable/plant.star');
 export let browser, temp;
 export const build=(out,...args)=>execFileSync(pf,['build',source,'-o',join(temp,out),...args],{encoding:'utf8'});
-export const artifact=(dir,file)=>{need(dir);return join(temp,dir,file);};
+// CI builds the read-only example pages once for all browser processes.
+// Modified fixtures and standalone runs still use the suite's own directory.
+const examples=process.env.PF_TEST_EXAMPLES;
+export const artifact=(dir,file)=>{
+  if(examples && ['one','two','explicit','harness','cabinet-io','branched','methalox','panel'].includes(dir))
+    return join(examples,dir,file);
+  need(dir);return join(temp,dir,file);
+};
 // No check engine ships with the kernel: a build carries the requirements
 // nobody verified and nothing else. Most Validation tests
 // are about the view and not about any one check, so they hand the view
@@ -65,7 +72,7 @@ export async function ready(page) {
 // The design a page was built with, as the page holds it.
 export const designOf=async page=>JSON.parse(await page.locator('#design').textContent());
 export async function open(name) {
-  const page=await browser.newPage({viewport:{width:1600,height:1000}});
+  const page=await browser.newPage({colorScheme:'dark',viewport:{width:1600,height:1000}});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(pathToFileURL(artifact(name,'index.html')).href);await ready(page);
   return {page,errors};
@@ -181,23 +188,22 @@ export const PART_TABS=['Pinout','Channels','About','Findings'];
 // --- The pinout -----------------------------------------------------------------
 // The sidebar as wide as the reader drags it.
 export const widen=(page,width)=>page.evaluate(width=>document.documentElement.style.setProperty('--sidebar-width',`${width}px`),width);
-// The pinout as it reads: each domain's band, and under it its table's
+// The pinout as it reads: the table in the current lens, its
 // shown columns, its groups and its rows, in order.
 export const pinout=page=>page.evaluate(()=>{
   const shown=one=>getComputedStyle(one).display!=='none';
-  return [...document.querySelectorAll('#tab-panel .domain-band')].map(band=>{
-    const table=band.nextElementSibling?.matches('table')?band.nextElementSibling:null;
+  return [...document.querySelectorAll('#tab-panel table[data-domain]')].map(table=>{
     const rows=body=>[...body.querySelectorAll('tr:is([data-port-id],[data-io])')].map(row=>row.dataset.portId||row.dataset.io);
-    return {domain:band.dataset.domain,off:band.classList.contains('off'),text:band.textContent,
-      headings:table?[...table.querySelectorAll('thead th')].map(one=>one.textContent):[],
-      columns:table?[...table.querySelectorAll('thead th')].filter(shown).map(one=>one.dataset.col):[],
-      groups:table?[...table.querySelectorAll('tbody.group')].map(body=>{
+    return {domain:table.dataset.domain,
+      headings:[...table.querySelectorAll('thead th')].map(one=>one.textContent),
+      columns:[...table.querySelectorAll('thead th')].filter(shown).map(one=>one.dataset.col),
+      groups:[...table.querySelectorAll('tbody.group')].map(body=>{
         const bar=body.querySelector('tr.group-bar');
         return {key:body.dataset.group,title:bar.querySelector('.group-title').textContent,
           iface:bar.querySelector('.group-iface')?.textContent||null,signal:bar.querySelector('.sig')?.textContent||null,
           off:bar.classList.contains('off'),rows:rows(body)};
-      }):[],
-      loose:table?[...table.querySelectorAll('tbody:not(.group)')].flatMap(rows):[]};
+      }),
+      loose:[...table.querySelectorAll('tbody:not(.group)')].flatMap(rows)};
   });
 });
 // A row of the pinout by its pin, as it reads.
@@ -487,10 +493,9 @@ function copyOf(example,name) {
   return copy;
 }
 const BUILDS=[
-  [['one','two','removed'],()=>{
-    build('one');build('two','--config','n_probes=2','--against',artifact('one','design.json'));
-    build('removed','--against',artifact('two','design.json'));
-  }],
+  [['one'],()=>build('one')],
+  [['two'],()=>build('two','--config','n_probes=2','--against',artifact('one','design.json'))],
+  [['removed'],()=>build('removed','--against',artifact('two','design.json'))],
   [['harness'],()=>make(ex('harnessing'),'harness')],
   [['explicit'],()=>make(ex('stand-1'),'explicit')],
   [['cabinet-io'],()=>make(ex('cabinet-io'),'cabinet-io')],

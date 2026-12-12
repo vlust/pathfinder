@@ -302,3 +302,30 @@ fn packaging_a_family_keeps_flat_imports_and_only_lists_it_once() {
         ["pictures/relays/relays.star/Coil/front.png"]
     );
 }
+
+#[test]
+fn the_same_sheet_can_be_compared_with_different_library_checkouts() {
+    let project = Library::new(&[
+        ("pathfinder.json", r#"{"libraries":{"parts":"first"}}"#),
+        (
+            "plant.star",
+            "load('@parts/name.star', 'NAME')\nComponent(NAME, ports = {})\n",
+        ),
+        ("first/name.star", "NAME = 'K1'\n"),
+        ("second/name.star", "NAME = 'K2'\n"),
+    ]);
+    for (folder, expected) in [("first", "plant/K1"), ("second", "plant/K2")] {
+        let built = pf_build::load_with_libraries(
+            &project.0.join("plant.star"),
+            Default::default(),
+            &[],
+            pf_build::Wanted::Findings,
+            [("parts".to_owned(), project.0.join(folder))].into(),
+        )
+        .unwrap();
+        assert!(
+            built.design.instances.iter().any(|i| i.path == expected),
+            "{expected}"
+        );
+    }
+}

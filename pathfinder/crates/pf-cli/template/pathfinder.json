@@ -1,0 +1,8 @@
+{
+  "designs": {
+    "purge-bench": "purge-bench/plant.star"
+  },
+  "libraries": {
+    "parts": "parts"
+  }
+}
