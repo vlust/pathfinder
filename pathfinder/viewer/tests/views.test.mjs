@@ -620,7 +620,7 @@ test('no control in the toolbar moves when the view changes',async()=>{
   assert.deepEqual(errors,[]);await page.close();
 });
 
-test('a harness connector stands at the end of its branch, and a ground lead leaves at its splice as a wire end',async()=>{
+test('a harness connector stands at the end of its branch, and a ground lead runs from its splice to a ring lug',async()=>{
   const {page,errors}=await open('methalox');
   await enter(page,'plant/VEHICLE/W-VEH-1');await view(page,'layout');
   const placed=await page.evaluate(()=>{
@@ -643,7 +643,8 @@ test('a harness connector stands at the end of its branch, and a ground lead lea
   // W29 ends as a conductor's end, at the end of its own run from SP3:
   // there it leaves the harness for the structure's ground stud.
   assert.equal(placed['SP3']?.runs,2,'SP3');
-  assert.deepEqual(placed['W29'],{glyph:'end',runs:1},'W29');
+  assert.deepEqual(placed['W29'],{glyph:'ring',runs:1},'W29');
+  assert.equal(await page.locator('[data-section-caption="S19"] .route-name').textContent(),'S19 · W27 screen');
   await page.locator('#fit').click();
   await page.screenshot({path:join(root,'out/viewer-methalox-harness.png')});
   assert.deepEqual(errors,[]);await page.close();
