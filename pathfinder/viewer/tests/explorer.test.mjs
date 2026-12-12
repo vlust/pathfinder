@@ -82,6 +82,7 @@ Bare = ComponentType("acme.Bare", parent = RELAY, pins = ["1"], part = Part(manu
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),830);
   // Multiple pictures of one entry survive the next catalogue generation.
   await page.getByRole('button',{name:'Pictures'}).click();
+  assert.equal(new URL(page.url()).searchParams.get('view'),'pictures');
   const buffer=await page.screenshot();
   const image={name:'Terminal front.png',mimeType:'image/png',buffer};
   const upload={file:'sample.star',name:'Contact',filename:image.name,data:buffer.toString('base64')};
