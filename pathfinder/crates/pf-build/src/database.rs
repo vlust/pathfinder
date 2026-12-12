@@ -252,10 +252,7 @@ pub fn catalogue(project: &Path) -> Result<Vec<Library>, Box<dyn Error>> {
                     e.kind(),
                     std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::ReadOnlyFilesystem
                 )
-            }) =>
-        {
-            ()
-        }
+            }) => {}
         Err(e) => return Err(e),
     }
     Ok(pf_eval::catalogue::libraries(&project)?)
@@ -488,7 +485,10 @@ fn insert(
     // loaded by its name.
     let load = match (&defined.kind, defined.line, &defined.id) {
         (Kind::Module, None, Some(id)) => format!("Module({id:?})"),
-        _ => format!("load(\"{library}/{file}\", {:?})", defined.name),
+        _ => format!(
+            "load(\"{library}/{file}\", {:?})",
+            raw["variant"]["factory"].as_str().unwrap_or(&defined.name)
+        ),
     };
     let made_by = defined.made_by.last();
     let json_text = |value: &Value| (!value.is_null()).then(|| value.to_string());

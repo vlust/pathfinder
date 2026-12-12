@@ -203,3 +203,40 @@ fn discovery_uses_sqlite_until_a_source_or_export_changes() {
     fs::remove_file(root.join("extra.star")).unwrap();
     assert!(lookup("Another").as_array().unwrap().is_empty());
 }
+
+#[test]
+fn an_indexed_variant_loads_the_factory_and_shares_its_profile() {
+    let library = Library::new(&[
+        ("pathfinder.json", r#"{"libraries":{"parts":"."}}"#),
+        (
+            "parts.star",
+            r#"
+def Socket(name, mpn):
+    """Build a socket from the part number."""
+    return Component(name)
+
+def catalogue_variants():
+    return dict(factory="Socket", family="Socket", profiles={"2-way": {"type": {"ports":{"1":{"domain":"electrical","parameter":"p1"}}}}},
+        variants=[dict(id="acme.S" + n, profile="2-way", part=dict(kind="socket",mpn="S/" + n)) for n in ["1", "2"]])
+"#,
+        ),
+    ]);
+    let catalogue = pf_build::database::catalogue(&library.0).unwrap();
+    let hit = &pf_build::finding::show_json(&catalogue, "S/2")["types"][0];
+    assert_eq!(hit["load"], r#"load("@parts/parts.star", "Socket")"#);
+    assert_eq!(hit["ports"].as_array().unwrap().len(), 1);
+    let star = library.0.join("out/instance.star");
+    fs::write(&star, format!("{}\n", hit["usage"].as_str().unwrap())).unwrap();
+    pf_build::load(&star, Default::default(), &[]).unwrap();
+    let path = library.0.join("parts.star");
+    fs::write(
+        &path,
+        fs::read_to_string(&path)
+            .unwrap()
+            .replace(r#"["1", "2"]"#, r#"["1", "1"]"#),
+    )
+    .unwrap();
+    let catalogue = pf_build::database::catalogue(&library.0).unwrap();
+    let file = &catalogue.iter().find(|l| l.name == "@parts").unwrap().files[0];
+    assert!(file.error.as_deref().unwrap().contains("duplicate variant"));
+}
