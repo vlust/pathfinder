@@ -7,7 +7,7 @@
 import test, {before, after} from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
-import {chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -19,8 +19,8 @@ let browser, temp, project, threads, served, child;
 const sheet=()=>join(project,'purge-bench/plant.star');
 const git=(...args)=>execFileSync('git',['-C',project,...args],{encoding:'utf8'}).trim();
 
-// T3 Code's command line as the workspace uses it: start, list, show and
-// send, each thread answered at once.
+// An unregistered project rejects the first thread start. Once added,
+// each thread is answered at once unless the test simulates a failure.
 const T3=`#!${process.execPath}
 const fs=require('fs'),store=${JSON.stringify('THREADS')};
 const threads=fs.existsSync(store)?JSON.parse(fs.readFileSync(store,'utf8')):[];
@@ -29,7 +29,19 @@ const [what,act,...rest]=process.argv.slice(2);
 const input=()=>fs.readFileSync(0,'utf8');
 const bare=one=>{const {messages,...thread}=one;return thread;};
 if (what==='--version') {console.log('t3 stand-in');process.exit(0);}
-if (act==='start') {
+if (what==='project' && act==='add') {
+  fs.writeFileSync(store+'.project',rest[0],{flag:'wx'});
+} else if (act==='start') {
+  const folder=rest.at(-2);
+  if (!fs.existsSync(store+'.project')) {
+    console.error("No T3 Code project matches '"+folder+"'. Pass a project id or a path inside a project.");
+    process.exit(1);
+  }
+  if (fs.existsSync(store+'.fail')) {
+    fs.unlinkSync(store+'.fail');
+    console.error("Provider unavailable");
+    process.exit(1);
+  }
   const prompt=input(),id='thread-'+(threads.length+1);
   threads.push({threadId:id,title:rest[rest.indexOf('--title')+1],status:'completed',link:'https://t3.example/'+id,
     updatedAt:new Date().toISOString(),messages:[{role:'user',text:prompt},{role:'assistant',text:'**PR1** is set on line 18.'}]});
@@ -206,6 +218,7 @@ test('asking about a changed line starts a thread on it, and a reply goes to the
     const line=page.locator('tr.line[data-new="18"]').first();
     await line.hover();
     await line.locator('.ask-line').click();
+    assert.equal(existsSync(threads+'.project'),false,'browsing does not register a T3 project');
     await page.locator('.reply textarea').fill('Why 6 bar? The solenoid valve is rated for 5.');
     await page.locator('.reply button.primary').click();
     // The thread opens beside the work, on the comment and its answer.
@@ -213,6 +226,7 @@ test('asking about a changed line starts a thread on it, and a reply goes to the
     assert.equal(await page.locator('.session .about').textContent(),'plant.star:18');
     await page.locator('.message.assistant',{hasText:'PR1 is set on line 18.'}).waitFor();
     // The agent was told the line, as it reads now, and where the person reads it.
+    assert.equal(readFileSync(threads+'.project','utf8'),project);
     const [started]=JSON.parse(readFileSync(threads,'utf8'));
     const prompt=started.messages[0].text;
     assert.match(prompt,/On `plant\.star` line 18/);
@@ -308,8 +322,13 @@ test('create, ask, switch and reload keep drafts, diffs and sessions scoped to t
     await frame(page,'design:second-rig');
     assert.equal(JSON.parse(readFileSync(join(project,'pathfinder.json'))).designs['second-rig'],'second-rig/plant.star');
     assert.equal(await page.locator('.message').count(),0);
+    writeFileSync(threads+'.fail','');
     await page.getByLabel('Message').fill('Add a lamp');
     await page.getByRole('button',{name:'Start session'}).click();
+    await page.getByRole('alert').filter({hasText:'Provider unavailable'}).waitFor();
+    assert.equal(JSON.parse(readFileSync(threads,'utf8')).length,1,'an unrelated failure is not retried');
+    const pending=page.locator('.comment[data-state=open]',{hasText:'Add a lamp'});
+    await pending.getByText('Send',{exact:true}).click();
     await page.locator('.message.assistant').waitFor();
     const all=JSON.parse(readFileSync(threads,'utf8'));
     assert.equal(all.length,2);
