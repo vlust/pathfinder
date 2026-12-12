@@ -650,9 +650,11 @@ test('a measured cabinet keeps its hardware in place and places nothing it was n
   assert.equal(await selectedPath(page),'plant/CAB-1/V1');
   await page.locator('#fit').click();
   await page.screenshot({path:join(root,'out/viewer-placements.png')});
-  // A board nobody has laid out keeps Layout, which says so: entering it
-  // stays in Layout, and no board is drawn.
+  // Enter an unplaced board on its schematic. Explicitly choosing Layout
+  // still exposes the missing board information.
   await enter(page,'plant/CAB-1/PCB-1');
+  assert.equal(await page.locator('#canvas').getAttribute('data-view'),'schematic');
+  await view(page,'layout');
   assert.equal(await page.locator('#canvas').getAttribute('data-view'),'layout');
   assert.equal(await page.locator('#canvas').getAttribute('data-provider'),'board');
   assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'unavailable');
