@@ -2,6 +2,8 @@
  * scope is drawn as, and the bottom bar below, which says what state the
  * reader is in. Both read the state and set it only through actions.
  */
+import {ThemeButton} from "./theme.tsx";
+import * as Workspace from "./workspace/viewer.ts";
 import * as Actions from "./actions.ts";
 import * as Canvas from "./canvas.ts";
 import * as PFComments from "./comments.tsx";
@@ -9,6 +11,7 @@ import * as Controls from "./controls.ts";
 import {ctx, offered} from "./context.ts";
 import * as PF from "./model.ts";
 import * as S from "./state.ts";
+import * as PFSource from "./source.tsx";
 import {Icon, Picture, type PictureName} from "./pictures.tsx";
 import {domainLabel} from "./ui.ts";
 // The SDK elements the bars are made of are defined before they render.
@@ -35,10 +38,11 @@ function ViewChoices() {
       class="view-tabs"
       aria-label="View"
       deselectable="false"
-      value={[view]}
+      value={view === "source" ? [] : [view]}
       onvaluechange={event => chosen(event, S.isView, Actions.setView)}
     >
       {(Object.entries(S.VIEWS) as [S.View, string][]).map(([name, label]) => {
+        if (name === "source") return null;
         const disabled = !offered(name);
         return (
           <ui-toggle key={name} value={name} disabled={disabled}>
@@ -68,17 +72,14 @@ function chosen<T extends string>(
 }
 const isDomain = (one: unknown): one is S.Domain => (PF.DOMAINS as readonly unknown[]).includes(one);
 
-// Always there in Schematic, so the reader sees which domain a sheet is in;
-// a domain the scope has nothing of cannot be chosen. Outside Schematic its
-// place stays, empty, so no control in the toolbar moves when the view
-// changes; the frames and zoom keep their places the same way.
+// The same choice drives the schematic and the inspector beside every view.
 function DomainChoices() {
   const has = S.scopeDomains.value,
     shown = S.shownDomain.value;
   return (
     <ui-toggle-group
       id="domain-choices"
-      class={S.view.value === "schematic" ? "switch" : "switch idle"}
+      class="switch"
       aria-label="Domain"
       deselectable="false"
       value={[shown]}
@@ -94,7 +95,7 @@ function DomainChoices() {
               type="button"
               data-domain-choice={one}
               data-label={label}
-              title={disabled ? `Nothing here is ${label.toLowerCase()}` : undefined}
+              title={disabled ? `Nothing here is ${label.toLowerCase()}` : `${label} schematic and component details`}
             >
               {label}
             </button>
@@ -159,6 +160,17 @@ export function Toolbar() {
   return (
     <>
       <ViewChoices />
+      <ui-toolbar-button id="source-tool">
+        <Icon
+          name="code"
+          label="Source"
+          data-view-choice="source"
+          aria-pressed={S.view.value === "source"}
+          title={S.view.value === "source" ? `Back to ${S.VIEWS[S.lastDrawing.value]}` : "View source"}
+          disabled={!offered("source") && S.view.value !== "source"}
+          onClick={() => PFSource.toggle(ctx)}
+        />
+      </ui-toolbar-button>
       <DomainChoices />
       <Frames />
       <Zoom />
@@ -284,35 +296,10 @@ function Freshness() {
       } as const
     )[freshness.state as "offline"] || "ready";
   return (
-    <span id="freshness" title={meaning} data-state={freshness.state}>
+    <span id="freshness" role="status" aria-label={said} title={meaning} data-state={freshness.state}>
       <Picture name={icon} class="status-mark" />
-      {said}
+      {freshness.state === "ready" || freshness.state === "unknown" ? null : said}
     </span>
-  );
-}
-
-// The theme is one button, as in the test tooling: it switches to the other
-// theme, and says which it switches to.
-function Theme() {
-  const other = S.theme.value === "light" ? "dark" : "light",
-    label = `Switch to ${other} theme`;
-  return (
-    <button
-      id="theme"
-      type="button"
-      class="theme-toggle"
-      aria-label={label}
-      title={label}
-      onClick={Actions.switchTheme}
-    >
-      <svg class="theme-sun" viewBox="0 0 16 16" aria-hidden="true">
-        <circle cx="8" cy="8" r="3" />
-        <path d="M8 1v1M8 14v1M1 8h1M14 8h1M3 3l1 1M12 12l1 1M3 13l1-1M12 4l1-1" />
-      </svg>
-      <svg class="theme-moon" viewBox="0 0 16 16" aria-hidden="true">
-        <path d="M13.5 9.5A6 6 0 0 1 6.5 2.5a6 6 0 1 0 7 7Z" />
-      </svg>
-    </button>
   );
 }
 
@@ -325,7 +312,7 @@ export function BottomBar() {
       <FindingCounts />
       <CommentsCount />
       <Freshness />
-      <Theme />
+      {!Workspace.host() && <ThemeButton />}
     </>
   );
 }

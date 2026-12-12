@@ -191,8 +191,15 @@ export type Context = typeof ctx;
 /** A view is offered where choosing it shows something: Layout only
  * where the scope has a layout to draw, 3D where the build made a scene,
  * Source where its sheet was kept. */
-export function offered(name: View, path = scope.value) {
+export function offered(name: View, path = scope.value, entering = false) {
   if (name === "source") return PFSource.available(ctx, path);
   if (name === "scene") return PFScene.available(indexes.value.merged, path);
-  return name !== "layout" || PFLayout.seenIn(ctx, path).chosen.provider !== "none";
+  if (name !== "layout") return true;
+  const layout = PFLayout.seenIn(ctx, path);
+  // Entering a module must take the reader inside it, even when its only
+  // physical representation is a highlighted part of the parent drawing.
+  return (
+    layout.chosen.provider !== "none" &&
+    (!entering || (layout.at === path && layout.chosen.availability !== "unavailable"))
+  );
 }

@@ -23,6 +23,7 @@ mod sessions;
 #[cfg(test)]
 mod types;
 mod watch;
+mod workspace;
 
 #[derive(Parser)]
 #[command(
@@ -118,6 +119,65 @@ struct Watch {
     /// Cursor or Sublime Text
     #[arg(long, env = "PF_EDITOR", value_name = "COMMAND")]
     editor: Option<String>,
+}
+
+/// How the workspace is served, and how it starts sessions.
+#[derive(Args)]
+struct Opening {
+    /// Address, or bare port, for the workspace
+    #[arg(long, value_name = "ADDR", default_value = "127.0.0.1:8000")]
+    serve: String,
+    /// Serve it without opening it in the browser
+    #[arg(long)]
+    no_browser: bool,
+    /// What changes are compared with: a commit, a branch or a tag; the
+    /// workspace can choose another
+    #[arg(long, default_value = "HEAD", value_name = "REF")]
+    base: String,
+    /// Where a T3 Code thread a comment starts works: `here`, the project's
+    /// folder, so its edits show in the workspace as they are saved, or
+    /// `worktree`. `here` by default where `t3` is installed
+    #[arg(long, value_enum, env = "PF_T3", value_name = "WHERE")]
+    t3: Option<sessions::T3>,
+    /// The agent a copied command starts on the comments' prompt
+    #[arg(
+        long,
+        env = "PF_AGENT",
+        default_value = "claude",
+        value_name = "COMMAND"
+    )]
+    agent: String,
+    /// The editor a line of a sheet is opened in, Alt-clicked: a command,
+    /// with `{file}`, `{line}` and `{column}` where it takes them
+    #[arg(long, env = "PF_EDITOR", value_name = "COMMAND")]
+    editor: Option<String>,
+}
+
+impl Opening {
+    fn options(self, project: PathBuf) -> workspace::Options {
+        // A workspace is where threads are started from: where T3 Code is
+        // installed it starts them in the project unless told otherwise.
+        let t3 = self.t3.or_else(|| {
+            std::process::Command::new("t3")
+                .arg("--version")
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|status| status.success())
+                .then_some(sessions::T3::Here)
+        });
+        workspace::Options {
+            project,
+            serve: self.serve,
+            browser: !self.no_browser,
+            sessions: sessions::Sessions {
+                t3,
+                agent: self.agent,
+            },
+            editor: self.editor,
+            base: self.base,
+        }
+    }
 }
 
 #[derive(Args)]
@@ -383,6 +443,27 @@ enum LibraryCommand {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Start a project in a new folder: a manifest, a design that builds,
+    /// a library of its own and a first commit; then open it
+    New {
+        /// The folder to start it in, empty or not there yet
+        dir: PathBuf,
+        /// Write the project without opening it
+        #[arg(long)]
+        no_open: bool,
+        #[command(flatten)]
+        open: Opening,
+    },
+    /// Open a project in the browser. Browse or create designs, inspect
+    /// libraries, review changes as files are saved and work with one
+    /// T3 Code session per design (Ctrl-C to stop)
+    Develop {
+        /// A folder of the project; the current one by default
+        #[arg(default_value = ".")]
+        project: PathBuf,
+        #[command(flatten)]
+        open: Opening,
+    },
     /// Write design.json and a self-contained index.html
     Build(Build),
     /// Validate a design, printing diagnostics and failing on errors
@@ -532,14 +613,14 @@ fn build_against(build: &Build, previous: Option<&Built>) -> Result<Built, Box<d
         let _span = pf_eval::timing::span("design.json");
         serde_json::to_string_pretty(&built)? + "\n"
     };
-    let html = {
+    let page = {
         let _span = pf_eval::timing::span("index.html");
-        pf_build::render_html_against(&built, previous)?
+        pf_build::render_live_html(&built, previous)?
     };
     let _span = pf_eval::timing::span("write");
     fs::create_dir_all(&build.output)?;
     // Rename complete files so HTTP polling never reads a partial JSON write.
-    publish(&build.output.join("index.html"), &html)?;
+    publish(&build.output.join("index.html"), &page.html)?;
     publish(&build.output.join("design.json"), &json)?;
     // The sheets beside the design, so a page that is watching shows the
     // source of the build it shows.
@@ -547,7 +628,7 @@ fn build_against(build: &Build, previous: Option<&Built>) -> Result<Built, Box<d
         &build.output.join("sources.json"),
         &serde_json::to_string(&built.sources)?,
     )?;
-    publish_status(&build.output, "ready", None)?;
+    publish_status(&build.output, "ready", None, Some(&page))?;
     print!("{}", pf_build::summary(&built, previous));
     println!("viewer: {}", build.output.join("index.html").display());
     Ok(built)
@@ -602,7 +683,12 @@ fn draw(args: Render) -> Result<(), Box<dyn Error>> {
 
 /// Published separately from the last good graph so a failed source build can
 /// never leave its old engineering results looking current.
-fn publish_status(output: &Path, state: &str, error: Option<&str>) -> Result<(), Box<dyn Error>> {
+fn publish_status(
+    output: &Path,
+    state: &str,
+    error: Option<&str>,
+    page: Option<&pf_build::LivePage>,
+) -> Result<(), Box<dyn Error>> {
     fs::create_dir_all(output)?;
     let revision = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)?
@@ -610,8 +696,10 @@ fn publish_status(output: &Path, state: &str, error: Option<&str>) -> Result<(),
         .to_string();
     // The viewer the page is assembled from: a page served live reloads
     // itself when it changes, as it does under `PF_VIEWER`.
-    let viewer = pf_build::viewer_revision();
-    let status = serde_json::json!({"version":1, "state":state, "revision":revision, "error":error, "viewer":viewer});
+    let status = serde_json::json!({
+        "version": 1, "state": state, "revision": revision, "error": error,
+        "viewer": page.map(|p| &p.viewer), "graph": page.map(|p| &p.graph),
+    });
     publish(
         &output.join("build-status.json"),
         &serde_json::to_string(&status)?,
@@ -875,6 +963,13 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         Command::Zen(args) => return zen(&args),
         Command::Render(args) => draw(args)?,
         Command::Watch(args) => watch::watch(&args)?,
+        Command::New { dir, no_open, open } => {
+            println!("{}", workspace::new::new(&dir)?);
+            if !no_open {
+                workspace::develop(open.options(dir))?;
+            }
+        }
+        Command::Develop { project, open } => workspace::develop(open.options(project))?,
         Command::Library(Library {
             command: Some(LibraryCommand::Model { file, svg, json }),
             ..

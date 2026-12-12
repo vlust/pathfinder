@@ -42,9 +42,9 @@ test('review examples distinguish a completed cabinet, a partial nested module, 
   assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'partial');
   assert.equal(await page.locator('#canvas [data-placed="plant/NESTED/BANK/X1"]').count(),1);
   assert.equal(await page.locator('#canvas [data-placed="plant/NESTED/BANK/X2"]').count(),0);
-  // A bank with no layout of its own is seen in its parent's.
+  // Entering from the parent's layout opens the bank's own schematic.
   await enter(page,'plant/NESTED/BANK');
-  assert.equal(await page.locator('#canvas').getAttribute('data-borrowed'),'plant/NESTED');
+  assert.equal(await page.locator('#canvas').getAttribute('data-view'),'schematic');
   await view(page,'schematic');
   // A board is, laid out or not: one nobody has laid out says so, and
   // names the two commands that make its layout.
@@ -92,24 +92,16 @@ test('a module with no layout of its own is seen in its parent\'s, its parts lit
   assert.deepEqual(await crumbs(page),['plant','NESTED','BANK'],'and the breadcrumb says so');
   const lit=()=>page.locator('#canvas [data-placed] rect.selected').evaluateAll(all=>all.map(one=>one.closest('[data-placed]').dataset.placed));
   assert.deepEqual(await lit(),['plant/NESTED/BANK/X1'],'the bank\'s one placed part, and nothing beside it');
-  assert.match(await page.locator('#view-borrowed').innerText(),/^BANK has no layout of its own\. Shown in the layout of NESTED, its one part lit\.$/);
-  // Nothing is selected: the light is the open module's.
+  assert.equal(await page.locator('#view-borrowed').count(),0);
   assert.equal(await selectedPath(page),'');
-  // The note opens the parent's layout with the bank selected, so its
-  // parts stay lit; Back returns to the bank.
-  await page.locator('#view-borrowed button[data-open="plant/NESTED"]').click();
-  await page.waitForFunction(()=>{const c=document.getElementById('canvas');return c.dataset.render&&c.dataset.scope==='plant/NESTED';});
+  await page.locator('#crumbs [data-crumb="plant/NESTED"]').click();
+  await page.waitForFunction(()=>document.getElementById('canvas').dataset.scope==='plant/NESTED');
   assert.equal(await canvas.getAttribute('data-view'),'layout');
   assert.equal(await canvas.getAttribute('data-borrowed'),null);
-  assert.equal(await page.locator('#view-borrowed').isHidden(),true);
-  assert.equal(await selectedPath(page),'plant/NESTED/BANK');
-  assert.deepEqual(await lit(),['plant/NESTED/BANK/X1']);
   await page.goBack();
-  await page.waitForFunction(()=>{const c=document.getElementById('canvas');return c.dataset.render&&c.dataset.scope==='plant/NESTED/BANK';});
+  await page.waitForFunction(()=>document.getElementById('canvas').dataset.scope==='plant/NESTED/BANK');
   assert.equal(await canvas.getAttribute('data-borrowed'),'plant/NESTED');
-  // Another view lays no note over itself.
   await view(page,'schematic');
-  assert.equal(await page.locator('#view-borrowed').isHidden(),true);
   assert.equal(await canvas.getAttribute('data-borrowed'),null);
   assert.deepEqual(errors,[]);await page.close();
 });
@@ -182,7 +174,9 @@ test('the bill of materials states each part\'s record as fields, never as JSON'
   await enter(page,'plant/CAB-IO');await view(page,'bom');
   const row=page.locator('#report tr[data-bom-row]').filter({hasText:'EK1100'});
   assert.equal(await row.locator('.bom-title').textContent(),'Beckhoff EK1100');
-  const fields=await row.locator('.bom-field').evaluateAll(all=>all.map(one=>[one.querySelector('dt')?.textContent,one.querySelector('dd')?.textContent]));
+  assert.equal(await page.locator('.bom-field').count(),0);
+  await row.locator('.bom-part').click();
+  const fields=await page.locator('.bom-details .bom-field').evaluateAll(all=>all.map(one=>[one.querySelector('dt')?.textContent,one.querySelector('dd')?.textContent]));
   assert.deepEqual(fields,[['kind','bus-coupler'],['width','44 mm'],['height','100 mm'],['depth','68 mm']]);
   assert.doesNotMatch(await page.locator('#report').innerText(),/[{}]|"unit"/,'no record is printed as JSON');
   assert.deepEqual(errors,[]);await page.close();
@@ -476,12 +470,13 @@ test('search shows parent context and selects a result without moving the drawin
   assert.deepEqual(errors,[]);await page.close();
 });
 
-// The look of the test tooling: dark unless the reader chose light, and the
-// three pane heads (the tree's search, the toolbar, the sidebar's name) a
-// head high, their rules meeting in one line across the screen.
-test('the viewer opens dark, and its two pane heads end on one rule',async()=>{
+test('the viewer follows the system theme, and its two pane heads end on one rule',async()=>{
   const {page,errors}=await open('methalox');
   assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),'dark');
+  await page.emulateMedia({colorScheme:'light'});
+  await page.locator('#theme .theme-moon').waitFor();
+  await page.emulateMedia({colorScheme:'dark'});
+  await page.locator('#theme .theme-sun').waitFor();
   for (const path of ['plant/STATION/CAB-1/K4','plant/STATION/CAB-1','plant/VEHICLE/W-VEH-1/W1']) {
     await pick(page,path);
     const heads=await page.evaluate(()=>['.toolbar','#identity .identity-name'].map(selector=>{
@@ -543,6 +538,7 @@ test('comparison shows added and removed instances, ports and edges',async()=>{
     assert(await page.locator(`#canvas g[data-instance="plant/TT-102"] rect.${state}`).count());
     assert(await page.locator(`#canvas path.edge.${state},#canvas .wire-paint.${state}`).count());
     assert.match(await hoverOf(page,`g[data-instance="plant/TT-102"] rect.${state}`),new RegExp(`${state[0].toUpperCase()+state.slice(1)} since the previous build`));
+    assert(await page.locator('#canvas [data-frame-toggle="plant/CAB-1"][data-affected]').count());
     await enter(page,'plant/CAB-1');
     assert(await page.locator(`rect.socket[data-port-id="plant/CAB-1/A_RTD:3"].${state}`).count());
     // A removed port is followed through the build that still has it.

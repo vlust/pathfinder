@@ -552,6 +552,6 @@ export const deltaText = (number: number) => (number > 0 ? `+${number}` : String
 /** A termination read from where the reader stands: its ends, and the
  * port it is made at. */
 export const ends = (termination: NonNullable<Item["termination"]>, scope: string) => {
-  const shown = termination.ends.map(end => relative(end, scope)).join(" + ");
+  const shown = termination.ends.map(end => relative(end, scope).replace(/(^|\/)connection:/, "$1")).join(" + ");
   return termination.at ? `${shown} at ${relative(termination.at, scope)}` : shown;
 };

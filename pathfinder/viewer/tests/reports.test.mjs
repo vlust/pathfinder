@@ -139,6 +139,8 @@ test('a loom is another drawing of the same harness, not a second set of objects
   // A harness with no formboard is seen where the system's drawing runs
   // it, its run lit.
   await enter(page,'plant/DATA-LINK');
+  assert.equal(await page.locator('#canvas').getAttribute('data-view'),'schematic');
+  await view(page,'layout');
   assert.deepEqual(await page.locator('#canvas').evaluate(c=>[c.dataset.view,c.dataset.scope,c.dataset.borrowed]),['layout','plant/DATA-LINK','plant']);
   assert(await page.locator('#canvas .run.selected,#canvas [data-run="plant/DATA-LINK"].selected').count()>0,'its run is lit');
   assert.deepEqual(errors,[]);await page.close();
@@ -194,9 +196,9 @@ test('the BOM is a peer destination that reports the whole scope and keeps its d
   assert.equal(await page.locator('#components').isHidden(),true);
   assert.equal(await page.locator('#zoom').isHidden(),true);
   assert.equal(await page.locator('#report h2,#report .hint,#report .report-summary').count(),0,'no heading, no sentence');
-  assert.deepEqual(await bomGroups(page),['.','CAB-1','CAB-1/W-1'],'the root rolls up its nested cabinet and the harness inside it');
+  assert.deepEqual(await bomGroups(page),['plant','CAB-1','CAB-1/W-1'],'the root rolls up its nested cabinet and the harness inside it');
   const wire=page.locator('.bom-table tbody tr').filter({hasText:'conductor'});
-  assert.match(await wire.textContent(),/200 mm known; 1 unrecorded/,
+  assert.match(await wire.innerText(),/200 mm known\s+1 unrecorded/,
     'a partly measured stock reports what is known instead of a short total');
   // The view switch returns to the drawing.
   await view(page,'schematic');
@@ -206,7 +208,7 @@ test('the BOM is a peer destination that reports the whole scope and keeps its d
   await enter(page,'plant/CAB-1');
   assert.equal(await page.locator('#canvas').getAttribute('data-view'),'bom','entering a cabinet does not change the question');
   await enter(page,'plant/CAB-1/W-1');
-  assert.deepEqual(await bomGroups(page),['.']);
+  assert.deepEqual(await bomGroups(page),['W-1']);
   assert.deepEqual(errors,[]);
   await page.close();
 });
@@ -269,26 +271,61 @@ test('report sorting and scroll are the report"s own state, kept apart from a dr
   await page.close();
 });
 
-test('a BOM comparison reports each build separately',async()=>{
+test('a BOM comparison keeps changes next to their current values and distinguishes partial lengths',async()=>{
   const {page,errors}=await open('bom-removed');
   await bom(page);
-  const connectors=page.locator('.bom-table tbody tr').filter({hasText:'connector'});
-  assert.deepEqual((await connectors.locator('td').allTextContents()).slice(1),
-    ['1','Not recorded','2','-1','Not recorded','Not recorded'],
-    'the removed connector leaves the current quantity at one and the previous at two');
-  const wire=page.locator('.bom-table tbody tr').filter({hasText:'conductor'});
-  assert.deepEqual((await wire.locator('td').allTextContents()).slice(1),
-    ['2','100 mm known; 1 unrecorded','2','0','200 mm known; 1 unrecorded','Not recorded'],
+  const connectors=page.locator('tr[data-bom-row]').filter({hasText:'connector'});
+  assert.match(await connectors.locator('.bom-qty').innerText(),/1\s+was 2 \(-1\)/);
+  assert.equal(await connectors.locator('.bom-missing').getAttribute('title'),'Not recorded');
+  const wire=page.locator('tr[data-bom-row]').filter({hasText:'conductor'});
+  assert.equal(await wire.locator('.bom-qty').innerText(),'2','no repeated quantity when unchanged');
+  assert.match(await wire.locator('.bom-length').innerText(),/^100 mm known\s+1 unrecorded\s+was 200 mm known; 1 unrecorded$/,
     'a shorter cut is reported without inventing a delta against an unknown total');
   await page.screenshot({path:join(root,'out/viewer-bom.png')});
   const added=(await open('bom-added')).page;
   await bom(added);
-  assert.deepEqual((await added.locator('.bom-table tbody tr').filter({hasText:'connector'})
-    .locator('td').allTextContents()).slice(1),['3','Not recorded','2','+1','Not recorded','Not recorded']);
-  assert.match(await added.locator('.bom-table tbody tr').filter({hasText:'conductor'}).textContent(),
-    /300 mm known; 1 unrecorded/);
+  assert.match(await added.locator('tr[data-bom-row]').filter({hasText:'connector'}).locator('.bom-qty').innerText(),
+    /3\s+was 2 \(\+1\)/);
+  assert.match(await added.locator('tr[data-bom-row]').filter({hasText:'conductor'}).innerText(),
+    /300 mm known\s+1 unrecorded/);
   assert.deepEqual(errors,[]);
   await added.close();await page.close();
+});
+
+test('the BOM filters references without changing quantities and exports the matching rows',async()=>{
+  const {page,errors}=await open('bom-added');
+  await bom(page);
+  const filter=page.getByRole('searchbox',{name:'Filter parts'});
+  const row=page.locator('tr[data-bom-row]');
+  await filter.fill('CAb-1 X3');await ready(page);
+  assert.equal(await row.count(),1);
+  assert.match(await row.locator('.bom-qty').innerText(),/^3/);
+  assert.equal(await row.locator('[data-bom-instance="plant/CAB-1/X3"]').isVisible(),true);
+  assert.equal(await page.locator('.bom-details').count(),0);
+  await row.locator('.bom-more').click();
+  assert.equal(await page.locator('[data-bom-instance]').count(),3);
+  assert.equal(await page.locator('.bom-details .bom-fields').isVisible(),true);
+  await view(page,'schematic');await bom(page);
+  assert.equal(await filter.inputValue(),'CAb-1 X3');
+  assert.equal(await row.locator('.bom-part').getAttribute('aria-expanded'),'true');
+  const download=page.locator('button[data-report-focus="export"]');
+  const [file]=await Promise.all([page.waitForEvent('download'),download.click()]);
+  const stream=await file.createReadStream();let csv='';for await (const chunk of stream) csv+=chunk;
+  const lines=csv.trim().split('\r\n');
+  assert.equal(lines.length,2);
+  assert.match(lines[1],/plant\/CAB-1\/X1; plant\/CAB-1\/X2; plant\/CAB-1\/X3/);
+  await filter.fill('no-such-part');
+  assert.equal(await row.count(),0);
+  assert.equal(await download.isDisabled(),true);
+  await filter.fill('0.5 mm2 copper');
+  assert.deepEqual(await bomRows(page),['conductor']);
+  await filter.fill('');
+  assert.equal(await row.count(),7);
+  for(const width of [750,1000,1600]){
+    await page.setViewportSize({width,height:600});
+    assert(await page.locator('#report').evaluate(node=>node.scrollWidth===node.clientWidth),'columns fit');
+  }
+  assert.deepEqual(errors,[]);await page.close();
 });
 
 test('a rebuilt design updates the BOM in place and keeps the report"s state',async()=>{
@@ -305,10 +342,10 @@ test('a rebuilt design updates the BOM in place and keeps the report"s state',as
     await bom(page);
     await page.locator('#report button[data-sort="quantity"]').click();await ready(page);
     const connectors=page.locator('.bom-table tbody tr').filter({hasText:'connector'});
-    assert.equal(await connectors.locator('td').nth(1).textContent(),'2');
+    assert.equal(await connectors.locator('.bom-qty').textContent(),'2');
     content=readFileSync(artifact('bom-removed','design.json'),'utf8');
     await page.waitForFunction(()=>[...document.querySelectorAll('.bom-table tbody tr')]
-      .some(row=>row.textContent.includes('connector') && row.children[1]?.textContent==='1'));
+      .some(row=>row.textContent.includes('connector') && row.querySelector('.bom-qty')?.textContent==='1'));
     assert.equal(await page.locator('#canvas').getAttribute('data-view'),'bom');
     assert.match(await page.locator('#report button[data-sort="quantity"]').textContent(),/↑$/,'the sort survives a rebuild');
     const revised=JSON.parse(content);
@@ -339,12 +376,12 @@ test('re-specifying a part moves it to another group and neither group speaks fo
   const {page,errors}=await open('bom-respec');
   await bom(page);
   const spec=text=>page.locator('.bom-table tbody tr').filter({hasText:text});
-  assert.deepEqual((await spec('0.5 mm2').locator('td').allTextContents()).slice(1,5),
-    ['0','Not recorded','2','-2'],'the old specification is emptied rather than quietly renamed');
-  assert.deepEqual((await spec('0.75 mm2').locator('td').allTextContents()).slice(1,5),
-    ['2','200 mm known; 1 unrecorded','0','+2']);
+  assert.match(await spec('0.5 mm2').locator('.bom-qty').innerText(),/0\s+was 2 \(-2\)/);
+  assert.match(await spec('0.5 mm2').locator('.bom-length').innerText(),/^—\s+was 200 mm known; 1 unrecorded/);
+  assert.match(await spec('0.75 mm2').locator('.bom-qty').innerText(),/2\s+was 0 \(\+2\)/);
+  assert.match(await spec('0.75 mm2').locator('.bom-length').innerText(),/^200 mm known\s+1 unrecorded/);
   // The cuts that moved are named by the group they are in now.
-  assert.deepEqual(await spec('0.5 mm2').locator('[data-bom-instance]').allTextContents(),['CAB-1/W-1/W1','CAB-1/W-1/W2']);
+  assert.deepEqual(await spec('0.5 mm2').locator('[data-bom-instance]').allTextContents(),['W1','W2']);
   await spec('0.5 mm2').locator('[data-bom-instance="plant/CAB-1/W-1/W1"]').click();await ready(page);
   assert.equal(await selectedPath(page),'plant/CAB-1/W-1/W1');
   assert.deepEqual(errors,[]);
@@ -437,7 +474,7 @@ test('a failed build is named in the bottom bar, and recovery refreshes Validati
   page.on('pageerror',e=>errors.push(e.message));
   try {
     await page.goto(`http://127.0.0.1:${server.address().port}/`);await ready(page);await view(page,'validation');
-    await page.waitForFunction(()=>document.getElementById('freshness').textContent==='Up to date');
+    await page.waitForFunction(()=>document.getElementById('freshness').dataset.state==='ready');
     await page.locator('#report button[data-sort="check"]').click();await ready(page);
     state={version:1,state:'failed',revision:'2',error:'plant.star:12: invalid source <img src=x>'};
     await page.waitForFunction(()=>document.getElementById('freshness').dataset.state==='failed');
@@ -448,7 +485,8 @@ test('a failed build is named in the bottom bar, and recovery refreshes Validati
     content=readFileSync(artifact('validation-fixed','design.json'),'utf8');
     state={version:1,state:'ready',revision:'3',error:null};
     await page.waitForFunction(()=>document.getElementById('count-fail').getAttribute('aria-label')==='0 failed');
-    assert.equal(await page.locator('#freshness').textContent(),'Up to date');
+    assert.equal(await page.locator('#freshness').getAttribute('aria-label'),'Up to date');
+    assert.equal(await page.locator('#freshness').textContent(),'');
     assert.match(await page.locator('#report button[data-sort="check"]').textContent(),/↑$/);
     await page.locator('[data-finding-row]').filter({hasText:'mating-interface'}).locator('button').click();await ready(page);
     content=readFileSync(artifact('validation-removed','design.json'),'utf8');

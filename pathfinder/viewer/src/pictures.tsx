@@ -1,6 +1,7 @@
 /* The pictures controls and marks are drawn with, as components: strokes
  * on a 16-unit square, named in ui.ts's tables.
  */
+import {useEffect, useState} from "preact/hooks";
 import {ICONS, MARKS} from "./ui.ts";
 
 export type PictureName = keyof typeof ICONS | keyof typeof MARKS;
@@ -45,5 +46,28 @@ export function Icon({
       <Picture name={name} />
       {count === undefined ? null : <span>{count}</span>}
     </button>
+  );
+}
+
+// Expand the existing drawing so its camera, selection and tools stay intact.
+export function Fullscreen({target, disabled = false}: {target: string; disabled?: boolean}) {
+  const [active, setActive] = useState(false);
+  useEffect(() => {
+    const sync = () => setActive(document.fullscreenElement?.id === target);
+    document.addEventListener("fullscreenchange", sync);
+    return () => document.removeEventListener("fullscreenchange", sync);
+  }, [target]);
+  if (!document.fullscreenEnabled) return null;
+  return (
+    <Icon
+      name={active ? "shrink" : "fullscreen"}
+      class="fullscreen"
+      label={active ? "Exit fullscreen" : "Fullscreen"}
+      disabled={disabled && !active}
+      onClick={() => {
+        if (active) document.exitFullscreen();
+        else document.getElementById(target)?.requestFullscreen();
+      }}
+    />
   );
 }

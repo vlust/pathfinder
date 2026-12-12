@@ -14,4 +14,6 @@ __pycache__/
 
 # A reader's own working copies of libraries, never shared.
 pathfinder.local.json
+# What a reader said about a design, and the threads started on it, on their machine.
+*.comments.json
 /pathfinder/viewer/dist/

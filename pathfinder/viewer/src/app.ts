@@ -25,6 +25,7 @@ import * as PFSource from "./source.tsx";
 import * as Sidebar from "./sidebar.tsx";
 import * as S from "./state.ts";
 import * as PFUI from "./ui.ts";
+import type * as Workspace from "./workspace/viewer.ts";
 
 const {$} = PFUI;
 const json = (id: string) => JSON.parse($(id).textContent || "null");
@@ -211,9 +212,72 @@ window.addEventListener("afterprint", () => {
   }
 });
 
+// --- In a workspace --------------------------------------------------------------
+// `pf develop` shows this page in a frame of its workspace, which drives it
+// through `pfViewer`: what it shows, what is selected and where a thing is
+// written, so a change listed there is shown here.
+const viewer: Workspace.Viewer = {
+  root: () => S.build.value.design.root,
+  select(kind, id) {
+    const {merged} = S.indexes.value;
+    const owner = S.owner(merged, kind as PF.Kind, id);
+    const scope = kind === "instances" ? merged.instances.get(id)?.parent : owner;
+    if (scope && scope !== S.scope.value && merged.instances.has(scope)) Actions.enter(scope);
+    if (!REPORTS_SHOWN.has(S.view.value)) Actions.setView("schematic");
+    // A thing drawn in one domain only is shown in that domain's schematic.
+    const domains: readonly (string | undefined)[] =
+      kind === "instances"
+        ? PF.instanceDomains(merged, id)
+        : kind === "nets"
+          ? [merged.nets.get(id)?.domain]
+          : kind === "ports"
+            ? [merged.ports.get(id)?.domain]
+            : [];
+    const drawn = domains.filter((one): one is S.Domain => one !== undefined);
+    if (drawn.length && !drawn.includes(S.shownDomain.value)) Actions.setDomain(drawn[0]);
+    Controls.selectThing(kind as S.SelectionKind, id, kind === "nets" ? id : null, true);
+  },
+  reveal: on => PFComments.reveal(on),
+  enter: path => Actions.enter(path),
+  view: name => Actions.setView(name),
+  writtenAt(path) {
+    const at = PFSource.writtenAt(ctx, path);
+    return at ? {file: at.file, line: at.from} : null;
+  },
+  instanceAt(file, line) {
+    const {merged} = S.indexes.value,
+      sources = S.build.value.sources;
+    for (const record of merged.instances.values()) {
+      if (record.kind !== "module" || !record.type) continue;
+      const sheet = sources[record.type];
+      const layout = sheet?.layout ? sources[sheet.layout] : undefined;
+      for (const one of [sheet, layout]) {
+        if (one?.file !== file) continue;
+        const at = one.writes?.find(written => written.from <= line && line <= written.to);
+        const path = at && `${record.path}/${at.name}`;
+        if (path && merged.instances.has(path)) return path;
+      }
+    }
+    return null;
+  },
+  affected: () => [...S.indexes.value.affected],
+};
+const REPORTS_SHOWN = new Set<S.View>(["schematic", "layout", "scene"]);
+(window as Window & {pfViewer?: Workspace.Viewer}).pfViewer = viewer;
+
 // --- A build served live -------------------------------------------------------------
 if (location.protocol === "http:" || location.protocol === "https:") {
-  let content = PF.stable(design);
+  // The page already contains a graph and its sources. Checking a revision
+  // costs a few bytes even for a drawing with tens of megabytes of meshes.
+  let graph = document.querySelector<HTMLMetaElement>('meta[name="pf-graph"]')?.content;
+  let baseline: string | null = null;
+  let staticText: string | undefined;
+  type Status = S.Freshness & {revision: string; graph?: string; baseline?: string | null};
+  async function readJSON(file: string) {
+    const response = await fetch(new URL(file, location.href), {cache: "no-store"});
+    if (!response.ok) throw new Error(`${file} HTTP ${response.status}`);
+    return response.json();
+  }
   // The viewer this page was assembled with. A finished build naming
   // another one wrote a page with a newer viewer: this one reloads to it.
   const viewer = document.querySelector<HTMLMetaElement>('meta[name="pf-viewer"]')?.content;
@@ -229,7 +293,7 @@ if (location.protocol === "http:" || location.protocol === "https:") {
       typeof value.revision !== "string"
     )
       throw new Error("Invalid build status");
-    return value as S.Freshness;
+    return value as Status;
   }
   async function poll() {
     try {
@@ -238,34 +302,60 @@ if (location.protocol === "http:" || location.protocol === "https:") {
         location.reload();
         return;
       }
-      const response = await fetch(new URL("design.json", location.href), {cache: "no-store"});
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const next = await response.json();
-      if (
-        next.version !== PF.IR_VERSION ||
-        next.root !== S.build.value.design.root ||
-        !["instances", "ports", "nets"].every(kind => Array.isArray(next[kind]))
-      )
-        throw new Error("Invalid design graph");
-      const after = before ? await readStatus() : null;
-      if (before && (!after || before.revision !== after.revision)) {
+      if (before && before.state !== "ready") {
+        Actions.setFreshness(before);
+        return;
+      }
+
+      // A new comparison can arrive independently of the current drawing.
+      const revision = before?.graph ?? before?.revision;
+      const base = before?.baseline ?? null;
+      const reload = !before || revision !== graph;
+      if (!reload && base === baseline) {
+        Actions.setFreshness(before);
+        return;
+      }
+
+      let next = S.build.value.design;
+      let sources: S.Sources | null = null;
+      let raw: string | undefined;
+      if (reload) {
+        if (before) next = await readJSON("design.json");
+        else {
+          // Older static hosts have no build status. Let the browser
+          // revalidate the file and skip parsing an identical response.
+          const response = await fetch(new URL("design.json", location.href), {cache: "no-cache"});
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          raw = await response.text();
+          if (raw === staticText) {
+            Actions.setFreshness({state: "ready"});
+            return;
+          }
+          next = JSON.parse(raw);
+        }
+        if (
+          next.version !== PF.IR_VERSION ||
+          next.root !== S.build.value.design.root ||
+          ![next.instances, next.ports, next.nets].every(Array.isArray)
+        )
+          throw new Error("Invalid design graph");
+        if (before?.graph) sources = await readJSON("sources.json");
+        else sources = await readJSON("sources.json").catch(() => null);
+      }
+
+      let previous = S.build.value.previous;
+      if (base !== baseline) previous = base ? await readJSON("baseline.json") : null;
+      // Do not mix the drawing, sources and baseline of different builds.
+      if (before && (await readStatus())?.revision !== before.revision) {
         Actions.setFreshness({state: "building"});
         return;
       }
-      const fingerprint = PF.stable(next);
-      if (fingerprint !== content && (!after || after.state === "ready")) {
-        let sources: S.Sources | null = null;
-        try {
-          const read = await fetch(new URL("sources.json", location.href), {cache: "no-store"});
-          if (read.ok) sources = await read.json();
-        } catch (_) {
-          /* The sheets shown stay those of the last build read. */
-        }
-        content = fingerprint;
-        Actions.loadBuild(next, sources);
-        Canvas.forgetGone(path => S.indexes.value.merged.instances.has(path));
-      }
-      Actions.setFreshness(after || {state: "ready"});
+      Actions.loadBuild(next, sources, previous);
+      Canvas.forgetGone(path => S.indexes.value.merged.instances.has(path));
+      graph = revision;
+      baseline = base;
+      staticText = raw;
+      Actions.setFreshness(before || {state: "ready"});
     } catch (error) {
       Actions.setFreshness({state: "unavailable", error: String(error)});
     } finally {

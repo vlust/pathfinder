@@ -46,7 +46,13 @@ Bare = ComponentType("acme.Bare", parent = RELAY, pins = ["1"], part = Part(manu
   page.setDefaultTimeout(5000);
   const catalogue=await (await page.request.get(url+'library.json')).json();
   assert.equal(catalogue.files[0]?.error,undefined);
+  await page.emulateMedia({colorScheme:'light'});
   await page.goto(url+'#sample.star:Contact');
+  await page.locator('#theme .theme-moon').waitFor();
+  await page.emulateMedia({colorScheme:'dark'});
+  await page.locator('#theme .theme-sun').waitFor();
+  await page.getByLabel('Switch to light theme').click();
+  await page.locator('#theme .theme-moon').waitFor();
   await page.getByRole('button',{name:'Layout',exact:true}).click();
   const pin=page.locator('.model-points .pin-region');
   await pin.hover();
@@ -59,11 +65,22 @@ Bare = ComponentType("acme.Bare", parent = RELAY, pins = ["1"], part = Part(manu
   await page.locator('#layers').getByText('Face').click();
   assert.equal(await page.locator('.model-front').isVisible(),false);
   assert.equal(await page.locator('.pin-region:visible').count(),1);
-  await page.getByText('1 projection only').click();
+  await page.locator('#zoom .fullscreen').click();
+  await page.waitForFunction(()=>document.fullscreenElement?.id==='drawing-main');
+  await page.locator('#fit').click();
+  await page.getByLabel('Exit fullscreen').click();
+  await page.waitForFunction(()=>!document.fullscreenElement);
+  const source=page.getByRole('button',{name:'Source',exact:true});
+  await source.click();
+  await page.locator('#report .source-line').first().waitFor();
+  await source.click();
+  await page.locator('.model-front').waitFor();
+  assert.equal(await page.locator('#availability option[value=projection]').getAttribute('label'),'Model front only (1)');
+  await page.locator('#availability').selectOption('projection');
   assert.deepEqual(await page.locator('.type .name').allTextContents(),['Shell']);
-  await page.getByText('2 no 3D').click();
+  await page.locator('#availability').selectOption('model');
   assert.deepEqual(await page.locator('.type .name').allTextContents(),['Bare','Flat']);
-  await page.getByText('1 no layout').click();
+  await page.locator('#availability').selectOption('layout');
   assert.deepEqual(await page.locator('.type .name').allTextContents(),['Bare']);
   // Missing drawings do not switch subsequent parts permanently to Source.
   await page.getByRole('button',{name:'Reset',exact:true}).click();
@@ -72,7 +89,7 @@ Bare = ComponentType("acme.Bare", parent = RELAY, pins = ["1"], part = Part(manu
   await page.locator('.type').filter({hasText:'Contact'}).click();
   await page.locator('.model-front').waitFor();
   assert.match(await page.locator('#drawing-info').innerText(),/sample.stl/);
-  assert.equal(await page.locator('#database').innerText(),'out/library.sqlite');
+  assert.equal(await page.locator('#database,#state-counts').count(),0);
   await page.locator('#availability').selectOption('hasmodel');
   assert.deepEqual(await page.locator('.type .name').allTextContents(),['Contact','Shell']);
   await page.locator('#filter').fill('nothing-matches');
@@ -93,7 +110,11 @@ Bare = ComponentType("acme.Bare", parent = RELAY, pins = ["1"], part = Part(manu
   await page.locator('#picture-input').setInputFiles([image,image]);
   await page.locator('#canvas image').waitFor();
   await page.waitForFunction(()=>document.querySelector('#picture-choice').options.length===2);
-  await page.waitForFunction(async()=> (await (await fetch('library.json')).json()).pictures['sample.star:Contact']?.length===2);
+  // Both previews appear before the background build publishes the catalogue.
+  await t.waitFor(async()=>{
+    const saved=await (await page.request.get(url+'library.json')).json();
+    assert.equal(saved.pictures['sample.star:Contact']?.length,2);
+  },{interval:200,timeout:30000});
   await page.reload();
   await page.locator('#canvas image').waitFor();
   assert.equal(await page.locator('#picture-choice option').count(),2);

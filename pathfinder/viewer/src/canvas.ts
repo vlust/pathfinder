@@ -97,7 +97,7 @@ export function install() {
       S.scope.value,
       S.selected.value,
       S.followed.value,
-      S.shownDomain.value,
+      S.view.value === "schematic" && S.shownDomain.value,
       S.opened.value,
       S.indexes.value,
       S.build.value.sources,
@@ -135,7 +135,7 @@ export async function draw() {
   $("scene").hidden = !inSpace;
   // What a drawing lays over itself, its controls, a note, the words under
   // the pointer, is its own: each view puts back what it has.
-  for (const id of ["view-controls", "view-note", "view-notes", "view-tip", "view-borrowed"]) {
+  for (const id of ["view-controls", "view-note", "view-notes", "view-tip"]) {
     $(id).hidden = true;
     $(id).replaceChildren();
   }

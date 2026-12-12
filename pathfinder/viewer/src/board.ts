@@ -966,12 +966,7 @@ function missing(ctx: BoardContext, ticket: number, chosen: BoardChoice) {
     ["pcb layout", "makes the KiCad board from that package, to place and route"],
   ])
     commands.append(el("dt", command), el("dd", does));
-  note.replaceChildren(
-    el("h2", "No layout yet"),
-    el("p", finding?.message || chosen.reason),
-    commands,
-    el("p", "Build again once the board is laid out, and it is drawn here.", "view-note-foot"),
-  );
+  note.replaceChildren(el("h2", "No layout yet"), el("p", finding?.message || chosen.reason), commands);
   note.hidden = false;
   ctx.finish(ticket, {view: "layout", provider: "board", availability: "unavailable"});
 }

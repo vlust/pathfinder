@@ -45,8 +45,8 @@ pub use files::{
     SolidView, Variant, READS,
 };
 pub use html::{
-    render_explorer, render_html, render_html_against, render_snapshot, viewer_files,
-    viewer_revision, VIEWER_DIR,
+    render_explorer, render_html, render_html_against, render_live_html, render_snapshot,
+    render_workspace, viewer_files, viewer_revision, LivePage, VIEWER_DIR,
 };
 
 /// A component's own solid takes precedence over a solid on its part
@@ -981,12 +981,26 @@ fn evaluate_sheet(
     if std::env::var("PF_CACHE").as_deref() == Ok("off") {
         return Ok(pf_eval::evaluate_with_options(root, options)?);
     }
-    let absolute = std::env::current_dir()?.join(root);
-    let key = Key::new(&[
+    let cwd = std::env::current_dir()?;
+    let absolute = cwd.join(root);
+    // A workspace comparison can change working copies without editing
+    // the manifest or any file read from the previous copy.
+    let libraries: Vec<_> = options
+        .libraries
+        .iter()
+        .map(|(name, path)| (name, cwd.join(path)))
+        .collect();
+    let standard = pf_eval::standard_root()?;
+    let config = serde_json::to_vec(&options.config)?;
+    let mut inputs = vec![
         absolute.as_os_str().as_encoded_bytes(),
-        pf_eval::standard_root()?.as_os_str().as_encoded_bytes(),
-        &serde_json::to_vec(&options.config)?,
-    ]);
+        standard.as_os_str().as_encoded_bytes(),
+        &config,
+    ];
+    for (name, path) in &libraries {
+        inputs.extend([name.as_bytes(), path.as_os_str().as_encoded_bytes()]);
+    }
+    let key = Key::new(&inputs);
     // Keep the dependency header separate so an edited project never
     // needs to deserialize the obsolete graph.
     if let Some(bytes) = cache::get("evaluation", &key) {
@@ -1033,6 +1047,18 @@ pub fn load_for(
     inputs: &[PathBuf],
     wanted: Wanted,
 ) -> Result<Built, Box<dyn std::error::Error>> {
+    load_with_libraries(root, config, inputs, wanted, BTreeMap::new())
+}
+
+/// Build a sheet with explicit working copies for selected libraries.
+/// Other dependencies still come from the sheet's own manifest.
+pub fn load_with_libraries(
+    root: &Path,
+    config: BTreeMap<String, Value>,
+    inputs: &[PathBuf],
+    wanted: Wanted,
+    libraries: BTreeMap<String, PathBuf>,
+) -> Result<Built, Box<dyn std::error::Error>> {
     let everything = wanted == Wanted::Everything;
     let mut sources = BTreeMap::new();
     let (design, diagnostics, mut layouts) = if root.extension().is_some_and(|ext| ext == "json") {
@@ -1051,6 +1077,7 @@ pub fn load_for(
     } else {
         let options = pf_eval::EvaluateOptions {
             config,
+            libraries,
             ..Default::default()
         };
         let evaluated = {

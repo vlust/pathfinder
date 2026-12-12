@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="pf-graph" content="__PF_GRAPH_REVISION__">
   <meta name="pf-viewer" content="__PF_VIEWER_REVISION__">
   <title>Pathfinder</title>
   <link rel="icon" type="image/svg+xml" href="__PF_ICON__">
@@ -11,9 +12,8 @@
     __PF_VIEWER_CSS__
   </style>
   <script>
+    document.documentElement.dataset.theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
     try {
-      // Dark is the default, as in the test tooling; light is the reader's choice.
-      if (localStorage.getItem("pf-theme") === "light") document.documentElement.dataset.theme = "light";
       // The sidebar's width and the picture's height, as the reader left them.
       for (const [key, name] of [["pf-sidebar-width", "--sidebar-width"], ["pf-picture-height", "--picture-height"]]) {
         const value = Number(localStorage.getItem(key));
@@ -33,7 +33,6 @@
         <canvas id="scene" tabindex="0" aria-label="3D scene" hidden></canvas>
         <div id="view-controls" class="view-controls" hidden></div>
         <div id="view-note" class="view-note" role="status" hidden></div>
-        <div id="view-borrowed" class="view-borrowed" role="status" hidden></div>
         <div id="view-notes" class="view-notes" hidden></div>
         <div id="view-tip" class="view-tip" role="tooltip" hidden></div>
         <div id="marks" class="marks" hidden></div>
