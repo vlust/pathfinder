@@ -265,7 +265,7 @@ impl EvalError {
 
 /// An evaluated design and what its sheets warned about on the way. It reads
 /// as the design it carries.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Evaluation {
     pub design: Design,
     pub diagnostics: Vec<Diagnostic>,
@@ -288,7 +288,7 @@ pub struct Evaluation {
 
 /// Lines of a sheet: its file, and the first and last line of a statement,
 /// counted from 1.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Written {
     pub file: PathBuf,
     pub from: u32,
@@ -761,9 +761,8 @@ impl ModuleRoots {
         };
         // Looked for, so that a file made where none was is seen.
         cache::looked_at(&candidate);
-        let resolved = candidate
-            .canonicalize()
-            .map_err(|e| anyhow!("cannot resolve {requested}: {e}"))?;
+        let resolved =
+            cache::resolve(&candidate).map_err(|e| anyhow!("cannot resolve {requested}: {e}"))?;
         let project = self
             .project_root
             .canonicalize()

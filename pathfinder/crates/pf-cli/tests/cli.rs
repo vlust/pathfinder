@@ -4432,6 +4432,15 @@ Block("X2", p = feed)
     assert_eq!(ran.get("front view"), Some(&0), "{report}");
     assert_eq!(ran.get("model read"), None, "{report}");
 
+    assert_eq!(ran.get("evaluation reused"), Some(&1), "{report}");
+    let sheet = root.join("cabinet.star");
+    let source = fs::read_to_string(&sheet).unwrap();
+    // A cached graph cannot hide a change, even to a same-length file.
+    fs::write(&sheet, source.replace("X2", "X1")).unwrap();
+    let (_, ran, report) = times(&check);
+    assert!(!ran.contains_key("evaluation reused"), "{report}");
+    fs::write(&sheet, source).unwrap();
+
     let find = ["library", "find", "terminal"];
     let (first, ran, report) = times(&find);
     assert_eq!(ran.get("libraries read"), Some(&1), "{report}");

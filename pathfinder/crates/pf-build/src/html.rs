@@ -176,29 +176,52 @@ pub fn render_html(design: &Built) -> Result<String, serde_json::Error> {
     render_html_against(design, None)
 }
 
-fn inline_json(value: &impl serde::Serialize) -> Result<String, serde_json::Error> {
-    let json = serde_json::to_string(value)?;
-    // In one pass over the bytes, copying only up to what is escaped: a
-    // build's page is tens of megabytes, its meshes base64 that holds none
-    // of these. U+2028 and U+2029 are E2 80 A8 and E2 80 A9.
-    let bytes = json.as_bytes();
-    let mut out = String::with_capacity(json.len());
-    let mut from = 0;
-    for (at, byte) in bytes.iter().enumerate() {
-        let (escape, len) = match byte {
-            b'&' => ("\\u0026", 1),
-            b'<' => ("\\u003c", 1),
-            b'>' => ("\\u003e", 1),
-            0xE2 if bytes[at..].starts_with(&[0xE2, 0x80, 0xA8]) => ("\\u2028", 3),
-            0xE2 if bytes[at..].starts_with(&[0xE2, 0x80, 0xA9]) => ("\\u2029", 3),
-            _ => continue,
-        };
-        out.push_str(&json[from..at]);
-        out.push_str(escape);
-        from = at + len;
+/// Escape HTML delimiters as JSON strings are serialized. Large strings
+/// (usually base64 meshes) can be copied straight to the output buffer.
+struct InScript;
+impl serde_json::ser::Formatter for InScript {
+    fn write_string_fragment<W: ?Sized + std::io::Write>(
+        &mut self,
+        writer: &mut W,
+        fragment: &str,
+    ) -> std::io::Result<()> {
+        let bytes = fragment.as_bytes();
+        if bytes.len() > 256 && ![b'&', b'<', b'>', 0xe2].iter().any(|b| bytes.contains(b)) {
+            return writer.write_all(bytes);
+        }
+        let mut from = 0;
+        for (at, ch) in fragment.char_indices() {
+            let escape = match ch {
+                '&' => b"\\u0026",
+                '<' => b"\\u003c",
+                '>' => b"\\u003e",
+                '\u{2028}' => b"\\u2028",
+                '\u{2029}' => b"\\u2029",
+                _ => continue,
+            };
+            writer.write_all(&bytes[from..at])?;
+            writer.write_all(escape)?;
+            from = at + ch.len_utf8();
+        }
+        writer.write_all(&bytes[from..])
     }
-    out.push_str(&json[from..]);
-    Ok(out)
+}
+
+fn inline_json(value: &impl serde::Serialize) -> Result<String, serde_json::Error> {
+    let mut buffer = Vec::new();
+    value.serialize(&mut serde_json::Serializer::with_formatter(
+        &mut buffer,
+        InScript,
+    ))?;
+    Ok(String::from_utf8(buffer).expect("JSON is UTF-8"))
+}
+
+fn inline_build(design: &Built) -> Result<String, serde_json::Error> {
+    if design.layouts.boards.is_empty() {
+        inline_json(design)
+    } else {
+        inline_json(&page(design)?)
+    }
 }
 
 /// A build as the page holds it: all of `design.json` but the text of the
@@ -237,7 +260,7 @@ pub fn render_live_html(
     design: &Built,
     previous: Option<&Built>,
 ) -> Result<LivePage, serde_json::Error> {
-    viewer_html(design, previous, page(design)?)
+    viewer_html(design, previous, inline_build(design)?)
 }
 
 /// A snapshot carries the triangles of solids that only the original
@@ -253,18 +276,20 @@ pub fn render_snapshot(
     {
         value["derived"]["scenes"] = serde_json::Value::Array(scenes.clone());
     }
-    Ok(viewer_html(design, None, value)?.html)
+    Ok(viewer_html(design, None, inline_json(&value)?)?.html)
 }
 
 fn viewer_html(
     design: &Built,
     previous: Option<&Built>,
-    value: serde_json::Value,
+    json: String,
 ) -> Result<LivePage, serde_json::Error> {
     // Replace template tokens in a single pass: authored token-like text must
     // never be interpreted as a second template substitution.
-    let json = inline_json(&value)?;
-    let comparison = inline_json(&previous.map(page).transpose()?)?;
+    let comparison = match previous {
+        Some(old) => inline_build(old)?,
+        None => "null".to_owned(),
+    };
     // The sheets the design was written in, for the Source view.
     let sources = inline_json(&design.sources)?;
     // What the bench prints, and the commit for its title blocks.
@@ -292,18 +317,21 @@ fn viewer_html(
         ("__PF_VIEWER_CSS__", &*viewer.css),
         ("__PF_VIEWER_JS__", &*viewer.js),
     ];
-    let html = viewer
-        .template
-        .split_inclusive('\n')
-        .map(|line| {
-            for (token, value) in replacements {
-                if line.contains(token) {
-                    return line.replacen(token, value, 1);
-                }
-            }
-            line.to_owned()
-        })
-        .collect();
+    let mut html = String::with_capacity(
+        viewer.template.len() + replacements.iter().map(|(_, v)| v.len()).sum::<usize>(),
+    );
+    for line in viewer.template.split_inclusive('\n') {
+        if let Some((before, value, after)) = replacements.iter().find_map(|(token, value)| {
+            line.split_once(token)
+                .map(|(before, after)| (before, *value, after))
+        }) {
+            html.push_str(before);
+            html.push_str(value);
+            html.push_str(after);
+        } else {
+            html.push_str(line);
+        }
+    }
     Ok(LivePage {
         html,
         graph,
