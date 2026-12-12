@@ -9,9 +9,9 @@ of the skid's cordsets. The cable and its route are field-harness.layout.star.
 """
 load("@hardware/heavycon.star", "Heavycon", "HC_STA_B10_HLFD", "HC_B10_I_UT_M")
 load("@hardware/interfaces.star", "Loop420")
+load("//lib/interfaces.star", "SkidAtCabinet")
 
-field = io(Loop420)
-field2 = io(Loop420)
+field = io(SkidAtCabinet)
 # The loops at JB-1, where the cable's leads land.
 jb = io(Loop420)
 jb2 = io(Loop420)
@@ -20,7 +20,7 @@ Presentation(kind = "field harness", lens = ELECTRICAL)
 
 # --- Cabinet end ------------------------------------------------------------------------
 x1 = Heavycon("X1", housing = HC_STA_B10_HLFD, insert = HC_B10_I_UT_M,
-    face1 = field.p, face2 = field.n, face3 = field2.p, face4 = field2.n,
+    face = field,
     back1 = jb.p, back2 = jb.n, back3 = jb2.p, back4 = jb2.n,
     back5 = NotConnected(), back6 = NotConnected(), back7 = NotConnected(), back8 = NotConnected(),
     back9 = NotConnected(), back10 = NotConnected(), backPE = NotConnected(), purpose = "to CAB-1 X10")

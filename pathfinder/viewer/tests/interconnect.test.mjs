@@ -674,7 +674,7 @@ test('a module drawn open is a frame on its parent sheet, and its toggle opens o
   assert.equal(await page.locator('#canvas g[data-instance="plant/VEHICLE/BAT-1/K1"]').count(),1,'its contactor stands inside');
   // The bus's line ends on the receptacle's pin inside, not on the frame.
   const ends=await page.locator('#canvas g[data-edge-id]').evaluateAll(gs=>gs.map(g=>g.dataset.nets));
-  assert(ends.some(nets=>nets.includes('battery.bus_p')),'a line carries the bus');
+  assert(ends.includes('plant/VEHICLE/net:battery.D'),'the bus at cavity D has its own line');
   const pin=page.locator('#canvas g[data-instance="plant/VEHICLE/BAT-1/J1"] [data-port-id="plant/VEHICLE/BAT-1/J1:face.D"]');
   assert.equal(await pin.count(),1);
   const before=await state(page), designBefore=readFileSync(artifact('methalox','design.json'),'utf8');

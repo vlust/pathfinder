@@ -359,10 +359,9 @@ test('the sidebar is as wide as its edge is dragged, keeps that width, and at it
     });
     assert.deepEqual(cut,[],path);
   }
-  // The io of the cabinet with the longest name is whole, where a column of
-  // one fixed width cut it.
-  await pick(page,'plant/STATION/CAB-1');
-  const longest=page.locator('#tab-panel .pin-table.ports td:first-child',{hasText:'present_feed'}).first();
+  // The flight computer's longest field fits the first column.
+  await pick(page,'plant/VEHICLE/AV-1/A1');
+  const longest=page.locator('#tab-panel .pin-table.ports td:first-child',{hasText:'data_screen'}).first();
   assert.equal(await longest.evaluate(cell=>cell.scrollWidth<=cell.clientWidth),true);
   assert.deepEqual(errors,[]);await page.close();
 });
