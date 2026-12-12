@@ -209,7 +209,8 @@ function harness(one: Bench): View[] {
     if (cables.length)
       groups.push({title: "Cable labels", columns: ["Label text", "Cable", "At", "Label material"], rows: cables});
   }
-  if (groups.length) views.push({title: "Preparation", columns: ["Item", "Material", "Cut length", "Route"], groups});
+  if (groups.length)
+    views.unshift({title: "Preparation", columns: ["Item", "Material", "Cut length", "Route"], groups});
   return views;
 }
 
