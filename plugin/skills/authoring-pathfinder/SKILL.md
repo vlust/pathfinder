@@ -179,7 +179,9 @@ x2_1 = PT_2_5("X2.1", p1 = in1.feed, p2 = fused, purpose = "switch 1 feed")
   `TankAtBox = interface(A = Net, B = Net, ...)`. Pass the same instance
   to both connectors with `face = lox`. Each sheet assigns the circuit at
   the back, as in `backA = w1.c1` on the harness and `backA = board.p_p`
-  in the box.
+  in the box. The schematic draws a whole point-to-point electrical
+  interface between modules as one line. Click the line to see each pin.
+  The harness sheet always shows the individual conductors.
 
 **Why:** "The schematic should be able to create the full net list." With
 one way to connect, a net is read in one file, and a connection made by

@@ -261,6 +261,7 @@ export async function show(shot: Shot): Promise<Rect | Failed> {
     if (S.marked.value.size) S.marked.value = new Set();
     // Every module closed that its sheet does not open, with no redraw
     // where none is: a sheet drawn again is arranged from where it was.
+    if (S.openInterfaces.value.size) S.openInterfaces.value = new Set();
     if (S.opened.value.size) S.opened.value = new Map();
     S.scope.value = shot.scope;
     if (shot.domain) S.domain.value = shot.domain;

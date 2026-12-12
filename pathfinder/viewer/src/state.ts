@@ -148,6 +148,8 @@ export const expanded = signal<ReadonlySet<string>>(new Set());
 /** Which modules the reader drew open or closed in place, against what
  * their sheets state. Kept nowhere: a reload shows the authored default. */
 export const opened = signal<ReadonlyMap<string, boolean>>(new Map());
+/** Interfaces opened to inspect individual wires on the schematic. */
+export const openInterfaces = signal<ReadonlySet<string>>(new Set());
 export const freshness = signal<Freshness>({state: "checking"});
 export {theme} from "./theme.tsx";
 

@@ -926,9 +926,11 @@ test('a node highlighted in the drawing marks the selected component\'s rows on 
   const row=page.locator('#tab-panel tr[data-port-id="plant/STATION/CAB-1/X10:face.1"]');
   const net=await row.getAttribute('data-net');
   assert.equal(await row.evaluate(one=>one.classList.contains('highlight')),false);
-  // The line where the cabinet's receptacle and the harness's plug are
-  // mated: clicking it selects the mate and highlights its node.
-  await page.locator(`#canvas g[data-edge-id][data-nets~="${net}"] .edge-hit`).first().dispatchEvent('click');await ready(page);
+  // Open the field interface, then select the mate on the first pin.
+  const link=page.locator(`#canvas g[data-edge-id][data-nets~="${net}"] .edge-hit`);
+  await link.dispatchEvent('click');await ready(page);
+  assert.equal((await state(page)).selected,'plant/STATION/CAB-1/X10');
+  await link.dispatchEvent('click');await ready(page);
   let shown=await state(page);
   assert.match(shown.selected,/^connections:/);
   assert.notEqual(shown.followed,'');
