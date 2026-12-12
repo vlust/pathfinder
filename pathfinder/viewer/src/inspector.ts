@@ -2,7 +2,7 @@
  * picture of a part, a face on a cabinet's plate, a part on a loom.
  *
  * The drawings and the sidebar draw a view the same way, so a port is
- * the same mark in each: its region, filled by what is on its pin and
+ * the same mark in each: its region, outlined in the colours of its conductors and
  * marked while its node is followed. Nothing here touches the page until
  * a view is drawn.
  */
@@ -32,22 +32,13 @@ export interface Drawing {
 
 const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
-// A pin's fill is what is on it (`PF.onPin`): a wired pin is filled with
-// its conductor's insulation colour, in the ink the drawings draw that
-// conductor's line with, so it holds against the sheet in either theme.
-// A conductor with a tracer is its base colour with the tracer as a band
-// down its middle, as the wire looks; a pin with several conductors is
-// split into as many bands side by side, one per conductor in the order
-// they land, so a commoned point shows each of its wires. A conductor
-// of no stated colour beside coloured ones is a band in the colour of an
-// unspecified wire. One plain colour is the fill itself; bands are a
-// gradient of hard stops across the pin, drawn into the view once each.
+// Paint a wired pin's rim with its conductors in landing order.
+// Hard stops keep tracers distinct on both sides of the outline.
 let gradients = 0;
 type Band = [from: number, to: number, ink: string];
-function pinFill(canvas: Element, conductors: Extract<PF.OnPin, {kind: "wired"}>["conductors"]): string {
+function pinStroke(canvas: Element, conductors: Extract<PF.OnPin, {kind: "wired"}>["conductors"]): string {
   const bands: Band[] = [];
-  // Two bands side by side in one ink are one band: two white wires on
-  // one point fill it white.
+  // Adjacent bands of the same colour share a stop.
   const band = (from: number, to: number, ink: string) => {
     const last = bands.at(-1);
     if (last && last[2] === ink) last[1] = to;
@@ -66,8 +57,8 @@ function pinFill(canvas: Element, conductors: Extract<PF.OnPin, {kind: "wired"}>
     band(to - third, to, base);
   });
   if (bands.length === 1) return bands[0][2];
-  const id = `pin-fill-${++gradients}`;
-  const gradient = svg("linearGradient", {id, class: "pin-fill"});
+  const id = `pin-stroke-${++gradients}`;
+  const gradient = svg("linearGradient", {id, class: "pin-stroke"});
   for (const [from, to, ink] of bands)
     for (const offset of [from, to]) gradient.appendChild(svg("stop", {offset, style: `stop-color:${ink}`}));
   canvas.appendChild(gradient);
@@ -108,7 +99,7 @@ export function drawPhysical(
       shape.setAttribute("class", `pin-region ${port?.domain || ""} ${state} ${followed ? "highlight" : ""}`);
       if (on) shape.dataset.pin = on.kind;
       if (on?.kind === "wired") {
-        shape.style.setProperty("--pin", pinFill(canvas, on.conductors));
+        shape.style.setProperty("--pin", pinStroke(canvas, on.conductors));
         shape.dataset.colours = on.conductors
           .map(({colour}) => (colour.colours.length ? colour.label : "unspecified"))
           .join(" ");

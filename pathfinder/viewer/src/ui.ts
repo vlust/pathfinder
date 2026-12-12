@@ -402,6 +402,12 @@ function paint(
 // what clicking it does) before it is placed.
 // How a region of a view is shown: left out, or finished before it is placed.
 export type RegionFinish = ((shape: SVGElement) => void) | null | undefined;
+function regionCentre(region: Region): [number, number] {
+  return region.shape === "circle"
+    ? [region.cx, region.cy]
+    : [region.x + region.width / 2, region.y + region.height / 2];
+}
+
 function paintView(view: ViewDef, canvas: Element, each: (region: Region) => RegionFinish = () => () => {}): void {
   for (const stroke of view.draw)
     canvas.appendChild(
@@ -411,7 +417,11 @@ function paintView(view: ViewDef, canvas: Element, each: (region: Region) => Reg
       }),
     );
   const size = Math.min(view.width, view.height);
+  // A landmark at a labelled pin (often cavity A) would draw its
+  // crosshair through the marking. The label already locates that pin.
+  const centres = new Set((view.regions || []).map(region => regionCentre(region).join(",")));
   for (const landmark of view.landmarks || []) {
+    if (centres.has(landmark.at.join(","))) continue;
     const [x, y] = landmark.at,
       tick = size * 0.06;
     canvas.appendChild(
@@ -433,8 +443,7 @@ function paintView(view: ViewDef, canvas: Element, each: (region: Region) => Reg
     shape.dataset.region = region.id;
     finish(shape);
     canvas.appendChild(shape);
-    const at =
-      region.shape === "circle" ? [region.cx, region.cy] : [region.x + region.width / 2, region.y + region.height / 2];
+    const at = regionCentre(region);
     const room = region.shape === "circle" ? region.r : Math.min(region.width, region.height) / 2;
     canvas.appendChild(
       svg("text", {x: at[0], y: at[1], class: "region-label", "font-size": room * 0.9}, region.label || region.id),
