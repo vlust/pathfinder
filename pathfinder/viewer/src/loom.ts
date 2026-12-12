@@ -10,6 +10,7 @@
  * dimension shown is the authored length of a section, and no length is ever
  * read back out of the drawing.
  */
+import {positions} from "./loom-positions.ts";
 import type {Context} from "./context.ts";
 import type {Offered} from "./layout.ts";
 import * as PF from "./model.ts";
@@ -371,7 +372,10 @@ function render(ctx: Context, ticket: number, capability: Offered<"loom" | "comp
     : null;
   canvas.replaceChildren();
   canvas.setAttribute("aria-label", `${capability.label} of ${scope}`);
-  const {bounds} = loom;
+  const harness = merged.harnesses.get(scope);
+  const arrangement =
+    provider === "loom" && harness && loom.points.length ? positions(ctx, merged, harness, loom.points) : null;
+  const bounds = arrangement?.bounds ?? loom.bounds;
   // A routed loom draws its parts as small side views, so the authored
   // arrangement is drawn as it is. Cards with faces need the room `sized` finds.
   const routed = provider === "loom";
@@ -380,28 +384,84 @@ function render(ctx: Context, ticket: number, capability: Offered<"loom" | "comp
   const margin = routed ? 94 : MARGIN;
   const width = (bounds.maxX - bounds.minX) * spread + 2 * margin;
   const height = (bounds.maxY - bounds.minY) * spread + 2 * margin;
-  const at = (point: PF.LoomPoint): Pt => [
-    (point.at[0] - bounds.minX) * spread + margin,
-    (point.at[1] - bounds.minY) * spread + margin,
-  ];
+  const at = (point: PF.LoomPoint): Pt => {
+    const [x, y] = arrangement?.location(point) ?? point.at;
+    return [(x - bounds.minX) * spread + margin, (y - bounds.minY) * spread + margin];
+  };
   ctx.setLayout({width: Math.max(width, 400), height: Math.max(height, 250)});
 
   // Sections first, so the hardware they run between sits on top of them.
   const captions: SVGGElement[] = [];
-  const harness = merged.harnesses.get(scope);
-  // Reserve the largest possible node footprint. Try another position
-  // along the same run before moving a dimension off it with a leader.
+  // Keep the text upright and on bare paper, even if a pinned node
+  // changes the direction of a leg. Test the separating axes of each
+  // label and run, including the normal to the run.
   const occupied = loom.points.map(point => {
     const [x, y] = at(point);
-    return {
-      x,
-      y,
-      w: point.kind === "branch" ? Math.max(19, short(point.label || point.id, 15).length * 4 + 8) : 70,
-      h: 23,
-    };
+    const r = point.kind === "branch" ? 9 : 19;
+    return {x, y, w: r, h: r};
   });
-  const degree = new Map<PF.LoomPoint, number>();
-  for (const {from, to} of loom.sections) for (const p of [from, to]) if (p) degree.set(p, (degree.get(p) || 0) + 1);
+  const lines = loom.sections.flatMap(s => (s.from && s.to ? [[at(s.from), at(s.to)]] : []));
+  function place(options: Pt[], w: number, h: number): Pt {
+    const free = ([x, y]: Pt) =>
+      x > w &&
+      x < width - w &&
+      y > h &&
+      y < height - h &&
+      !occupied.some(b => Math.abs(x - b.x) < b.w + w + 3 && Math.abs(y - b.y) < b.h + h + 3);
+    const clear = ([x, y]: Pt) =>
+      !lines.some(([[ax, ay], [bx, by]]) => {
+        const dx = bx - ax,
+          dy = by - ay;
+        return (
+          Math.abs(x - (ax + bx) / 2) <= w + Math.abs(dx) / 2 + 7 &&
+          Math.abs(y - (ay + by) / 2) <= h + Math.abs(dy) / 2 + 7 &&
+          Math.abs((x - ax) * dy - (y - ay) * dx) <= Math.abs(dx) * h + Math.abs(dy) * w + 7 * Math.hypot(dx, dy)
+        );
+      });
+    const [x, y] = options.find(p => free(p) && clear(p)) || options.find(free) || options[0];
+    occupied.push({x, y, w, h});
+    return [x, y];
+  }
+  const adjacent = new Map<PF.LoomPoint, Pt[]>();
+  for (const {from, to} of loom.sections) {
+    if (!from || !to) continue;
+    for (const [a, b] of [
+      [from, to],
+      [to, from],
+    ]) {
+      const [x, y] = at(a),
+        [u, v] = at(b);
+      if (!adjacent.has(a)) adjacent.set(a, []);
+      adjacent.get(a)!.push([x - u, y - v]);
+    }
+  }
+  function beside(point: PF.LoomPoint, w: number, h: number): Pt {
+    const [x, y] = at(point);
+    const [dx, dy] = adjacent.get(point)?.[0] || [1, 0];
+    const pad = point.kind === "branch" ? 14 : 23;
+    const sx = dx < 0 ? -1 : 1,
+      sy = dy > 0 ? 1 : -1;
+    const horiz: Pt[] = [
+      [sx * (w + pad), 0],
+      [-sx * (w + pad), 0],
+    ];
+    const vert: Pt[] = [
+      [0, sy * (h + pad)],
+      [0, -sy * (h + pad)],
+    ];
+    const options = Math.abs(dx) > Math.abs(dy) ? [...horiz, ...vert] : [...vert, ...horiz];
+    for (const a of [-1, 1]) for (const b of [-1, 1]) options.push([a * (w + pad * 0.8), b * (h + pad * 0.8)]);
+    if (point.kind === "branch") {
+      for (const extent of [18, 30, 44])
+        for (const u of [1, -1]) for (const v of [-1, 1]) options.push([u * (w + extent), v * (h + 11)]);
+    }
+    const [tx, ty] = place(
+      options.map(([u, v]) => [x + u, y + v]),
+      w,
+      h,
+    );
+    return [tx - x, ty - y];
+  }
   for (const section of loom.sections) {
     if (!section.from || !section.to) continue;
     const [x1, y1] = at(section.from),
@@ -417,7 +477,7 @@ function render(ctx: Context, ticket: number, capability: Offered<"loom" | "comp
       const net = PF.netOf(merged, one);
       return shown.has(net === undefined ? undefined : merged.nets.get(net)?.domain);
     });
-    const covered = !!harness?.covers?.[section.id];
+    const covered = !!harness?.covers?.[section.id.split("+")[0]];
     const thickness = Math.min(13, 4 + Math.sqrt(section.carries.length) * 2);
     const group = svg("g", {
       style: `--bundle:${thickness}px`,
@@ -454,54 +514,31 @@ function render(ctx: Context, ticket: number, capability: Offered<"loom" | "comp
     });
     activate(hit, () => ctx.selectSection(scope, section.id));
     group.appendChild(hit);
-    // Place dimensions across the run, always upright. On a fan they
-    // sit nearer the outer row, where neighbouring lines are further apart.
     const measure = section.length ? quantity(section.length) : "Unmeasured";
-    const pigtail = section.id.includes("+");
-    const name = pigtail ? `${section.carries.length} leads` : short(section.id, 12);
-    const vertical = Math.abs(y2 - y1) > 40;
-    const weight =
-      vertical && degree.get(section.from) !== degree.get(section.to)
-        ? degree.get(section.from)! > degree.get(section.to)!
-          ? 0.63
-          : 0.37
-        : 0.5;
-    const w = name.length * 7 + measure.length * 6.7 + 22;
-    const middle = (t: number, offset: number) => ({
-      x: x1 + (x2 - x1) * t + normal[0] * offset,
-      y: y1 + (y2 - y1) * t + normal[1] * offset,
-      t,
-      offset,
-    });
-    const options = [0, -32, 32, -60, 60].flatMap(offset =>
-      [weight, 0.5, 0.68, 0.32, 0.58, 0.42].map(t => middle(t, offset)),
-    );
-    const spot =
-      options.find(
-        p =>
-          p.x > w / 2 &&
-          p.x < width - w / 2 &&
-          p.y > 12 &&
-          p.y < height - 12 &&
-          !occupied.some(b => Math.abs(p.x - b.x) < b.w + w / 2 + 4 && Math.abs(p.y - b.y) < b.h + 16),
-      ) || options[0];
-    const {x: lx, y: ly} = spot;
-    occupied.push({x: lx, y: ly, w: w / 2, h: 12});
+    const name = section.id.includes("+") ? `${section.carries.length} leads` : short(section.id, 12);
+    const across = Math.abs(x2 - x1) > Math.abs(y2 - y1);
+    const w = across ? (name.length * 7 + measure.length * 7 + 10) / 2 : Math.max(name.length, measure.length) * 3.65;
+    const h = across ? 9 : 16;
+    const options: Pt[] = [];
+    const gap = 11 + Math.abs(normal[0]) * w + Math.abs(normal[1]) * h;
+    const side = across ? (normal[1] > 0 ? -1 : 1) : normal[0] > 0 ? 1 : -1;
+    for (const t of [0.5, 0.63, 0.37, 0.73, 0.27])
+      for (const sign of [side, -side]) {
+        const offset = sign * gap;
+        options.push([x1 + (x2 - x1) * t + normal[0] * offset, y1 + (y2 - y1) * t + normal[1] * offset]);
+      }
+    const [lx, ly] = place(options, w, h);
     const captionGroup = svg("g", {
       "data-section-caption": section.id,
       transform: `translate(${lx},${ly})`,
       class: `route-caption ${followed.length || chosen ? "on-trace" : ""} ${chosen ? "selected" : ""}`,
     });
-    const text = svg("text", {y: 4, "text-anchor": "middle", class: "route-label"});
+    const text = svg("text", {"text-anchor": "middle", class: "route-label"});
     text.append(
-      svg("tspan", {class: "route-name"}, name),
-      svg("tspan", {class: section.length ? "route-length" : "route-length unset", dx: 7}, measure),
+      svg("tspan", {x: 0, y: across ? 4 : -2, class: section.length ? "route-length" : "route-length unset"}, measure),
+      svg("tspan", {class: "route-name", ...(across ? {dx: 8} : {x: 0, y: 12})}, name),
     );
-    if (spot.offset)
-      captionGroup.append(
-        svg("line", {x1: 0, y1: 0, x2: -normal[0] * spot.offset, y2: -normal[1] * spot.offset, stroke: "var(--frame)"}),
-      );
-    captionGroup.append(svg("rect", {x: -w / 2, y: -12, width: w, height: 24, rx: 4}), text);
+    captionGroup.append(svg("rect", {x: -w, y: -h, width: 2 * w, height: 2 * h, fill: "transparent"}), text);
     if (section.label) captionGroup.append(svg("title", {}, section.label));
     captionGroup.addEventListener("click", () => ctx.selectSection(scope, section.id));
     captions.push(captionGroup);
@@ -575,18 +612,20 @@ function render(ctx: Context, ticket: number, capability: Offered<"loom" | "comp
       );
       group.setAttribute("aria-label", `Pigtail · ${point.label}`);
       if (run) activate(group, () => ctx.selectSection(scope, run.id));
+      arrangement?.bind(group, point, [x, y], adjacent.get(point) || []);
       canvas.appendChild(group);
       continue;
     }
     if (!isPlacement(point)) {
       const label = short(point.label || point.id, 15);
-      const width = Math.max(38, label.length * 8 + 16);
+      const [tx, ty] = beside(point, label.length * 4, 8);
       const group = svg("g", {"data-branch": point.id, transform: `translate(${x},${y})`});
       group.append(
-        svg("rect", {x: -width / 2, y: -14, width, height: 28, rx: 7, class: "route-branch"}),
-        svg("text", {y: 4, "text-anchor": "middle", class: "branch-name"}, label),
-        svg("title", {}, `Breakout ${point.label || point.id} · ${degree.get(point)} sections`),
+        svg("circle", {r: 7, class: "route-branch"}),
+        svg("text", {x: tx, y: ty + 4, "text-anchor": "middle", class: "branch-name"}, label),
+        svg("title", {}, `Breakout ${point.label || point.id} · ${adjacent.get(point)?.length} sections`),
       );
+      arrangement?.bind(group, point, [x, y], adjacent.get(point) || []);
       canvas.appendChild(group);
       continue;
     }
@@ -647,28 +686,35 @@ function render(ctx: Context, ticket: number, capability: Offered<"loom" | "comp
               return {a: ports.length - b, b};
             })()
           : undefined;
-      // The symbol and its name occupy a single, bounded target even
-      // when a splice or connector has sections on several sides.
-      const detail = short(point.label || kindOf, 15);
-      const title = short(named, 10);
-      const width = Math.max(100, 50 + title.length * 9, 48 + detail.length * 6);
+      const neighbours = adjacent.get(point) || [];
+      const [dx, dy] = neighbours[0] || [1, 0];
+      const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
       const frame = svg("rect", {
-        x: -width / 2,
-        y: -23,
-        width,
-        height: 46,
-        rx: 5,
-        class: `box route-placement ${ctx.mark("instances", point.instance)} ${chosen ? "selected" : ""} ${followed ? "highlight" : ""}`,
+        x: -21,
+        y: -21,
+        width: 42,
+        height: 42,
+        class: `box route-placement loom-target ${ctx.mark("instances", point.instance)} ${chosen ? "selected" : ""} ${followed ? "highlight" : ""}`,
         "aria-label": `${end ? named : subject} · ${kindOf}`,
       });
       activate(frame, () => pickPoint(subject));
       const art = svg("g", {
         class: `loom-glyph ${followed ? "highlight" : ""}`,
-        transform: `translate(${-width / 2 + 20},0) scale(.8) translate(${-(glyph.box[0] + glyph.box[2]) / 2},0)`,
+        transform: `rotate(${angle}) scale(.9) translate(${-(glyph.box[0] + glyph.box[2]) / 2},0)`,
       });
       art.append(...glyph.draw(sides));
-      const name = svg("text", {x: 40 - width / 2, y: -2, class: "route-part-name"}, title);
-      group.append(frame, art, name, svg("text", {x: 40 - width / 2, y: 13, class: "route-part-type"}, detail));
+      const title = short(named, 16);
+      const detail = short(point.label || (/^(connector|splice)$/i.test(kindOf) ? "" : kindOf), 20);
+      const [tx, ty] = beside(point, Math.max(title.length * 4.8, detail.length * 3.4), detail ? 16 : 9);
+      const name = svg(
+        "text",
+        {x: tx, y: ty + (detail ? -2 : 5), "text-anchor": "middle", class: "route-part-name"},
+        title,
+      );
+      name.addEventListener("click", () => pickPoint(subject));
+      group.append(frame, art, name);
+      if (detail)
+        group.append(svg("text", {x: tx, y: ty + 13, "text-anchor": "middle", class: "route-part-type"}, detail));
       const tip = svg(
         "title",
         {},
@@ -681,6 +727,7 @@ function render(ctx: Context, ticket: number, capability: Offered<"loom" | "comp
       );
       if (point.labels.length) tip.dataset.labels = String(point.labels.length);
       group.append(tip);
+      arrangement?.bind(group, point, [x, y], adjacent.get(point) || []);
       canvas.appendChild(group);
       continue;
     }
