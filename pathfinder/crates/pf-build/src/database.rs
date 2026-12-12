@@ -268,11 +268,13 @@ fn candidates(
                                 row.get(0)
                             })?;
                         if let Some(key) = group {
-                            if !groups.contains_key(&key) {
+                            if let std::collections::btree_map::Entry::Vacant(slot) =
+                                groups.entry(key)
+                            {
                                 let members = peers
-                                    .query_map([&key], |r| r.get(0))?
+                                    .query_map([slot.key()], |r| r.get(0))?
                                     .collect::<Result<_, _>>()?;
-                                groups.insert(key, members);
+                                slot.insert(members);
                             }
                         }
                     }

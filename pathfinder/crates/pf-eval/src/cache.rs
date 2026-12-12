@@ -177,6 +177,8 @@ enum Seen {
     /// A directory's entries, by name, sorted; none where it could not be
     /// listed.
     Listing(Option<Vec<String>>),
+    /// Catalogue discovery depends on sheet paths and attachment names.
+    Catalogue(Vec<PathBuf>),
 }
 
 /// Every look at the disk a computation took, and what each found.
@@ -209,13 +211,8 @@ fn look(path: &Path, seen: &Seen) -> Seen {
         Seen::Bytes(_) => Seen::Bytes(std::fs::read(path).ok().map(|b| digest(&b))),
         Seen::Is(_) => Seen::Is(kind(path).to_owned()),
         Seen::Resolved(_) => Seen::Resolved(path.canonicalize().ok()),
-        Seen::Listing(_) => Seen::Listing(entries(path).ok().map(|found| {
-            let mut names: Vec<String> = (found.iter())
-                .filter_map(|p| Some(p.file_name()?.to_string_lossy().into_owned()))
-                .collect();
-            names.sort();
-            names
-        })),
+        Seen::Catalogue(_) => Seen::Catalogue(catalogue_paths(path)),
+        Seen::Listing(_) => listing(&entries(path)),
     }
 }
 
@@ -252,6 +249,7 @@ fn note(path: &Path, seen: Seen) {
             Seen::Is(_) => "is",
             Seen::Resolved(_) => "resolved",
             Seen::Listing(_) => "listing",
+            Seen::Catalogue(_) => "sheets",
         };
         let entry = format!("{tag} {}", path.display());
         for reads in open.iter_mut() {
@@ -314,13 +312,70 @@ pub fn looked_at(path: &Path) -> &'static str {
     found
 }
 
+/// Record a single dependency for the search, including new files in
+/// previously empty subdirectories. Individual reads still hash the bytes.
+pub(crate) fn sheets(root: &Path) -> Vec<PathBuf> {
+    let mut found = catalogue_paths(root);
+    note(root, Seen::Catalogue(found.clone()));
+    found.retain(|p| p.extension().is_some_and(|ext| ext == "star"));
+    found
+}
+
+fn catalogue_paths(root: &Path) -> Vec<PathBuf> {
+    let mut found = vec![];
+    let mut pending = vec![(root.to_owned(), false)];
+    while let Some((dir, pictures)) = pending.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            if dir == root
+                && [crate::catalogue::TESTS, "out", ".git"]
+                    .iter()
+                    .any(|name| entry.file_name() == *name)
+            {
+                continue;
+            }
+            // DirEntry usually has the kind already. Follow directory links
+            // as in catalogue discovery, without statting every asset.
+            let directory = match entry.file_type() {
+                Ok(kind) if !kind.is_symlink() => kind.is_dir(),
+                _ => entry.path().is_dir(),
+            };
+            if directory {
+                pending.push((entry.path(), pictures || entry.file_name() == "pictures"));
+            } else if pictures
+                || Path::new(&entry.file_name())
+                    .extension()
+                    .is_some_and(|ext| ext == "star")
+            {
+                found.push(entry.path());
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
 /// The paths in a directory, in no order, noted where a recording is open.
 pub fn list(dir: impl AsRef<Path>) -> io::Result<Vec<PathBuf>> {
     let dir = dir.as_ref();
     let found = entries(dir);
     // Noted as `hold` lists it again: the names, sorted.
-    note(dir, look(dir, &Seen::Listing(None)));
+    note(dir, listing(&found));
     found
+}
+
+fn listing(found: &io::Result<Vec<PathBuf>>) -> Seen {
+    let names = found.as_ref().ok().map(|paths| {
+        let mut names: Vec<_> = paths
+            .iter()
+            .filter_map(|p| Some(p.file_name()?.to_string_lossy().into_owned()))
+            .collect();
+        names.sort();
+        names
+    });
+    Seen::Listing(names)
 }
 
 #[cfg(test)]
@@ -358,6 +413,26 @@ mod tests {
         assert!(reads.hold());
         std::fs::write(dir.join("c.star"), "").unwrap();
         assert!(!reads.hold(), "a directory listed has another entry");
+    }
+
+    #[test]
+    fn discovery_tracks_new_sheets_and_picture_names_but_skips_output_and_unrelated_assets() {
+        let dir = scratch("discovery");
+        let nested = dir.join("parts/one");
+        std::fs::create_dir_all(&nested).unwrap();
+        let (_, reads) = recording(|| sheets(&dir));
+        std::fs::write(nested.join("model.step"), "").unwrap();
+        std::fs::create_dir_all(dir.join("out")).unwrap();
+        std::fs::write(dir.join("out/result.star"), "").unwrap();
+        assert!(reads.hold());
+        let sheet = nested.join("new.star");
+        std::fs::write(&sheet, "").unwrap();
+        assert!(!reads.hold());
+        let (found, reads) = recording(|| sheets(&dir));
+        assert_eq!(found, [sheet]);
+        std::fs::create_dir(nested.join("pictures")).unwrap();
+        std::fs::write(nested.join("pictures/front.png"), "image").unwrap();
+        assert!(!reads.hold());
     }
 
     /// Every look the evaluator takes at a project's files goes through
