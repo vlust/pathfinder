@@ -1,229 +1,218 @@
-/* Keep the sheet in view on phones. The engineering viewer switches to
-   a scrolling page at 800px, while this checklist scrolls independently. */
+/* The layout viewer's sheet, toolbar and inspector. Only the active
+   operation needs instructions. The rest are a short, scrollable index. */
 body {
   height: 100dvh;
   min-height: 0;
   background: var(--paper);
   font-size: 14px;
 }
-main,
-.job,
-.visual,
-.queue {
+main {
   display: flex;
+  flex: 1;
   flex-direction: column;
   min-height: 0;
-  min-width: 0;
-  flex: 1;
-}
-main {
   overflow: auto;
 }
-.masthead,
-header,
-.runbar,
-.session,
-form,
-label,
-nav,
-.tools,
-.stepbar,
-.actions,
-.caption {
-  display: flex;
-  align-items: center;
-  gap: 12px;
+.job,
+.review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(300px, 25vw, 360px);
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
 }
-.masthead,
-header,
-.runbar,
-.tools,
-.actions {
-  padding: 6px 16px;
+.job {
+  flex: 1;
+  min-height: 0;
+}
+.toolbar {
+  grid-area: 1 / 1;
+  align-content: center;
+}
+dialog .identity-name {
+  justify-content: space-between;
+}
+.job > .identity-name,
+.review > .identity-name {
+  grid-area: 1 / 2;
+  height: auto;
+  min-height: var(--head);
+  min-width: 0;
+  gap: 6px;
+  padding: 0 8px 0 16px;
+  margin: 0;
+  border-left: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
-  flex-wrap: wrap;
-}
-.masthead {
-  background: var(--sheet);
-  font: 600 13px var(--mono);
-  letter-spacing: 0.03em;
-}
-.subtitle,
-small,
-.session {
-  color: var(--dim);
 }
 h1,
 h2,
 h3,
-p,
-label {
+p {
   margin: 0;
 }
 h1 {
-  font: 600 16px var(--mono);
-}
-header {
-  padding-top: 0;
-  padding-bottom: 0;
-}
-nav {
-  gap: 0;
+  font: 650 16px var(--mono);
+  margin-right: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 button {
   border: 0;
-  min-height: 32px;
   white-space: nowrap;
 }
-nav button {
-  height: 42px;
-}
-.zoom button {
-  font-size: 14px;
-}
-.zoom [aria-pressed] {
-  font-size: 11px;
-}
-.zoom [aria-pressed="true"] {
-  background: var(--active-bg);
-  color: var(--run);
-}
-
-#theme,
-.meter,
-.push,
-h3 span {
-  margin-left: auto;
-}
-
-button:disabled,
-button:disabled:hover {
-  cursor: default;
+button:where(:disabled, :disabled:hover) {
   color: var(--dim);
   background: var(--surface);
-}
-nav button[aria-current] {
-  box-shadow: inset 0 -3px var(--run);
-  color: var(--run);
-  background: var(--active-bg);
-}
-button.primary,
-button[type="submit"]:enabled,
-.actions button:first-child:enabled {
-  background: var(--accent);
-  color: var(--on-accent);
-}
-button.primary:disabled {
-  background: var(--selection);
-  color: var(--dim);
-}
-button.primary:enabled:hover,
-button[type="submit"]:enabled:hover {
-  background: var(--run-fill);
-  color: var(--on-fill);
-}
-input,
-select {
-  width: auto;
-  max-width: 100%;
-  font-size: 12px;
-  background: var(--paper);
-  border-color: var(--line);
-}
-input[type="checkbox"] {
-  width: 19px;
-  height: 19px;
-  cursor: pointer;
-  margin: 0;
-}
-input[type="checkbox"]:disabled {
   cursor: default;
 }
-label {
-  gap: 8px;
-  white-space: nowrap;
+h1 button,
+dialog > button,
+.step-name {
+  text-transform: none;
+  letter-spacing: 0;
+  font: inherit;
+  text-align: left;
+  padding: 0;
+  height: auto;
+  white-space: inherit;
+  overflow-wrap: anywhere;
 }
-.session {
-  font-size: 13px;
-  flex-wrap: wrap;
+h1 button {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.session b {
+h1 svg {
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  fill: none;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+dialog {
+  width: min(440px, 90vw);
+  max-height: 72dvh;
+  padding: 0;
+  border: 1px solid var(--line);
   color: var(--ink);
+  background: var(--paper);
+}
+dialog::backdrop {
+  background: #0005;
+}
+dialog > button {
+  display: block;
+  width: 100%;
+  padding: 9px 20px;
+  font: 500 13px var(--mono);
+  white-space: normal;
+}
+h1 button:hover,
+dialog > button:hover {
+  background: var(--hover);
+  color: var(--ink-strong);
+}
+dialog > button[aria-current] {
+  background: var(--active-bg);
 }
 .meter {
-  display: flex;
-  align-items: center;
-  gap: 12px;
   font: 500 12px var(--mono);
+  color: var(--dim);
 }
-progress {
-  height: 6px;
-  width: 110px;
-  accent-color: var(--run);
+small {
+  color: var(--dim);
 }
 .warning {
   color: var(--warn);
 }
-strong.warning {
+strong.warning,
+p[role="alert"] {
   display: block;
   font: 600 13px var(--sans);
+  padding-top: 6px;
 }
-.workbench {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(430px, 38vw, 610px);
-  flex: 1;
-  min-height: 0;
+p[role="alert"] {
+  padding: 6px 12px;
 }
-.drawing {
-  background: radial-gradient(var(--grid) 0.75px, transparent 1px) center / 20px 20px;
+form,
+.stepbar,
+.step-actions,
+.actions,
+.caption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+form {
+  margin-left: 8px;
+}
+input[type="text"] {
+  width: 150px;
+  padding: 4px;
+  font: 14px var(--sans);
+  color: var(--ink);
+  border: 0;
+  border-bottom: 1px solid var(--control-line);
+  background: transparent;
+}
+button.primary:enabled,
+button[type="submit"]:enabled {
+  background: var(--accent);
+  color: var(--on-accent);
+  height: 32px;
+}
+button.primary:enabled:hover,
+button[type="submit"]:enabled:hover {
+  background: var(--accent-hover);
+}
+.actions {
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+}
+.actions > :first-child {
+  margin-right: auto;
+}
+.zoom {
+  margin-left: auto;
 }
 .sheet,
-.face {
-  position: relative;
-  flex: 1;
+.missing,
+.face.enlarged {
+  grid-area: 2 / 1 / 4;
   min-height: 0;
-}
-.sheet {
-  flex: 1.55;
-}
-.sheet,
-.face {
   min-width: 0;
+  position: relative;
+  background: var(--sheet);
 }
 .face {
+  grid-area: 2 / 2;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  padding: 8px 0;
+  min-height: 0;
+  height: clamp(150px, 33dvh, 320px);
   background: var(--sheet);
-  border-top: 1px solid var(--rule);
-}
-.drawing:has(.face):has(.sheet:not([hidden])) {
-  flex-direction: row;
-}
-.drawing .sheet:not([hidden]) ~ .face {
   border-left: 1px solid var(--line);
-  border-top: 0;
+}
+.face.enlarged {
+  height: auto;
+  border: 0;
 }
 .caption {
-  max-width: 100%;
-  flex-wrap: wrap;
   justify-content: center;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 2px;
+  font: 500 11px var(--mono);
+  padding: 4px;
 }
-.caption select {
+.caption fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
   min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
 }
-@media (min-width: 761px) and (max-width: 1100px), (min-height: 1000px) and (max-width: 1450px) {
-  .drawing:has(.face):has(.sheet:not([hidden])) {
-    flex-direction: column;
-  }
-  .drawing .sheet:not([hidden]) ~ .face {
-    border-left: 0;
-    border-top: 1px solid var(--line);
-  }
-}
-
 #canvas,
 #face {
   display: block;
@@ -248,17 +237,6 @@ strong.warning {
 #canvas .panel-wire-end {
   fill: var(--run-fill);
   stroke: #111;
-}
-.zoom {
-  position: absolute;
-  display: flex;
-  top: 8px;
-  right: 10px;
-  background: var(--paper);
-}
-.caption {
-  font: 500 13px var(--mono);
-  cursor: default;
 }
 #face {
   flex: 1;
@@ -291,87 +269,98 @@ strong.warning {
   color: var(--warn);
 }
 .task {
-  border-top: 1px solid var(--line);
-  padding: 10px 16px 16px;
-  max-height: 42%;
+  grid-area: 4 / 1;
+  padding: 10px 20px 16px;
+  max-height: 40dvh;
   overflow: auto;
+  border-top: 1px solid var(--line);
 }
 .stepbar {
-  gap: 5px;
-  margin-bottom: 12px;
+  flex-wrap: wrap;
 }
 .stepbar b {
-  font: 600 16px var(--mono);
+  font: 650 17px var(--mono);
   overflow-wrap: anywhere;
+}
+.step-actions {
+  margin-left: auto;
+  gap: 2px;
+}
+.next svg {
+  transform: rotate(180deg);
+}
+.primary {
+  margin-left: 10px;
 }
 .details {
   display: flex;
-  gap: 14px;
+  gap: 10px 24px;
   justify-content: space-between;
-  font-size: 14px;
+  line-height: 1.42;
+  font-size: 15px;
+}
+.details:not(:empty) {
+  margin-top: 8px;
 }
 .details > div,
 td {
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
-:where(.details) small,
-.checklist td:not(.check):not(:nth-child(2)):not(:empty):before {
+:where(.details) small {
   display: block;
-  font: 500 10px var(--mono);
+  font: 500 10.5px var(--mono);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--dim);
-  margin-bottom: 3px;
+  letter-spacing: 0.06em;
+  margin-bottom: 4px;
 }
 .swatch {
   display: inline-flex;
-  width: 18px;
-  height: 12px;
-  margin-right: 6px;
+  width: 16px;
+  height: 10px;
+  margin-right: 7px;
   border: 1px solid var(--line);
   vertical-align: middle;
 }
 .swatch i {
   flex: 1;
 }
-.queue {
-  border-left: 1px solid var(--line);
-}
-.tools {
-  padding: 10px 14px;
-  background: var(--sheet);
-}
 .checklist {
-  position: relative;
+  grid-area: 2 / 2 / 5;
+  min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
+  border-left: 1px solid var(--line);
+}
+.job:has(.face:not(.enlarged)) .checklist {
+  grid-row-start: 3;
 }
 .checklist p {
   margin: 10px 14px;
   color: var(--dim);
-  font-size: 13px;
 }
 h3 {
   display: flex;
   align-items: baseline;
   gap: 10px;
-  font: 600 15px var(--mono);
+  font: 600 14px var(--mono);
 }
 h3 small {
   font: 500 13px var(--sans);
 }
 h3 span {
+  margin-left: auto;
   white-space: nowrap;
-  font-size: 12px;
+  font: 500 11px var(--mono);
+  color: var(--dim);
 }
 .checklist h3 {
   position: sticky;
   top: 0;
-  padding: 9px 14px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--line);
   z-index: 1;
+  padding: 9px 16px;
+  background: var(--surface);
+  font-size: 13px;
 }
 table {
   border-collapse: collapse;
@@ -379,38 +368,9 @@ table {
   width: 100%;
   text-align: left;
 }
-.checklist thead {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-.checklist tbody,
-.checklist table {
-  display: block;
-}
 .checklist tr {
-  display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) minmax(0, 1fr);
-  gap: 8px;
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--line);
   cursor: pointer;
-  font-size: 14px;
-  line-height: 1.35;
-}
-.checklist td {
-  padding: 0;
-}
-.checklist td.check {
-  grid-row: 1 / span 2;
-}
-.checklist td:nth-child(2) {
-  font: 600 14px / 1.35 var(--mono);
-}
-.checklist td:not(.check):not(:nth-child(2)):not(:empty):before {
-  content: attr(data-label);
+  font: 550 13px var(--mono);
 }
 .checklist tr.checked {
   color: var(--dim);
@@ -421,18 +381,49 @@ table {
 .checklist tr[aria-current] {
   background: var(--active-bg);
   box-shadow: inset 3px 0 var(--run);
-  color: var(--ink);
+  color: var(--ink-strong);
 }
-.checklist table[data-view="Wiring"] td:nth-child(5) {
-  grid-column: 3;
-  grid-row: 1;
+.checklist td {
+  height: 35px;
+  padding: 4px 0;
 }
-.checklist table[data-view="Wiring"] td:nth-child(3) {
-  grid-column: 2;
-  grid-row: 2;
+.checklist td.check {
+  width: 48px;
+  text-align: center;
 }
-.checklist table[data-view="Connectors"] td:nth-child(2) {
-  font-size: 18px;
+.checklist .warning {
+  font-size: 11px;
+  padding: 0;
+}
+.checklist td.hint {
+  padding: 4px 10px 4px 6px;
+  font: 450 12px var(--mono);
+  color: var(--muted);
+  width: 53%;
+}
+.checklist [data-view="Wiring"] td.hint {
+  width: 62%;
+}
+.checklist [data-view="Placement"] td.hint,
+.checklist [data-view="Cut list"] td.hint,
+.checklist [data-view="Terminal strips"] td.hint {
+  width: 28px;
+}
+.step-name:hover {
+  background: transparent;
+  color: inherit;
+  text-decoration: underline;
+}
+input[type="checkbox"] {
+  cursor: pointer;
+  margin: 0;
+  width: 17px;
+  height: 17px;
+  vertical-align: middle;
+  accent-color: var(--accent);
+}
+input:disabled {
+  cursor: default;
 }
 .static {
   height: auto;
@@ -472,80 +463,100 @@ table {
   color: var(--warn);
   font-weight: bold;
 }
-@media (max-width: 950px) {
-  .workbench {
-    grid-template-columns: minmax(0, 1fr) 390px;
+/* The controls stay under the pointer when the next cavity is a spare. */
+@media (min-width: 1001px) and (min-height: 600px) {
+  .job:has(.face) .task {
+    min-height: 150px;
   }
+}
+@media (max-width: 1000px) {
   .details {
     display: grid;
     grid-template-columns: 1fr 1fr;
   }
-  .stepbar {
-    flex-wrap: wrap;
-  }
-  .meter progress {
-    display: none;
+  .task {
+    padding: 8px 12px;
   }
 }
 @media (max-width: 760px) {
-  .masthead,
-  header,
-  .runbar,
-  .tools,
-  .stepbar,
-  .session {
-    gap: 5px;
-    padding: 4px 8px;
+  .job,
+  .review {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: auto auto minmax(0, 1fr) auto minmax(140px, 0.85fr);
   }
-  .masthead label {
-    max-width: 75%;
-  }
-  select,
-  input {
-    min-width: 0;
-  }
-  .session span {
-    display: none;
+  .review {
+    grid-template-rows: auto auto auto;
   }
   .job {
-    min-height: 620px;
+    min-height: 600px;
   }
-  .workbench {
-    grid-template-columns: 1fr;
-    grid-template-rows: 52% 48%;
+  .toolbar {
+    grid-area: 2 / 1 / 3 / -1;
+    min-height: 34px;
   }
-  .visual {
-    border-bottom: 1px solid var(--line);
+  .toolbar > * {
+    height: 34px;
   }
-
-  .face,
-  .sheet {
-    min-width: 0;
-    flex: 1;
+  .job > .identity-name,
+  .review > .identity-name {
+    grid-area: 1 / 1 / 2 / -1;
+    border: 0;
+    min-height: 34px;
+  }
+  .sheet,
+  .missing,
+  .face.enlarged {
+    grid-area: 3 / 1 / 4 / -1;
+  }
+  .job:has(.face:not(.enlarged)) :is(.sheet, .missing) {
+    grid-column-end: 2;
+  }
+  .face {
+    grid-area: 3 / 2;
+    height: auto;
   }
   .caption {
-    max-width: 100%;
-    font-size: 11px;
-    gap: 3px;
+    padding: 0;
+  }
+  .caption .side-choice {
+    font-size: 9px;
+    padding: 0 3px;
   }
   .task {
-    padding: 4px 6px;
-  }
-  .task .details {
-    display: none;
+    grid-area: 4 / 1 / 5 / -1;
+    max-height: 35dvh;
+    padding: 6px 10px 10px;
+    border-bottom: 1px solid var(--line);
   }
   .stepbar {
-    margin: 0;
+    gap: 4px;
   }
   .stepbar b {
+    font-size: 14px;
+  }
+  .details {
     font-size: 13px;
+    gap: 6px 12px;
+  }
+  :where(.details) small {
+    font-size: 9px;
+    margin-bottom: 1px;
+  }
+  .checklist,
+  .job:has(.face:not(.enlarged)) .checklist {
+    grid-area: 5 / 1 / 6 / -1;
+    border: 0;
+  }
+  input[type="text"] {
+    width: 130px;
+  }
+  .view-tabs {
+    flex: 0 1 auto;
+    overflow-x: auto;
   }
   button {
     font-size: 10px;
     padding: 0 6px;
-  }
-  nav button {
-    height: 34px;
   }
   #record {
     padding: 10px;
