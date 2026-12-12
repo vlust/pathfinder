@@ -24,7 +24,7 @@ load("@hardware/d38999.star", "D38999", "PLUG", "JAM_NUT", "SOCKETS", "PINS", "K
      "A_9_35", "A_9_98", "A_13_98", "A_15_97", "M85049_69_09N")
 load("@hardware/milspec.star", "M81824_1_1", "M81824_1_1_Y")
 load("@hardware/interfaces.star", "DigitalOut24V", "Loop420", "Rtd2Wire")
-load("//lib/interfaces.star", "BatteryAtBox", "PowerAtBox", "TankAtBox", "Umbilical")
+load("//lib/interfaces.star", "BatteryAtBox", "PowerAtBox", "TankAtBox", "UmbilicalAtVehicle")
 
 # --- What the harness meets ------------------------------------------------------
 # Each device's circuit and shell as the device's own receptacle has them,
@@ -45,7 +45,7 @@ lox = io(TankAtBox)
 ch4 = io(TankAtBox)
 power = io(PowerAtBox)
 battery = io(BatteryAtBox)
-umbilical = io(Umbilical)
+umbilical = io(UmbilicalAtVehicle)
 # The structure, where the RS-485 screen's ground lead lands.
 structure = io(Net)
 
@@ -104,25 +104,21 @@ sp2 = M81824_1_1_Y("SP2", b = w14, c = w16, a = w17, purpose = "LCH4 valve retur
 # --- Avionics box ------------------------------------------------------------------
 # Each receptacle is keyed apart, so no plug fits the wrong one.
 p1 = D38999("P1", style = PLUG, arrangement = A_13_98, contacts = SOCKETS, key = KEY_N,
-    faceA = lox.p_p, faceB = lox.p_n, faceC = lox.t_p, faceD = lox.t_n, faceE = lox.fill_out,
-    faceF = lox.vent_out, faceG = lox.valve_ret,
+    face = lox,
     backA = w1.c1, backB = w1.c2, backC = w2.c1, backD = w2.c2, backE = w3, backF = w5, backG = w7,
     backH = NotConnected(), backJ = NotConnected(), backK = NotConnected(), purpose = "avionics J1, LOX tank")
 p2 = D38999("P2", style = PLUG, arrangement = A_13_98, contacts = SOCKETS, key = KEY_A,
-    faceA = ch4.p_p, faceB = ch4.p_n, faceC = ch4.t_p, faceD = ch4.t_n, faceE = ch4.fill_out,
-    faceF = ch4.vent_out, faceG = ch4.valve_ret,
+    face = ch4,
     backA = w11.c1, backB = w11.c2, backC = w12.c1, backD = w12.c2, backE = w13, backF = w15, backG = w17,
     backH = NotConnected(), backJ = NotConnected(), backK = NotConnected(), purpose = "avionics J2, LCH4 tank")
 p3 = D38999("P3", style = PLUG, arrangement = A_13_98, contacts = SOCKETS, key = KEY_B,
-    faceA = power.bus_p, faceB = power.bus_n, faceC = power.coil_out, faceD = power.coil_ret,
-    faceE = power.data_a, faceF = power.data_b, faceG = power.data_screen,
+    face = power,
     backA = w21, backB = w22, backC = w25, backD = w26, backE = w27.c1, backF = w27.c2, backG = w27.S,
     backH = NotConnected(), backJ = NotConnected(), backK = NotConnected(), purpose = "avionics J3, power and data")
 
 # --- Battery box -------------------------------------------------------------------
 p12 = D38999("P12", style = PLUG, arrangement = A_15_97, contacts = SOCKETS, key = KEY_N,
-    faceD = battery.bus_p, faceE = battery.bus_n, faceL = battery.charge_p, faceM = battery.charge_n,
-    faceA = battery.coil_out, faceB = battery.coil_ret,
+    face = battery,
     backD = w21, backE = w22, backL = w23, backM = w24, backA = w25, backB = w26,
     backC = NotConnected(), backF = NotConnected(), backG = NotConnected(), backH = NotConnected(),
     backJ = NotConnected(), backK = NotConnected(), purpose = "battery box J1")
@@ -132,8 +128,7 @@ p12 = D38999("P12", style = PLUG, arrangement = A_15_97, contacts = SOCKETS, key
 # since the station's side is the live one. The present loop is a jumper
 # between E and F.
 j_umb = D38999("J-UMB", style = JAM_NUT, arrangement = A_15_97, contacts = PINS, key = KEY_N,
-    faceC = umbilical.charge_p, faceG = umbilical.charge_n, faceA = umbilical.data_a, faceB = umbilical.data_b,
-    faceE = umbilical.present_feed, faceF = umbilical.present_sig,
+    face = umbilical,
     backC = w23, backG = w24, backA = w27.c1, backB = w27.c2, backE = w28, backF = w28,
     backD = NotConnected(), backH = NotConnected(), backJ = NotConnected(), backK = NotConnected(),
     backL = NotConnected(), backM = NotConnected(), purpose = "umbilical plate, charge and data")
