@@ -1260,7 +1260,6 @@ function drawCard(
     y: 0,
     width: node.width,
     height: node.height,
-    rx: 7,
     class: `box ${instance.aspects?.assembly ? "assembly" : ""} ${ctx.mark("instances", path)} ${followed ? "highlight" : ""} ${selected ? "selected" : ""}`,
   });
   activate(shape, () => ctx.pick("instances", path));

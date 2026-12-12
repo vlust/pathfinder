@@ -1441,14 +1441,13 @@ async function render(ctx: SheetContext, ticket: number) {
         canvas.appendChild(group);
         continue;
       }
-      const frameHeight = placed.height,
-        radius = symbol || box.connector ? 0 : 7;
+      const frameHeight = placed.height;
       const rect = box.junction
         ? null
         : svg("rect", {
             width: placed.width,
             height: frameHeight,
-            rx: radius,
+            rx: 0,
             class: `box ${symbol || box.connector ? "symbol-frame" : box.instance?.aspects?.assembly ? "assembly" : ""} ${box.boundary ? "boundary" : ""} ${mark("instances", path!)} ${count && !symbol && !box.connector ? "highlight" : ""} ${selected.kind === "instances" && selected.id === path ? "selected" : ""}`,
           });
       if (rect && path) {
@@ -1527,15 +1526,12 @@ async function render(ctx: SheetContext, ticket: number) {
       } else if (box.cable) {
         group.append(svg("title", {}, said(path!, box.identity!.type, null, CHANGES[mark("instances", path!)])));
       } else if (!box.junction) {
-        // Follow the rounded frame inside its stroke when selection fills the header.
+        // A selected header fills the space just inside the frame.
         const band = box.purposeLines.length * 14 + 55,
           w = placed.width,
           i = 0.75;
         group.append(
-          svg("path", {
-            class: "node-header",
-            d: `M${i},${band} V${radius} Q${i},${i} ${radius},${i} H${w - radius} Q${w - i},${i} ${w - i},${radius} V${band} Z`,
-          }),
+          svg("path", {class: "node-header", d: `M${i},${band} V${i} H${w - i} V${band} Z`}),
           svg("path", {class: "node-rule", d: `M0,${band} H${w}`}),
         );
         const subtitle = box.boundary ? `${localName(path!)} · ${box.field}` : box.identity!.type;
