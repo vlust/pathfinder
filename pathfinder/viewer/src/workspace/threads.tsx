@@ -134,7 +134,7 @@ export function Session({design}: {design: S.DesignSummary}) {
   }, [messages.length, waiting.length, refresh]);
   const canSend = !!draft.text.value.trim() && !draft.busy.value;
   return (
-    <aside class="session" aria-label="Design chat">
+    <aside id="design-chat" class="session" aria-label="Design chat">
       <header class="session-head">
         <strong>{name}</strong>
         {status && (
