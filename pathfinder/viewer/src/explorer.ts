@@ -85,10 +85,16 @@ interface LibraryRecord {
     attributes?: Record<string, LibraryAttribute | undefined>;
     ports?: Record<string, {domain?: string; parameter?: string; doc?: string} | undefined>;
     port_order?: string[];
+    construction?: string[];
     symbols?: Record<string, SymbolArt | undefined>;
     representations?: Record<string, ViewDef | undefined>;
   };
-  aspects?: {part?: LibraryPart; presentation?: Presentation; footprint?: {file?: string}};
+  aspects?: {
+    part?: LibraryPart;
+    presentation?: Presentation;
+    footprint?: {file?: string; generic?: {module?: string}};
+    solid?: {file?: string};
+  };
 }
 /** An attribute or setting a type takes, its own or a parent's. */
 interface LibraryAttribute {
@@ -119,6 +125,7 @@ interface Drawings {
  * keeps by part number, and the files beside the page by footprint and by
  * type. */
 interface Catalogue extends Library {
+  database?: string;
   datasheets?: Record<string, string[] | undefined>;
   footprints?: Record<string, Beside | undefined>;
   solids?: Record<string, Beside | undefined>;
@@ -181,7 +188,8 @@ const keep = (name: string, value: string) => {
 let library: Catalogue | null = null,
   sources: Sources = {},
   version: unknown = null;
-let view = stored("pf-explorer-view", "symbol"),
+let preferredView = stored("pf-explorer-view", "symbol"),
+  view = preferredView,
   tab = stored("pf-explorer-tab", "pins");
 // Which state the list is narrowed to, by a count pressed in the bottom bar.
 let only: string | null = null;
@@ -252,15 +260,23 @@ const footprintOf = (type: LibraryType) => library!.footprints?.[String(record(t
 // The maker's model of a part no footprint carries one for, placed on
 // what carries it.
 const solidOf = (file: LibraryFile, type: LibraryType) => library!.solids?.[key(file, type)] || null;
+function wired(type: LibraryType) {
+  const ty = record(type).type;
+  return (ty?.port_order || Object.keys(ty?.ports || {})).filter(pin => !ty?.construction?.includes(pin));
+}
+function modelPath(type: LibraryType) {
+  const model = record(type).aspects?.solid || part(type).solid;
+  return model && typeof model === "object" && "file" in model && typeof model.file === "string" ? model.file : "";
+}
 function offered(found: Found, name: string): boolean {
   const footprint = footprintOf(found.type);
   const views: Record<string, () => boolean> = {
-    symbol: () => symbolsOf(found.type).length > 0,
+    symbol: () => symbolsOf(found.type).length > 0 || wired(found.type).length > 0,
     layout: () => !!footprint || !!solidOf(found.file, found.type)?.front || facesOf(found.type).length > 0,
     scene: () => !!footprint?.solid || !!solidOf(found.file, found.type),
     source: () => !!sources[label(found.file.path)],
   };
-  return views[name]();
+  return views[name]?.() ?? false;
 }
 
 // --- The catalogue ----------------------------------------------------------
@@ -275,12 +291,18 @@ function matches(file: LibraryFile, type: LibraryType, words: string[]) {
     type.doc,
     made(type),
     part(type).kind,
+    part(type).designation,
+    part(type).series,
+    record(type).type?.lineage?.join(" "),
+    modelPath(type),
     record(type).type?.datasheet,
   ]
     .filter(Boolean)
     .join(" ")
     .toLowerCase();
-  return words.every(word => text.includes(word));
+  const compact = (value: string) => value.replace(/[-_./]/g, "");
+  const flat = compact(text);
+  return words.every(word => text.includes(word) || (!!compact(word) && flat.includes(compact(word))));
 }
 // The types a type is under, the most general first; for what is in no
 // tree, its file.
@@ -291,6 +313,10 @@ function branch(file: LibraryFile, type: LibraryType): string[] {
 // A type can lack both drawings and still have a datasheet. Count
 // these independently of the sourcing marks. Cut stock has no fixed face.
 function drawingFilter(file: LibraryFile, type: LibraryType, drawing: string) {
+  if (drawing === "symbol") return symbolsOf(type).length > 0;
+  if (drawing === "pinmap") return wired(type).length > 0 && !symbolsOf(type).length;
+  if (drawing === "hasmodel") return !!(footprintOf(type)?.solid || solidOf(file, type)?.file);
+  if (drawing === "haslayout") return !!footprintOf(type)?.file || facesOf(type).length > 0;
   if (!part(type).mpn || (type.kind !== "component" && type.kind !== "part")) return false;
   const footprint = footprintOf(type),
     solid = solidOf(file, type);
@@ -299,10 +325,22 @@ function drawingFilter(file: LibraryFile, type: LibraryType, drawing: string) {
   return drawing === "projection" ? !!solid?.front : !solid?.front;
 }
 function included(file: LibraryFile, type: LibraryType) {
-  if (only === "model" || only === "layout" || only === "projection") return drawingFilter(file, type, only);
+  if (only && ["model", "layout", "projection", "pinmap", "symbol", "haslayout", "hasmodel"].includes(only))
+    return drawingFilter(file, type, only);
   return !only || stateOf(file, type) === only;
 }
+function filterBy(next: string | null) {
+  only = next;
+  ($("availability") as HTMLSelectElement).value = only || "";
+  counts();
+  reveal();
+}
+function resetFilters() {
+  ($("filter") as HTMLInputElement).value = "";
+  filterBy(null);
+}
 function list() {
+  if (!library) return null;
   const words = ($("filter") as HTMLInputElement).value.toLowerCase().split(/\s+/).filter(Boolean);
   const nav = $("list"),
     chosen = selected();
@@ -327,25 +365,46 @@ function list() {
         Number(!record(a.type).type?.lineage) - Number(!record(b.type).type?.lineage) ||
         a.under.join("\u0000").localeCompare(b.under.join("\u0000")),
     );
-  let above: string[] = [];
+  let above = "";
   for (const {file, type, under} of found) {
-    // A heading for each type it is under that the row above is not.
-    const same = under.findIndex((name, i) => above[i] !== name);
-    for (let depth = same < 0 ? under.length : same; depth < under.length; depth++) {
-      const head = el("div", undefined, "file");
-      head.style.paddingLeft = `${16 + depth * 10}px`;
-      head.append(el("span", under[depth]));
+    const group = under.at(-1) || file.path;
+    if (group !== above) {
+      const head = el("div", group.replace(/^pf\./, ""), "file");
+      head.title = under.join(" / ");
       nav.append(head);
+      above = group;
     }
-    above = under;
     shown++;
     const row = el("button", undefined, "type");
     row.type = "button";
     row.dataset.kind = type.kind;
-    row.style.paddingLeft = `${16 + under.length * 10}px`;
+    row.dataset.key = key(file, type);
     row.setAttribute("aria-current", String(key(file, type) === chosen));
-    row.append(square(stateOf(file, type)), el("span", type.name, "name"), el("span", part(type).mpn || "", "mpn"));
-    row.title = type.doc || "";
+    const info = el("span", undefined, "type-info");
+    const detail = [part(type).manufacturer, part(type).mpn !== type.name ? part(type).mpn : ""]
+      .filter(Boolean)
+      .join(" ");
+    info.append(el("span", type.name, "name"), el("span", detail || type.kind, "mpn"));
+    const badges = el("span", undefined, "badges");
+    const hasSymbol = symbolsOf(type).length > 0,
+      hasMap = !hasSymbol && wired(type).length > 0;
+    const footprint = footprintOf(type),
+      solid = solidOf(file, type);
+    for (const [text, available, description] of [
+      [hasMap ? "P" : "S", hasSymbol || hasMap, hasMap ? "Generated pin map" : "Symbol"],
+      [
+        footprint?.file ? "PCB" : facesOf(type).length ? "L" : solid?.front ? "F" : "L",
+        !!(footprint?.file || facesOf(type).length || solid?.front),
+        footprint?.file ? "PCB footprint" : facesOf(type).length ? "Layout" : solid?.front ? "Model front" : "Layout",
+      ],
+      ["3D", !!(footprint?.solid || solid?.file), "3D model"],
+    ] as const) {
+      const badge = el("span", text, available ? "available" : "absent");
+      badge.title = (available ? "" : "No ") + description;
+      badges.append(badge);
+    }
+    row.append(square(stateOf(file, type)), info, badges);
+    row.title = [type.name, made(type), type.doc].filter(Boolean).join("\n");
     row.addEventListener("click", () => {
       location.hash = encodeURIComponent(key(file, type));
     });
@@ -353,12 +412,31 @@ function list() {
     if (key(file, type) === chosen) current = row;
   }
   $("count").textContent = words.length || only ? `${shown} / ${total}` : String(total);
+  if (!nav.childElementCount) {
+    const message = el("div", "No matches", "empty");
+    const reset = el("button", "Clear filters");
+    reset.onclick = resetFilters;
+    message.append(reset);
+    nav.append(message);
+  }
+  $("reset-filters").toggleAttribute("disabled", !words.length && !only);
   return current;
 }
 // The list, with the chosen type's row brought into view when it is not.
-function reveal() {
-  const row = list();
-  if (row) row.scrollIntoView({block: "nearest"});
+function reveal(refresh = true) {
+  const nav = $("list");
+  if (refresh) list();
+  const choice = selected();
+  for (const row of nav.querySelectorAll<HTMLElement>(".type")) {
+    const current = row.dataset.key === choice;
+    row.setAttribute("aria-current", String(current));
+    if (current) {
+      const bounds = row.getBoundingClientRect(),
+        listBounds = nav.getBoundingClientRect();
+      if (bounds.top < listBounds.top || bounds.bottom > listBounds.bottom)
+        nav.scrollTop += bounds.top - listBounds.top - nav.clientHeight / 2;
+    }
+  }
 }
 const selected = () => decodeURIComponent(location.hash.slice(1));
 function find(): Found | null {
@@ -525,7 +603,13 @@ const panels: Record<string, (type: LibraryType) => HTMLElement | null> = {
     );
   },
   part(type) {
-    const entries = Object.entries(part(type)).filter(([name]) => !["doc", "datasheet", "kinds"].includes(name));
+    const entries = Object.entries(part(type)).filter(
+      ([name]) => !["doc", "datasheet", "kinds", "solid"].includes(name),
+    );
+    const fp = record(type).aspects?.footprint;
+    if (modelPath(type)) entries.unshift(["3D file", modelPath(type)]);
+    if (fp?.file) entries.unshift(["Footprint", fp.file]);
+    if (fp?.generic) entries.unshift(["Generated footprint", fp.generic.module]);
     return entries.length
       ? table(
           ["Field", "Value"],
@@ -570,6 +654,7 @@ function sidebar(found: Found | null) {
   bar.replaceChildren();
   panel.replaceChildren();
   if (!found) return;
+  panel.scrollTop = 0;
   const filled = TABS.map(([name, title]) => ({name, title, content: panels[name](found.type)})).filter(
     one => one.content,
   );
@@ -599,11 +684,13 @@ function toolbar(found: Found | null) {
   const choices = $("view-choices");
   choices.replaceChildren(
     ...VIEWS.map(([name, title]) => {
+      if (name === "symbol" && found && !symbolsOf(found.type).length && wired(found.type).length) title = "Pin map";
       const choice = el("button", title, "view-tab");
       choice.type = "button";
       choice.setAttribute("aria-pressed", String(name === view));
       choice.disabled = !found || !offered(found, name);
       choice.addEventListener("click", () => {
+        preferredView = name;
         view = name;
         keep("pf-explorer-view", view);
         draw();
@@ -612,6 +699,26 @@ function toolbar(found: Found | null) {
     }),
   );
   $("zoom").classList.toggle("idle", view === "source");
+  const info = $("drawing-info");
+  info.replaceChildren();
+  if (!found) return;
+  const {file, type} = found,
+    fp = footprintOf(type),
+    solid = solidOf(file, type);
+  const items = [
+    symbolsOf(type).length ? "Library symbol" : wired(type).length ? "Generated pin map" : "No wired pins",
+    fp?.file
+      ? "PCB footprint"
+      : facesOf(type).length
+        ? "Library layout"
+        : solid?.front
+          ? "Model front only"
+          : record(type).aspects?.footprint?.generic
+            ? "Footprint built with PCB"
+            : "No layout",
+    solid?.error || fp?.error || (fp?.solid ? "3D in footprint" : modelPath(type) || "No 3D model"),
+  ];
+  for (const item of items) info.append(el("span", item));
 }
 // What the viewer's modules read of the shell: one scope, the type, with
 // nothing selected or followed, the file it is defined in as its sheet,
@@ -681,7 +788,15 @@ function loadDrawing(footprint: {file: string}): Promise<Drawings> {
     drawings.set(
       footprint.file,
       // The file is JSON the server wrote.
-      (read = fetch(footprint.file, {cache: "no-store"}).then((answer): Promise<Drawings> => answer.json())),
+      (read = fetch(footprint.file, {cache: "no-store"})
+        .then((answer): Promise<Drawings> => {
+          if (!answer.ok) throw new Error(`Drawing unavailable (${answer.status})`);
+          return answer.json();
+        })
+        .catch(error => {
+          drawings.delete(footprint.file);
+          throw error;
+        })),
     );
   return read;
 }
@@ -692,17 +807,24 @@ function note(title: string, text: string) {
 async function draw(): Promise<void> {
   const mine = ++ticket,
     found = library && find();
-  toolbar(found);
   for (const id of ["view-controls", "view-note", "view-notes", "view-tip", "layers", "measure"]) $(id).hidden = true;
   $("layers").replaceChildren();
   $("canvas").replaceChildren();
   $("canvas").removeAttribute("viewBox");
   if (!found) {
+    toolbar(found);
+    note(
+      "Choose a type",
+      selected()
+        ? "This entry is unavailable. Select another type from the catalogue."
+        : "Select a library entry to see its drawings and source.",
+    );
     $("components").hidden = false;
     $("report").hidden = $("scene").hidden = true;
     framing!.clear();
     return;
   }
+  view = preferredView;
   if (!offered(found, view)) view = VIEWS.map(([name]) => name).find(name => offered(found, name)) || view;
   toolbar(found);
   $("components").hidden = view === "source" || view === "scene";
@@ -715,7 +837,10 @@ async function draw(): Promise<void> {
   if (view === "symbol") return drawSymbols(found);
   if (view === "source") return PFSource.render(context(found, null, mine), mine);
   let footprint = footprintOf(found.type);
-  if (view === "layout" && !footprint) {
+  if (
+    view === "layout" &&
+    (!footprint || (footprint.error && (facesOf(found.type).length || solidOf(found.file, found.type)?.front)))
+  ) {
     const file = solidOf(found.file, found.type)?.front;
     if (!file) return drawFaces(found);
     const read = await loadDrawing({file}).catch((error): Drawings => ({error: String(error)}));
@@ -736,8 +861,10 @@ async function draw(): Promise<void> {
   }
   // Where the server wrote no error, it wrote the file.
   const file = beside.file!;
+  note(view === "scene" ? "Loading 3D model" : "Loading footprint", found.type.name);
   const read = await loadDrawing({file}).catch((error): Drawings => ({error: String(error)}));
   if (mine !== ticket) return;
+  $("view-note").hidden = true;
   if (read.error) {
     framing!.clear();
     return note(file, read.error);
@@ -771,16 +898,63 @@ function sheet(scope: string, items: Item[], gap: number, caption: number) {
       item.caption,
     );
     canvas.append(text);
-    const width = Math.max(item.width, text.getComputedTextLength());
-    text.setAttribute("x", String(x + width / 2));
-    const g = svg("g", {transform: `translate(${x + (width - item.width) / 2} ${(baseline - item.height) / 2})`});
-    item.draw(g);
+    const g = svg("g");
     canvas.append(g);
+    item.draw(g);
+    const bounds = g.getBBox(),
+      left = Math.min(bounds.x, 0);
+    const extent = Math.max(item.width, bounds.x + bounds.width) - left;
+    const width = Math.max(extent, text.getComputedTextLength());
+    text.setAttribute("x", String(x + width / 2));
+    g.setAttribute("transform", `translate(${x + (width - extent) / 2 - left} ${(baseline - item.height) / 2})`);
     x += width + gap;
   }
   const pad = gap / 2;
   framing!.show(scope, [-pad, -pad, x - gap + 2 * pad, baseline + caption * 3 + 2 * pad]);
 }
+// A pin list drawn in declaration order. It makes no claim about physical
+// locations or internal wiring and is never exported as a library symbol.
+function pinMap(type: LibraryType): Item {
+  const names = wired(type),
+    ports = record(type).type?.ports || {};
+  const rows = Math.ceil(names.length / (names.length > 8 ? 2 : 1));
+  const labels = names.map(pin => [pin, ports[pin]?.parameter].filter(Boolean).join("  "));
+  const side = Math.max(108, ...labels.map(name => name.length * 6 + 28));
+  const width = side * (names.length > 8 ? 2 : 1) + 24,
+    height = rows * 18 + 12;
+  return {
+    width,
+    height,
+    caption: "Generated pin map · declaration order",
+    draw(g) {
+      const art = svg("g", {class: "symbol pin-map"});
+      art.append(svg("path", {d: `M12 0 H${width - 12} V${height} H12 Z`, class: "fill-surface"}));
+      labels.forEach((text, i) => {
+        const right = i >= rows,
+          y = 15 + 18 * (i % rows),
+          x = right ? width : 0;
+        art.append(
+          svg("path", {d: `M${x} ${y} h${right ? -12 : 12}`}),
+          svg("circle", {cx: x, cy: y, r: 1.6, class: "anchor"}),
+          svg(
+            "text",
+            {
+              x: right ? width - 20 : 20,
+              y,
+              "text-anchor": right ? "end" : "start",
+              "dominant-baseline": "central",
+              "font-size": 9,
+              class: "symbol-text",
+            },
+            text,
+          ),
+        );
+      });
+      g.append(art);
+    },
+  };
+}
+
 // Each symbol the type is drawn with, its anchors marked and named by the
 // marking each takes where the symbol does not write it.
 function drawSymbols(found: Found) {
@@ -795,7 +969,7 @@ function drawSymbols(found: Found) {
         for (const [anchor, [x, y]] of Object.entries(def.anchors || {})) {
           const marking = use.anchors?.[anchor] ?? anchor;
           g.append(svg("circle", {cx: x, cy: y, r: 1.6, class: "anchor"}));
-          if (written.has(marking)) continue;
+          if (def.labels === false || written.has(marking)) continue;
           const left = x <= (def.width || 0) / 2;
           g.append(
             svg(
@@ -814,6 +988,7 @@ function drawSymbols(found: Found) {
       },
     }),
   );
+  if (!items.length) items.push(pinMap(found.type));
   sheet(`symbol|${key(found.file, found.type)}`, items, 60, 7);
 }
 // Each face of a cabinet or harness part, in millimetres, to one scale.
@@ -1014,7 +1189,7 @@ function drawRequests() {
 // Beside each mark, how many types carry it; pressed, the list shows
 // only those.
 function counts() {
-  const tally = {read: 0, gap: 0, unread: 0, missing: 0, failed: 0, model: 0, layout: 0, projection: 0};
+  const tally = {pinmap: 0, read: 0, gap: 0, unread: 0, missing: 0, failed: 0, model: 0, layout: 0, projection: 0};
   for (const file of library!.files) {
     if (file.error) {
       tally.failed++;
@@ -1023,6 +1198,7 @@ function counts() {
     for (const type of file.defines) {
       const mark = state(type);
       if (mark) tally[mark]++;
+      if (drawingFilter(file, type, "pinmap")) tally.pinmap++;
       if (drawingFilter(file, type, "model")) tally.model++;
       if (drawingFilter(file, type, "layout")) tally.layout++;
       if (drawingFilter(file, type, "projection")) tally.projection++;
@@ -1034,6 +1210,7 @@ function counts() {
     unread: "with values their source does not state",
     missing: "bought parts with no datasheet",
     failed: "files that do not read",
+    pinmap: "with wired ports and no library symbol",
     model: "with a part number and no usable 3D model",
     layout: "with a part number and no face, footprint or model projection",
     projection: "with a model projection but no authored face or footprint",
@@ -1047,11 +1224,21 @@ function counts() {
       count.title = `${n} ${name === "failed" ? "" : "types "}${words[name]}`;
       if (name === "model" || name === "layout") count.append(`${n} no ${name === "model" ? "3D" : "layout"}`);
       else if (name === "projection") count.append(`${n} projection only`);
-      else count.append(square(name), String(n));
+      else if (name === "pinmap") count.append(`${n} pin maps`);
+      else
+        count.append(
+          square(name),
+          n +
+            " " +
+            (
+              {gap: "gaps", unread: "unread", failed: "failed", missing: "no sheet", read: "read"} as Record<
+                string,
+                string
+              >
+            )[name],
+        );
       count.addEventListener("click", () => {
-        only = only === name ? null : name;
-        counts();
-        reveal();
+        filterBy(only === name ? null : name);
       });
       return count;
     }),
@@ -1081,13 +1268,19 @@ async function load() {
       fetch(name, {cache: "no-store"}).then(answer => (answer.ok ? answer.json() : null)),
     ),
   )) as [Catalogue | null, typeof sources | null];
-  if (!read) return;
+  if (!read) throw new Error("Missing compiled catalogue");
   library = read;
   sources = text || {};
   drawings.clear();
   sourceStates.clear();
   document.title = library.name;
   $("library").textContent = library.name;
+  $("database").textContent = library.database || "";
+  if (!selected()) {
+    const all = library.files.flatMap(file => file.defines.map(type => ({file, type})));
+    const first = all.find(f => part(f.type).mpn && offered(f, preferredView) && offered(f, "layout")) || all[0];
+    if (first) history.replaceState(null, "", `#${encodeURIComponent(key(first.file, first.type))}`);
+  }
   counts();
   reveal();
   show();
@@ -1101,9 +1294,11 @@ async function poll() {
     // JSON the server wrote.
     const status = (await (await fetch("library-status.json", {cache: "no-store"})).json()) as Status;
     freshness(status);
-    if (status.version !== version) {
-      version = status.version;
+    if (status.state === "failed") {
+      if (!library) note("Library build failed", status.error || "Check the library source.");
+    } else if (status.version !== version) {
       await load();
+      version = status.version;
     }
   } catch (_) {
     freshness(null);
@@ -1114,8 +1309,13 @@ async function poll() {
 function begin() {
   framing = PFUI.framed($("components"));
   $("filter").addEventListener("input", list);
+  $("filter").addEventListener("keydown", event => {
+    if (event.key === "Enter") document.querySelector<HTMLButtonElement>("#list .type")?.click();
+  });
+  $("reset-filters").addEventListener("click", resetFilters);
+  $("availability").addEventListener("change", () => filterBy(($("availability") as HTMLSelectElement).value || null));
   addEventListener("hashchange", () => {
-    reveal();
+    reveal(false);
     show();
   });
   $("theme").addEventListener("click", () => {

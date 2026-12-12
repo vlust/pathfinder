@@ -12,7 +12,7 @@
        the viewer's regions: the toolbar over the drawing, the drawing, the
        sidebar, the bottom bar. What it adds is the catalogue, a column at
        the left with the library's files and types, a type a row. */
-    .workspace.explorer { grid-template-columns:var(--catalogue-width,300px) minmax(320px,1fr) var(--sidebar-width,360px); }
+    .workspace.explorer { grid-template-columns:clamp(220px,var(--catalogue-width,310px),30vw) minmax(0,1fr) clamp(280px,var(--sidebar-width,385px),35vw); }
     .catalogue { position:relative; display:flex; flex-direction:column; min-height:0; overflow:hidden; }
     .catalogue-head { display:flex; align-items:center; gap:10px; height:var(--head); flex:none; padding:0 6px 0 16px; border-bottom:1px solid var(--line); }
     .catalogue-head h1 { margin:0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:600 13px var(--mono); color:var(--ink-strong); }
@@ -26,7 +26,7 @@
        its part number. */
     .file { display:flex; gap:8px; padding:14px 16px 4px; font:500 10px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
     .file .error { color:var(--fault); text-transform:none; letter-spacing:0; }
-    .type { display:grid; grid-template-columns:8px minmax(0,1fr) auto; gap:9px; align-items:center; width:100%; height:26px; padding:0 16px;
+    .type { display:grid; grid-template-columns:8px minmax(0,1fr) auto; gap:9px; align-items:center; width:100%; height:44px; padding:0 12px;
       border:0; color:var(--ink); background:transparent; text-align:left; font:500 11.5px var(--mono); letter-spacing:0; text-transform:none; }
     .type:hover { color:var(--ink-strong); background:var(--hover); }
     .type[aria-current=true] { color:var(--paper); background:var(--ink); }
@@ -80,7 +80,55 @@
     .pin-table tr.gap td:first-child { box-shadow:inset 3px 0 var(--fault); }
     .pin-table .mark { display:inline-block; margin-right:6px; }
     .pin-table td.prose { font-family:var(--sans); font-size:12px; }
-    #tab-panel .pin-table td:first-child { white-space:nowrap; }
+    .catalogue,.inspector { min-width:0; }
+    #database { font:10px var(--mono); color:var(--muted); padding:7px 15px; border-top:1px solid var(--line); }
+    #filter { min-width:0; text-transform:none; font:12px var(--sans); }
+    .filters { padding:7px 12px; display:flex; gap:8px; border-bottom:1px solid var(--line); }
+    .filters select { flex:1; min-width:0; border:1px solid var(--line); border-radius:4px; background:var(--paper); color:var(--ink); font:12px var(--sans); padding:5px; }
+    .filters button,.empty button { padding:0 6px; font-size:10px; }
+    .empty { display:grid; justify-items:start; gap:12px; padding:24px 16px; color:var(--muted); }
+    .file { overflow-wrap:anywhere; flex-wrap:wrap; }
+    .type-info { display:grid; gap:3px; min-width:0; }
+    .type .mpn { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:11px var(--sans); }
+    .badges { display:flex; gap:3px; font:500 10px var(--mono); }
+    .badges span { min-width:18px; text-align:center; border-radius:3px; padding:3px; }
+    .badges .available { background:var(--selection); color:var(--ink-strong); }
+    .badges .absent { color:var(--muted); opacity:.5; }
+    .type[aria-current=true] .available { background:var(--paper); color:var(--ink); }
+    .type[aria-current=true] :is(.absent,.name) { color:var(--paper); }
+    #drawing-info { padding:8px 16px; border-top:1px solid var(--line); font:11px/1.5 var(--mono); color:var(--muted); display:flex; flex-wrap:wrap; column-gap:16px; overflow-wrap:anywhere; max-height:18%; overflow:auto; }
+    #drawing-info:empty { display:none; }
+    #drawing-info span:last-child { color:var(--ink); }
+    #identity { height:auto; max-height:35%; overflow:auto; }
+    #identity .identity-name { height:auto; min-height:var(--head); gap:8px; flex-wrap:wrap; padding:5px 14px; }
+    #identity .identity-title,#identity .identity-line { height:auto; white-space:normal; overflow-wrap:anywhere; }
+    #identity .identity-line { padding:0 14px; line-height:1.45; margin-top:4px; }
+    #identity .identity-line:empty { display:none; }
+    #identity :is([data-line=parent],[data-line=attributes],.identity-kind) { font:11px/1.4 var(--mono); color:var(--muted); }
+    #tab-bar { flex-wrap:wrap; height:auto; }
+    #tab-bar .tab { height:32px; flex:1 0 auto; padding:0 7px; text-transform:none; letter-spacing:0; font:500 12px var(--sans); }
+    #tab-panel .pin-table tr { padding:7px 12px; align-items:start; grid-template-columns:minmax(0,1fr) minmax(0,1.8fr); gap:9px; }
+    #tab-panel .pin-table tr:has(:nth-child(3)) { grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) minmax(0,2fr); }
+    #tab-panel .pin-table :is(th,td) { white-space:normal; overflow-wrap:anywhere; line-height:1.45; }
+    #tab-panel .pin-table thead { position:sticky; top:0; background:var(--paper); z-index:1; }
+    #tab-panel .pin-table th { letter-spacing:0; }
+    .bottom-bar { min-height:30px; height:auto; flex-wrap:wrap; }
+    .bottom-bar .count { min-height:29px; white-space:nowrap; }
+    #state-counts { flex-wrap:wrap; }
+    @media(max-width:980px) {
+      .workspace.explorer { grid-template-columns:clamp(210px,30vw,290px) minmax(0,1fr); grid-template-rows:55% minmax(0,1fr); }
+      .catalogue { grid-row:1/3; }
+      #catalogue-edge,#sidebar-edge { display:none; }
+      #identity { max-height:32%; }
+    }
+    @media(max-width:640px) {
+      .workspace.explorer { display:flex; flex-direction:column; flex:none; }
+      .catalogue { height:34dvh; min-height:235px; }
+      main { height:62dvh; min-height:320px; }
+      .inspector { height:65dvh; min-height:340px; }
+      .view-tab { padding:0 6px; }
+    }
+
     /* A request is a comment to an agent: the composer and the list are
        the viewer's comment dialogs. */
     #composer-copy { margin-right:0; }
@@ -99,8 +147,31 @@
   <div class="workspace explorer">
     <nav class="catalogue" aria-label="Types">
       <div class="catalogue-head"><h1 id="library"></h1><span id="count"></span></div>
-      <input id="filter" type="search" placeholder="Filter" autocomplete="off" spellcheck="false" aria-label="Filter">
+      <input id="filter" type="search" placeholder="Search name, part number, maker…" autocomplete="off" spellcheck="false" aria-label="Filter">
+      <div class="filters">
+        <select id="availability" aria-label="Filter by availability">
+          <option value="">All types</option>
+          <optgroup label="Drawings">
+            <option value="hasmodel">Has 3D model</option>
+            <option value="haslayout">Has layout or footprint</option>
+            <option value="symbol">Has library symbol</option>
+            <option value="pinmap">Pin map only</option>
+            <option value="projection">Model front only</option>
+            <option value="model">Missing 3D model</option>
+            <option value="layout">Missing layout</option>
+          </optgroup>
+          <optgroup label="Library checks">
+            <option value="read">Source read</option>
+            <option value="gap">Required value missing</option>
+            <option value="unread">Unread values</option>
+            <option value="missing">Missing datasheet</option>
+            <option value="failed">File errors</option>
+          </optgroup>
+        </select>
+        <button id="reset-filters" type="button" disabled>Reset</button>
+      </div>
       <div id="list"></div>
+      <div id="database" title="Compiled database · rebuilt when the library changes"></div>
       <div id="catalogue-edge" class="edge-handle" role="separator" aria-orientation="vertical" aria-label="Catalogue width"></div>
     </nav>
     <main>
@@ -119,6 +190,7 @@
         <div id="view-notes" class="view-notes" hidden></div>
         <div id="view-tip" class="view-tip" role="tooltip" hidden></div>
       </div>
+      <div id="drawing-info"></div>
     </main>
     <aside class="inspector" id="inspector" data-region="sidebar" aria-label="Type">
       <div id="sidebar-edge" class="edge-handle" role="separator" aria-orientation="vertical" aria-label="Sidebar width"></div>
