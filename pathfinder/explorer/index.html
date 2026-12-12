@@ -142,8 +142,8 @@
     #composer-copy { margin-right:0; }
   </style>
   <script>
+    document.documentElement.dataset.theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
     try {
-      if (localStorage.getItem("pf-theme") === "light") document.documentElement.dataset.theme = "light";
       for (const [key, name] of [["pf-sidebar-width", "--sidebar-width"], ["pf-catalogue-width", "--catalogue-width"]]) {
         const value = Number(localStorage.getItem(key));
         if (value > 0) document.documentElement.style.setProperty(name, `${value}px`);
@@ -218,7 +218,7 @@
     <span id="state-counts"></span>
     <button id="requests-open" class="count" type="button" aria-controls="comments" hidden></button>
     <span id="freshness" data-state="checking"></span>
-    <button id="theme" type="button" class="theme-toggle" aria-label="Switch theme" title="Switch theme"><svg class="theme-sun" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1v1M8 14v1M1 8h1M14 8h1M3 3l1 1M12 12l1 1M3 13l1-1M12 4l1-1"/></svg><svg class="theme-moon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 9.5A6 6 0 0 1 6.5 2.5a6 6 0 1 0 7 7Z"/></svg></button>
+    <span id="theme-slot" style="display:contents"></span>
   </footer>
   <dialog id="comments" aria-labelledby="comments-name"><div class="trace-head"><span id="comments-name">Requests</span>
     <button id="comments-close" type="button">Close</button></div>

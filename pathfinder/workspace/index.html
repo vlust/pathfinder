@@ -10,9 +10,7 @@
     __PF_WORKSPACE_CSS__
   </style>
   <script>
-    try {
-      if (localStorage.getItem("pf-theme") === "light") document.documentElement.dataset.theme = "light";
-    } catch (_) { /* Storage is optional. */ }
+    document.documentElement.dataset.theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   </script>
 </head>
 <body>

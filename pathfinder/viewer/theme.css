@@ -73,3 +73,13 @@ h1,h2,h3 { font-family:var(--sans); letter-spacing:-.005em; }
 h2 { font-size:11px; font-weight:600; margin:.3rem 0 1rem; }
 h3 { font-size:11px; font-weight:600; }
 p { line-height:1.5; }
+
+/* The theme is one button at the end of the bar: a sun while dark, a
+   moon while light. */
+#theme { display:inline-flex; align-items:center; justify-content:center; width:32px; height:auto; padding:0;
+  color:var(--muted); background:transparent; border:0; }
+#theme:hover { color:var(--ink-strong); background:var(--hover); }
+#theme svg { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+#theme .theme-moon { display:none; }
+:root[data-theme=light] #theme .theme-sun { display:none; }
+:root[data-theme=light] #theme .theme-moon { display:block; }
