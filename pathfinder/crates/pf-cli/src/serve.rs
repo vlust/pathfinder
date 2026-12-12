@@ -516,7 +516,7 @@ fn datasheet(library: &Path, rest: &str) -> Option<Vec<u8>> {
 }
 
 /// A path component's percent-encoding undone; none when it is not valid.
-fn decode(text: &str) -> Option<String> {
+pub(crate) fn decode(text: &str) -> Option<String> {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;

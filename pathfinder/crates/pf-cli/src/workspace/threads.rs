@@ -84,14 +84,14 @@ impl Threads {
     }
 }
 
-/// A thread id: a UUID, so it is never taken for a flag.
+/// T3 uses both plain and namespaced ids. Each segment must be a word,
+/// never a command-line flag or a path.
 fn checked(thread: &str) -> Result<(), Refused> {
-    if thread.is_empty()
-        || thread.starts_with('-')
-        || !thread
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-')
-    {
+    if thread.split(':').any(|part| {
+        part.is_empty()
+            || part.starts_with('-')
+            || !part.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    }) {
         return Err(Refused::new(400, format!("{thread:?} is not a thread")));
     }
     Ok(())
@@ -136,7 +136,18 @@ mod tests {
     #[test]
     fn a_thread_is_named_by_its_id_and_never_a_flag() {
         assert!(checked("fe8aca41-61d5-4c2e-a6e0-bf2f7d367acd").is_ok());
-        for bad in ["", "--json", "a b", "../x"] {
+        assert!(checked("mcp:fe8aca41-61d5-4c2e-a6e0-bf2f7d367acd").is_ok());
+        for bad in [
+            "",
+            "--json",
+            "a b",
+            "../x",
+            ":abc",
+            "mcp:",
+            "mcp:-x",
+            "mcp:a/b",
+            "mcp%3Aabc",
+        ] {
             assert!(checked(bad).is_err(), "{bad}");
         }
     }

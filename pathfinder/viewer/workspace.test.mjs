@@ -42,7 +42,7 @@ if (what==='project' && act==='add') {
     console.error("Provider unavailable");
     process.exit(1);
   }
-  const prompt=input(),id='thread-'+(threads.length+1);
+  const prompt=input(),id='mcp:thread-'+(threads.length+1);
   threads.push({threadId:id,title:rest[rest.indexOf('--title')+1],status:'completed',link:'https://t3.example/'+id,
     updatedAt:new Date().toISOString(),messages:[{role:'user',text:prompt},{role:'assistant',text:'**PR1** is set on line 18.'}]});
   save();console.log(JSON.stringify({threadId:id}));
@@ -333,7 +333,10 @@ test('create, ask, switch and reload keep drafts, diffs and sessions scoped to t
     const all=JSON.parse(readFileSync(threads,'utf8'));
     assert.equal(all.length,2);
     assert.match(all[1].messages[0].text,/second-rig\/plant.star/);
-    const wrongDesign=served+'workspace/threads/thread-1/second-rig';
+    const first=served+'workspace/threads/'+encodeURIComponent(all[0].threadId);
+    assert.equal((await page.request.get(first+'/purge-bench')).status(),200);
+    assert.equal((await page.request.get(served+'workspace/threads/mcp%253Athread-1/purge-bench')).status(),409);
+    const wrongDesign=first+'/second-rig';
     assert.equal((await page.request.get(wrongDesign)).status(),409);
     assert.equal((await page.request.post(wrongDesign,{data:{text:'wrong design'}})).status(),409);
     await page.getByLabel('Message').fill('still typing');
