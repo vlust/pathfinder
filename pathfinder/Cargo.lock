@@ -1514,7 +1514,6 @@ dependencies = [
  "pf-board",
  "pf-build",
  "pf-eval",
- "pf-scene",
  "rusqlite",
  "serde",
  "serde_json",

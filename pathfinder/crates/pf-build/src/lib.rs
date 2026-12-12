@@ -20,6 +20,7 @@ mod files;
 pub mod finding;
 pub mod flow;
 mod html;
+pub mod model;
 mod reports;
 
 use std::collections::{BTreeMap, BTreeSet};
