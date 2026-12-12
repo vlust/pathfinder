@@ -146,7 +146,9 @@ function printDrawings(one: {assembly: string; kind: string}) {
     // A page's copy holds only what it shows: a viewBox that does not
     // match the page's shape would show what stands beside it.
     const cut = (title: string, elements: SVGGraphicsElement[]) => {
-      const at = box(elements);
+      // The harness is one drawing. Measure its children in the sheet's
+      // coordinates so translated names and plugs are inside the page.
+      const at = box(one.kind === "harness" ? [canvas] : elements);
       if (!at) return null;
       const copy = canvas.cloneNode(false) as SVGSVGElement;
       for (const child of canvas.children)

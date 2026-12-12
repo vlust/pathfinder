@@ -56,6 +56,16 @@ export function pack<T>(items: T[], radius: (item: T) => number) {
   return discs.map(({item, x, y, r}) => ({item, x: x / extent, y: y / extent, r: r / extent}));
 }
 
+// Insulation keeps its own colour on either theme. Pick the more
+// legible of black and white from the relative luminance of the fill.
+function lettering(hex: string) {
+  const [red, green, blue] = [1, 3, 5].map(start => {
+    const v = Number.parseInt(hex.slice(start, start + 2), 16) / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.179 ? "#000" : "#fff";
+}
+
 export function drawCrossSection(
   canvas: SVGSVGElement,
   idx: PF.Index,
@@ -69,8 +79,8 @@ export function drawCrossSection(
     canvas.append(g);
     return g;
   };
-  const label = (x: number, y: number, text: string, size: number) =>
-    svg("text", {x, y, "font-size": size, class: "cross-label"}, text);
+  const label = (x: number, y: number, text: string, size: number, fill = "var(--ink)") =>
+    svg("text", {x, y, fill, "font-size": size, class: "cross-label"}, text);
   const conductor = (id: string, x: number, y: number, r: number, inside: boolean) => {
     const attrs = idx.conductors.get(id)?.attributes;
     const name = PF.connectionName(idx, id);
@@ -80,25 +90,23 @@ export function drawCrossSection(
       id,
       [name, colour.label, quantity(attrs?.gauge), attrs?.pair].filter(Boolean).join(" · "),
     );
-    const inks = colour.inks || ["var(--wire-unknown)"];
-    g.append(svg("circle", {cx: x, cy: y, r, fill: inks[0], class: "cross-outline"}));
-    for (const [i, ink] of inks.slice(1).entries()) {
-      const angle = inks.length === 2 ? 0 : i === 0 ? -0.43 : 0.43;
-      const h = Math.sqrt(1 - angle ** 2) * r;
+    const [base = "#858585", ...stripes] = colour.colours;
+    g.append(svg("circle", {cx: x, cy: y, r, fill: base, class: "cross-outline"}));
+    // Keep the centre clear for the core number. Stripes occupy opposite
+    // arcs of the insulation, bounded by the same circle.
+    for (const [i, fill] of stripes.entries()) {
+      const edge = y + (i === 0 ? -0.55 : 0.55) * r;
+      const half = r * Math.sqrt(1 - 0.55 ** 2);
       g.append(
-        svg("line", {
-          x1: x - h,
-          x2: x + h,
-          y1: y + angle * r,
-          y2: y + angle * r,
-          stroke: ink,
-          "stroke-width": r * 0.42,
+        svg("path", {
+          d: `M${x - half},${edge} A${r},${r} 0 0 ${i === 0 ? 1 : 0} ${x + half},${edge}Z`,
+          fill,
           "pointer-events": "none",
         }),
       );
     }
     const text = short(inside ? localName(name) : name, 7);
-    g.append(label(x, y, text, Math.min(11, (r * 2.35) / (text.length + 1))));
+    g.append(label(x, y, text, Math.min(11, r * 1.08, (r * 2.7) / (text.length + 1)), lettering(base)));
   };
   const cable = (m: Member, x: number, y: number, r: number) => {
     const ids = m.conductors || [];

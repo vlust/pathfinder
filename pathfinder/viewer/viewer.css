@@ -847,10 +847,10 @@ g[data-section]:hover .route-fill { stroke:var(--loom-shell); }
 .loom-pigtail-hit { fill:transparent; stroke:none; }
 .loom-pigtail-detail { font-size:9px; opacity:.8; }
 .route-label { font:14px var(--sans); }
-.route-length { fill:var(--ink); font-weight:600; }
+.route-length { fill:var(--ink); font-weight:450; font-variant-numeric:tabular-nums; }
 .route-length.unset { fill:var(--muted); font-weight:400; font-style:italic; }
-.route-name { fill:var(--muted); font:11px var(--mono); }
-.route-point-label { fill:var(--muted); font:10px var(--mono); paint-order:stroke; stroke:var(--sheet); stroke-width:3px; stroke-linejoin:round; pointer-events:none; }
+.route-name { fill:var(--dim); font:12px var(--sans); }
+.route-point-label { fill:var(--muted); font:12px var(--sans); pointer-events:none; }
 .loom-shell { fill:var(--loom-shell); stroke:var(--loom-edge); stroke-width:1.3; stroke-linejoin:round; }
 .loom-boot { fill:var(--loom-boot); stroke:var(--loom-edge); stroke-width:1.3; stroke-linejoin:round; }
 .loom-boot-casing { fill:var(--loom-edge); stroke:var(--loom-edge); stroke-width:2.6; }
@@ -863,13 +863,12 @@ g[data-section]:hover .route-fill { stroke:var(--loom-shell); }
 .loom-rib { fill:none; stroke:var(--loom-edge); stroke-width:1; opacity:.55; }
 .loom-glyph { pointer-events:none; }
 .loom-glyph.highlight :is(.loom-shell,.loom-boot) { stroke:var(--ink); stroke-width:1.8; }
-.route-part-name { fill:var(--ink); font:650 16px var(--mono); cursor:pointer; }
-.route-part-type { fill:var(--muted); font:11px var(--sans); pointer-events:none; }
+.route-part-name { fill:var(--ink); font:550 16px var(--sans); cursor:pointer; }
+.route-part-type { fill:var(--dim); font:12px var(--sans); pointer-events:none; }
 .route-branch { fill:var(--ink-2); stroke:var(--sheet); stroke-width:1.5; }
-.branch-name { fill:var(--muted); font:550 12px var(--mono); }
-:is(.route-label,.branch-name,.route-part-name,.route-part-type) { paint-order:stroke; stroke:var(--sheet); stroke-width:3; stroke-linejoin:round; }
+.branch-name { fill:var(--dim); font:450 13px var(--sans); }
 .box.route-placement.loom-target { fill:transparent; stroke:transparent; }
-.box.loom-target:is(:hover,:focus-visible,.selected,.highlight) ~ .route-part-name { fill:var(--electrical); text-decoration:underline; }
+.box.loom-target:is(:hover,:focus-visible,.selected,.highlight) ~ .route-part-name { fill:var(--electrical); }
 .box.loom-target:is(:hover,:focus-visible,.selected,.highlight) ~ .loom-glyph .loom-shell { stroke:var(--electrical); stroke-width:2; }
 .box.route-placement.glyph { fill:transparent; stroke:transparent; }
 .box.route-placement.glyph:hover { fill:var(--hover); stroke:var(--frame); }
@@ -1340,6 +1339,6 @@ hr { border:0; border-top:1px solid var(--line); margin:1.3rem 0; }
 .cross-member { cursor:pointer; outline:none; }
 .cross-outline { stroke:var(--frame); stroke-width:1; }
 .cross-member:is(:hover,:focus-visible,.highlight) circle { stroke:var(--ink-strong); stroke-width:2; }
-.cross-label { fill:var(--ink); text-anchor:middle; dominant-baseline:central; font-family:var(--mono); font-weight:650; paint-order:stroke; stroke:var(--paper); stroke-width:.23em; stroke-linejoin:round; pointer-events:none; }
-.cross-title { fill:var(--ink); font:600 12px var(--mono); }
+.cross-label { text-anchor:middle; dominant-baseline:central; font-family:var(--sans); font-weight:550; pointer-events:none; }
+.cross-title { fill:var(--ink); font:550 13px var(--sans); }
 .cross-note { fill:var(--muted); font:12px var(--sans); }
