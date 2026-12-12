@@ -69,6 +69,7 @@ button.new { font:18px var(--mono); margin-left:-6px; }
 
 /* Review */
 .review-bar { flex:none; padding:6px 12px; border-bottom:1px solid var(--line); }
+.review-status { color:var(--muted); font:12px var(--sans); }
 .review-bar .base { max-width:460px; margin-left:auto; }
 .review-bar .base-menu { right:0; left:auto; }
 .records { flex:none; max-height:26%; overflow:auto; border-bottom:1px solid var(--line); }

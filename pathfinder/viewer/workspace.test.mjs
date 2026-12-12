@@ -134,8 +134,9 @@ test('one command makes a project, commits it, and opens its workspace on the de
     await page.getByLabel('Switch to light theme').waitFor();
     for(const frame of [page,view,library])assert.equal(await theme(frame),'dark');
     await page.locator('.nav-item[data-env=changes]').click();
-    await drawing(page);
-    assert.equal(await page.locator('iframe[data-frame^="design:"]').count(),1);
+    await page.locator('.review-status',{hasText:'No file changes'}).waitFor();
+    assert.equal(await page.locator('.records').count(),0);
+    assert.equal(await page.locator('iframe[data-frame^="design:"]:visible').count(),1);
     await page.getByLabel('Switch to light theme').click();
     for(const frame of [page,view,library])assert.equal(await theme(frame),'light');
     await page.reload();
@@ -170,10 +171,11 @@ test('a saved change shows before it is committed: the file, its lines, the reco
     // must not be fetched again until a new build is published.
     const polls=async n=>live.waitForFunction(count=>performance.getEntriesByType('resource')
       .filter(r=>r.name.endsWith('/build-status.json')).length>=count,n);
-    const reads=()=>live.evaluate(()=>performance.getEntriesByType('resource')
-      .filter(r=>r.name.endsWith('/design.json')).length);
+    const reads=(file='design.json')=>live.evaluate(name=>performance.getEntriesByType('resource')
+      .filter(r=>r.name.endsWith('/'+name)).length,file);
     await polls(3);
     assert.equal(await reads(),0);
+    assert.equal(await reads('baseline.json'),0,'an unchanged drawing needs no second copy');
     writeFileSync(sheet(),text.replace('outlet_pressure = bar(4)','outlet_pressure = bar(6)')+'h2 = Lamp("H2", a = plus, b = zero)\n');
     await changed(page,1);
     await page.locator('.nav-item[data-env=changes]').click();
@@ -206,6 +208,7 @@ test('a saved change shows before it is committed: the file, its lines, the reco
     // The drawing marks what the change added.
     await review.waitForFunction(()=>window.pfViewer.affected().includes('plant/H2'));
     assert.equal(await reads(),1,'one graph fetch for one saved edit');
+    assert.equal(await reads('baseline.json'),1,'load the comparison once the drawing changes');
     assert.deepEqual(errors,[]);
   } finally {await page.close();}
 });
@@ -348,6 +351,9 @@ test('create, ask, switch and reload keep drafts, diffs and sessions scoped to t
     await page.locator('.file-head select').waitFor();
     assert.deepEqual(await page.locator('.file-head option').allTextContents(),['pathfinder.json']);
     await browse(page,'second');
+    await drawing(page);
+    await page.locator('iframe[data-frame="design:second-rig"]:visible').waitFor();
+    assert.equal(await page.locator('.records').count(),0,'a new design has no comparison strip');
     assert.equal(await page.getByLabel('Message').inputValue(),'still typing');
     await page.reload();
     await page.locator('.switcher',{hasText:'second-rig'}).waitFor();

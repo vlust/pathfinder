@@ -183,7 +183,6 @@ export const said = signal<{text: string; error?: boolean} | null>(null);
 export const reviewMode = signal<"drawing" | "files" | null>(null);
 export const delta = computed(() => (design.value ? changes.value?.designs[design.value] : null));
 export const records = computed(() => (delta.value?.records.length ?? 0) + (delta.value?.findings.length ?? 0));
-export const drawing = computed(() => (reviewMode.value ?? (records.value ? "drawing" : "files")) === "drawing");
 
 /** The design a file of the project is a sheet of: the one whose root's
  * folder holds it, the deepest where several do. Its label is its path
@@ -221,3 +220,8 @@ export const files = computed(() => {
   }
   return [...own, ...shared];
 });
+
+// Keep the live drawing in view when there is no file diff to read.
+export const drawing = computed(
+  () => !files.value.length || (reviewMode.value ?? (records.value ? "drawing" : "files")) === "drawing",
+);

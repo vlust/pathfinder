@@ -35,7 +35,7 @@ use std::{
     error::Error,
     fs,
     hash::{DefaultHasher, Hash, Hasher},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Mutex, OnceLock, RwLock,
@@ -238,6 +238,35 @@ fn show(url: &str) {
 /// A word for a folder name from a design's or a library's name.
 fn folder(kind: &str, name: &str) -> String {
     format!("{kind}-{name}")
+}
+
+/// Git archives omit the reader's local manifest. Use an explicit working
+/// copy on both sides when the committed library pin is unchanged. A change
+/// of pin, and libraries inside the repository, must still compare as written.
+fn comparison_libraries(manifest: &Path, root: &Path) -> BTreeMap<String, PathBuf> {
+    use pf_eval::sources::{read, Source, LOCAL_MANIFEST};
+    let local = manifest.with_file_name(LOCAL_MANIFEST);
+    if !local.is_file() {
+        return BTreeMap::new();
+    }
+    let Some(then) = pf_eval::library_manifest(root) else {
+        return BTreeMap::new();
+    };
+    let (Ok(copies), Ok(current), Ok(previous)) = (read(&local), read(manifest), read(&then))
+    else {
+        return BTreeMap::new();
+    };
+    copies
+        .into_iter()
+        .filter_map(|(name, source)| {
+            let Source::Directory(folder) = source else {
+                return None;
+            };
+            let pin = current.iter().find(|(key, _)| key == &name)?;
+            (matches!(pin.1, Source::Git { .. }) && previous.contains(pin))
+                .then_some((name, folder))
+        })
+        .collect()
 }
 
 fn track_database(library: &Library, files: &mut BTreeMap<PathBuf, u64>) {
@@ -525,6 +554,11 @@ impl Workspace {
                 })
                 .cloned()
                 .collect();
+            let dependencies_changed = manifests
+                || !touched.is_empty()
+                || changed
+                    .iter()
+                    .any(|path| std.as_ref().is_some_and(|s| path.starts_with(s)));
             let mut published = vec![];
             for library in &touched {
                 let db = pf_build::database::path(&library.root);
@@ -564,6 +598,9 @@ impl Workspace {
             previous = now;
             self.refresh_files();
             for design in dirty {
+                if dependencies_changed {
+                    design.state.lock().unwrap().base = None;
+                }
                 self.build(&design);
             }
             self.bump();
@@ -661,20 +698,29 @@ impl Workspace {
                 .join(&design.relative);
             root.is_file().then_some(root)
         });
-        let written = then.and_then(|root| match pf_build::load(&root, BTreeMap::new(), &[]) {
-            Ok(built) => {
-                let json = serde_json::to_string(&built).ok()?;
-                publish(&output.join("baseline.json"), &(json + "\n")).ok()?;
-                publish(
-                    &output.join("baseline-sources.json"),
-                    &serde_json::to_string(&built.sources).ok()?,
-                )
-                .ok()?;
-                Some(())
-            }
-            Err(error) => {
-                eprintln!("workspace: {} at the base: {error}", design.name);
-                None
+        let written = then.and_then(|root| {
+            let libraries = comparison_libraries(&self.manifest, &root);
+            match pf_build::load_with_libraries(
+                &root,
+                BTreeMap::new(),
+                &[],
+                pf_build::Wanted::Everything,
+                libraries,
+            ) {
+                Ok(built) => {
+                    let json = serde_json::to_string(&built).ok()?;
+                    publish(&output.join("baseline.json"), &(json + "\n")).ok()?;
+                    publish(
+                        &output.join("baseline-sources.json"),
+                        &serde_json::to_string(&built.sources).ok()?,
+                    )
+                    .ok()?;
+                    Some(())
+                }
+                Err(error) => {
+                    eprintln!("workspace: {} at the base: {error}", design.name);
+                    None
+                }
             }
         });
         if written.is_none() {
@@ -724,6 +770,11 @@ impl Workspace {
     /// the build and the baseline it is compared with, so the page reads
     /// again whichever changed.
     fn set(&self, design: &Design, state: DesignState) {
+        // An identical comparison needs no second copy of the drawing in the viewer.
+        let show_comparison = state
+            .changes
+            .as_ref()
+            .is_some_and(|counts| counts["records"] != 0 || counts["findings"] != 0);
         let status = json!({
             "version": 1,
             "state": match state.state {
@@ -737,7 +788,7 @@ impl Workspace {
             "error": state.error,
             "graph": state.graph,
             "viewer": state.viewer,
-            "baseline": if design.output.join("baseline.json").is_file() { state.base.clone() } else { None },
+            "baseline": state.base.as_ref().filter(|_| show_comparison),
         });
         let _ = publish(
             &design.output.join("build-status.json"),
@@ -930,6 +981,35 @@ fn placeholder(name: &str, text: &str, failed: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_unchanged_pins_use_the_local_copy_for_comparison() {
+        let dir = std::env::temp_dir().join(format!("pf-comparison-{}", std::process::id()));
+        let archive = dir.join("archive");
+        fs::create_dir_all(&archive).unwrap();
+        let manifest = dir.join("pathfinder.json");
+        let project = |rev: &str| {
+            json!({"libraries": {
+                "parts": {"git": "example", "rev": rev.repeat(40)}, "internal": "local"
+            }})
+            .to_string()
+        };
+        fs::write(&manifest, project("a")).unwrap();
+        fs::write(
+            dir.join("pathfinder.local.json"),
+            r#"{"libraries":{"parts":"working","internal":"other"}}"#,
+        )
+        .unwrap();
+        let root = archive.join("plant.star");
+        fs::write(archive.join("pathfinder.json"), project("a")).unwrap();
+        assert_eq!(
+            comparison_libraries(&manifest, &root),
+            BTreeMap::from([("parts".to_string(), dir.join("working"))])
+        );
+        fs::write(archive.join("pathfinder.json"), project("b")).unwrap();
+        assert!(comparison_libraries(&manifest, &root).is_empty());
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn a_change_is_a_record_with_its_fields_and_a_finding_with_its_outcomes() {
