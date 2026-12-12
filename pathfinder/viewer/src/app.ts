@@ -182,7 +182,7 @@ function printDrawings(one: {assembly: string; kind: string}) {
         })
         .filter(one => one !== null);
     }
-    if (one.kind !== "cabinet") return [cut("Board", drawn)].filter(one => one !== null);
+    if (one.kind !== "cabinet") return [cut("Harness layout", drawn)].filter(one => one !== null);
     const faces = drawn.filter(child => child.matches("[data-face]"));
     return [
       cut(

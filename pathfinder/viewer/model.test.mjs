@@ -970,11 +970,9 @@ test('a loom projects the formboard onto the hardware the schematic already has'
   assert.equal(loom.sections.find(s=>s.id==='S3').length,undefined);
   assert.deepEqual(loom.routed,['p/H/connection:W1']);
   assert.deepEqual(loom.unrouted,['p/H/connection:W2']);
-  // Drawn out of scale: each section as long as twelve times the root of
-  // its length, in its own direction; each node keeps where it is in mm.
-  const drawn=2*12*Math.sqrt(300);
-  assert.deepEqual(loom.bounds,{minX:0,maxX:drawn,minY:100,maxY:100});
-  assert.deepEqual(loom.points.find(p=>p.id==='p/H/X2').mm,[600,100]);
+  // Keep the author's coordinates, even when segment lengths differ.
+  assert.deepEqual(loom.bounds,{minX:0,maxX:600,minY:100,maxY:100});
+  assert.deepEqual(loom.points.find(p=>p.id==='p/H/X2').at,[600,100]);
 });
 
 // Open leads that leave a connector together, each as long as the others,

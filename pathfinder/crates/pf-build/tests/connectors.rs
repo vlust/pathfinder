@@ -279,7 +279,8 @@ fn a_harness_states_its_sections_and_the_crate_derives_its_board_and_its_lengths
     assert_eq!(short.outcome, Outcome::Fail, "{}", short.message);
     // The trunk is drawn from X1, the branches off it.
     assert_eq!(harness.nodes["X1"].at, [0.0, 0.0]);
-    assert_eq!(harness.nodes["B1"].at, [800.0, 0.0]);
+    assert_eq!(harness.nodes["B1"].at, [240.0, 0.0]);
+    assert_eq!(harness.segments["S1"].length, Some(800.0));
 }
 
 #[test]
