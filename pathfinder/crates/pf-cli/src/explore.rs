@@ -21,7 +21,7 @@
 //! - `library-status.json`, written last, whose `version` changes whenever
 //!   the others did, and what the library holds as counts.
 //!
-//! The library is read again whenever one of its files changes, so a part
+//! Source changes rebuild out/library.sqlite. The page reads that database, so a part
 //! a session is writing appears as it is saved. The page's Add and Repair
 //! start those sessions ([`crate::requests`]).
 use std::{
@@ -34,6 +34,7 @@ use std::{
     time::Duration,
 };
 
+use pf_build::database;
 use pf_eval::catalogue::{Kind, Library};
 use serde_json::{json, Value};
 
@@ -59,8 +60,16 @@ pub fn serve(
     }));
     fs::create_dir_all(&output)?;
     fs::write(output.join("index.html"), pf_build::render_explorer())?;
-    let mut version = 0u64;
-    let name = publish(&root, &output, version)?.unwrap_or_else(|| "the library".to_owned());
+    let mut previous = scan(&root, &output);
+    let modified = || {
+        fs::metadata(database::path(&root))
+            .and_then(|m| m.modified())
+            .ok()
+    };
+    let mut version = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_millis() as u64;
+    let name = publish(&root, &output, version, true)?.unwrap_or_else(|| "the library".to_owned());
     // The editor finds a file as a sheet in the library's directory would.
     let editor = Editor::find(editor, &root.join("_"), &output);
     let local = serve::Local {
@@ -75,14 +84,17 @@ pub fn serve(
         "serving the explorer of {} at http://{bound}/; Ctrl-C to stop",
         root.display()
     );
-    let mut previous = scan(&root, &output);
+    let mut last_build = modified();
     loop {
         thread::sleep(Duration::from_millis(400));
         let now = scan(&root, &output);
-        if now != previous {
+        let db = modified();
+        let rebuild = now != previous || (last_build.is_some() && db.is_none());
+        if rebuild || db != last_build {
             previous = now;
             version += 1;
-            publish(&root, &output, version)?;
+            publish(&root, &output, version, rebuild)?;
+            last_build = modified();
         }
     }
 }
@@ -96,7 +108,9 @@ fn scan(root: &Path, output: &Path) -> BTreeMap<PathBuf, u64> {
     files.retain(|path, _| !path.starts_with(&usages));
     for manifest in ["pathfinder.json", pf_eval::sources::LOCAL_MANIFEST] {
         let path = root.join(manifest);
-        files.insert(path.clone(), fs::metadata(&path).map_or(0, |m| m.len()));
+        let mut hash = DefaultHasher::new();
+        fs::read(&path).ok().hash(&mut hash);
+        files.insert(path, hash.finish());
     }
     for (part, names) in datasheets(root) {
         for name in names {
@@ -129,16 +143,43 @@ fn datasheets(root: &Path) -> BTreeMap<String, Vec<String>> {
     found
 }
 
+/// Keep the same database as `pf library build`. An external build only
+/// needs to be read again. Source edits first regenerate the database.
+fn compiled(root: &Path, rebuild: bool) -> Result<Library, Box<dyn Error>> {
+    let path = database::path(root);
+    if rebuild {
+        let libraries = pf_build::catalogue(root)?;
+        if !libraries
+            .iter()
+            .any(|lib| lib.root == root && lib.name != "@pf")
+        {
+            return Err(format!(
+                "{} must name itself in pathfinder.json under libraries",
+                root.display()
+            )
+            .into());
+        }
+        database::write(&libraries, &path)?;
+    }
+    database::read_library(&path, root)
+}
+
 /// Write what the page reads for the library as it is now; the status last,
 /// so a page that sees the new version finds the files it names written.
-fn publish(root: &Path, output: &Path, version: u64) -> Result<Option<String>, Box<dyn Error>> {
+fn publish(
+    root: &Path,
+    output: &Path,
+    version: u64,
+    rebuild: bool,
+) -> Result<Option<String>, Box<dyn Error>> {
     let mut name = None;
-    let status = match pf_eval::catalogue::library(root) {
+    let status = match compiled(root, rebuild) {
         Ok(library) => {
             name = Some(library.name.clone());
             let mut kept = std::collections::BTreeSet::new();
             let page = json!({
                 "name": library.name,
+                "database": "out/library.sqlite",
                 "files": library.files,
                 "datasheets": datasheets(root),
                 "footprints": footprints(root, output, &library, &mut kept)?,
@@ -152,7 +193,7 @@ fn publish(root: &Path, output: &Path, version: u64) -> Result<Option<String>, B
         Err(error) => json!({
             "version": version,
             "state": "failed",
-            "error": format!("{}: {}", error.diagnostic.at, error.diagnostic.message),
+            "error": error.to_string(),
         }),
     };
     write(&output.join("library-status.json"), &status)?;

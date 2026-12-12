@@ -2557,6 +2557,20 @@ Plate = part_with(MOUNTING_PLATE, manufacturer = "Acme", mpn = "P-10", solid = S
         );
     }
 
+    // External builds are visible without re-evaluating the source.
+    assert_eq!(catalogue["database"], "out/library.sqlite");
+    let db = rusqlite::Connection::open(library.0.join("out/library.sqlite")).unwrap();
+    assert_eq!(
+        db.execute(
+            "UPDATE types SET usage = 'compiled usage' WHERE library = '@parts' AND name = 'Relay'",
+            []
+        )
+        .unwrap(),
+        1
+    );
+    drop(db);
+    wait_until(|| get("/library.json").1["files"][1]["defines"][0]["usage"] == "compiled usage");
+
     // A change to the library is read again: a new version, new counts.
     fs::write(
         library.0.join("relays.star"),
