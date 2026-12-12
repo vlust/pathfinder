@@ -237,9 +237,33 @@ pub fn render_live_html(
     design: &Built,
     previous: Option<&Built>,
 ) -> Result<LivePage, serde_json::Error> {
+    viewer_html(design, previous, page(design)?)
+}
+
+/// A snapshot carries the triangles of solids that only the original
+/// project could read. Use them for pictures, never as engineering inputs.
+pub fn render_snapshot(
+    design: &Built,
+    saved: &serde_json::Value,
+) -> Result<String, serde_json::Error> {
+    let mut value = page(design)?;
+    if let Some(scenes) = saved["derived"]["scenes"]
+        .as_array()
+        .filter(|v| !v.is_empty())
+    {
+        value["derived"]["scenes"] = serde_json::Value::Array(scenes.clone());
+    }
+    Ok(viewer_html(design, None, value)?.html)
+}
+
+fn viewer_html(
+    design: &Built,
+    previous: Option<&Built>,
+    value: serde_json::Value,
+) -> Result<LivePage, serde_json::Error> {
     // Replace template tokens in a single pass: authored token-like text must
     // never be interpreted as a second template substitution.
-    let json = inline_json(&page(design)?)?;
+    let json = inline_json(&value)?;
     let comparison = inline_json(&previous.map(page).transpose()?)?;
     // The sheets the design was written in, for the Source view.
     let sources = inline_json(&design.sources)?;

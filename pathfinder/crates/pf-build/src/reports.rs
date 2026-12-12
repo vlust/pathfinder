@@ -561,13 +561,29 @@ pub fn check_library(
             continue;
         }
         for defined in &file.defines {
+            // Generated variants share their constructor and pin profile. Avoid
+            // building thousands of identical unconnected example assemblies.
+            if defined
+                .record
+                .as_ref()
+                .is_some_and(|r| r.get("variant").is_some())
+            {
+                continue;
+            }
             let at = format!(
                 "{}/{}:{}",
                 library.name,
                 file.path,
                 defined.line.unwrap_or(1)
             );
-            if let Some(usage) = &defined.usage {
+            // A helper signature documents the call, but its argument names
+            // are placeholders, not an executable example.
+            if let Some(usage) = defined.usage.as_ref().filter(|_| {
+                !defined
+                    .record
+                    .as_ref()
+                    .is_some_and(|r| r["maker"]["signature"].is_string())
+            }) {
                 usages.push(Usage {
                     at: at.clone(),
                     name: defined.name.clone(),
@@ -588,7 +604,7 @@ pub fn check_library(
             // A function that makes types shows how by the example its
             // docstring gives: without one, nothing says how to call it.
             let maker = defined.record.as_ref().and_then(|r| r.get("maker"));
-            if maker.is_some_and(|m| m["example"].is_null()) {
+            if maker.is_some_and(|m| m["kinds"].is_array() && m["example"].is_null()) {
                 gaps += 1;
                 text += &format!(
                     "{at}: {} makes types and its docstring gives no example: write one call of it under Examples:, a ```python block that evaluates as it is\n",

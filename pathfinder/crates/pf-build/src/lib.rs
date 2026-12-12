@@ -45,8 +45,8 @@ pub use files::{
     SolidView, Variant, READS,
 };
 pub use html::{
-    render_explorer, render_html, render_html_against, render_live_html, render_workspace,
-    viewer_files, viewer_revision, LivePage, VIEWER_DIR,
+    render_explorer, render_html, render_html_against, render_live_html, render_snapshot,
+    render_workspace, viewer_files, viewer_revision, LivePage, VIEWER_DIR,
 };
 
 /// A component's own solid takes precedence over a solid on its part

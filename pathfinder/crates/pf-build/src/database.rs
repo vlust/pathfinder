@@ -19,11 +19,15 @@ use std::path::{Path, PathBuf};
 
 use pf_aspects::{equivalent_area, Quantity};
 use pf_eval::catalogue::{Defined, File, Kind, Library};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
 
 /// The tables, as `.schema` prints them: each says what it holds.
 pub const SCHEMA: &str = "\
+CREATE TABLE compilation (
+  -- A database is current only for this project and these source reads.
+  compiler TEXT NOT NULL, dependencies JSON NOT NULL
+);
 CREATE TABLE libraries (
   -- Each library the project loads, in the order a sheet's load() looks.
   name TEXT PRIMARY KEY,     -- as a sheet loads it: @pf, @parts, //lib
@@ -179,6 +183,83 @@ pub fn path(project: &Path) -> PathBuf {
     root.join("out").join("library.sqlite")
 }
 
+/// The same SQLite snapshot backs Explorer, CLI search and MCP. A project
+/// can have a local //lib, and PF_STD can select another standard library.
+fn compiler(project: &Path) -> Result<String, Box<dyn Error>> {
+    let std = pf_eval::standard_root()?;
+    Ok(pf_eval::cache::Key::new(&[
+        project.as_os_str().as_encoded_bytes(),
+        std.as_os_str().as_encoded_bytes(),
+    ])
+    .hex())
+}
+
+/// Record both file contents and directory listings, including absent files
+/// such as the local manifest. Publish them atomically with the type rows.
+pub fn compile(project: &Path) -> Result<Written, Box<dyn Error>> {
+    let _reading = pf_eval::timing::span("libraries read");
+    let project = project.canonicalize()?;
+    let path = path(&project);
+    std::fs::create_dir_all(path.parent().unwrap())?;
+    let (libraries, dependencies) =
+        pf_eval::cache::recording(|| pf_eval::catalogue::read_libraries(&project));
+    write_with_inputs(
+        &libraries?,
+        &path,
+        Some((&compiler(&project)?, &dependencies)),
+    )
+}
+
+fn current(path: &Path, key: &str) -> Result<Option<Vec<Library>>, Box<dyn Error>> {
+    let _reading = pf_eval::timing::span("libraries read back");
+    let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let tx = db.unchecked_transaction()?;
+    let deps: String = tx.query_row(
+        "SELECT dependencies FROM compilation WHERE compiler=?1",
+        [key],
+        |r| r.get(0),
+    )?;
+    if !serde_json::from_str::<pf_eval::cache::Reads>(&deps)?.hold() {
+        return Ok(None);
+    }
+    let mut libraries = vec![];
+    let mut list = tx.prepare("SELECT name, root FROM libraries ORDER BY rowid")?;
+    let mut rows = list.query([])?;
+    while let Some(row) = rows.next()? {
+        libraries.push(read_named(&tx, Path::new(&row.get::<_, String>(1)?), row.get(0)?)?.library);
+    }
+    Ok(Some(libraries))
+}
+
+/// Queries never require a preparatory build. If the project is read-only,
+/// use the same evaluator without persisting the result.
+pub fn catalogue(project: &Path) -> Result<Vec<Library>, Box<dyn Error>> {
+    let project = project.canonicalize()?;
+    let path = path(&project);
+    let key = compiler(&project)?;
+    if std::env::var("PF_CACHE").as_deref() != Ok("off") {
+        if let Ok(Some(libraries)) = current(&path, &key) {
+            return Ok(libraries);
+        }
+    }
+    match compile(&project) {
+        Ok(_) => {
+            if let Some(libraries) = current(&path, &key)? {
+                return Ok(libraries);
+            }
+        }
+        Err(e)
+            if e.downcast_ref::<std::io::Error>().is_some_and(|e| {
+                matches!(
+                    e.kind(),
+                    std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::ReadOnlyFilesystem
+                )
+            }) => {}
+        Err(e) => return Err(e),
+    }
+    Ok(pf_eval::catalogue::libraries(&project)?)
+}
+
 /// What was written: how many types, and the files that did not read.
 pub struct Written {
     pub types: usize,
@@ -230,6 +311,14 @@ pub fn clashes(libraries: &[Library]) -> Vec<String> {
 /// written beside and moved into place, so a query never reads half of it.
 /// A word two types introduce under different parents stops it.
 pub fn write(libraries: &[Library], path: &Path) -> Result<Written, Box<dyn Error>> {
+    write_with_inputs(libraries, path, None)
+}
+
+fn write_with_inputs(
+    libraries: &[Library],
+    path: &Path,
+    inputs: Option<(&str, &pf_eval::cache::Reads)>,
+) -> Result<Written, Box<dyn Error>> {
     let clashing = clashes(libraries);
     if !clashing.is_empty() {
         return Err(clashing.join("\n").into());
@@ -247,6 +336,12 @@ pub fn write(libraries: &[Library], path: &Path) -> Result<Written, Box<dyn Erro
         let mut db = Connection::open(&partial)?;
         db.execute_batch(SCHEMA)?;
         let tx = db.transaction()?;
+        if let Some((compiler, dependencies)) = inputs {
+            tx.execute(
+                "INSERT INTO compilation VALUES (?1, ?2)",
+                params![compiler, serde_json::to_string(dependencies)?],
+            )?;
+        }
         for library in libraries {
             tx.execute(
                 "INSERT INTO libraries VALUES (?1, ?2)",
@@ -280,6 +375,19 @@ pub fn write(libraries: &[Library], path: &Path) -> Result<Written, Box<dyn Erro
     Ok(written)
 }
 
+/// Keep pictures beside a packaged family. Flat files retain the original
+/// picture tree. In both cases the public URL names the source and export.
+pub fn picture_directory(file: &str, name: &str) -> PathBuf {
+    let source = Path::new(file);
+    if let Some(parent) = source
+        .parent()
+        .filter(|p| p.file_name() == source.file_stem())
+    {
+        return parent.join(name).join("pictures");
+    }
+    Path::new("pictures").join(file).join(name)
+}
+
 pub fn is_picture(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
@@ -301,11 +409,27 @@ pub struct Compiled {
 pub fn read_library(path: &Path, root: &Path) -> Result<Compiled, Box<dyn Error>> {
     let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let tx = db.unchecked_transaction()?;
-    let name: String = tx.query_row(
-        "SELECT name FROM libraries WHERE root = ?1 ORDER BY rowid LIMIT 1",
-        [root.to_string_lossy()],
-        |row| row.get(0),
-    )?;
+    let name: String = tx
+        .query_row(
+            "SELECT name FROM libraries WHERE root = ?1 ORDER BY rowid LIMIT 1",
+            [root.to_string_lossy()],
+            |row| row.get(0),
+        )
+        .optional()?
+        .ok_or_else(|| {
+            format!(
+                "{} must name itself in pathfinder.json under libraries",
+                root.display()
+            )
+        })?;
+    read_named(&tx, root, name)
+}
+
+fn read_named(
+    tx: &rusqlite::Transaction,
+    root: &Path,
+    name: String,
+) -> Result<Compiled, Box<dyn Error>> {
     let mut files = vec![];
     let mut listed = tx.prepare("SELECT f.file, u.error, u.line FROM library_files f LEFT JOIN unreadable u USING(library,file) WHERE f.library = ?1 ORDER BY f.rowid")?;
     let mut types = tx.prepare("SELECT name, what, summary, line, type, record, maker_chain, usage, example FROM types WHERE library = ?1 AND file = ?2 ORDER BY id")?;
@@ -376,7 +500,10 @@ fn insert(
     // loaded by its name.
     let load = match (&defined.kind, defined.line, &defined.id) {
         (Kind::Module, None, Some(id)) => format!("Module({id:?})"),
-        _ => format!("load(\"{library}/{file}\", {:?})", defined.name),
+        _ => format!(
+            "load(\"{library}/{file}\", {:?})",
+            raw["variant"]["factory"].as_str().unwrap_or(&defined.name)
+        ),
     };
     let made_by = defined.made_by.last();
     let json_text = |value: &Value| (!value.is_null()).then(|| value.to_string());
@@ -425,11 +552,7 @@ fn insert(
         ],
     )?;
     let id = tx.last_insert_rowid();
-    let directory = catalogue
-        .root
-        .join("pictures")
-        .join(file)
-        .join(&defined.name);
+    let directory = catalogue.root.join(picture_directory(file, &defined.name));
     for entry in std::fs::read_dir(directory).into_iter().flatten().flatten() {
         let Ok(name) = entry.file_name().into_string() else {
             continue;
