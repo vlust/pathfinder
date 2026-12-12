@@ -21,6 +21,7 @@ export interface DesignSummary {
   root: string;
   /** The path of its root instance, once it has built. */
   instance: string | null;
+  empty: boolean;
   state: BuildState;
   error: string | null;
   changes: Counted | null;
@@ -115,7 +116,6 @@ export interface ThreadInfo {
 }
 export interface Threads {
   comments: WorkspaceComment[];
-  threads: Record<string, ThreadInfo>;
   sessions: {t3: "here" | "worktree" | null; agent: string};
 }
 export interface Message {
@@ -134,60 +134,73 @@ export const changes = signal<Changes | null>(null);
 export const threads = signal<Threads | null>(null);
 
 // --- What the person has in front of them --------------------------------
-/** The environments of the rail. Simulation is named, not built yet. */
-export type Environment = "design" | "library" | "changes" | "simulation";
+export type Environment = "design" | "library" | "changes";
 export const environment = signal<Environment>("design");
 export const design = signal<string | null>(null);
 export const library = signal<string | null>(null);
-/** Whether the threads are open beside the environment, and which one. */
-export const threadsOpen = signal(false);
-/** A conversation is the comments one session was given: its key is the
- * thread's id, or `<design>#<comment>` for a comment no session has. */
-export const conversation = signal<string | null>(null);
-export const showResolved = signal(false);
-/** The comments chosen to start one thread on. */
-export const chosen = signal<ReadonlySet<string>>(new Set());
 export const theme = signal<"dark" | "light">("dark");
-
-// --- Changes --------------------------------------------------------------------
-/** The design whose drawing the changes show, and the record picked in the
- * list, which the drawing selects and the sheets scroll to. */
-export const reviewing = signal<string | null>(null);
-export const picked = signal<{design: string; kind: string; id: string} | null>(null);
-/** A file of the diff scrolled to, and the line: where a record is written. */
-export const scrolledTo = signal<{path: string; line: number} | null>(null);
-export const commitMessage = signal("");
-export const said = signal<{text: string; error?: boolean} | null>(null);
-/** The files left out of the next commit, by path. */
-export const leftOut = signal<ReadonlySet<string>>(new Set());
-/** Lines of a diff being asked about: the file, the new side's lines. */
-export const asking = signal<{path: string; from: number; to: number; text: string} | null>(null);
-
-// --- Derived --------------------------------------------------------------------
 export const designs = computed(() => summary.value?.designs ?? []);
 export const libraries = computed(() => summary.value?.libraries ?? []);
-/** The comments a conversation holds, by its key. */
-export const conversations = computed(() => {
-  const all = new Map<string, WorkspaceComment[]>();
-  for (const comment of threads.value?.comments ?? []) {
-    const key = conversationKey(comment);
-    all.set(key, [...(all.get(key) ?? []), comment]);
+export const current = computed(() => designs.value.find(one => one.name === design.value));
+export const threadsOpen = signal(false);
+export const comments = computed(() => (threads.value?.comments ?? []).filter(one => one.design === design.value));
+export const session = computed(() => comments.value.find(one => one.session?.thread)?.session);
+export const pending = computed(() => comments.value.filter(one => !one.session && one.state === "open"));
+
+// A draft and any in-flight send stay with their design, even if the drawer closes.
+export interface Target {
+  on: CommentTarget;
+  label: string;
+}
+function draft() {
+  return {
+    text: signal(""),
+    target: signal<Target | null>(null),
+    busy: signal(false),
+    error: signal(""),
+    command: signal(""),
+    refresh: signal(0),
+  };
+}
+const drafts = new Map<string, ReturnType<typeof draft>>();
+export function forDesign(name: string) {
+  let one = drafts.get(name);
+  if (!one) {
+    one = draft();
+    drafts.set(name, one);
   }
-  return all;
-});
-export const conversationKey = (comment: WorkspaceComment) =>
-  comment.session?.thread ? comment.session.thread : `${comment.design}#${comment.id}`;
-/** The comments not dealt with yet, which the rail counts. */
-export const openComments = computed(() => (threads.value?.comments ?? []).filter(one => one.state !== "resolved"));
+  return one;
+}
+export function compose(name: string, target?: Target) {
+  if (design.value !== name) return;
+  if (target) forDesign(name).target.value = target;
+  threadsOpen.value = true;
+  requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(".reply textarea")?.focus());
+}
+
+export const picked = signal<{design: string; kind: string; id: string} | null>(null);
+export const scrolledTo = signal<{path: string; line: number} | null>(null);
+export const said = signal<{text: string; error?: boolean} | null>(null);
+export const reviewMode = signal<"drawing" | "files" | null>(null);
+export const delta = computed(() => (design.value ? changes.value?.designs[design.value] : null));
+export const records = computed(() => (delta.value?.records.length ?? 0) + (delta.value?.findings.length ?? 0));
+export const drawing = computed(() => (reviewMode.value ?? (records.value ? "drawing" : "files")) === "drawing");
 
 /** The design a file of the project is a sheet of: the one whose root's
  * folder holds it, the deepest where several do. Its label is its path
  * from that folder, as the build names it. */
 export function sheetOf(path: string): {design: string; label: string} | null {
+  const root = designs.value.find(one => one.root === path);
+  if (root) return {design: root.name, label: path.split("/").at(-1)!};
+  if (path === "pathfinder.json") return null;
   let best: {design: string; folder: string} | null = null;
   for (const one of changes.value?.folders ?? []) {
     const inside = one.folder === "" || path.startsWith(`${one.folder}/`);
-    if (inside && (!best || one.folder.length > best.folder.length)) best = one;
+    if (
+      inside &&
+      (!best || one.folder.length > best.folder.length || (one.folder === best.folder && one.design === design.value))
+    )
+      best = one;
   }
   if (!best) return null;
   return {design: best.design, label: best.folder ? path.slice(best.folder.length + 1) : path};
@@ -197,3 +210,15 @@ export function fileOf(design: string, label: string): string {
   const folder = changes.value?.folders.find(one => one.design === design)?.folder ?? "";
   return folder ? `${folder}/${label}` : label;
 }
+
+// Shared files, such as the manifest, stay visible after this design's own sheets.
+export const files = computed(() => {
+  const own: FileChange[] = [],
+    shared: FileChange[] = [];
+  for (const file of changes.value?.files ?? []) {
+    const sheet = sheetOf(file.path);
+    if (!sheet) shared.push(file);
+    else if (sheet.design === design.value) own.push(file);
+  }
+  return [...own, ...shared];
+});

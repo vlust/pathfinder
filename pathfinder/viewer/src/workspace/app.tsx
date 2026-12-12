@@ -1,173 +1,248 @@
-/* The workspace: one project, as `pf develop` serves it.
- *
- * A thin rail at the left holds the environments, one at a time: Design,
- * each design the project names, drawn by the viewer; Library, each
- * library it loads, in the explorer; Changes, everything that differs from
- * the last commit, in the sheets and drawn; Simulation, named for where it
- * will be. Below them, the threads, which open beside any environment, so
- * a conversation about a part stays in view while the part is looked at.
- *
- * Above an environment, a tab for each of its designs or libraries, its
- * state a mark: amber where it differs from the commit, red where it does
- * not build. Where the person is is kept in the address, so a reload or a
- * link comes back to it.
- */
-import {effect} from "@preact/signals";
+/* One selected design owns the drawing, review and session. The project
+ * browser stays out of the way until a design is opened or created. */
+import {batch, effect} from "@preact/signals";
 import {render} from "preact";
+import {useEffect, useRef, useState} from "preact/hooks";
 import * as Api from "./api.ts";
 import {ChangesEnvironment} from "./changes.tsx";
 import {Frames} from "./frames.tsx";
-import {Icon, type IconName} from "./icons.tsx";
+import {Icon} from "./icons.tsx";
 import * as S from "./state.ts";
-import {ThreadsDrawer} from "./threads.tsx";
+import {Session} from "./threads.tsx";
 import type {Host} from "./viewer.ts";
 
-// --- The rail ------------------------------------------------------------------
-const ENVIRONMENTS: {env: S.Environment; icon: IconName; label: string}[] = [
-  {env: "design", icon: "design", label: "Design"},
-  {env: "library", icon: "library", label: "Library"},
-  {env: "changes", icon: "changes", label: "Changes"},
-  {env: "simulation", icon: "simulation", label: "Simulation"},
-];
-
-function count(env: S.Environment) {
-  if (env === "changes") return S.summary.value?.git?.files || 0;
-  if (env === "design") return S.designs.value.filter(one => one.state === "failed").length;
-  return 0;
-}
-
-function Rail() {
-  const summary = S.summary.value;
-  const open = S.openComments.value.length;
-  const busy = S.designs.value.some(one => one.state === "building" || one.state === "waiting");
+function Browser({create, close}: {create: boolean; close: () => void}) {
+  const [adding, setAdding] = useState(create);
+  const [query, setQuery] = useState("");
+  const [name, setName] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  useEffect(() => input.current?.focus(), [adding]);
+  const shown = S.designs.value.filter(one =>
+    [one.name, one.root].some(word => word.toLowerCase().includes(query.trim().toLowerCase())),
+  );
+  const open = (name: string) => {
+    batch(() => {
+      S.design.value = name;
+      if (adding || S.environment.value === "library") S.environment.value = "design";
+    });
+    close();
+    if (adding) S.compose(name);
+  };
+  async function submit() {
+    if (!adding) {
+      if (shown[0]) open(shown[0].name);
+      return;
+    }
+    if (!name.trim() || busy) return;
+    setBusy(true);
+    try {
+      await Api.create(name.trim());
+      open(name.trim());
+    } catch (failure) {
+      setError((failure as Error).message);
+      setBusy(false);
+    }
+  }
   return (
-    <nav class="rail" aria-label="Environments">
-      <div class="rail-project" title={summary?.project.path}>
-        {(summary?.project.name ?? "pf").slice(0, 2)}
-      </div>
-      {ENVIRONMENTS.map(({env, icon, label}) => {
-        const n = count(env);
-        return (
-          <button
-            key={env}
-            type="button"
-            class="rail-button"
-            data-env={env}
-            aria-label={label}
-            aria-current={S.environment.value === env}
-            title={label}
-            onClick={() => {
-              S.environment.value = env;
-            }}
-          >
-            <Icon name={icon} size={20} />
-            {n ? (
-              <span class="rail-count" data-env={env}>
-                {n}
-              </span>
-            ) : null}
+    <dialog
+      class="browser"
+      ref={dialog}
+      aria-label={adding ? "New design" : "Project designs"}
+      onCancel={e => {
+        if (busy) e.preventDefault();
+      }}
+      onClose={close}
+    >
+      <header>
+        <h2>{adding ? "New design" : "Project designs"}</h2>
+        {!adding && (
+          <button class="primary" type="button" onClick={() => setAdding(true)}>
+            + New design
           </button>
-        );
-      })}
-      <span class="rail-space" />
-      <button
-        type="button"
-        class="rail-button"
-        data-env="threads"
-        aria-label="Threads"
-        aria-pressed={S.threadsOpen.value}
-        title="Threads"
-        onClick={() => {
-          S.threadsOpen.value = !S.threadsOpen.value;
+        )}
+        <button type="button" aria-label="Close" class="icon" disabled={busy} onClick={close}>
+          <Icon name="close" />
+        </button>
+      </header>
+      <form
+        onSubmit={event => {
+          event.preventDefault();
+          submit();
         }}
       >
-        <Icon name="threads" size={20} />
-        {open ? <span class="rail-count">{open}</span> : null}
+        {adding ? (
+          <>
+            <label for="design-name">Design name</label>
+            <input
+              id="design-name"
+              ref={input}
+              value={name}
+              disabled={busy}
+              autoComplete="off"
+              placeholder="motor-control"
+              required
+              pattern="[a-zA-Z0-9_\-]+"
+              title="Use letters, numbers, hyphens or underscores"
+              onInput={e => {
+                setName(e.currentTarget.value);
+                setError("");
+              }}
+            />
+            <p class="hint">Use letters, numbers, hyphens or underscores.</p>
+            <p class="destination">{name || "design-name"}/plant.star</p>
+            {error && (
+              <p class="error" role="alert">
+                {error}
+              </p>
+            )}
+            <footer>
+              <button type="button" disabled={busy} onClick={close}>
+                Cancel
+              </button>
+              <button type="submit" class="primary" disabled={busy || !name.trim()}>
+                {busy ? "Creating…" : "Create design"}
+              </button>
+            </footer>
+          </>
+        ) : (
+          <>
+            <input
+              ref={input}
+              type="search"
+              aria-label="Find a design"
+              placeholder="Find a design by name or path"
+              value={query}
+              onInput={e => setQuery(e.currentTarget.value)}
+            />
+            <div class="design-list">
+              {shown.map(one => {
+                const changed =
+                  one.changes?.records ||
+                  one.changes?.findings ||
+                  S.changes.value?.files.some(file => S.sheetOf(file.path)?.design === one.name);
+                return (
+                  <button
+                    type="button"
+                    key={one.name}
+                    class="design-row"
+                    aria-current={S.design.value === one.name}
+                    onClick={() => open(one.name)}
+                  >
+                    <Icon name="design" />
+                    <span>
+                      <strong>{one.name}</strong>
+                      <small>{one.root}</small>
+                    </span>
+                    <span class="state-mark" data-state={one.state} data-changed={changed ? true : undefined} />
+                    {one.state === "failed"
+                      ? "Build failed"
+                      : one.state !== "ready"
+                        ? "Building"
+                        : changed
+                          ? "Changed"
+                          : one.name === S.design.value
+                            ? "Current"
+                            : "Ready"}
+                  </button>
+                );
+              })}
+              {!shown.length && <p class="empty">No designs found.</p>}
+            </div>
+          </>
+        )}
+      </form>
+    </dialog>
+  );
+}
+
+type BrowserMode = "new" | "browse";
+function Header({setBrowser}: {setBrowser: (mode: BrowserMode) => void}) {
+  const env = S.environment.value,
+    current = S.current.value;
+  const count = S.files.value.length;
+  const session = S.threadsOpen.value && env !== "library";
+  const themeLabel = `Switch to ${S.theme.value === "dark" ? "light" : "dark"} theme`;
+  return (
+    <header class="topbar">
+      <span class="project" title={S.summary.value?.project.path}>
+        {S.summary.value?.project.name ?? "Pathfinder"}
+      </span>
+      <button
+        class="switcher"
+        type="button"
+        aria-label="Browse designs"
+        aria-haspopup="dialog"
+        title="Browse designs"
+        onClick={() => setBrowser("browse")}
+      >
+        <span class="state-mark" data-state={current?.state} />
+        <strong>{current?.name ?? "Designs"}</strong>
+        <Icon name="chevron" size={15} />
       </button>
       <button
         type="button"
-        class="rail-button"
-        aria-label={`Switch to ${S.theme.value === "dark" ? "light" : "dark"} theme`}
-        title="Theme"
+        class="icon new"
+        aria-label="New design"
+        title="New design"
+        onClick={() => setBrowser("new")}
+      >
+        +
+      </button>
+      <nav aria-label="Workspace">
+        {(["design", "changes", "library"] as const).map(item => (
+          <button
+            type="button"
+            key={item}
+            class="nav-item"
+            data-env={item}
+            aria-current={env === item}
+            onClick={() => {
+              S.environment.value = item;
+            }}
+          >
+            <Icon name={item} size={16} />
+            {item === "changes" ? "Review" : item === "design" ? "Design" : "Library"}
+            {item === "changes" && count > 0 && <span class="count">{count}</span>}
+          </button>
+        ))}
+      </nav>
+      <span class="spacer" />
+      {current && env !== "library" && (
+        <button
+          class="session-toggle"
+          type="button"
+          aria-pressed={session}
+          onClick={() => {
+            if (session) S.threadsOpen.value = false;
+            else S.compose(current.name);
+          }}
+        >
+          <Icon name="threads" size={16} /> Session{" "}
+          {S.pending.value.length > 0 && <span class="count">{S.pending.value.length}</span>}
+        </button>
+      )}
+      <button
+        type="button"
+        class="icon"
+        title={themeLabel}
+        aria-label={themeLabel}
         onClick={() => {
           S.theme.value = S.theme.value === "dark" ? "light" : "dark";
         }}
       >
-        <Icon name="theme" size={18} />
+        <Icon name="theme" size={16} />
       </button>
-      <span
-        class="rail-state"
-        data-state={!S.reachable.value ? "gone" : busy ? "building" : "ready"}
-        title={!S.reachable.value ? "pf develop is not answering" : busy ? "Building" : "Up to date"}
-      />
-    </nav>
+    </header>
   );
 }
-
-// --- Design and Library ------------------------------------------------------------
-function DesignTabs() {
-  const chosen = S.design.value;
-  const changes = S.summary.value?.git?.files ?? 0;
-  return (
-    <div class="env-head">
-      <div class="tabs" role="tablist" aria-label="Designs">
-        {S.designs.value.map(one => (
-          <button
-            key={one.name}
-            type="button"
-            role="tab"
-            class="env-tab"
-            aria-selected={one.name === chosen}
-            title={one.error ?? one.root}
-            onClick={() => {
-              S.design.value = one.name;
-            }}
-          >
-            <span class="state-mark" data-state={one.state} data-changed={!!one.changes?.records || undefined} />
-            {one.name}
-          </button>
-        ))}
-      </div>
-      {changes ? (
-        <button
-          type="button"
-          class="head-chip"
-          title="Show the changes"
-          onClick={() => {
-            S.environment.value = "changes";
-          }}
-        >
-          <span class="state-mark" data-changed="true" />
-          {changes} {changes === 1 ? "file" : "files"} changed
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
-function DesignEnvironment() {
-  if (!S.designs.value.length)
-    return (
-      <section class="env" data-env="design">
-        <p class="empty centred">
-          {S.summary.value?.trouble ?? 'The project names no design: add one to "designs" in pathfinder.json.'}
-        </p>
-      </section>
-    );
-  return (
-    <section class="env" data-env="design">
-      <DesignTabs />
-      <Frames
-        active={S.design.value ? `design:${S.design.value}` : null}
-        src={key => `/designs/${encodeURIComponent(key.slice("design:".length))}/`}
-        title={key => key.slice("design:".length)}
-      />
-    </section>
-  );
-}
-
 function LibraryEnvironment() {
-  const chosen = S.library.value;
+  const chosen = S.environment.value === "library" ? S.library.value : null;
   return (
     <section class="env" data-env="library">
       <div class="env-head tabs" role="tablist" aria-label="Libraries">
@@ -187,95 +262,109 @@ function LibraryEnvironment() {
           </button>
         ))}
       </div>
-      {S.libraries.value.length ? (
-        <Frames
-          active={chosen ? `library:${chosen}` : null}
-          src={key => `/libraries/${encodeURIComponent(key.slice("library:".length))}/`}
-          title={key => `@${key.slice("library:".length)}`}
-        />
-      ) : (
-        <p class="empty centred">The project loads no library.</p>
-      )}
-    </section>
-  );
-}
-
-function SimulationEnvironment() {
-  return (
-    <section class="env" data-env="simulation">
-      <div class="empty centred simulation">
-        <Icon name="simulation" size={40} />
-        <p>A design run over time against its models, its traces beside its drawing: not built yet.</p>
-      </div>
+      <Frames
+        active={chosen ? `library:${chosen}` : null}
+        src={key => `/libraries/${encodeURIComponent(key.slice("library:".length))}/`}
+        title={key => `@${key.slice("library:".length)}`}
+      />
     </section>
   );
 }
 
 function Workspace() {
-  const env = S.environment.value;
+  const [browser, setBrowser] = useState<BrowserMode | null>(null);
+  const env = S.environment.value,
+    current = S.current.value;
+  const session = env !== "library" && S.threadsOpen.value && current;
+  const review = env === "changes";
   return (
-    <div class="ws" data-threads={S.threadsOpen.value || undefined}>
-      <Rail />
-      <main class="envs">
-        {/* Each environment stays made, so its frames keep their place. */}
-        <div class="env-slot" hidden={env !== "design"}>
-          <DesignEnvironment />
-        </div>
+    <div class="ws">
+      <Header setBrowser={setBrowser} />
+      {browser && <Browser create={browser === "new"} close={() => setBrowser(null)} />}
+      {!S.reachable.value && <div class="error banner">Workspace disconnected. Reconnecting…</div>}
+      {S.summary.value?.trouble && <div class="error banner">{S.summary.value.trouble}</div>}
+      <main>
         <div class="env-slot" hidden={env !== "library"}>
-          <LibraryEnvironment />
+          {S.library.value && <LibraryEnvironment />}
+          {!S.library.value && <p class="empty centred">No libraries in this project.</p>}
         </div>
-        <div class="env-slot" hidden={env !== "changes"}>
-          <ChangesEnvironment />
-        </div>
-        <div class="env-slot" hidden={env !== "simulation"}>
-          <SimulationEnvironment />
-        </div>
+        <section class="env" hidden={env === "library"}>
+          {current?.state === "failed" && (
+            <details class="build-failed" open>
+              <summary>{current.name} does not build</summary>
+              <pre>{current.error}</pre>
+            </details>
+          )}
+          {review && <ChangesEnvironment />}
+          <div class="drawing" hidden={review && !S.drawing.value}>
+            {current?.empty && current.state === "ready" && !review && !S.session.value && (
+              <div class="blank">
+                <span>Blank design · {current.root}</span>
+                {!session && (
+                  <button class="primary" type="button" onClick={() => S.compose(current.name)}>
+                    Start a session
+                  </button>
+                )}
+              </div>
+            )}
+            {current ? (
+              <Frames
+                active={`design:${current.name}`}
+                src={key => `/designs/${encodeURIComponent(key.slice(7))}/`}
+                title={key => key.slice(7)}
+              />
+            ) : (
+              <div class="empty centred">
+                {S.summary.value ? (
+                  <button type="button" class="primary" onClick={() => setBrowser("new")}>
+                    Create your first design
+                  </button>
+                ) : (
+                  "Opening project…"
+                )}
+              </div>
+            )}
+          </div>
+        </section>
+        {session && <Session key={session.name} design={session} />}
       </main>
-      {S.threadsOpen.value ? <ThreadsDrawer /> : null}
-      {S.reachable.value ? null : (
-        <div class="gone">pf develop is not answering: start it again and this page follows.</div>
-      )}
     </div>
   );
 }
 
-// --- The viewers tell the workspace ----------------------------------------------
 const host: Host = {
-  async started(design, comment) {
-    await Api.readThreads();
-    const one = S.threads.value?.comments.find(c => c.design === design && c.id === comment);
-    S.threadsOpen.value = true;
-    S.conversation.value = one ? S.conversationKey(one) : null;
-  },
-  openThreads() {
-    S.threadsOpen.value = true;
-    S.conversation.value = null;
+  compose: (name, on, label) => S.compose(name, {on, label}),
+  openThreads(name) {
+    Api.readThreads();
+    S.compose(name);
   },
 };
 (window as Window & {pfWorkspace?: Host}).pfWorkspace = host;
 
-// --- Where the person is, in the address --------------------------------------------
 function readAddress() {
-  const [env, name] = decodeURIComponent(location.hash.slice(1)).split("/");
-  if (env === "design" || env === "library" || env === "changes" || env === "simulation") S.environment.value = env;
-  if (env === "design" && name) S.design.value = name;
-  if (env === "library" && name) S.library.value = name;
+  const [env, name] = location.hash.slice(1).split("/");
+  batch(() => {
+    if (env === "design" || env === "changes" || env === "library") S.environment.value = env;
+    if (name && (env === "design" || env === "changes")) S.design.value = decodeURIComponent(name);
+    if (env === "library" && name) S.library.value = decodeURIComponent(name);
+  });
 }
 readAddress();
 window.addEventListener("hashchange", readAddress);
 effect(() => {
   const env = S.environment.value;
-  const name = env === "design" ? S.design.value : env === "library" ? S.library.value : null;
+  const name = env === "library" ? S.library.value : S.design.value;
   const hash = `#${env}${name ? `/${encodeURIComponent(name)}` : ""}`;
   if (location.hash !== hash) history.replaceState(null, "", hash);
+  document.title = `${name ?? "Project"} · Pathfinder`;
 });
-
-// The design in front of the person is the one an agent's `pf mcp` reaches.
 effect(() => {
-  const design = S.environment.value === "changes" ? S.reviewing.value : S.design.value;
+  const design = S.design.value;
+  S.reviewMode.value = null;
+  S.scrolledTo.value = null;
+  S.picked.value = null;
   if (design) Api.focus(design);
 });
-
 // --- The theme, the workspace's and every frame's ---------------------------------
 try {
   if (localStorage.getItem("pf-theme") === "light") S.theme.value = "light";
@@ -291,11 +380,7 @@ effect(() => {
     /* Storage is optional. */
   }
   for (const frame of document.querySelectorAll<HTMLIFrameElement>("iframe.env-frame"))
-    try {
-      if (frame.contentDocument) frame.contentDocument.documentElement.dataset.theme = theme;
-    } catch (_) {
-      /* Not yet loaded: it reads the stored theme as it starts. */
-    }
+    frame.contentWindow?.dispatchEvent(new Event("pf-theme"));
 });
 
 render(<Workspace />, document.getElementById("workspace")!);

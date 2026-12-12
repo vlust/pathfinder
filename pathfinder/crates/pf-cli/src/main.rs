@@ -454,10 +454,9 @@ enum Command {
         #[command(flatten)]
         open: Opening,
     },
-    /// Develop a project in one workspace in the browser: every design it names
-    /// and every library it loads, rebuilt as their files are saved, each
-    /// change shown against the last commit, and the threads its comments
-    /// started (Ctrl-C to stop)
+    /// Open a project in the browser. Browse or create designs, inspect
+    /// libraries, review changes as files are saved and work with one
+    /// T3 Code session per design (Ctrl-C to stop)
     Develop {
         /// A folder of the project; the current one by default
         #[arg(default_value = ".")]

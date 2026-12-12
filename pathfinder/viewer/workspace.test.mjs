@@ -68,9 +68,10 @@ after(async()=>{
 
 async function open(hash='') {
   const page=await browser.newPage({viewport:{width:1600,height:950}});
-  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const errors=[];page.on('pageerror',e=>errors.push(e.stack));
   await page.goto(served+hash);
-  await page.locator('.rail').waitFor();
+  page.setDefaultTimeout(30000);
+  await page.locator('.switcher .state-mark[data-state]').waitFor();
   return {page,errors};
 }
 // The viewer in the frame a key names, once it has drawn.
@@ -80,23 +81,47 @@ async function frame(page,key) {
   await inside.waitForFunction(()=>document.getElementById('canvas')?.dataset.render && window.pfViewer);
   return inside;
 }
-const rail=page=>page.locator('.rail .rail-button').evaluateAll(buttons=>buttons.map(one=>one.getAttribute('aria-label')));
-// Wait for the workspace to have read a change from the disk.
-const changed=(page,files)=>page.waitForFunction(n=>(document.querySelector('.rail-count[data-env=changes]')?.textContent??'')===n,String(files||''));
+const changed=(page,files)=>page.waitForFunction(n=>(document.querySelector('.nav-item[data-env=changes] .count')?.textContent??'')===n,String(files||''));
+const files=page=>page.locator('.mode',{hasText:'Files'}).click();
+const drawing=page=>page.locator('.mode',{hasText:'Drawing'}).click();
+const browse=async(page,query)=>{
+  await page.getByLabel('Browse designs').click();
+  await page.getByLabel('Find a design').fill(query);
+  await page.locator('.design-row').click();
+};
 
 test('one command makes a project, commits it, and opens its workspace on the design it names',async()=>{
   assert.equal(git('log','--format=%s').split('\n').length,1);
   assert.equal(git('status','--porcelain'),'');
   const {page,errors}=await open();
   try {
-    assert.deepEqual((await rail(page)).slice(0,5),['Design','Library','Changes','Simulation','Threads']);
-    await page.locator('[data-env=design] .env-tab',{hasText:'purge-bench'}).waitFor();
-    await page.waitForFunction(()=>document.querySelector('[data-env=design] .env-tab .state-mark')?.dataset.state==='ready');
+    assert.equal(await page.locator('.nav-item').count(),3);
+    await page.locator('.switcher',{hasText:'purge-bench'}).waitFor();
+    await page.waitForFunction(()=>document.querySelector('.switcher .state-mark')?.dataset.state==='ready');
     const view=await frame(page,'design:purge-bench');
     assert.equal(await view.evaluate(()=>window.pfViewer.root()),'plant');
+    // One workspace switch governs the drawing, review and library, even when hidden.
+    const theme=frame=>frame.locator('html').getAttribute('data-theme');
+    assert.equal(await view.locator('#theme').count(),0);
+    await page.getByLabel('Switch to light theme').click();
+    assert.equal(await theme(view),'light');
     // The library the project names is explored beside it.
-    await page.locator('.rail-button[data-env=library]').click();
+    await page.locator('.nav-item[data-env=library]').click();
     await page.locator('[data-env=library] .env-tab',{hasText:'@parts'}).waitFor();
+    const library=page.frameLocator('iframe[data-frame="library:parts"]');
+    await library.locator('#database',{hasText:'out/library.sqlite'}).waitFor();
+    assert.equal(await library.locator('#theme').count(),0);
+    assert.equal(await theme(library),'light');
+    await page.getByLabel('Switch to dark theme').click();
+    for(const frame of [page,view,library])assert.equal(await theme(frame),'dark');
+    await page.locator('.nav-item[data-env=changes]').click();
+    await drawing(page);
+    assert.equal(await page.locator('iframe[data-frame^="design:"]').count(),1);
+    await page.getByLabel('Switch to light theme').click();
+    for(const frame of [page,view,library])assert.equal(await theme(frame),'light');
+    await page.reload();
+    await page.getByLabel('Switch to dark theme').waitFor();
+    assert.equal(await theme(await frame(page,'design:purge-bench')),'light');
     assert.deepEqual(errors,[]);
   } finally {await page.close();}
 });
@@ -108,15 +133,18 @@ test('a saved change shows before it is committed: the file, its lines, the reco
   const {page,errors}=await open('#changes');
   try {
     await changed(page,1);
-    const row=page.locator('.file-row');
-    assert.equal(await row.locator('.file-path').textContent(),'purge-bench/plant.star');
+    await files(page);
+    const row=page.locator('.file-head');
+    assert.equal(await row.locator('select').inputValue(),'purge-bench/plant.star');
     assert.equal(await row.locator('.file-counts').textContent(),'+2 −1');
     // The lines, as they were and as they are.
     const added=await page.locator('tr.line.added').evaluateAll(rows=>rows.map(one=>one.textContent));
     assert(added.some(one=>one.includes('bar(6)')),added.join('\n'));
     assert(added.some(one=>one.includes('h2 = Lamp("H2"')),added.join('\n'));
+    assert.deepEqual(await page.locator('tr.line mark').allTextContents(),['4','6']);
     // The records the change moved, each field as it was and as it is.
-    await page.locator('.record',{hasText:'PR1'}).waitFor();
+    await drawing(page);
+    await page.locator('.record',{hasText:'PR1'}).click();
     const records=await page.locator('.record').evaluateAll(rows=>rows.map(one=>one.textContent.replace(/\s+/g,' ').trim()));
     assert(records.includes('+instanceH2'),records.join(' | '));
     assert(records.includes('~instancePR1'),records.join(' | '));
@@ -126,10 +154,10 @@ test('a saved change shows before it is committed: the file, its lines, the reco
     assert.equal(await field.locator('.field-new').textContent(),'6 bar');
     // Picking a record selects it in the drawing, in the domain it is
     // drawn in, and marks the line it is written on.
-    const review=await frame(page,'review:purge-bench');
-    await page.locator('.record',{hasText:'PR1'}).click();
+    const review=await frame(page,'design:purge-bench');
     await review.waitForFunction(()=>document.querySelector('.identity-title')?.textContent==='PR1');
     assert.equal(await review.locator('#canvas').getAttribute('data-domains'),'fluidic');
+    await files(page);
     await page.locator('tr.line[data-target][data-new="18"]').waitFor();
     // The drawing marks what the change added.
     await review.waitForFunction(()=>window.pfViewer.affected().includes('plant/H2'));
@@ -141,14 +169,15 @@ test('asking about a changed line starts a thread on it, and a reply goes to the
   const {page,errors}=await open('#changes');
   try {
     await changed(page,1);
+    await files(page);
     const line=page.locator('tr.line[data-new="18"]').first();
     await line.hover();
     await line.locator('.ask-line').click();
-    await page.locator('.asking textarea').fill('Why 6 bar? The solenoid valve is rated for 5.');
-    await page.locator('.asking button.primary').click();
+    await page.locator('.reply textarea').fill('Why 6 bar? The solenoid valve is rated for 5.');
+    await page.locator('.reply button.primary').click();
     // The thread opens beside the work, on the comment and its answer.
-    await page.locator('.conversation').waitFor();
-    assert.equal(await page.locator('.conversation .about-label').textContent(),'plant.star:18');
+    await page.locator('.session .about').waitFor();
+    assert.equal(await page.locator('.session .about').textContent(),'plant.star:18');
     await page.locator('.message.assistant',{hasText:'PR1 is set on line 18.'}).waitFor();
     // The agent was told the line, as it reads now, and where the person reads it.
     const [started]=JSON.parse(readFileSync(threads,'utf8'));
@@ -166,64 +195,120 @@ test('asking about a changed line starts a thread on it, and a reply goes to the
   } finally {await page.close();}
 });
 
-test('a comment on a part waits in Threads until a thread is started on it',async()=>{
+test('a part comment can wait, then joins the active design session in order',async()=>{
   const {page,errors}=await open('#design');
   try {
     const view=await frame(page,'design:purge-bench');
     await view.evaluate(()=>window.pfViewer.select('instances','plant/SV1'));
     await view.locator('.identity-comment').click();
-    await view.locator('#composer-text').fill('Is SV1 rated for 6 bar?');
-    await view.locator('#composer-save').click();
-    // Saved, it is not sent: Threads holds it until a thread is started.
-    await page.locator('.rail-button[aria-label=Threads]').click();
-    const waiting=page.locator('.waiting',{hasText:'Is SV1 rated for 6 bar?'});
+    await page.locator('.target',{hasText:'SV1'}).waitFor();
+    await page.getByLabel('Message').fill('Is SV1 rated for 6 bar?');
+    await page.getByText('Save for later').click();
+    const waiting=page.locator('.comment[data-state=open]',{hasText:'Is SV1 rated for 6 bar?'});
     await waiting.waitFor();
-    await waiting.locator('input[type=checkbox]').check();
-    await page.locator('.thread-foot button.primary').click();
-    await page.locator('.conversation .about-label',{hasText:'SV1'}).waitFor();
-    assert.equal(JSON.parse(readFileSync(threads,'utf8')).length,2);
-    // The comment's chip shows the part it is about in its design.
-    await page.locator('.conversation .about').click();
+    await waiting.getByText('Send',{exact:true}).click();
+    await page.locator('.comment[data-state=sent]',{hasText:'Is SV1 rated'}).waitFor();
+    const all=JSON.parse(readFileSync(threads,'utf8'));
+    assert.equal(all.length,1);
+    assert.match(all[0].messages.at(-2).text,/plant\/SV1/);
+    await page.locator('.session .about',{hasText:'SV1'}).click();
     await view.waitForFunction(()=>document.querySelector('.identity-title')?.textContent==='SV1');
     assert.deepEqual(errors,[]);
   } finally {await page.close();}
 });
 
-test('a sheet that does not build says so on its tab and in Changes, and builds again when fixed',async()=>{
+test('a sheet that does not build says so in the browser and in Changes, and builds again when fixed',async()=>{
   const good=readFileSync(sheet(),'utf8');
   writeFileSync(sheet(),good+'broken = Lamp("H3", a = nowhere)\n');
   const {page,errors}=await open('#changes');
   try {
     await page.locator('.build-failed',{hasText:'purge-bench does not build'}).waitFor();
     assert.match(await page.locator('.build-failed pre').textContent(),/nowhere/);
-    await page.locator('.rail-button[data-env=design]').click();
-    await page.waitForFunction(()=>document.querySelector('[data-env=design] .env-tab .state-mark')?.dataset.state==='failed');
+    await page.locator('.nav-item[data-env=design]').click();
+    await page.waitForFunction(()=>document.querySelector('.switcher .state-mark')?.dataset.state==='failed');
     writeFileSync(sheet(),good);
-    await page.waitForFunction(()=>document.querySelector('[data-env=design] .env-tab .state-mark')?.dataset.state==='ready');
+    await page.waitForFunction(()=>document.querySelector('.switcher .state-mark')?.dataset.state==='ready');
     assert.deepEqual(errors,[]);
   } finally {await page.close();}
 });
 
-test('committing moves the base, and the base can be any commit to read every change since',async()=>{
+test('approval goes to the session, and its commit updates the review baseline',async()=>{
   const {page,errors}=await open('#changes');
   try {
     await changed(page,1);
-    await page.locator('#commit-message').fill('PR1 at 6 bar, and a second lamp');
-    await page.locator('#commit').click();
+    assert.equal(await page.locator('#commit-message').count(),0);
+    await page.locator('.approve').click();
+    await page.locator('.message.user',{hasText:'LGTM · Commit'}).waitFor();
+    const all=JSON.parse(readFileSync(threads,'utf8'));
+    assert.equal(all.length,1);
+    assert.match(all[0].messages.at(-2).text,/Commit only the reviewed changes for design purge-bench/);
+    assert.match(git('status','--porcelain'),/plant.star/);
+    git('commit','-am','PR1 at 6 bar, and a second lamp');
     await changed(page,0);
-    assert.equal(git('log','-1','--format=%s'),'PR1 at 6 bar, and a second lamp');
-    // What was said about the design stays the person's, beside it.
     assert.equal(git('status','--porcelain'),'');
     await page.locator('.base-subject',{hasText:'PR1 at 6 bar'}).waitFor();
-    // The records follow once the design is compared with the new base.
     await page.waitForFunction(()=>!document.querySelector('.record'));
-    // Against the first commit the same change is shown again.
     await page.locator('.base-button').click();
     await page.locator('.base-menu button',{hasText:'A new Pathfinder project'}).click();
-    await page.locator('.file-row .file-path',{hasText:'purge-bench/plant.star'}).waitFor();
+    await changed(page,1);
+    await drawing(page);
     await page.locator('.record[title="plant/H2"]').waitFor();
-    // Nothing is uncommitted, so nothing is offered to commit or discard.
-    assert.equal(await page.locator('.file-discard').count(),0);
+    assert.equal(await page.locator('.approve').count(),0);
+    await page.locator('.base-button').click();
+    await page.locator('.base-menu button',{hasText:'the last commit'}).click();
+    await changed(page,0);
+    assert.deepEqual(errors,[]);
+  } finally {await page.close();}
+});
+
+test('create, ask, switch and reload keep drafts, diffs and sessions scoped to the design',async()=>{
+  const {page,errors}=await open();
+  try {
+    await page.getByLabel('Browse designs').click();
+    await page.locator('.browser .primary').click();
+    await page.getByLabel('Design name').fill('purge-bench');
+    await page.getByText('Create design').click();
+    await page.getByRole('alert').filter({hasText:'already exists'}).waitFor();
+    await page.getByLabel('Design name').fill('second-rig');
+    await page.getByText('Create design').click();
+    await page.locator('.session-head strong',{hasText:'second-rig'}).waitFor();
+    await frame(page,'design:second-rig');
+    assert.equal(JSON.parse(readFileSync(join(project,'pathfinder.json'))).designs['second-rig'],'second-rig/plant.star');
+    assert.equal(await page.locator('.message').count(),0);
+    await page.getByLabel('Message').fill('Add a lamp');
+    await page.getByRole('button',{name:'Start session'}).click();
+    await page.locator('.message.assistant').waitFor();
+    const all=JSON.parse(readFileSync(threads,'utf8'));
+    assert.equal(all.length,2);
+    assert.match(all[1].messages[0].text,/second-rig\/plant.star/);
+    const wrongDesign=served+'workspace/threads/thread-1/second-rig';
+    assert.equal((await page.request.get(wrongDesign)).status(),409);
+    assert.equal((await page.request.post(wrongDesign,{data:{text:'wrong design'}})).status(),409);
+    await page.getByLabel('Message').fill('still typing');
+    await browse(page,'purge');
+    await page.locator('.session .about',{hasText:'SV1'}).waitFor();
+    assert.equal(await page.getByLabel('Message').inputValue(),'');
+    await page.locator('[data-env=changes].nav-item').click();
+    await files(page);
+    await page.locator('.file-head select').waitFor();
+    assert.deepEqual(await page.locator('.file-head option').allTextContents(),['pathfinder.json']);
+    await browse(page,'second');
+    assert.equal(await page.getByLabel('Message').inputValue(),'still typing');
+    await page.reload();
+    await page.locator('.switcher',{hasText:'second-rig'}).waitFor();
+    await page.locator('.session-toggle').click();
+    await page.locator('.message.user',{hasText:'Add a lamp'}).waitFor();
+    assert.equal(await page.locator('.session .about',{hasText:'SV1'}).count(),0);
+    await page.getByLabel('Message').fill('Change the lamp');
+    await page.locator('.reply .primary').click();
+    await page.locator('.message.assistant',{hasText:'Done: Change the lamp'}).waitFor();
+    await page.getByLabel('Message').fill('lgtm');
+    await page.getByLabel('Message').press('Control+Enter');
+    await page.locator('.message.user',{hasText:'LGTM · Commit'}).waitFor();
+    const updated=JSON.parse(readFileSync(threads,'utf8'));
+    assert.equal(updated.length,2);
+    assert.deepEqual(updated[0],all[0]);
+    assert.match(updated[1].messages.at(-2).text,/Commit only the reviewed changes for design second-rig/);
     assert.deepEqual(errors,[]);
   } finally {await page.close();}
 });

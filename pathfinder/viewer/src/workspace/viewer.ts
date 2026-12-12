@@ -32,8 +32,7 @@ export interface Viewer {
 
 /** The workspace, as a viewer in it tells it things. */
 export interface Host {
-  /** A comment was given to a session: show its thread. */
-  started(design: string, comment: number): void;
+  compose(design: string, on: CommentTarget, label: string): void;
   /** The reader asked for the comments: show the threads. */
   openThreads(design: string): void;
 }
@@ -51,4 +50,14 @@ export function host(): Host | null {
 /** The design a viewer is, by the path the workspace serves it under. */
 export function designOf(location: Location): string {
   return decodeURIComponent(location.pathname.split("/")[2] || "");
+}
+
+/** The top bar owns the theme in a workspace, including frames that load
+ * after a switch or have no access to local storage. */
+export function followTheme(apply: (theme: "dark" | "light") => void) {
+  if (!host()) return false;
+  const sync = () => apply(window.parent.document.documentElement.dataset.theme === "light" ? "light" : "dark");
+  window.addEventListener("pf-theme", sync);
+  sync();
+  return true;
 }

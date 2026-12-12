@@ -25,7 +25,6 @@ const FRESH: Duration = Duration::from_secs(2);
 
 pub struct Threads {
     project: PathBuf,
-    listed: Mutex<Option<(Instant, Value)>>,
     shown: Mutex<HashMap<String, (Instant, Value)>>,
 }
 
@@ -33,51 +32,8 @@ impl Threads {
     pub fn new(project: &Path) -> Self {
         Self {
             project: project.to_owned(),
-            listed: Mutex::new(None),
             shown: Mutex::new(HashMap::new()),
         }
-    }
-
-    /// Each thread of the project T3 knows, by its id: its title, its state
-    /// (`running`, `completed`, `waiting`, …), its link and when it changed.
-    /// Nothing where T3 is not running here.
-    pub fn list(&self) -> Value {
-        let mut listed = self.listed.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some((when, value)) = listed.as_ref() {
-            if when.elapsed() < FRESH {
-                return value.clone();
-            }
-        }
-        let value = t3(
-            &self.project,
-            &["thread", "list", "--json", "--project", "."],
-            None,
-        )
-        .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-        .map(|threads| {
-            let by_id: serde_json::Map<String, Value> = threads
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|thread| {
-                    let id = thread["threadId"].as_str()?;
-                    Some((
-                        id.to_owned(),
-                        serde_json::json!({
-                            "title": thread["title"],
-                            "status": thread["status"],
-                            "link": thread["link"],
-                            "updated": thread["updatedAt"],
-                        }),
-                    ))
-                })
-                .collect();
-            Value::Object(by_id)
-        })
-        .unwrap_or_else(|| serde_json::json!({}));
-        *listed = Some((Instant::now(), value.clone()));
-        value
     }
 
     /// One thread and its latest messages, each `{role, text}`.
@@ -124,7 +80,6 @@ impl Threads {
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .remove(thread);
-        *self.listed.lock().unwrap_or_else(|p| p.into_inner()) = None;
         Ok(())
     }
 }

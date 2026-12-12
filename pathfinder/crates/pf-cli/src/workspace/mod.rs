@@ -5,9 +5,7 @@
 //! current as the files it reads are saved, and serves one page that holds
 //! them all:
 //!
-//! - `/` is the workspace's page (`pf_build::render_workspace`): a rail of
-//!   environments, a design, a library, the changes, and the threads that
-//!   comments started;
+//! - `/` is the project browser, drawing, review and design session;
 //! - `/designs/<name>/` is a design's viewer, as `pf watch` serves one: its
 //!   build, its comments, the editor and an agent's relay;
 //! - `/libraries/<name>/` is a library's explorer, as `pf library serve`
@@ -30,7 +28,7 @@
 mod git;
 pub mod new;
 mod site;
-mod threads;
+pub(crate) mod threads;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -97,6 +95,7 @@ struct DesignState {
     base: Option<String>,
     /// The path of the design's root instance, once it has built.
     instance: Option<String>,
+    empty: bool,
     /// The libraries the build read, by name, so a change to one rebuilds
     /// only the designs that use it.
     #[serde(skip)]
@@ -117,6 +116,7 @@ pub(crate) struct Library {
 pub(crate) struct Workspace {
     project: PathBuf,
     manifest: PathBuf,
+    manifest_lock: Mutex<()>,
     name: String,
     /// The address it is served at, once bound.
     address: OnceLock<String>,
@@ -139,7 +139,7 @@ pub(crate) struct Workspace {
     focus: Mutex<Option<String>>,
     /// Set by a request that changed what the loop should look at.
     wake: AtomicBool,
-    threads: threads::Threads,
+    threads: Arc<threads::Threads>,
 }
 
 /// Open the project at `options.project` as a workspace and serve it until
@@ -168,9 +168,10 @@ pub fn develop(options: Options) -> Result<(), Box<dyn Error>> {
     let address = serve::address(&options.serve);
     let workspace = Arc::new(Workspace {
         repo: git::Repo::find(&project),
-        threads: threads::Threads::new(&project),
+        threads: Arc::new(threads::Threads::new(&project)),
         project,
         manifest,
+        manifest_lock: Mutex::new(()),
         name,
         address: OnceLock::new(),
         cache,
@@ -263,11 +264,13 @@ impl Workspace {
 
     /// What a session started from a comment is told of where the person
     /// reads the design.
-    fn reading(&self, design: &str) -> String {
+    fn reading(&self, design: &str, root: &str) -> String {
         format!(
-            "The person reads it in the Pathfinder workspace at http://{address}/, design `{design}`: \
-             the workspace rebuilds it as you save and shows them every change against the last commit, \
-             drawn and in the sheets, so do not commit. `pf mcp --serve {address}` lets you see what they have open there and point at things.",
+            "Work on design `{design}` only. Its root sheet is `{root}`. The person reviews your edits live at http://{address}/#design/{design}. \
+             Answer questions here. After making changes, check the design and wait for review. \
+             Only when the person explicitly approves (for example, LGTM), commit just the reviewed changes for this design, \
+             including its manifest entry if new. Leave unrelated edits and staged work untouched. Do not push. \
+             The viewer relay (`pf mcp --serve {address}`) follows the open design. Verify its identity before using it.",
             address = self.address.get().map_or("127.0.0.1:8000", String::as_str)
         )
     }
@@ -276,6 +279,11 @@ impl Workspace {
     /// each one that is still named the same way, so an open page keeps
     /// its comments and its relay.
     fn read_manifest(&self) {
+        let _guard = self.manifest_lock.lock().unwrap();
+        self.reload_manifest();
+    }
+
+    fn reload_manifest(&self) {
         let mut trouble = vec![];
         let named = pf_eval::sources::designs(&self.manifest).unwrap_or_else(|refused| {
             trouble.push(format!("{}: {}", refused.at, refused.message));
@@ -311,7 +319,9 @@ impl Workspace {
                     &root,
                     &self.project,
                     self.sessions.clone(),
-                    self.reading(&name),
+                    self.reading(&name, &relative),
+                    self.threads.clone(),
+                    name.clone(),
                 )),
                 editor: Editor::find(self.editor.as_deref(), &root, &output),
                 library: None,
@@ -504,7 +514,10 @@ impl Workspace {
             let libraries = self.libraries();
             let touched: Vec<Arc<Library>> = libraries
                 .iter()
-                .filter(|l| changed.iter().any(|path| path.starts_with(&l.root)))
+                .filter(|l| {
+                    changed.contains(&pf_build::database::path(&l.root))
+                        || changed.iter().any(|path| path.starts_with(&l.root))
+                })
                 .cloned()
                 .collect();
             let mut published = vec![];
@@ -523,7 +536,7 @@ impl Workspace {
                     published.push(library);
                 }
             }
-            let dirty: Vec<Arc<Design>> = self
+            let mut dirty: Vec<Arc<Design>> = self
                 .designs()
                 .into_iter()
                 .filter(|design| {
@@ -538,6 +551,8 @@ impl Workspace {
                         || touched.iter().any(|l| state.libraries.contains(&l.name))
                 })
                 .collect();
+            // A new design should open before the other designs rebuild.
+            dirty.sort_by_key(|design| design.state.lock().unwrap().built);
             for library in published {
                 track_database(library, &mut now);
             }
@@ -597,6 +612,7 @@ impl Workspace {
                     "insufficient": count(pf_build::Outcome::Insufficient),
                 }));
                 state.instance = Some(built.design.root.clone());
+                state.empty = built.design.instances.len() == 1 && built.design.nets.is_empty();
                 state.state = "ready";
                 state.error = None;
                 state.built = true;
@@ -742,6 +758,7 @@ impl Workspace {
                     "name": d.name,
                     "root": d.relative,
                     "instance": state.instance,
+                    "empty": state.empty,
                     "state": state.state,
                     "error": state.error,
                     "changes": state.changes,

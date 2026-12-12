@@ -8,15 +8,11 @@
 //!   lines, and per design the records that differ (`changes.json`).
 //! - `GET /workspace/references`: the branches and commits to compare with;
 //!   `POST /workspace/base {reference}` chooses one.
-//! - `POST /workspace/commit {message, files}`: commit those files.
-//! - `POST /workspace/discard {file}`: put one back as the last commit has it.
+//! - `POST /workspace/designs {name}`: add a blank design to this project.
 //! - `POST /workspace/focus {design}`: the design in front of the person,
 //!   which `/agent` relays to.
-//! - `GET /workspace/threads`: every design's comments and the threads they
-//!   started, as T3 has them; `GET /workspace/threads/<id>` one with its
-//!   messages; `POST /workspace/threads/<id> {text}` a reply.
-//! - `POST /workspace/ask {design, on, text, via}`: a comment, given to a
-//!   new session at once: a question about a part starts its thread.
+//! - `GET /workspace/threads`: the comments and their session IDs. `GET /workspace/threads/<id>/<design>` one with its
+//!   messages; `POST /workspace/threads/<id>/<design> {text}` a reply.
 //! - `POST /workspace/start {design, comments, via}`: a session for comments
 //!   already written; `POST /workspace/comments/<design>/<id>` changes one,
 //!   `DELETE` removes it.
@@ -108,30 +104,18 @@ impl Site for Workspace {
                 self.bump();
                 serve::json(json!({"base": base}))
             }
-            ("POST", "commit") => {
+            ("POST", "designs") => {
                 #[derive(Deserialize)]
                 #[serde(deny_unknown_fields)]
-                struct Commit {
-                    message: String,
-                    files: Vec<String>,
+                struct Create {
+                    name: String,
                 }
-                let commit: Commit = body(request)?;
-                let repo = self.repo.as_ref().ok_or_else(not_git)?;
-                let id = repo.commit(&commit.message, &commit.files)?;
-                self.wake.store(true, Ordering::SeqCst);
-                self.refresh_files();
-                serve::json(json!({"commit": id}))
-            }
-            ("POST", "discard") => {
-                #[derive(Deserialize)]
-                #[serde(deny_unknown_fields)]
-                struct Discard {
-                    file: String,
-                }
-                let file = body::<Discard>(request)?.file;
-                self.repo.as_ref().ok_or_else(not_git)?.discard(&file)?;
-                self.refresh_files();
-                serve::json(json!({"discarded": file}))
+                let name = body::<Create>(request)?.name;
+                let _guard = self.manifest_lock.lock().unwrap();
+                super::new::design(&self.manifest, &name)?;
+                // Mount immediately, even if the build loop is busy with another design.
+                self.reload_manifest();
+                serve::json(self.summary())
             }
             ("POST", "focus") => {
                 #[derive(Deserialize)]
@@ -149,7 +133,10 @@ impl Site for Workspace {
             }
             ("GET" | "HEAD", "threads") => match parts.next() {
                 None | Some("") => serve::json(self.threads_answer()?),
-                Some(thread) => serve::json(self.threads.show(thread)?),
+                Some(thread) => {
+                    self.check_thread(parts.next(), thread)?;
+                    serve::json(self.threads.show(thread)?)
+                }
             },
             ("POST", "threads") => {
                 #[derive(Deserialize)]
@@ -158,34 +145,9 @@ impl Site for Workspace {
                     text: String,
                 }
                 let thread = parts.next().unwrap_or_default();
+                self.check_thread(parts.next(), thread)?;
                 self.threads.send(thread, &body::<Reply>(request)?.text)?;
                 serve::json(json!({"sent": thread}))
-            }
-            ("POST", "ask") => {
-                #[derive(Deserialize)]
-                #[serde(deny_unknown_fields)]
-                struct Ask {
-                    design: String,
-                    text: String,
-                    on: comments::On,
-                    via: Via,
-                }
-                let ask: Ask = body(request)?;
-                let mount = self.store(&ask.design)?;
-                let store = comments_of(&mount)?;
-                let comment = store.add(comments::New {
-                    text: ask.text,
-                    on: ask.on,
-                })?;
-                let session = store.start(
-                    comments::Start {
-                        comments: vec![comment.id],
-                        via: ask.via,
-                    },
-                    &origin(request, &ask.design),
-                )?;
-                self.bump();
-                serve::json(json!({"comment": comment.id, "session": session}))
             }
             ("POST", "start") => {
                 #[derive(Deserialize)]
@@ -250,6 +212,19 @@ fn origin(request: &Request, design: &str) -> String {
 }
 
 impl Workspace {
+    fn check_thread(&self, design: Option<&str>, thread: &str) -> Result<(), Refused> {
+        let mount = self.store(design.unwrap_or_default())?;
+        if self.sessions.t3.is_none()
+            || comments_of(&mount)?.active_thread()?.as_deref() != Some(thread)
+        {
+            return Err(Refused::new(
+                409,
+                "This session is not active for this design.",
+            ));
+        }
+        Ok(())
+    }
+
     /// The mount of a design that keeps comments: its store is
     /// `comments_of` it.
     fn store(&self, design: &str) -> Result<Arc<Mount>, Refused> {
@@ -295,7 +270,7 @@ impl Workspace {
     }
 
     /// Every design's comments, newest first, each with its design and what
-    /// it is about by name, and the threads T3 has of this project.
+    /// it is about by name, with its session if sent.
     fn threads_answer(&self) -> Result<Value, Refused> {
         let mut all: Vec<Value> = vec![];
         for design in self.designs() {
@@ -318,11 +293,10 @@ impl Workspace {
                 all.push(comment);
             }
         }
-        all.sort_by(|a, b| b["created"].as_u64().cmp(&a["created"].as_u64()));
-        let has_t3 = self.sessions.t3.is_some();
+        all.reverse();
+
         Ok(json!({
             "comments": all,
-            "threads": if has_t3 { self.threads.list() } else { json!({}) },
             "sessions": {"t3": self.sessions.t3, "agent": self.sessions.agent},
         }))
     }
