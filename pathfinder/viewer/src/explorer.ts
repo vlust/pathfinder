@@ -76,6 +76,10 @@ type LibraryPart = {
  * record and the aspects each part it makes carries. Only what this page
  * reads; drawings in it are the viewer's own. */
 interface LibraryRecord {
+  variant?: {family: string; factory: string; profile: string};
+  profiles?: Record<string, LibraryRecord>;
+  maker?: {doc?: string};
+
   type?: {
     doc?: string;
     datasheet?: string;
@@ -298,6 +302,7 @@ function matches(file: LibraryFile, type: LibraryType, words: string[]) {
     part(type).kind,
     part(type).designation,
     part(type).series,
+    ...(record(type).variant ? Object.values(part(type)).map(String) : []),
     record(type).type?.lineage?.join(" "),
     modelPath(type),
     record(type).type?.datasheet,
@@ -345,14 +350,15 @@ function resetFilters() {
   ($("filter") as HTMLInputElement).value = "";
   filterBy(null);
 }
+const openGroups = new Set<string>(),
+  closedGroups = new Set<string>();
 function list() {
   if (!library) return null;
   const words = ($("filter") as HTMLInputElement).value.toLowerCase().split(/\s+/).filter(Boolean);
   const nav = $("list"),
     chosen = selected();
   nav.replaceChildren();
-  let shown = 0,
-    total = 0,
+  let total = 0,
     current: HTMLButtonElement | null = null;
   // A file that does not read stands first, by its path.
   for (const file of library!.files) {
@@ -371,6 +377,45 @@ function list() {
         Number(!record(a.type).type?.lineage) - Number(!record(b.type).type?.lineage) ||
         a.under.join("\u0000").localeCompare(b.under.join("\u0000")),
     );
+  // Narrow the family first, then its shared pin maps. Searching for an
+  // exact number still gives one ordinary selectable row.
+  const groups = new Map<string, {family: string; rows: typeof found; profiles: Map<string, typeof found>}>();
+  for (const match of found) {
+    const v = record(match.type).variant;
+    if (!v) continue;
+    const id = `${match.file.path}:${v.factory}`;
+    let group = groups.get(id);
+    if (!group) {
+      group = {family: v.family, rows: [], profiles: new Map()};
+      groups.set(id, group);
+    }
+    group.rows.push(match);
+    const members = group.profiles.get(v.profile) || [];
+    members.push(match);
+    group.profiles.set(v.profile, members);
+  }
+  const expanded = (id: string, title: string, rows: typeof found) => {
+    const open =
+      openGroups.has(id) || (!closedGroups.has(id) && rows.some(({file, type}) => key(file, type) === chosen));
+    const toggle = el("button", undefined, "variant-group");
+    toggle.type = "button";
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.append(el("span", (open ? "▾ " : "▸ ") + title), el("span", String(rows.length)));
+    toggle.onclick = () => {
+      if (open) {
+        openGroups.delete(id);
+        closedGroups.add(id);
+      } else {
+        openGroups.add(id);
+        closedGroups.delete(id);
+      }
+      list();
+    };
+    nav.append(toggle);
+    return open;
+  };
+  const rendered = new Set<string>();
+  const visible = new Set<string>();
   let above = "";
   for (const {file, type, under} of found) {
     const group = under.at(-1) || file.path;
@@ -380,7 +425,26 @@ function list() {
       nav.append(head);
       above = group;
     }
-    shown++;
+    const variant = record(type).variant;
+    if (variant) {
+      const id = `${file.path}:${variant.factory}`;
+      const family = groups.get(id)!;
+      if (family.rows.length > 12) {
+        if (!rendered.has(id)) {
+          rendered.add(id);
+          if (expanded(id, family.family, family.rows)) visible.add(id);
+        }
+        if (!visible.has(id)) continue;
+        if (family.profiles.size > 1) {
+          const sub = `${id}:${variant.profile}`;
+          if (!rendered.has(sub)) {
+            rendered.add(sub);
+            if (expanded(sub, variant.profile, family.profiles.get(variant.profile)!)) visible.add(sub);
+          }
+          if (!visible.has(sub)) continue;
+        }
+      }
+    }
     const row = el("button", undefined, "type");
     row.type = "button";
     row.dataset.kind = type.kind;
@@ -390,7 +454,10 @@ function list() {
     const detail = [part(type).manufacturer, part(type).mpn !== type.name ? part(type).mpn : ""]
       .filter(Boolean)
       .join(" ");
-    info.append(el("span", type.name, "name"), el("span", detail || type.kind, "mpn"));
+    info.append(
+      el("span", variant ? made(type) : type.name, "name"),
+      el("span", variant ? variant.profile : detail || type.kind, "mpn"),
+    );
     const badges = el("span", undefined, "badges");
     const hasSymbol = symbolsOf(type).length > 0,
       hasMap = !hasSymbol && wired(type).length > 0;
@@ -417,7 +484,7 @@ function list() {
     nav.append(row);
     if (key(file, type) === chosen) current = row;
   }
-  $("count").textContent = words.length || only ? `${shown} / ${total}` : String(total);
+  $("count").textContent = words.length || only ? `${found.length} / ${total}` : String(total);
   if (!nav.childElementCount) {
     const message = el("div", "No matches", "empty");
     const reset = el("button", "Clear filters");
@@ -576,9 +643,13 @@ const panels: Record<string, (type: LibraryType) => HTMLElement | null> = {
     );
   },
   documentation(type) {
-    const doc = record(type).type?.doc || type.doc;
-    if (!doc) return null;
-    return block(null, ...doc.split(/\n\s*\n/).map(paragraph => el("p", paragraph.replace(/\s*\n\s*/g, " "))));
+    const doc = record(type).type?.doc || record(type).maker?.doc || type.doc;
+    if (!doc && !type.usage) return null;
+    const contents: HTMLElement[] = doc
+      ? doc.split(/\n\s*\n/).map(paragraph => el("p", paragraph.replace(/\s*\n\s*/g, " ")))
+      : [];
+    if (type.usage) contents.unshift(el("pre", type.usage, "type-usage"));
+    return block(null, ...contents);
   },
   // Each attribute and setting its type takes: what it is, whether its
   // part fixes it, leaves it to an instance, names it unread or leaves a
@@ -1371,6 +1442,19 @@ async function load() {
     ),
   )) as [Catalogue | null, typeof sources | null];
   if (!read) throw new Error("Missing compiled catalogue");
+  // The drawing and port arrays are shared across every finish and key.
+  for (const file of read.files) {
+    const makers = new Map(file.defines.filter(t => record(t).profiles).map(t => [t.name, record(t).profiles!]));
+    for (const type of file.defines) {
+      const row = record(type);
+      const v = row.variant;
+      if (!v) continue;
+      const profile = makers.get(v.factory)?.[v.profile];
+      if (!profile) continue;
+      row.type = {...profile.type, ...row.type};
+      row.aspects = {...profile.aspects, ...row.aspects};
+    }
+  }
   library = read;
   sources = text || {};
   drawings.clear();

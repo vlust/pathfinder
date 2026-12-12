@@ -561,6 +561,15 @@ pub fn check_library(
             continue;
         }
         for defined in &file.defines {
+            // Generated variants share their constructor and pin profile. Avoid
+            // building thousands of identical unconnected example assemblies.
+            if defined
+                .record
+                .as_ref()
+                .is_some_and(|r| r.get("variant").is_some())
+            {
+                continue;
+            }
             let at = format!(
                 "{}/{}:{}",
                 library.name,

@@ -449,6 +449,9 @@ fn usages(library: &mut Library) {
     for file in &mut library.files {
         let label = format!("{}/{}", library.name, file.path);
         for defined in &mut file.defines {
+            if defined.usage.is_some() {
+                continue;
+            }
             defined.usage = match defined.kind {
                 Kind::Function => (defined.record.as_ref()).and_then(|r| {
                     let maker = &r["maker"];
@@ -746,6 +749,11 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
         defined.record = Some(described.clone());
         true
     });
+    if exported.iter().any(|name| name == "catalogue_variants") {
+        if let Err(message) = variants(store, path, &mut defines) {
+            return failed(format!("catalogue_variants: {message}"));
+        }
+    }
     File {
         path: relative,
         defines,
@@ -754,6 +762,83 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
         choices,
         names: exported,
     }
+}
+
+/// A family enumerates its own combinations at catalogue build time only.
+/// Each part has an exact number, a type id and a reference to a shared
+/// pin map and drawing. The factory takes (name, mpn, **connections).
+fn variants(store: &Store, path: &Path, defines: &mut Vec<Defined>) -> Result<(), String> {
+    #[derive(Deserialize)]
+    struct Family {
+        factory: String,
+        family: String,
+        profiles: BTreeMap<String, serde_json::Value>,
+        variants: Vec<Variant>,
+    }
+    #[derive(Deserialize)]
+    struct Variant {
+        id: String,
+        profile: String,
+        part: serde_json::Value,
+    }
+    let label = store.roots.label(path);
+    let source =
+        format!("load({label:?}, \"catalogue_variants\")\nlisting = catalogue_variants()\n");
+    let snippet = store.roots.project_root.join("_pf_library_variants.star");
+    let module = store
+        .evaluate_library_source(&snippet, source, "pf library")
+        .map_err(|e| e.diagnostic.message)?;
+    let listing = module.get("listing").map_err(|e| e.to_string())?;
+    let family: Family =
+        serde_json::from_value(listing.value().to_json_value().map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+    let factory = family.factory;
+    let maker = defines
+        .iter_mut()
+        .find(|d| d.name == factory && d.kind == Kind::Function)
+        .ok_or_else(|| format!("{factory} must be a documented public function in this file"))?;
+    let line = maker.line;
+    let generic = Generic {
+        name: factory.clone(),
+        file: label.clone(),
+        line,
+    };
+    let mut names = std::collections::BTreeSet::new();
+    let mut numbers = std::collections::BTreeSet::new();
+    let mut rows = vec![];
+    for Variant { id, profile, part } in family.variants {
+        let mpn = part["mpn"]
+            .as_str()
+            .filter(|v| !v.is_empty())
+            .ok_or("missing mpn")?;
+        if !names.insert(id.clone()) || !numbers.insert(mpn.to_owned()) {
+            return Err(format!("duplicate variant {id} or part number {mpn}"));
+        }
+        let profile_type = family
+            .profiles
+            .get(&profile)
+            .and_then(|v| v.get("type"))
+            .ok_or_else(|| format!("{mpn}: missing profile {profile}"))?;
+        let mut lineage = profile_type["lineage"].clone();
+        if let Some(last) = lineage.as_array_mut().and_then(|v| v.last_mut()) {
+            *last = id.clone().into();
+        }
+        let usage = format!("load({label:?}, {factory:?})\n{factory}(\"J1\", {mpn:?})");
+        rows.push(Defined {
+            name: id.rsplit('.').next().unwrap().to_owned(), kind:Kind::Component,
+            doc:Some(format!("{} · {profile}", family.family)), line, id:Some(id.clone()),
+            made_by:vec![generic.clone()], usage:Some(usage), example:None,
+            record:Some(serde_json::json!({
+                "variant":{"family":family.family, "factory":factory,"profile":profile},
+                "type":{"name":id,"lineage":lineage,"parent":profile_type["parent"],"datasheet":part["datasheet"]},
+                "aspects":{"part":part}
+            })),
+        });
+    }
+    maker.record.as_mut().ok_or("missing factory record")?["profiles"] =
+        serde_json::json!(family.profiles);
+    defines.extend(rows);
+    Ok(())
 }
 
 /// The line each function is defined at, by the file its body is in, read
