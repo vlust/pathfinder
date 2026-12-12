@@ -49,9 +49,11 @@ test('the offline document shows connector work inline and resumes one assembly 
   assert.doesNotMatch(await page.locator('.checklist').innerText(),/Marker |AWG|crimp|M39029/);
   assert.match(await page.locator('table[aria-label=SP3]').innerText(),/W29/);
   const first=page.getByRole('table',{name:'J-UMB',exact:true}).locator('tbody tr').first();
-  const text=await task(page);
-  for (const word of ['A','W27/1','WHRD','22 AWG','1780 mm','Cable W27','Core 1','Marker W27/1 J-UMB-A','P3:E','crimp','M39029/58-363'])
-    assert(text.includes(word),word);
+  assert.deepEqual(await page.locator('.attributes dl > div').evaluateAll(fields=>
+    Object.fromEntries(fields.map(field=>[field.querySelector('dt').textContent,field.querySelector('dd').textContent]))),{
+    Conductor:'W27/1',Colour:'white with red stripe (WHRD)',Size:'22 AWG',Length:'1780 mm',
+    Cable:'W27',Core:'1',Pair:'P1','Opposite end':'P3:E',Marker:'W27/1 J-UMB-A',Termination:'crimp',Part:'M39029/58-363',
+  });
   const spare=page.getByRole('table',{name:'P1',exact:true}).locator('tbody tr').nth(7);
   await spare.locator('.step-name').click();
   assert.match(await task(page),/Spare.*M39029\/56-351.*MS27488-20-2/s);
@@ -85,10 +87,18 @@ test('the offline document shows connector work inline and resumes one assembly 
   assert.match(await page.locator('.stepbar').innerText(),/Cavity B/);
   await button(page,'Unfinished only').click();
   assert.doesNotMatch(await first.innerText(),/W27\/1\b/);
-  await button(page,'Cut list').click();
-  assert.equal(await page.getByRole('cell',{name:'W27',exact:true}).count(),1);
-  await button(page,'Markers').click();
-  assert.match(await page.locator('table').innerText(),/W27\/1 J-UMB-A/);
+  await button(page,'Preparation').click();
+  assert.deepEqual(await page.locator('nav button').allTextContents(),['Connectors','Preparation','Report']);
+  const group=name=>page.getByRole('table',{name,exact:true});
+  assert.equal(await group('Cut list').getByRole('cell',{name:'W27',exact:true}).count(),1);
+  assert.equal(await checks(group('Sleeves')).count(),3);
+  assert.equal(await checks(group('Wire labels')).count(),61);
+  assert.equal(await checks(group('Cable labels')).count(),10);
+  await group('Wire labels').locator('.step-name').first().click();
+  assert.match(await task(page),/W1\/1.*P4 \/ Cavity 1/s);
+  await checks(group('Wire labels')).first().check();
+  assert(await page.evaluate(()=>Object.keys(localStorage).some(key=>localStorage.getItem(key).includes('"Markers-0"'))));
+  assert.match(await group('Wire labels').innerText(),/W27\/1 J-UMB-A/);
   await page.reload();
   assert.equal(await page.locator('h1').innerText(),'W-VEH-1');
   assert.equal(await button(page,'Check & next').isVisible(),true);
@@ -113,14 +123,59 @@ test('the offline document shows connector work inline and resumes one assembly 
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
 });
 
+test('advancing keeps the sheet, checklist, details and controls in place',async t=>{
+  const page=await work(t,'methalox');
+  await select(page,'plant/VEHICLE/W-VEH-1');
+  await start(page);
+  const boxes=()=>page.evaluate(()=>['#canvas','.checklist','.task','.instructions','.primary','#face'].map(selector=>{
+    const rect=document.querySelector(selector)?.getBoundingClientRect();
+    return rect && [rect.x,rect.y,rect.width,rect.height];
+  }));
+  for (const [width,height] of [[1440,900],[900,680],[390,844]]) {
+    await page.setViewportSize({width,height});
+    await page.locator('table[aria-label="J-UMB"] .step-name').nth(2).click();
+    const before=await boxes();
+    await button(page,'Next').click();
+    assert.match(await task(page),/Spare/);
+    assert.deepEqual(await boxes(),before);
+    await button(page,'Next').click();
+    assert.deepEqual(await boxes(),before);
+    await button(page,'Back').click();
+    assert.deepEqual(await boxes(),before);
+  }
+  await page.setViewportSize({width:1440,height:900});
+  const before=await boxes();
+  await button(page,'Check & next').click();
+  assert.deepEqual(await boxes(),before);
+  await page.locator('table[aria-label="P1"] .step-name').first().click();
+  const list=page.locator('.checklist');
+  await list.evaluate(el=>{
+    const row=el.querySelector('tr[aria-current]');
+    el.scrollTop+=row.getBoundingClientRect().bottom-el.getBoundingClientRect().bottom;
+  });
+  const top=await list.evaluate(el=>el.scrollTop);
+  await button(page,'Check & next').click();
+  const delta=await list.evaluate(el=>el.scrollTop)-top;
+  assert(delta>0 && delta<50,'scrolls one row, not a whole page');
+  await select(page,'plant/STATION/CAB-1');
+  await start(page);
+  const placement=await boxes();
+  await button(page,'Check & next').click();
+  assert.deepEqual(await boxes(),placement);
+  await button(page,'Wiring').click();
+  assert.deepEqual(await boxes(),placement);
+  await button(page,'Check & next').click();
+  assert.deepEqual(await boxes(),placement);
+});
+
 test('a late check wraps to the skipped pin and the report leads back to it',async t=>{
   const page=await work(t,'methalox');
   await select(page,'plant/STATION/W-FLD-1');
   await start(page);
-  assert.match(await task(page),/0.75 mm².*Strip 8 mm/s);
+  assert.match(await task(page),/0.75 mm².*Strip\s+8 mm/s);
   await checks(page).evaluateAll(inputs=>{for(const input of inputs.slice(1)) input.click();});
   assert.match(await page.locator('.stepbar').innerText(),/Cavity 1\b/);
-  await button(page,'Cut list').click();
+  await button(page,'Preparation').click();
   await checkAll(page);
   assert.equal(await page.locator('nav [aria-current]').textContent(),'Connectors');
   await button(page,'Report').click();
@@ -153,12 +208,15 @@ test('cabinet placement and wiring allow any order and completed work is a print
   assert.equal(await page.locator('#canvas').getAttribute('viewBox'),initial);
   await checks(page).nth(1).check();
   assert.match(await page.locator('#canvas [data-wire]').getAttribute('data-wire'),/:W3$/);
-  await button(page,'Terminal strips').click();
-  const terminal=await page.locator('tbody tr').first().locator('td').nth(1).textContent();
-  await checks(page).first().check();
+  assert.doesNotMatch(await task(page),/duct route/i);
+  assert.deepEqual(await page.locator('nav button').allTextContents(),['Placement','Wiring','Report']);
   await button(page,'Placement').click();
+  const terminal=page.getByRole('button',{name:'X1.P1',exact:true});
+  await terminal.click();
+  assert.match(await task(page),/Position.*Point.*W1 →/s);
+  await button(page,'Check & next').click();
   assert.equal(await page.locator('tbody :checked').count(),1);
-  assert((await page.locator('tr:has(:checked)').innerText()).includes(terminal.split('\n')[0]));
+  assert.match(await page.locator('tr:has(:checked)').innerText(),/X1\.P1/);
   await button(page,'Report').click();
   assert.match(await page.locator('#record').innerText(),/2 \/ \d+ steps/);
   await page.getByRole('button',{name:/review .* open/i}).click();
@@ -168,13 +226,13 @@ test('cabinet placement and wiring allow any order and completed work is a print
   await page.reload();
   assert.equal(await page.locator('nav [aria-current]').textContent(),'Wiring');
   assert.match(await task(page),/ferrule/);
-  assert.match(await task(page),/Strip \d+.*mm/);
+  assert.match(await task(page),/Strip\s+\d+.*mm/);
   assert.equal(await checks(page).count(),19);
   await checks(page).first().check();
-  await button(page,'Terminal strips').click();
+  await button(page,'Placement').click();
   assert(await checks(page).count()>0);
   assert.equal(await page.locator('tbody input:not(:checked)').count(),0);
-  await page.locator('table[aria-label=X1] .step-name').filter({hasText:'X1.P1'}).first().click();
+  await terminal.click();
   assert.match(await task(page),/W1 →/);
   await button(page,'Wiring').click();
   await checkAll(page);
@@ -212,15 +270,15 @@ test('missing placements, empty cavities and short cuts stay on hold',async t=>{
   assert.equal(await empty.locator('input').count(),0);
   await start(page);
   await checkAll(page);
-  await button(page,'Cut list').click();
+  await button(page,'Preparation').click();
   await checkAll(page);
   await button(page,'Report').click();
   await button(page,'Close for review').click();
   assert.match(await page.locator('#record h1').innerText(),/Needs review/);
   await select(page,'plant/SPLIT-HARNESS');
-  await button(page,'Cut list').click();
+  await button(page,'Preparation').click();
   await page.locator('.step-name').filter({hasText:'W5'}).first().click();
-  assert.match(await task(page),/900 mm.*1100 mm.*Cut shorter/s);
+  assert.match(await task(page),/Cut shorter.*900 mm.*1100 mm/s);
 });
 
 test('assemblies without boards still have work and blocked storage is explicit',async t=>{
