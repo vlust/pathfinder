@@ -428,6 +428,14 @@ test('printing an assembly gives whole A3 pages with a title block: the pilot ha
     assert.match(block,/commit\s*[0-9a-f]{12}/i);
     // The first page is the drawing, the last the bill.
     assert.equal(await page.locator('#print .print-page[data-page="1"] svg.print-drawing').count(),1);
+    if (first==='Harness layout') {
+      await page.emulateMedia({media:'print'});
+      assert.ok(await page.locator('#print svg.print-drawing').first().evaluate(svg=>{
+        const b=svg.getBBox(), v=svg.viewBox.baseVal;
+        return b.width>0 && b.x>=v.x && b.y>=v.y && b.x+b.width<=v.x+v.width && b.y+b.height<=v.y+v.height;
+      }),'the printed diagram includes the outermost labels');
+      await page.emulateMedia({media:'screen'});
+    }
     assert.match(await page.locator(`#print .print-page[data-page="${count}"] h1`).innerText(),/bill of materials/i);
     // After printing, the screen is as it was.
     await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
@@ -480,6 +488,8 @@ test('the harness board is drawn out of scale, each section labelled with its le
   assert(drawn(long)/drawn(short_)<5,'drawn, they are within a few times of each other');
   assert.equal(new Set(loom.points.map(p=>String(p.at))).size,loom.points.length,'separate places for every node');
   assert.match(await page.locator('#canvas').getAttribute('aria-label'),/not to scale/);
+  assert.ok(await page.locator('#canvas text, #canvas tspan').evaluateAll(nodes=>
+    nodes.length>0 && nodes.every(n=>getComputedStyle(n).stroke==='none')),'labels have no stroke');
   const boxes=await page.locator('#canvas :is(.route-label,.loom-glyph,.route-part-name,.route-part-type,.route-branch,.branch-name)').evaluateAll(rects=>
     rects.map(rect=>rect.getBoundingClientRect().toJSON()));
   assert(boxes.length>=2*loom.points.length+loom.sections.length);

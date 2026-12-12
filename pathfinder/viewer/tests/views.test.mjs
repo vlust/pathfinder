@@ -129,6 +129,7 @@ test('the trunk of the vehicle harness carries four cables, each with its conduc
   const cut=page.locator('#picture [data-face="cross-section"]');
   assert.equal(await cut.locator('[data-cross-member]').count(),22,'four jackets and eighteen conductors');
   assert.equal(await cut.locator('.cross-screen').count(),4);
+  assert.ok(await cut.locator('text').evaluateAll(nodes=>nodes.length>0 && nodes.every(n=>getComputedStyle(n).stroke==='none')));
   assert.match(await cut.textContent(),/8\.7 mm.*PTN0\.50/);
   const path='plant/VEHICLE/W-VEH-1';
   await cut.locator(`[data-cross-member="${path}/W1"]`).press('Enter');await ready(page);
