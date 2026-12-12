@@ -21,13 +21,10 @@ valve = io(DigitalOut24V)
 position = io(DigitalIn24V)
 Presentation(kind = "control cabinet", lens = ELECTRICAL)
 
-# The three power contacts run the length of the block behind the terminals, so
-# every terminal that uses them sits on the same three nodes. The coupler is
-# what feeds them. The PE contact is coupled to the mounting rail only
-# capacitively, so it is a net of its own.
+# These terminals share the two field supply contacts. The coupler's
+# third contact for PE does not continue through this terminal group.
 pc_24v = Net("PC24")
 pc_0v = Net("PC0")
-pc_pe = Net("PC-PE")
 
 # --- Cabinet wiring ----------------------------------------------------------
 # One net per wire, because that is what is in the cabinet: a terminal point
@@ -94,11 +91,11 @@ TopJobS_2002_405("X1.J", pins = {str(i + 1): zero[i].jumper for i in range(5)})
 # and gives that up — two wires from X1.L rather than one, so the separation
 # stays visible and is a change of feed rather than a change of drawing.
 coupler = EK1100("K1", us_p = fused, up_p = fused, us_n = zero_us, up_n = zero_up,
-    pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pc_pe)
+    pc_24v = pc_24v, pc_0v = pc_0v)
 rtd = EL3204("K2", ch1_p = rtd_plus, ch1_n = rtd_minus)
-loop = EL3054("K3", supply1 = loop_supply, in1 = loop_in, pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pc_pe)
-outputs = EL2008("K4", out1 = valve_feed, pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pc_pe)
-inputs = EL1008("K5", in1 = switch_in, pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pc_pe)
-returns = EL9187("K6", p1 = valve_return, pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pc_pe)
+loop = EL3054("K3", supply1 = loop_supply, in1 = loop_in, pc_24v = pc_24v, pc_0v = pc_0v)
+outputs = EL2008("K4", out1 = valve_feed, pc_24v = pc_24v, pc_0v = pc_0v)
+inputs = EL1008("K5", in1 = switch_in, pc_24v = pc_24v, pc_0v = pc_0v)
+returns = EL9187("K6", p1 = valve_return, pc_24v = pc_24v, pc_0v = pc_0v)
 EL9011("K7")
 

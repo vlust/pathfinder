@@ -16,12 +16,12 @@
 //!   named by the file's label and its size and time, so one is made again
 //!   only when its file changed; `library.json` names each with whether it
 //!   has a model to see;
-//! - `solid-<hash>.json`, the same for each STEP model a type names as its
-//!   `solid`: the model alone, in its own frame;
+//! - `solid-<hash>.json` and `solid-front-<hash>.json`, the model on
+//!   its carrier and its front projection in the same frame;
 //! - `library-status.json`, written last, whose `version` changes whenever
 //!   the others did, and what the library holds as counts.
 //!
-//! The library is read again whenever one of its files changes, so a part
+//! Source changes rebuild out/library.sqlite. The page reads that database, so a part
 //! a session is writing appears as it is saved. The page's Add and Repair
 //! start those sessions ([`crate::requests`]).
 use std::{
@@ -34,6 +34,7 @@ use std::{
     time::Duration,
 };
 
+use pf_build::database;
 use pf_eval::catalogue::{Kind, Library};
 use serde_json::{json, Value};
 
@@ -57,8 +58,16 @@ pub fn serve(
         root.hash(&mut hash);
         hash.finish()
     }));
-    let mut version = 0u64;
-    let name = prepare(&root, &output)?.unwrap_or_else(|| "the library".to_owned());
+    let mut previous = scan(&root, &output);
+    let modified = || {
+        fs::metadata(database::path(&root))
+            .and_then(|m| m.modified())
+            .ok()
+    };
+    let mut version = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_millis() as u64;
+    let name = prepare(&root, &output, version)?.unwrap_or_else(|| "the library".to_owned());
     // The editor finds a file as a sheet in the library's directory would.
     let editor = Editor::find(editor, &root.join("_"), &output);
     let local = serve::Local {
@@ -73,23 +82,30 @@ pub fn serve(
         "serving the explorer of {} at http://{bound}/; Ctrl-C to stop",
         root.display()
     );
-    let mut previous = scan(&root, &output);
+    let mut last_build = modified();
     loop {
         thread::sleep(Duration::from_millis(400));
         let now = scan(&root, &output);
-        if now != previous {
+        let db = modified();
+        let rebuild = now != previous || (last_build.is_some() && db.is_none());
+        if rebuild || db != last_build {
             previous = now;
             version += 1;
-            publish(&root, &output, version)?;
+            publish(&root, &output, version, rebuild)?;
+            last_build = modified();
         }
     }
 }
 
 /// Write the explorer's page and what it first reads into `output`.
-pub(crate) fn prepare(root: &Path, output: &Path) -> Result<Option<String>, Box<dyn Error>> {
+pub(crate) fn prepare(
+    root: &Path,
+    output: &Path,
+    version: u64,
+) -> Result<Option<String>, Box<dyn Error>> {
     fs::create_dir_all(output)?;
     fs::write(output.join("index.html"), pf_build::render_explorer())?;
-    publish(root, output, 0)
+    publish(root, output, version, true)
 }
 
 /// What the library is made of now: its sheets and the files they read,
@@ -97,9 +113,33 @@ pub(crate) fn prepare(root: &Path, output: &Path) -> Result<Option<String>, Box<
 pub(crate) fn scan(root: &Path, output: &Path) -> BTreeMap<PathBuf, u64> {
     let mut files = BTreeMap::new();
     let _ = watch::snapshot(root, output, &mut files);
+    // Also notice images added by hand or restored by Git.
+    let mut dirs = vec![root.join("pictures")];
+    while let Some(dir) = dirs.pop() {
+        if dir.is_symlink() {
+            continue;
+        }
+        for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                dirs.push(path)
+            } else if database::is_picture(&path) {
+                let mut hash = DefaultHasher::new();
+                fs::metadata(&path)
+                    .map(|m| (m.len(), m.modified().ok()))
+                    .ok()
+                    .hash(&mut hash);
+                files.insert(path, hash.finish());
+            }
+        }
+    }
+    let usages = root.join("out/usages");
+    files.retain(|path, _| !path.starts_with(&usages));
     for manifest in ["pathfinder.json", pf_eval::sources::LOCAL_MANIFEST] {
         let path = root.join(manifest);
-        files.insert(path.clone(), fs::metadata(&path).map_or(0, |m| m.len()));
+        let mut hash = DefaultHasher::new();
+        fs::read(&path).ok().hash(&mut hash);
+        files.insert(path, hash.finish());
     }
     for (part, names) in datasheets(root) {
         for name in names {
@@ -132,20 +172,44 @@ fn datasheets(root: &Path) -> BTreeMap<String, Vec<String>> {
     found
 }
 
+/// Keep the same database as `pf library build`. An external build only
+/// needs to be read again. Source edits first regenerate the database.
+fn compiled(root: &Path, rebuild: bool) -> Result<database::Compiled, Box<dyn Error>> {
+    let path = database::path(root);
+    if rebuild {
+        let libraries = pf_build::catalogue(root)?;
+        if !libraries
+            .iter()
+            .any(|lib| lib.root == root && lib.name != "@pf")
+        {
+            return Err(format!(
+                "{} must name itself in pathfinder.json under libraries",
+                root.display()
+            )
+            .into());
+        }
+        database::write(&libraries, &path)?;
+    }
+    database::read_library(&path, root)
+}
+
 /// Write what the page reads for the library as it is now; the status last,
 /// so a page that sees the new version finds the files it names written.
 pub(crate) fn publish(
     root: &Path,
     output: &Path,
     version: u64,
+    rebuild: bool,
 ) -> Result<Option<String>, Box<dyn Error>> {
     let mut name = None;
-    let status = match pf_eval::catalogue::library(root) {
-        Ok(library) => {
+    let status = match compiled(root, rebuild) {
+        Ok(database::Compiled { library, pictures }) => {
             name = Some(library.name.clone());
             let mut kept = std::collections::BTreeSet::new();
             let page = json!({
                 "name": library.name,
+                "database": "out/library.sqlite",
+                "pictures":pictures,
                 "files": library.files,
                 "datasheets": datasheets(root),
                 "footprints": footprints(root, output, &library, &mut kept)?,
@@ -159,7 +223,7 @@ pub(crate) fn publish(
         Err(error) => json!({
             "version": version,
             "state": "failed",
-            "error": format!("{}: {}", error.diagnostic.at, error.diagnostic.message),
+            "error": error.to_string(),
         }),
     };
     write(&output.join("library-status.json"), &status)?;
@@ -289,7 +353,8 @@ fn solids(
             let Some(aspects) = defined.record.as_ref().map(|r| &r["aspects"]) else {
                 continue;
             };
-            let Some(label) = aspects["solid"]["file"].as_str() else {
+            let solid = pf_build::part_solid(aspects);
+            let Some(label) = solid["file"].as_str() else {
                 continue;
             };
             let key = format!("{}:{}", file.path, defined.name);
@@ -307,25 +372,34 @@ fn solids(
                 }
             };
             let placing = [
-                &aspects["solid"],
+                solid,
                 &aspects["mount"],
                 &aspects["part"]["width"],
                 &aspects["part"]["height"],
             ];
-            let made = beside("solid", &format!("{label} {placing:?}"), &meta);
-            if !output.join(&made).exists() {
+            // The scene and its notes also identify the type. Variants
+            // sharing a STEP must not inherit the first one's name.
+            let made = beside("solid", &format!("{key} {label} {placing:?}"), &meta);
+            // Keep the projection separate so opening Layout never needs
+            // to transfer the whole tessellated model.
+            let front = made.replacen("solid-", "solid-front-", 1);
+            if !output.join(&made).exists() || !output.join(&front).exists() {
                 let scene = fs::read(&path)
                     .map_err(|e| e.to_string())
-                    .and_then(|step| pf_build::part_scene(&defined.name, aspects, &step));
+                    .and_then(|step| pf_build::part_drawings(&defined.name, aspects, &step));
                 match scene {
-                    Ok(scene) => write(&output.join(&made), &json!({"scene": scene}))?,
+                    Ok((scene, view)) => {
+                        write(&output.join(&made), &json!({"scene": scene}))?;
+                        write(&output.join(&front), &json!({"front": view}))?;
+                    }
                     Err(error) => {
                         found.insert(key, json!({"error": format!("{label}: {error}")}));
                         continue;
                     }
                 }
             }
-            found.insert(key, json!({"file": made}));
+            found.insert(key, json!({"file": made, "front": front}));
+            kept.insert(front);
             kept.insert(made);
         }
     }

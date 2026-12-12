@@ -6,7 +6,7 @@ numbering runs 1 to 4 down the left column and 5 to 8 down the right; what a
 point carries does not follow that order, so the pin parameters name the
 channel and the marking stays what the housing says.
 
-The three power contacts that run through a terminal block are pins too. A
+The power contacts each terminal uses are pins too. A
 sensor supply crossing the block is a connection like any other, and a design
 that never says where a load returns has not said how it is wired. A terminal
 whose contacts only pass through does not declare them, because it does not
@@ -34,17 +34,15 @@ _HOUSING = (12.0, 100.0)
 _DEPTH = 68.0
 _READING_ORDER = ["1", "5", "2", "6", "3", "7", "4", "8"]
 
-# Every EtherCAT Terminal carries the same three power contacts along the
-# block, behind the terminal points. They are one contact each: the knife
-# passes straight through, so the terminals on a rail sit at one node. The
-# coupler's Up feeds the +24 V and 0 V contacts (its documentation, below).
+# The connection drawings for EL1008, EL2008 and EL3054 show two power
+# contacts. EL9187 explicitly specifies "left without PE". The EK1100
+# supplies a third contact, which these terminals do not carry through.
 def _power_contacts():
     return {"pc_24v": Pin("+24 V", doc = "+24 V power contact, fed by the coupler's Up"),
-            "pc_0v": Pin("0 V", doc = "0 V power contact, fed by the coupler's Up"),
-            "pc_pe": Pin("PE", doc = "PE power contact")}
+            "pc_0v": Pin("0 V", doc = "0 V power contact, fed by the coupler's Up")}
 
 # The power contacts join the next terminal by mounting it, never by a wire.
-_POWER_CONTACTS = ["+24 V", "0 V", "PE"]
+_POWER_CONTACTS = ["+24 V", "0 V"]
 
 # Source: the "Technical data" table every EL terminal's documentation gives,
 # https://infosys.beckhoff.com/content/1033/el1xxx/1033_el1xxx.html among them.
@@ -114,7 +112,7 @@ EK1100 = ComponentType("beckhoff.EK1100", parent = BUS_COUPLER,
         "us_n": Pin("Us 0 V", doc = "supply of the coupler and the E-bus, 0 V"),
         "up_p": Pin("Up +24 V", doc = "supply of the power contacts, +24 V, up to 10 A"),
         "up_n": Pin("Up 0 V", doc = "supply of the power contacts, 0 V"),
-    } | _power_contacts(),
+    } | _power_contacts() | {"pc_pe": Pin("PE", doc = "Earth contact on the coupler", optional = True)},
     jacks = {
         "x1": Jack("X1", face = RJ45, speed = FAST_ETHERNET, doc = "EtherCAT in, from the master or the box before"),
         "x2": Jack("X2", face = RJ45, speed = FAST_ETHERNET, doc = "EtherCAT out, to the next box or coupler"),
@@ -123,19 +121,19 @@ EK1100 = ComponentType("beckhoff.EK1100", parent = BUS_COUPLER,
         width = mm(44), height = mm(100), depth = mm(68)),
     datasheet = "https://www.beckhoff.com/en-us/products/i-o/ethercat-terminals/ek-ec1xxx-bk1xx0-ethercat-coupler/ek1100.html",
     nets = [["Up +24 V", "+24 V"], ["Up 0 V", "0 V"]],
-    construction = _POWER_CONTACTS,
+    construction = _POWER_CONTACTS + ["PE"],
     landing = {pin: _POINT for pin in ["us_p", "us_n", "up_p", "up_n"]},
     doc = """EtherCAT Bus Coupler, 24 V DC, feeding the power contacts of the block to its right.
 
     Us is the coupler's own supply and the source of the E-bus, which can give
     the terminals behind it at most 5 V / 2 A. Up is a separate supply, and it
     is the one that reaches the field: it lands on the +24 V and 0 V power
-    contacts, which run through every terminal on the block at up to 24 V DC
-    and 10 A. The two supplies are separate on purpose, so field power can be
+    contacts. The coupler supplies up to 24 V DC and 10 A. The two supplies are separate on purpose, so field power can be
     switched without dropping the coupler.
 
-    The PE power contact is a third contact on the same block. Its connection
-    to the mounting rail is mechanical and is not stated here as a pin.
+    The coupler has a third power contact for earth. A downstream terminal
+    can interrupt it. The capacitive coupling to the mounting rail does
+    not establish continuity.
 
     EtherCAT enters on X1 and leaves on X2, RJ45 jacks at 100 Mbit/s. A
     design whose master is outside it leaves X1 open: the type does not
@@ -231,6 +229,7 @@ EL3204 = _terminal("EL3204", IO_MODULE, {"signal": "rtd", "direction": "input"},
     channels = {"ch%d" % n: Channel(Rtd2Wire, p = p, n = m, doc = "RTD channel %d, two-wire" % n)
                 for n, p, m in [(1, "1", "2"), (2, "5", "6"), (3, "3", "4"), (4, "7", "8")]},
     contacts = False,
+    nets = [{"name": "agnd", "ports": ["2", "6", "4", "8"]}],
     datasheet = "https://www.beckhoff.com/en-en/products/i-o/ethercat-terminals/el3xxx-analog-input/el3204.html",
     doc = """4-channel resistance-sensor input, Pt100 and relatives, 16 bit, in a 12 mm housing.
 

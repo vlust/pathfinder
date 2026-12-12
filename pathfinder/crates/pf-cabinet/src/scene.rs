@@ -179,18 +179,17 @@ pub fn carrier(mount: Option<Mount>, size: [f64; 2]) -> Option<(Triangles, Matri
     }
 }
 
-/// The scene of one part, named `name`, on its carrier: the model `step`
+/// The scene of one part, named `name`, on its carrier: the model
 /// placed by `solid`, and what `mount` puts it on. A part's `size`, width
 /// and height in mm, is what its part states; where it states none, the
 /// placed model's.
 pub fn part(
     name: &str,
-    step: &[u8],
+    model: pf_scene::Model,
     solid: &Solid,
     mount: Option<Mount>,
     size: [Option<f64>; 2],
-) -> Result<Scene, String> {
-    let model = pf_scene::tessellate(step)?;
+) -> Scene {
     let placing = solid.placing();
     let mut scene = Builder::new(name);
     let meshes: Vec<usize> = model.meshes.iter().filter_map(|m| scene.mesh(m)).collect();
@@ -244,7 +243,7 @@ pub fn part(
     for problem in model.problems {
         scene.note(problem);
     }
-    Ok(scene.finish())
+    scene.finish()
 }
 
 pub const SHEET: [f32; 4] = PLATE_COLOUR;

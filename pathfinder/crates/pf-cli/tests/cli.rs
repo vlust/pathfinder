@@ -2430,6 +2430,18 @@ fn the_library_explorer_serves_one_library_and_follows_its_changes() {
         "load(\"@pf/components.star\", \"ComponentType\", \"OnWall\", \"Solid\")\nBox = ComponentType(\"acme.Box\", pins = [\"1\"], solid = Solid(\"solids/box.step\"), mount = OnWall())\n",
     )
     .unwrap();
+    // A live library check generates throwaway sheets here.
+    fs::create_dir_all(library.0.join("out/usages")).unwrap();
+    fs::write(library.0.join("out/usages/u0.star"), "unfinished(").unwrap();
+    // A mounting part keeps its solid in Part, with no component solid.
+    fs::write(
+        library.0.join("stock.star"),
+        r#"load("@pf/components.star", "Solid", "part_with")
+load("@pf/generics.star", "MOUNTING_PLATE")
+Plate = part_with(MOUNTING_PLATE, manufacturer = "Acme", mpn = "P-10", solid = Solid("solids/box.step"))
+"#,
+    )
+    .unwrap();
     let errors = library.0.join("errors.log");
     let _server = Watcher(
         Command::new(env!("CARGO_BIN_EXE_pf"))
@@ -2518,6 +2530,18 @@ fn the_library_explorer_serves_one_library_and_follows_its_changes() {
         .collect();
     assert_eq!(kinds, [&json!("body"), &json!("part")]);
 
+    // Changing the carrier must not change the projected part.
+    let plate = &catalogue["solids"]["stock.star:Plate"];
+    let (_, alone) = get(&format!("/{}", plate["file"].as_str().unwrap()));
+    assert_eq!(alone["scene"]["items"].as_array().unwrap().len(), 1);
+    let front = |solid: &Value| get(&format!("/{}", solid["front"].as_str().unwrap())).1;
+    let projected = front(solid);
+    assert!(projected["front"]["runs"].as_u64().unwrap() > 0);
+    assert_eq!(
+        projected["front"]["bounds"],
+        front(plate)["front"]["bounds"]
+    );
+
     // A kept datasheet is served, and nothing outside datasheets/ is.
     let (head, body) = request(&address, "/datasheets/R-24/source.md");
     assert!(head.starts_with("HTTP/1.1 200"), "{head}");
@@ -2532,6 +2556,20 @@ fn the_library_explorer_serves_one_library_and_follows_its_changes() {
             "{target}"
         );
     }
+
+    // External builds are visible without re-evaluating the source.
+    assert_eq!(catalogue["database"], "out/library.sqlite");
+    let db = rusqlite::Connection::open(library.0.join("out/library.sqlite")).unwrap();
+    assert_eq!(
+        db.execute(
+            "UPDATE types SET usage = 'compiled usage' WHERE library = '@parts' AND name = 'Relay'",
+            []
+        )
+        .unwrap(),
+        1
+    );
+    drop(db);
+    wait_until(|| get("/library.json").1["files"][1]["defines"][0]["usage"] == "compiled usage");
 
     // A change to the library is read again: a new version, new counts.
     fs::write(
@@ -4362,4 +4400,36 @@ Block("X2", p = feed)
     assert_eq!(second, first, "the same answer");
     assert_eq!(ran.get("libraries read"), None, "{report}");
     assert_eq!(ran.get("libraries read back"), Some(&1), "{report}");
+}
+
+#[test]
+fn the_library_measures_a_vendor_file_without_a_project() {
+    let out = Output::new();
+    fs::create_dir_all(&out.0).unwrap();
+    let file = out.0.join("part.stl");
+    fs::write(&file,"solid a\nfacet normal 0 0 1\nouter loop\nvertex -2 1 4\nvertex 10 1 4\nvertex 10 21 5\nendloop\nendfacet\nendsolid a\n").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_pf"))
+        .current_dir(&out.0)
+        .args([
+            "library",
+            "model",
+            "part.stl",
+            "--svg",
+            "views.svg",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["min"], json!([-2., 1., 4.]));
+    assert_eq!(report["size"], json!([12., 20., 1.]));
+    assert_eq!(report["triangles"], 1);
+    let svg = fs::read_to_string(out.0.join("views.svg")).unwrap();
+    assert!(svg.contains("-Z   right -X   up +Y"));
+    assert_eq!(svg.matches("<path ").count(), 6);
 }

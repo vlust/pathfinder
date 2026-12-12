@@ -42,7 +42,6 @@ fused = Dc24("+24V-F")
 zero_v = Dc0("0V")
 pc_24v = Net("PC24")
 pc_0v = Net("PC0")
-pc_pe = Net("PC-PE")
 ecat_out = Link("ECAT-OUT")
 # Behind each wall connector, the circuits on their way to the strips; and
 # past the strips, at the terminals that read and drive them.
@@ -74,12 +73,12 @@ f1 = PT_4_HESI("F1", p1 = psu_p, p2 = fused, purpose = "24 V DC control circuit 
 
 # --- Rail 2: EtherCAT block -----------------------------------------------------------
 k1 = EK1100("K1", us_p = fused, up_p = fused, us_n = zero_v, up_n = zero_v, x2 = ecat_out,
-    pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pc_pe, purpose = "EtherCAT coupler")
-k2 = EL1008("K2", in1 = present_sig, in2 = start, pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pc_pe,
+    pc_24v = pc_24v, pc_0v = pc_0v, purpose = "EtherCAT coupler")
+k2 = EL1008("K2", in1 = present_sig, in2 = start, pc_24v = pc_24v, pc_0v = pc_0v,
     purpose = "umbilical present, start button")
-k3 = EL2008("K3", out1 = lamp, pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pc_pe, purpose = "door lamp")
+k3 = EL2008("K3", out1 = lamp, pc_24v = pc_24v, pc_0v = pc_0v, purpose = "door lamp")
 k4 = EL3054("K4", in1 = pt301.n, supply1 = pt301.p, in2 = pt302.n, supply2 = pt302.p,
-    pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pc_pe, purpose = "PT-301 and PT-302 loops")
+    pc_24v = pc_24v, pc_0v = pc_0v, purpose = "PT-301 and PT-302 loops")
 k5 = EL6021("K5", tx_p = data_a, rx_p = data_a, tx_n = data_b, rx_n = data_b, purpose = "RS-485 to the vehicle")
 k6 = EL9011("K6")
 

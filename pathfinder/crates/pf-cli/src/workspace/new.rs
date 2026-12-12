@@ -17,7 +17,7 @@ const FILES: [(&str, &str); 5] = [
     (
         ".gitignore",
         "# The reader's own working copies of libraries.\npathfinder.local.json\n\
-         # What the reader said about a design, and the threads started on it here.\n*.comments.json\n",
+         # What the reader said about a design, and the threads started on it here.\n*.comments.json\nout/library.sqlite\n",
     ),
 ];
 
