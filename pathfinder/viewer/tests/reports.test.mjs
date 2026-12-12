@@ -121,7 +121,7 @@ test('a loom is another drawing of the same harness, not a second set of objects
   assert.deepEqual(await identityLines(page),['S1','Harness section','plant / SPLIT-HARNESS','Trunk']);
   await page.locator('#tab-bar .tab[data-tab="About"]').click();
   const about=await aboutBlocks(page);
-  assert.deepEqual([about[0].values,about[1].values],[[['from','Controller end'],['to','Breakout']],[['length','600 mm']]]);
+  assert.deepEqual([about[0].values,about[1].values],[[['from','Controller end'],['to','Breakout']],[['length','600 mm'],['unknown diameter','W1, W4, W6']]]);
   await page.locator('#tab-bar .tab[data-tab="Carries"]').click();
   const members=await page.locator('#tab-panel table.carries tr[data-member]').evaluateAll(rows=>rows.map(row=>row.cells[0].querySelector('.connection-link').textContent));
   assert.deepEqual(members,['W1','W4','W5','W6'],'loose conductors, in natural order');
