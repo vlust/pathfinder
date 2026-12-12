@@ -1,8 +1,9 @@
 import {useSignal} from "@preact/signals";
 import {render} from "preact";
-import {useEffect, useMemo, useState} from "preact/hooks";
+import {useEffect, useMemo, useRef, useState} from "preact/hooks";
 import {startTheme, ThemeButton} from "../theme.tsx";
 import {wireColour} from "../model.ts";
+import {Icon, Picture} from "../pictures.tsx";
 import {Drawing} from "./drawing.tsx";
 import type {Bench} from "../bench.ts";
 import type {Commit} from "../design.gen.ts";
@@ -86,19 +87,23 @@ function Tables({view, run, toggle, report, pending, active, focus}: TableProps)
         if (!visible.length && pending) return null;
         return (
           <section key={group.title} id={report ? undefined : `group-${n}`}>
-            <h3>
-              {group.title} <small>{group.detail}</small>
-              <span>{count(group.rows, run)}</span>
-            </h3>
+            {(report || view.groups.length > 1) && (
+              <h3>
+                {group.title} {report && <small>{group.detail}</small>}
+                <span>{count(group.rows, run)}</span>
+              </h3>
+            )}
             <table aria-label={group.title} data-view={view.title}>
-              <thead>
-                <tr>
-                  <th class="check">{report ? "Status" : "Done"}</th>
-                  {view.columns.map(col => (
-                    <th key={col}>{col}</th>
-                  ))}
-                </tr>
-              </thead>
+              {report && (
+                <thead>
+                  <tr>
+                    <th class="check">{report ? "Status" : "Done"}</th>
+                    {view.columns.map(col => (
+                      <th key={col}>{col}</th>
+                    ))}
+                  </tr>
+                </thead>
+              )}
               <tbody>
                 {visible.map((row, i) => {
                   const id = row.id;
@@ -130,24 +135,44 @@ function Tables({view, run, toggle, report, pending, active, focus}: TableProps)
                         ) : (
                           <input
                             type="checkbox"
-                            aria-label={`${group.title} · ${view.columns[0]} ${row.cells[0].split("\n")[0]} · ${row.cells[1] || ""}`}
+                            aria-label={`${group.title} · ${view.columns[0]} ${row.cells[0].split("\n")[0]}`}
                             checked={!!checked}
                             disabled={!toggle}
                             onChange={() => toggle?.(id)}
                           />
                         )}
                       </td>
-                      {row.cells.map((cell, j) => (
-                        <td
-                          key={view.columns[j]}
-                          data-label={view.columns[j]}
-                          colSpan={row.cells.length === 1 ? view.columns.length : 1}
-                        >
-                          {j === 0 && row.colour && <Swatch colour={row.colour} />}
-                          {cell}
-                          {j === row.cells.length - 1 && row.issue && <strong class="warning">{row.issue}</strong>}
-                        </td>
-                      ))}
+                      {!report ? (
+                        <>
+                          <td>
+                            <button type="button" class="step-name">
+                              {row.label ?? row.cells[0].split("\n")[0]}
+                            </button>
+                          </td>
+                          <td class="hint">
+                            {row.colour && <Swatch colour={row.colour} />}
+                            {row.hint}
+                            {row.issue && (
+                              <span class="warning" role="img" aria-label={row.issue} title={row.issue}>
+                                {" "}
+                                !
+                              </span>
+                            )}
+                          </td>
+                        </>
+                      ) : (
+                        row.cells.map((cell, j) => (
+                          <td
+                            key={view.columns[j]}
+                            data-label={view.columns[j]}
+                            colSpan={row.cells.length === 1 ? view.columns.length : 1}
+                          >
+                            {j === 0 && row.colour && <Swatch colour={row.colour} />}
+                            {cell}
+                            {j === row.cells.length - 1 && row.issue && <strong class="warning">{row.issue}</strong>}
+                          </td>
+                        ))
+                      )}
                     </tr>
                   );
                 })}
@@ -171,7 +196,8 @@ function Swatch({colour}: {colour: string}) {
     </span>
   );
 }
-function Job({one}: {one: Bench}) {
+function Job({one, choose}: {one: Bench; choose: (one: Bench) => void}) {
+  const picker = useRef<HTMLDialogElement>(null);
   const views = useMemo(() => instructions(one), [one]);
   const all = views.filter(v => !v.reference).flatMap(rows);
   const steps = tasks(all);
@@ -183,7 +209,7 @@ function Job({one}: {one: Bench}) {
   const [warning, setWarning] = useState(initial.warning);
   const [name, setName] = useState("");
   const [pending, setPending] = useState(false);
-  const open = (row: Row) => !!row.id && !run?.checked[row.id];
+  const open = (row: Row) => !!row?.id && !run?.checked[row.id];
   const first = views.findIndex(v => rows(v).some(open));
   const [page, setPage] = useState(run ? (first < 0 ? views.length : first) : 0);
   const [selected, focus] = useState<Row>();
@@ -284,33 +310,194 @@ function Job({one}: {one: Bench}) {
   const visible = pending ? list.filter(r => !r.id || open(r)) : list;
   const move = (by: number) => focus(visible[(visible.indexOf(active) + visible.length + by) % visible.length]);
   const progress = <span class="progress">{count(steps, run)} steps</span>;
+  const navigation = (
+    <>
+      <nav class="view-tabs" aria-label="Work views">
+        {[...views.map(v => v.title), "Report"].map((item, i) => (
+          <button
+            type="button"
+            class="view-tab"
+            key={item}
+            aria-current={page === i ? "page" : undefined}
+            aria-pressed={page === i}
+            onClick={() => go(i)}
+          >
+            {item}
+          </button>
+        ))}
+      </nav>
+      {view && issues.length > 0 && (
+        <button type="button" class="warning" onClick={() => go(views.length)}>
+          {issues.length} for review
+        </button>
+      )}
+    </>
+  );
+  const firstCell = active?.cells[0].split("\n") ?? [];
+  const heading = active?.cavity ? `${group?.title} · Cavity ${active.cavity}` : firstCell[0];
+  const start = (
+    <form
+      onSubmit={e => {
+        e.preventDefault();
+        if (name.trim() && steps.length) save({technician: name.trim(), started: now(), checked: {}});
+      }}
+    >
+      <input
+        type="text"
+        aria-label="Technician"
+        placeholder="Technician name"
+        required
+        value={name}
+        onInput={e => setName(e.currentTarget.value)}
+      />
+      <button type="submit" disabled={!name.trim() || !steps.length}>
+        Start work
+      </button>
+    </form>
+  );
   return (
     <>
-      <div class={view ? "interactive job" : "interactive"}>
-        <header>
-          <h1>{title(one)}</h1>
-          <nav aria-label="Work views">
-            {[...views.map(v => v.title), "Report"].map((item, i) => (
-              <button type="button" key={item} aria-current={page === i ? "page" : undefined} onClick={() => go(i)}>
-                {item}
+      {warning && (
+        <p role="alert" class="warning">
+          {warning}
+        </p>
+      )}
+      <div class={view ? "interactive job" : "interactive review"}>
+        <div class="identity-name">
+          <h1>
+            {bench.length === 1 ? (
+              title(one)
+            ) : (
+              <button type="button" aria-label="Switch assembly" onClick={() => picker.current?.showModal()}>
+                {title(one)}
+                <Picture name="expand" />
               </button>
-            ))}
-          </nav>
-          <div class="meter" aria-live="polite">
-            {progress}
-            <progress value={steps.length - remaining} max={steps.length || 1} />
-          </div>
-        </header>
-        <div class="runbar">
-          {run ? (
-            <div class="session">
-              <b>{run.technician}</b>
-              <span>Started {time(run.started)}</span>
-              <span>{status}</span>
-              {!warning && <span>Saved in this browser</span>}
+            )}
+          </h1>
+          {bench.length > 1 && (
+            <dialog ref={picker} aria-label="Assemblies">
+              <div class="identity-name">
+                Assemblies
+                <Icon label="Close" name="clear" onClick={() => picker.current?.close()} />
+              </div>
+              {bench.map(item => (
+                <button
+                  type="button"
+                  key={item.assembly}
+                  aria-current={item === one ? "true" : undefined}
+                  onClick={() => {
+                    picker.current?.close();
+                    choose(item);
+                  }}
+                >
+                  {item.assembly}
+                </button>
+              ))}
+            </dialog>
+          )}
+          {view && (
+            <span class="meter" aria-live="polite">
+              {count(steps, run)}
+            </span>
+          )}
+          {view && enabled && (pending || list.some(open)) && (
+            <button
+              type="button"
+              class="side-choice"
+              aria-label="Unfinished only"
+              title="Unfinished only"
+              aria-pressed={pending}
+              onClick={() => {
+                setPending(!pending);
+                if (!pending && !open(active)) focus(list.find(open));
+              }}
+            >
+              Open only
+            </button>
+          )}
+          <ThemeButton />
+        </div>
+        {view && group ? (
+          <Drawing one={one} group={group} active={active} pick={pick} checked={run?.checked ?? {}}>
+            {navigation}
+          </Drawing>
+        ) : (
+          <header class="toolbar">{navigation}</header>
+        )}
+        {view ? (
+          <>
+            <div class="task">
+              {group && (
+                <>
+                  <div class="stepbar">
+                    <b>
+                      {!active.cavity && active.colour && <Swatch colour={active.colour} />}
+                      {heading}
+                    </b>
+                    {group.detail && <small>{group.detail}</small>}
+                    {!active.cavity && !group.detail && view.groups.length > 1 && <small>{group.title}</small>}
+                    <div class="step-actions">
+                      <Icon name="back" label="Back" disabled={visible.length < 2} onClick={() => move(-1)} />
+                      <Icon
+                        name="back"
+                        class="next"
+                        label="Next"
+                        disabled={visible.length < 2}
+                        onClick={() => move(1)}
+                      />
+                      {run ? (
+                        finished ? (
+                          <span>{status}</span>
+                        ) : (
+                          <button
+                            class="primary"
+                            type="button"
+                            disabled={!active.id}
+                            onClick={() => active.id && toggle(active.id)}
+                          >
+                            {!active.id ? "Hold" : run.checked[active.id] ? "Undo check" : "Check & next"}
+                          </button>
+                        )
+                      ) : (
+                        start
+                      )}
+                    </div>
+                  </div>
+                  <div class="details" aria-live="polite">
+                    {active.cells.map((value, i) => {
+                      const cell = i ? value : firstCell.slice(1).join("\n");
+                      return (
+                        cell && (
+                          <div key={i}>
+                            <small>{view.columns[i]}</small>
+                            {i === 1 && active.cavity && active.colour && <Swatch colour={active.colour} />}
+                            {cell}
+                          </div>
+                        )
+                      );
+                    })}
+                  </div>
+                  {active.issue && <strong class="warning">{active.issue}</strong>}
+                </>
+              )}
+            </div>
+            <div class="checklist" key={page}>
+              {!visible.length && <p>No unfinished steps in this view.</p>}
+              <Tables
+                view={view}
+                active={active}
+                run={run}
+                toggle={enabled ? toggle : undefined}
+                focus={focus}
+                pending={pending}
+              />
+            </div>
+          </>
+        ) : (
+          <div class="actions">
+            {run ? (
               <button
                 type="button"
-                class="link"
                 onClick={() => {
                   if (!confirm("Clear this run and its checkmarks? Download the report first if you need a copy."))
                     return;
@@ -321,135 +508,9 @@ function Job({one}: {one: Bench}) {
               >
                 New run
               </button>
-            </div>
-          ) : (
-            <form
-              onSubmit={e => {
-                e.preventDefault();
-                if (name.trim() && steps.length) save({technician: name.trim(), started: now(), checked: {}});
-              }}
-            >
-              <label>
-                Technician
-                <input
-                  type="text"
-                  placeholder="Your name"
-                  required
-                  value={name}
-                  onInput={e => setName(e.currentTarget.value)}
-                />
-              </label>
-              <button type="submit" disabled={!name.trim() || !steps.length}>
-                Start work
-              </button>
-            </form>
-          )}
-          {warning && (
-            <p role="alert" class="warning">
-              {warning}
-            </p>
-          )}
-          {issues.length > 0 && (
-            <button type="button" class="warning push" onClick={() => go(views.length)}>
-              {issues.length} for review
-            </button>
-          )}
-        </div>
-        {view ? (
-          <div class="workbench">
-            <div class="visual">
-              {group && <Drawing one={one} group={group} active={active} pick={pick} checked={run?.checked ?? {}} />}
-              {group && (
-                <div class="task">
-                  <div class="stepbar">
-                    <b>
-                      {group.title} · {view.columns[0]} {active.cells[0].split("\n")[0]}
-                    </b>
-                    <button class="push" type="button" disabled={visible.length < 2} onClick={() => move(-1)}>
-                      Back
-                    </button>
-                    <button type="button" disabled={visible.length < 2} onClick={() => move(1)}>
-                      Next
-                    </button>
-                    <button
-                      class="primary"
-                      type="button"
-                      disabled={!enabled || !active.id}
-                      onClick={() => active.id && toggle(active.id)}
-                    >
-                      {!active.id ? "Hold" : run?.checked[active.id] ? "Undo check" : "Check & next"}
-                    </button>
-                  </div>
-                  <div class="details">
-                    {active.cells.map(
-                      (cell, i) =>
-                        cell && (
-                          <div key={i}>
-                            <small>{view.columns[i]}</small>
-                            {((i === 1 && active.cavity) || (i === 0 && !active.cavity)) && active.colour && (
-                              <Swatch colour={active.colour} />
-                            )}
-                            {cell}
-                          </div>
-                        ),
-                    )}
-                  </div>
-                  {active.issue && <strong class="warning">{active.issue}</strong>}
-                </div>
-              )}
-            </div>
-            <div class="queue">
-              <div class="tools">
-                {view.groups.length > 1 ? (
-                  <select
-                    aria-label="Go to"
-                    value={view.groups.indexOf(group!)}
-                    onChange={e => {
-                      const target = view.groups[Number(e.currentTarget.value)];
-                      pick(row => target.rows.includes(row));
-                    }}
-                  >
-                    {view.groups.map((g, i) => (
-                      <option key={g.title} value={i}>
-                        {g.title} · {count(g.rows, run)}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <b>
-                    {view.title} · {count(list, run)}
-                  </b>
-                )}
-                {enabled && (
-                  <label class="push">
-                    <input
-                      type="checkbox"
-                      checked={pending}
-                      onChange={e => {
-                        setPending(e.currentTarget.checked);
-                        if (!open(active)) focus(list.find(open));
-                      }}
-                    />
-                    Unfinished only
-                  </label>
-                )}
-              </div>
-              <div class="checklist" key={page}>
-                {view.note && <p>{view.note}</p>}
-                {!visible.length && <p>No unfinished steps in this view.</p>}
-                <Tables
-                  view={view}
-                  active={active}
-                  run={run}
-                  toggle={enabled ? toggle : undefined}
-                  focus={focus}
-                  pending={pending}
-                />
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div class="actions">
+            ) : (
+              start
+            )}
             {first >= 0 && (
               <button
                 type="button"
@@ -502,9 +563,6 @@ function Job({one}: {one: Bench}) {
             {progress} · {remaining} open · {issues.length} for review
           </p>
           {issues.length > 0 && (
-            <p class="warning">Unresolved instructions remain. See the highlighted entries below.</p>
-          )}
-          {issues.length > 0 && (
             <ul>
               {views
                 .filter(v => !v.reference)
@@ -546,38 +604,18 @@ function App() {
   });
   if (!one) return <p>No harnesses or cabinets in this build.</p>;
   return (
-    <>
-      <div class="masthead interactive">
-        <span>
-          Pathfinder <span class="subtitle"> / Manufacturing</span>
-        </span>
-        {bench.length > 1 && (
-          <label>
-            Assembly
-            <select
-              value={one.assembly}
-              onChange={e => {
-                const item = bench.find(entry => entry.assembly === e.currentTarget.value)!;
-                setOne(item);
-                try {
-                  localStorage.setItem(`${prefix}selected`, item.revision);
-                } catch {
-                  /* Job reports storage failures. */
-                }
-              }}
-            >
-              {bench.map(item => (
-                <option key={item.assembly} value={item.assembly}>
-                  {item.assembly}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <ThemeButton />
-      </div>
-      <Job key={one.revision} one={one} />
-    </>
+    <Job
+      key={one.revision}
+      one={one}
+      choose={item => {
+        setOne(item);
+        try {
+          localStorage.setItem(`${prefix}selected`, item.revision);
+        } catch {
+          /* Job reports storage failures. */
+        }
+      }}
+    />
   );
 }
 startTheme();

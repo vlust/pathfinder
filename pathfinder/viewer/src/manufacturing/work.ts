@@ -14,6 +14,8 @@ import {
 // permanent record. Reference rows and missing instructions are never jobs.
 export interface Row {
   cells: string[];
+  hint?: string;
+  label?: string;
   instance?: string;
   connection?: string;
   mounting?: string;
@@ -92,6 +94,7 @@ function harness(one: Bench): View[] {
         rows: c.rows?.length
           ? c.rows.map(r => ({
               ...cavity(r),
+              hint: r.conductor || (r.spare ? "Spare" : ""),
               instance: c.connector,
               cavity: r.cavity,
               connection: r.connection,
@@ -138,6 +141,7 @@ function harness(one: Bench): View[] {
           rows: one.labels.map(label => ({
             instance: label.at && `${one.assembly}/${label.at}`,
             connection: label.on?.split("#")[0],
+            hint: label.at,
             cells: [label.text, label.at || "—", here(label.on).replace(/^connection:/, ""), part(label.part)],
           })),
         },
@@ -189,7 +193,8 @@ function placement(one: Bench): View {
         ],
       });
   }
-  if (base.length) groups.push({title: "Panel", detail: panel && `${panel.width} × ${panel.height} mm`, rows: base});
+  if (base.length)
+    groups.push({title: "Panel", detail: panel && `Plate ${panel.width} × ${panel.height} mm`, rows: base});
   const hardware = new Map(layout.items?.map(item => [item.id, item]));
   const component = (path: string): Row => {
     const item = hardware.get(path);
@@ -216,7 +221,6 @@ function placement(one: Bench): View {
     if (!rail?.holds.length) continue;
     groups.push({
       title: `Rail ${id}`,
-      detail: "Left to right",
       rows: rail.holds.map(path => {
         remaining.delete(path);
         return component(path);
@@ -280,6 +284,10 @@ function cabinet(one: Bench): View[] {
                 const blocked = !row.from?.lands?.length || !row.to?.lands?.length;
                 return {
                   connection: row.connection,
+                  label: row.conductor,
+                  hint: [row.from, row.to]
+                    .map(e => e?.lands?.map(l => `${l.part}:${l.port}`).join(", ") || "—")
+                    .join(" → "),
                   colour: row.colour,
                   cells: [
                     lines(wire(row), route && route.authored == null ? "Layout length" : ""),

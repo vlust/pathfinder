@@ -1,4 +1,6 @@
 import {useLayoutEffect, useMemo, useRef, useState} from "preact/hooks";
+import type {ComponentChildren} from "preact";
+import {Icon} from "../pictures.tsx";
 import type {Bench} from "../bench.ts";
 import type {PhysicalContext} from "../context.ts";
 import {drawPhysical} from "../inspector.ts";
@@ -8,6 +10,7 @@ import * as Panel from "../panel.ts";
 import type {Group, Row} from "./work.ts";
 
 interface DrawingProps {
+  children: ComponentChildren;
   one: Bench;
   group: Group;
   active: Row;
@@ -45,7 +48,7 @@ function followWire(sheet: SVGSVGElement, full: string) {
 
 // Pan and zoom the sheet itself. Taking control manually leaves the view
 // where the technician put it until they explicitly resume following.
-export function Drawing({one, group, active, pick, checked}: DrawingProps) {
+export function Drawing({one, group, active, pick, checked, children}: DrawingProps) {
   const idx = useMemo(() => PF.index(one.drawing), [one]);
   const scope = one.assembly;
   const loom = useMemo(() => PF.loom(idx, scope), [idx, scope]);
@@ -205,7 +208,30 @@ export function Drawing({one, group, active, pick, checked}: DrawingProps) {
     positionLabels.current();
   }
   return (
-    <div class="drawing">
+    <>
+      <header class="toolbar">
+        {children}
+        {hasSheet && !(enlarged && active.cavity && chosen) && (
+          <div class="tools zoom">
+            {layout && active.connection && (
+              <button class="side-choice" type="button" aria-pressed={follow} onClick={() => setFollow(!follow)}>
+                Follow wire
+              </button>
+            )}
+            <Icon name="zoomOut" label="Zoom out" onClick={() => zoom(1.4)} />
+            <Icon name="zoomIn" label="Zoom in" onClick={() => zoom(1 / 1.4)} />
+            <Icon
+              name="fit"
+              label="Fit"
+              onClick={() => {
+                setFollow(false);
+                canvas.current!.setAttribute("viewBox", full.current);
+                positionLabels.current();
+              }}
+            />
+          </div>
+        )}
+      </header>
       <div class="sheet" hidden={!hasSheet || (enlarged && !!active.cavity && !!chosen)}>
         {layout && active.connection && (
           <div class="landings" ref={labels}>
@@ -213,29 +239,6 @@ export function Drawing({one, group, active, pick, checked}: DrawingProps) {
             <span>{active.cells[2].split("\n")[0]}</span>
           </div>
         )}
-        <div class="zoom">
-          {layout && active.connection && (
-            <button type="button" aria-pressed={follow} onClick={() => setFollow(!follow)}>
-              Follow wire
-            </button>
-          )}
-          <button type="button" aria-label="Zoom out" onClick={() => zoom(1.4)}>
-            −
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setFollow(false);
-              canvas.current!.setAttribute("viewBox", full.current);
-              positionLabels.current();
-            }}
-          >
-            Fit
-          </button>
-          <button type="button" aria-label="Zoom in" onClick={() => zoom(1 / 1.4)}>
-            +
-          </button>
-        </div>
         <svg
           ref={canvas}
           id="canvas"
@@ -269,28 +272,31 @@ export function Drawing({one, group, active, pick, checked}: DrawingProps) {
       </div>
       {!hasSheet && <p class="missing">{one.kind === "cabinet" ? "Panel layout missing" : "No formboard supplied"}</p>}
       {active.cavity && (
-        <div class="face">
+        <div class={enlarged && chosen && hasSheet ? "face enlarged" : "face"}>
           <div class="caption">
-            <b>{group.title}</b>
-            {chosen && hasSheet && (
-              <button type="button" aria-pressed={enlarged} onClick={() => setEnlarged(!enlarged)}>
-                {enlarged ? "Show layout" : "Enlarge"}
-              </button>
-            )}
             {views.length > 1 ? (
-              <select
-                aria-label="Connector side"
-                value={chosen.id}
-                onChange={e => setSide(e.currentTarget.value.split(".").at(-1)!)}
-              >
+              <fieldset aria-label="Connector side">
                 {views.map(v => (
-                  <option key={v.id} value={v.id}>
+                  <button
+                    type="button"
+                    class="side-choice"
+                    key={v.id}
+                    aria-pressed={chosen === v}
+                    onClick={() => setSide(v.id.split(".").at(-1)!)}
+                  >
                     {v.label || v.id}
-                  </option>
+                  </button>
                 ))}
-              </select>
+              </fieldset>
             ) : (
-              chosen?.label || "Cavity list · physical view unavailable"
+              chosen?.label || "Physical view unavailable"
+            )}
+            {chosen && hasSheet && (
+              <Icon
+                name={enlarged ? "shrink" : "fullscreen"}
+                label={enlarged ? "Show layout" : "Enlarge"}
+                onClick={() => setEnlarged(!enlarged)}
+              />
             )}
           </div>
           {chosen ? (
@@ -311,6 +317,6 @@ export function Drawing({one, group, active, pick, checked}: DrawingProps) {
           )}
         </div>
       )}
-    </div>
+    </>
   );
 }
