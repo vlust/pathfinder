@@ -887,12 +887,12 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             if json {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&pf_build::catalogue(&project)?)?
+                    serde_json::to_string_pretty(&pf_build::database::catalogue(&project)?)?
                 );
             } else {
                 print!(
                     "{}",
-                    pf_build::finding::overview(&pf_build::catalogue(&project)?)
+                    pf_build::finding::overview(&pf_build::database::catalogue(&project)?)
                 )
             }
         }
@@ -908,7 +908,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
                 }),
             ..
         }) => {
-            let libraries = pf_build::catalogue(&project)?;
+            let libraries = pf_build::database::catalogue(&project)?;
             let query = pf_build::finding::Query {
                 words,
                 kinds: kind,
@@ -929,7 +929,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
                 }),
             ..
         }) => {
-            let libraries = pf_build::catalogue(&project)?;
+            let libraries = pf_build::database::catalogue(&project)?;
             match json {
                 true => println!("{:#}", pf_build::finding::show_json(&libraries, &name)),
                 false => print!("{}", pf_build::finding::show(&libraries, &name)),
@@ -940,7 +940,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             ..
         }) => {
             let path = pf_build::database::path(&project);
-            let written = pf_build::database::write(&pf_build::catalogue(&project)?, &path)?;
+            let written = pf_build::database::compile(&project)?;
             let path = path.canonicalize().unwrap_or(path);
             println!("wrote {}: {} types", path.display(), written.types);
             for unreadable in &written.unreadable {

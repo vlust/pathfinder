@@ -166,3 +166,40 @@ fn documented_helpers_show_their_call_syntax_and_parameters() {
     );
     assert_eq!(ty["parameters"][1]["name"], "cable");
 }
+
+#[test]
+fn discovery_uses_sqlite_until_a_source_or_export_changes() {
+    use pf_build::database::{catalogue, path};
+    let library = Library::new(&[
+        ("pathfinder.json", r#"{"libraries":{"parts":"."}}"#),
+        (
+            "parts.star",
+            "def Pick(item):\n    \"\"\"Pick one.\"\"\"\n    return item\n",
+        ),
+    ]);
+    let root = &library.0;
+    let lookup =
+        |name| pf_build::finding::show_json(&catalogue(root).unwrap(), name)["types"].clone();
+    assert_eq!(lookup("Pick")[0]["doc"], "Pick one.");
+    let db = rusqlite::Connection::open(path(root)).unwrap();
+    db.execute("UPDATE types SET summary='Compiled.' WHERE name='Pick'", [])
+        .unwrap();
+    drop(db);
+    if std::env::var("PF_CACHE").as_deref() != Ok("off") {
+        assert_eq!(lookup("Pick")[0]["doc"], "Compiled.");
+    }
+    fs::write(
+        root.join("parts.star"),
+        "def Pick(item):\n    \"\"\"Changed.\"\"\"\n    return item\n",
+    )
+    .unwrap();
+    assert_eq!(lookup("Pick")[0]["doc"], "Changed.");
+    fs::write(
+        root.join("extra.star"),
+        "def Another(item):\n    \"\"\"Added.\"\"\"\n    return item\n",
+    )
+    .unwrap();
+    assert_eq!(lookup("Another")[0]["doc"], "Added.");
+    fs::remove_file(root.join("extra.star")).unwrap();
+    assert!(lookup("Another").as_array().unwrap().is_empty());
+}

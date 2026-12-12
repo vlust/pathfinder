@@ -168,18 +168,7 @@ fn datasheets(root: &Path) -> BTreeMap<String, Vec<String>> {
 fn compiled(root: &Path, rebuild: bool) -> Result<database::Compiled, Box<dyn Error>> {
     let path = database::path(root);
     if rebuild {
-        let libraries = pf_build::catalogue(root)?;
-        if !libraries
-            .iter()
-            .any(|lib| lib.root == root && lib.name != "@pf")
-        {
-            return Err(format!(
-                "{} must name itself in pathfinder.json under libraries",
-                root.display()
-            )
-            .into());
-        }
-        database::write(&libraries, &path)?;
+        database::compile(root)?;
     }
     database::read_library(&path, root)
 }

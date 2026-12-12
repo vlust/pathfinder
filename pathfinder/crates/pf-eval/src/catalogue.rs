@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use starlark::docs::{DocFunction, DocItem, DocMember, DocString};
-use starlark::syntax::ast::{AssignTargetP, AstLiteral, Expr, ParameterP, Stmt};
+use starlark::syntax::ast::{AssignTargetP, AstLiteral, AstStmt, Expr, ParameterP, Stmt};
 use starlark::syntax::{AstModule, Dialect};
 use std::collections::BTreeMap;
 
@@ -175,7 +175,9 @@ pub fn libraries(project: &Path) -> Result<Vec<Library>, EvalError> {
     kept(b"libraries", &project, || read_libraries(&project))
 }
 
-fn read_libraries(project: &Path) -> Result<Vec<Library>, EvalError> {
+/// Evaluate without the JSON cache when the caller records the dependencies
+/// of a compiled database of its own.
+pub fn read_libraries(project: &Path) -> Result<Vec<Library>, EvalError> {
     let (store, named) = store(project)?;
     let mut found = vec![("@pf".to_owned(), standard_root()?)];
     found.extend(
@@ -494,15 +496,15 @@ fn files(root: &Path) -> Vec<PathBuf> {
     let mut found = vec![];
     let mut pending = vec![root.to_owned()];
     let tests = root.join(TESTS);
-    // The scratch sheets of a concurrent `pf library check` disappear
-    // while the explorer is reading them. They are never library types.
-    let usages = root.join("out/usages");
+    // Build output changes when we publish the catalogue itself.
+    let output = root.join("out");
+    let git = root.join(".git");
     while let Some(dir) = pending.pop() {
         let Ok(entries) = crate::cache::list(&dir) else {
             continue;
         };
         for path in entries {
-            if path == tests || path == usages {
+            if path == tests || path == output || path == git {
                 continue;
             }
             if crate::cache::is_dir(&path) {
@@ -779,11 +781,17 @@ impl Defs {
     }
 }
 
+/// A single definition can be the root of the syntax tree itself.
+fn statements(ast: &AstModule) -> &[AstStmt] {
+    match &ast.statement().node {
+        Stmt::Statements(stmts) => stmts,
+        _ => std::slice::from_ref(ast.statement()),
+    }
+}
+
 /// Whether a file declares `config` or `io` at its top level: a sheet.
 fn declares(ast: &AstModule) -> bool {
-    let Stmt::Statements(stmts) = &ast.statement().node else {
-        return false;
-    };
+    let stmts = statements(ast);
     stmts.iter().any(|stmt| match &stmt.node {
         Stmt::Assign(assign) => match &assign.rhs.node {
             Expr::Call(callee, _) => matches!(&callee.node,
@@ -808,9 +816,7 @@ fn sheet_record(store: &Store, sheet: &Path) -> serde_json::Value {
 /// arguments as the sheet writes them), the condition it is declared under
 /// where it is `io(T) if flag else None`, and the doc above it.
 fn parameters(ast: &AstModule) -> Vec<serde_json::Value> {
-    let Stmt::Statements(stmts) = &ast.statement().node else {
-        return vec![];
-    };
+    let stmts = statements(ast);
     let docs = docs::assigned(ast);
     let text = |span| ast.file_span(span).source_span().to_owned();
     let mut found = vec![];
@@ -854,9 +860,7 @@ fn parameters(ast: &AstModule) -> Vec<serde_json::Value> {
 /// The line, counted from 1, where a file first assigns or defines `name`
 /// at its top level; none when it does not.
 fn assigned_at(ast: &AstModule, name: &str) -> Option<u32> {
-    let Stmt::Statements(stmts) = &ast.statement().node else {
-        return None;
-    };
+    let stmts = statements(ast);
     stmts
         .iter()
         .find(|stmt| match &stmt.node {
@@ -955,9 +959,7 @@ fn described(store: &Store, path: &Path, names: &[&str]) -> BTreeMap<String, ser
 /// name, as written: a type-making function's usage is its example.
 fn def_docstrings(ast: &AstModule) -> BTreeMap<String, String> {
     let mut found = BTreeMap::new();
-    let Stmt::Statements(stmts) = &ast.statement().node else {
-        return found;
-    };
+    let stmts = statements(ast);
     for stmt in stmts {
         let Stmt::Def(def) = &stmt.node else {
             continue;
@@ -1063,9 +1065,7 @@ fn function_doc(doc: &DocFunction, source: Option<(&AstModule, &str)>) -> serde_
     // Starlark normalizes *items to *args and evaluates default expressions.
     // Read the original spelling, including keyword-only markers, from the AST.
     let signature = source.and_then(|(ast, name)| {
-        let Stmt::Statements(stmts) = &ast.statement().node else {
-            return None;
-        };
+        let stmts = statements(ast);
         let def = stmts.iter().find_map(|s| match &s.node {
             Stmt::Def(d) if d.name.node.ident == name => Some(d),
             _ => None,
