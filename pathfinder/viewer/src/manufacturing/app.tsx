@@ -479,11 +479,11 @@ function Job({one, choose}: {one: Bench; choose: (one: Bench) => void}) {
                     {active.fields ? (
                       <div class="attributes" data-view={view.title}>
                         {active.fields.map((column, i) => (
-                          <dl key={i}>
+                          <dl key={i} class={active.landings ? (i === 0 ? "wire-spec" : "landing") : undefined}>
                             {column.map(
                               ([name, value], j) =>
                                 value && (
-                                  <div key={j}>
+                                  <div key={j} class={name === "From" || name === "To" ? "endpoint" : undefined}>
                                     <dt>{name}</dt>
                                     <dd>
                                       {name === "Colour" && active.colour && <Swatch colour={active.colour} />}

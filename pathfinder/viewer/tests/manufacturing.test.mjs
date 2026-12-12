@@ -166,6 +166,19 @@ test('advancing keeps the sheet, checklist, details and controls in place',async
   assert.deepEqual(await boxes(),placement);
   await button(page,'Check & next').click();
   assert.deepEqual(await boxes(),placement);
+  await button(page,'Next').click();
+  for (const [width,height] of [[1440,900],[900,680],[390,844]]) {
+    await page.setViewportSize({width,height});
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    const [a,b]=await page.locator('.landings span').evaluateAll(labels=>labels.map(l=>l.getBoundingClientRect()));
+    assert(a.width && b.width && (a.right<=b.left || b.right<=a.left || a.bottom<=b.top || b.bottom<=a.top));
+    const ends=page.locator('.landing .endpoint');
+    assert.deepEqual(await ends.locator('dt').allTextContents(),['From','To']);
+    const [from,to]=await ends.evaluateAll(rows=>rows.map(r=>r.getBoundingClientRect()));
+    assert.equal(from.top,to.top);
+    assert(from.right<to.left && to.right<=width);
+    assert.deepEqual(await page.locator('.landings span').allTextContents(),await ends.locator('dd').allTextContents());
+  }
 });
 
 test('a late check wraps to the skipped pin and the report leads back to it',async t=>{

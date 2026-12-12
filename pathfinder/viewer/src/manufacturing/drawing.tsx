@@ -156,9 +156,12 @@ export function Drawing({one, group, active, pick, checked, children}: DrawingPr
       const names = labels.current;
       positionLabels.current = () => {
         const bounds = sheet.getBoundingClientRect();
-        anchors.forEach((anchor, i) => {
+        // Label the upper component above and the lower one below. Wire
+        // direction does not tell us which end is higher on the panel.
+        const boxes = anchors.map(anchor => anchor?.getBoundingClientRect());
+        const upper = (boxes[0]?.top ?? 0) <= (boxes[1]?.top ?? 0) ? 0 : 1;
+        boxes.forEach((box, i) => {
           const label = names.children[i] as HTMLElement;
-          const box = anchor?.getBoundingClientRect();
           label.hidden =
             !box ||
             box.right < bounds.left ||
@@ -169,8 +172,26 @@ export function Drawing({one, group, active, pick, checked, children}: DrawingPr
           label.style.left = `${Math.max(0, Math.min(bounds.width - label.offsetWidth, box.left - bounds.left + (box.width - label.offsetWidth) / 2))}px`;
           const above = box.top - bounds.top - label.offsetHeight - 6,
             below = box.bottom - bounds.top + 6;
-          label.style.top = `${(i === 0 && above >= 0) || below + label.offsetHeight > bounds.height ? above : below}px`;
+          const limit = bounds.height - label.offsetHeight;
+          const y = (i === upper && above >= 0) || below > limit ? above : below;
+          label.style.top = `${Math.max(0, Math.min(limit, y))}px`;
         });
+        // Both components may be against the same edge after a pan.
+        const a = names.children[upper] as HTMLElement;
+        const b = names.children[1 - upper] as HTMLElement;
+        if (a.hidden || b.hidden) return;
+        const first = a.getBoundingClientRect(),
+          second = b.getBoundingClientRect();
+        if (
+          first.right <= second.left ||
+          second.right <= first.left ||
+          first.bottom <= second.top ||
+          second.bottom <= first.top
+        )
+          return;
+        const top = Math.max(0, Math.min(first.top - bounds.top, bounds.height - first.height - second.height - 3));
+        a.style.top = `${top}px`;
+        b.style.top = `${top + first.height + 3}px`;
       };
       const observer = new ResizeObserver(() => positionLabels.current());
       observer.observe(sheet);

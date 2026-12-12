@@ -87,7 +87,7 @@ function wire(row: Pick<Cavity, "colour" | "gauge" | "length">, estimated = fals
   return [
     ["Colour", colourName(row.colour)],
     ["Size", size(row.gauge)],
-    [estimated ? "Layout length" : "Length", size(row.length)],
+    [estimated ? "Est. length" : "Length", size(row.length)],
   ];
 }
 

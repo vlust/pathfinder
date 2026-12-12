@@ -327,9 +327,6 @@ button[type="submit"]:enabled:hover {
 .attributes {
   grid-template-columns: 1.3fr 0.7fr 1.1fr 1.1fr;
 }
-.attributes[data-view="Wiring"] {
-  grid-template-columns: 1fr 1.3fr 1.3fr;
-}
 .attributes dl {
   margin: 0;
   min-width: 0;
@@ -356,9 +353,51 @@ button[type="submit"]:enabled:hover {
   overflow-wrap: anywhere;
 }
 .attributes dd {
+  text-wrap: balance;
   white-space: pre-line;
   margin: 0;
   overflow-wrap: anywhere;
+}
+/* Keep the two landings on one line, even in a narrow pane. The wire
+   itself is common to both ends, so its measurements sit above them. */
+.attributes[data-view="Wiring"] {
+  max-width: 860px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 48px;
+}
+.attributes .wire-spec {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 36px;
+}
+.attributes .wire-spec > div {
+  display: flex;
+  gap: 10px;
+}
+.attributes .landing {
+  position: relative;
+  grid-template-columns: 90px minmax(0, 1fr);
+}
+.attributes .landing:last-child::before {
+  content: "→";
+  position: absolute;
+  right: 100%;
+  width: 48px;
+  color: var(--dim);
+  font: 500 22px / 28px var(--mono);
+  text-align: center;
+}
+.attributes .endpoint dt {
+  font: 600 12px var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+.attributes .endpoint dd {
+  font: 650 20px / 28px var(--mono);
+  color: var(--ink-strong);
 }
 .task .details > div,
 td {
@@ -596,13 +635,49 @@ input:disabled:not(:checked) {
     --task-height: 254px;
   }
   .attributes,
-  .attributes[data-view="Wiring"],
   .attributes[data-view="Placement"],
   .details {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .attributes dl {
     row-gap: 2px;
+  }
+}
+@media (max-width: 1020px) {
+  .attributes[data-view="Wiring"] {
+    gap: 10px 24px;
+  }
+  .attributes .landing:last-child::before {
+    width: 24px;
+  }
+  .attributes .wire-spec {
+    column-gap: 18px;
+  }
+  .attributes .landing {
+    grid-template-columns: 76px minmax(0, 1fr);
+  }
+  .attributes .endpoint dd {
+    font-size: 16px;
+  }
+}
+@media (max-width: 530px), (min-width: 761px) and (max-width: 860px) {
+  .attributes .wire-spec {
+    justify-content: space-between;
+    gap: 4px 10px;
+  }
+  .attributes .wire-spec > div,
+  .attributes .landing > div {
+    display: block;
+  }
+  .attributes .landing .endpoint dt {
+    font-size: 10px;
+  }
+  .attributes .endpoint dd {
+    font-size: 15px;
+    line-height: 1.35;
+  }
+  .attributes .landing:last-child::before {
+    top: 7px;
   }
 }
 @media (max-width: 760px) {
@@ -679,7 +754,7 @@ input:disabled:not(:checked) {
   .attributes {
     font-size: 13px;
   }
-  .attributes dl {
+  .attributes dl:where(:not(.landing)) {
     grid-template-columns: minmax(0, 0.87fr) minmax(0, 1.35fr);
   }
   .attributes dt {
@@ -788,6 +863,8 @@ input:disabled:not(:checked) {
 }
 .landings span {
   position: absolute;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   background: var(--run-fill);
   color: #111;
   font: 600 13px var(--mono);
