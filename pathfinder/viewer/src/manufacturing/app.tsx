@@ -339,7 +339,7 @@ function Job({one, choose}: {one: Bench; choose: (one: Bench) => void}) {
   const firstCell = active?.cells[0].split("\n") ?? [];
   const heading = active?.cavity
     ? `${group?.title} / Cavity ${active.cavity}`
-    : active?.landings
+    : view?.title === "Wiring"
       ? `Wire ${firstCell[0]}`
       : firstCell[0];
   const start = (
@@ -479,7 +479,7 @@ function Job({one, choose}: {one: Bench; choose: (one: Bench) => void}) {
                     {active.fields ? (
                       <div class="attributes" data-view={view.title}>
                         {active.fields.map((column, i) => (
-                          <dl key={i} class={active.landings ? (i === 0 ? "wire-spec" : "landing") : undefined}>
+                          <dl key={i} class={view.title === "Wiring" ? (i === 0 ? "wire-spec" : "landing") : undefined}>
                             {column.map(
                               ([name, value], j) =>
                                 value && (

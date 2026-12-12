@@ -169,15 +169,12 @@ test('advancing keeps the sheet, checklist, details and controls in place',async
   await button(page,'Next').click();
   for (const [width,height] of [[1440,900],[900,680],[390,844]]) {
     await page.setViewportSize({width,height});
-    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-    const [a,b]=await page.locator('.landings span').evaluateAll(labels=>labels.map(l=>l.getBoundingClientRect()));
-    assert(a.width && b.width && (a.right<=b.left || b.right<=a.left || a.bottom<=b.top || b.bottom<=a.top));
     const ends=page.locator('.landing .endpoint');
     assert.deepEqual(await ends.locator('dt').allTextContents(),['From','To']);
     const [from,to]=await ends.evaluateAll(rows=>rows.map(r=>r.getBoundingClientRect()));
     assert.equal(from.top,to.top);
     assert(from.right<to.left && to.right<=width);
-    assert.deepEqual(await page.locator('.landings span').allTextContents(),await ends.locator('dd').allTextContents());
+    assert.deepEqual(await ends.locator('dd').allTextContents(),['X3.P1:1','K1:Up +24 V']);
   }
 });
 
@@ -211,7 +208,8 @@ test('cabinet placement and wiring allow any order and completed work is a print
   await button(page,'Wiring').click();
   assert(await checks(page).first().isEnabled());
   assert.match(await page.locator('#canvas [data-wire]').getAttribute('data-wire'),/:W1$/);
-  assert.equal(await page.locator('.landings span:visible').count(),2);
+  assert.equal(await page.locator('.landings, #canvas .panel-wire-label:visible').count(),0);
+  assert.equal(await page.locator('#canvas .panel-wire-end:visible').count(),2);
   const initial=await page.locator('#canvas').getAttribute('viewBox');
   await button(page,'Zoom in').click();
   assert.notEqual(await page.locator('#canvas').getAttribute('viewBox'),initial);
