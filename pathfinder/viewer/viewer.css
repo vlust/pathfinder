@@ -243,23 +243,19 @@ tr.selectable:hover { background:var(--hover); }
 .view-art.fill-surface { fill:var(--paper); }
 .view-art.fill-ink { fill:var(--ink); }
 .pin-region { fill:transparent; stroke:var(--muted); stroke-width:1.1; vector-effect:non-scaling-stroke; cursor:pointer; }
-/* A pin is filled by what is on it: a wired pin with its conductor's
-   insulation colour (--pin, set per pin), keeping the neutral outline so
-   a white or a black one still reads against the sheet, and its number
-   haloed in the sheet's colour so it reads on any fill; a pin the sheet
-   left NotConnected() greyed out, its number faded as its row is. Every
-   other pin stays an outline. Following and selection outrank both. */
-.pin-region.wired { fill:var(--pin); }
-.pin-region.wired + .region-label { fill:var(--ink-strong); stroke:var(--paper); stroke-width:.22em; stroke-linejoin:round; paint-order:stroke; }
-.pin-region.spare { fill:color-mix(in srgb,var(--line) 45%,transparent); stroke:var(--line); }
+/* Keep the whole cavity clickable. Its rim carries the conductor
+   colours, leaving the marking on the same ground as the face. */
+.pin-region.wired { stroke:var(--pin); stroke-width:2.5; }
+.pin-region.spare { stroke:var(--line); stroke-width:1.6; }
 .pin-region.spare + .region-label { opacity:.38; }
-/* A port on the node being followed is lit lime: it is the
-   active thing. Pointing at one outlines it white. */
-.pin-region:hover { stroke:var(--ink-strong); stroke-width:2; }
-.pin-region.highlight { stroke:var(--run); stroke-width:2.4; fill:color-mix(in srgb,var(--run) 35%,transparent); }
-.pin-region.selected { fill:var(--ink-strong); fill-opacity:.3; stroke:var(--ink-strong); stroke-width:3; }
-.region-label { fill:var(--muted); text-anchor:middle; dominant-baseline:central; pointer-events:none; font-family:var(--mono); }
-.pin-region.highlight + .region-label,.pin-region.selected + .region-label { fill:var(--ink-strong); }
+.region-label { fill:var(--muted); stroke:none; text-anchor:middle; dominant-baseline:central; pointer-events:none; font-family:var(--mono); }
+.pin-region.wired + .region-label { fill:var(--ink-strong); }
+.pin-region:is(:hover,:focus-visible) { stroke-width:3.3; }
+.pin-region.highlight { stroke:var(--run); stroke-width:3.5; }
+.pin-region.selected { stroke:var(--ink-strong); stroke-width:3.5; }
+.pin-region:is(:hover,:focus-visible,.highlight,.selected) + .region-label { fill:var(--ink-strong); opacity:1; font-weight:600; }
+#picture:fullscreen .pin-region.wired { stroke-width:4; }
+#picture:fullscreen .pin-region:is(:hover,:focus-visible,.highlight,.selected) { stroke-width:5; }
 .landmark { fill:none; stroke:var(--muted); stroke-width:1; vector-effect:non-scaling-stroke; stroke-dasharray:2 2; }
 .landmark-label { fill:var(--muted); text-anchor:middle; }
 #preview-empty { display:flex; align-items:center; justify-content:center; height:100%; color:var(--muted); font-size:.8rem; text-align:center; padding:1rem; }
