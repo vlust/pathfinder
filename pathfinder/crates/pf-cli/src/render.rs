@@ -29,6 +29,8 @@ use serde_json::{json, Value};
 pub struct Request<'a> {
     /// The `index.html` a build wrote.
     pub page: &'a Path,
+    /// A snapshot renders privately, leaving the published build intact.
+    pub snapshot: Option<String>,
     /// The folder the pictures go in, one subfolder per scope.
     pub images: &'a Path,
     /// The instance whose shots are taken, with every assembly inside it;
@@ -65,7 +67,14 @@ pub fn render(request: &Request) -> Result<Vec<PathBuf>, Box<dyn Error>> {
     let wanted = (f64::from(width), f64::from(height));
     let mut page = (wanted.0 + SIDEBAR, wanted.1 + BARS);
     chrome.size(page.0 as u32, page.1 as u32)?;
-    chrome.open(&file_url(&fs::canonicalize(request.page)?))?;
+    let path = if let Some(html) = &request.snapshot {
+        let path = chrome.profile.join("snapshot.html");
+        fs::write(&path, html)?;
+        path
+    } else {
+        request.page.to_owned()
+    };
+    chrome.open(&file_url(&fs::canonicalize(path)?))?;
     let mut sized = false;
     for _ in 0..4 {
         let rect = Rect::of(&chrome.evaluate("pfRender.drawing()", request.timeout)?)?;
