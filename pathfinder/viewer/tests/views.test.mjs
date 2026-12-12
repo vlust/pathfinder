@@ -463,11 +463,8 @@ test('a module looks the same opened as selected from its parent, its findings i
   assert.deepEqual(errors,[]);await page.close();
 });
 
-// The identity zone is four lines, found by where they are: name, type,
-// where it is, purpose. None is labelled, and none moves; a line a
-// selection has nothing for stays, empty. A value the sheet gives a thing
-// is in About, not here.
-test('the identity has four unlabelled lines at the same place for every kind of selection',async()=>{
+// Identity details stay in the same order, with no gaps for absent fields.
+test('the inspector shows only the populated identity lines, in order',async()=>{
   const {page,errors}=await open('methalox');
   const lines=()=>page.locator('#identity > *').evaluateAll(nodes=>nodes.map(one=>{
     const box=one.getBoundingClientRect();
@@ -493,8 +490,17 @@ test('the identity has four unlabelled lines at the same place for every kind of
   await enter(page,'plant/STATION/CAB-1');
   await page.locator('#canvas [data-rail] rect.panel-rail').first().dispatchEvent('click');await ready(page);
   await record('a rail');
-  const places=now=>now.map(([line,top,height])=>[line,top,height]);
-  for (const [what,now] of seen) assert.deepEqual(places(now),places(seen[0][1]),what);
+  for (const [what,now] of seen) {
+    let bottom=0;
+    for (const [line,top,height,value] of now) {
+      if (!value) {
+        assert.equal(height,0,what+' reserves space for an empty '+line);
+        continue;
+      }
+      assert(height>0&&top>=bottom&&top-bottom<=4,what+' '+line);
+      bottom=top+height;
+    }
+  }
   for (const [what,now] of seen) for (const [,,,text] of now)
     assert(!/^(Name|Type|Where|Parent|Purpose|Attributes|Tag)\b/.test(text),`${what}: a labelled line, ${text}`);
   const text=what=>seen.find(([one])=>one===what)[1].map(one=>one[3]);
