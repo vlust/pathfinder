@@ -518,6 +518,28 @@ test('arranging a breakout saves only its position and leaves the cut dimensions
   assert.deepEqual(errors,[]);await page.close();
 });
 
+test('moving an existing layout preserves its section data, labels and local part references',async()=>{
+  const {page,errors}=await open('harness');
+  await enter(page,'plant/SPLIT-HARNESS');await view(page,'layout');
+  const controls=page.locator('.loom-tools');
+  await controls.getByText('Arrange',{exact:true}).click();
+  const plug=page.locator('#canvas [data-placed="plant/SPLIT-HARNESS/X1"] .loom-target');
+  const start=await plug.boundingBox();
+  await page.mouse.move(start.x+start.width/2,start.y+start.height/2);
+  await page.mouse.down();
+  await page.mouse.move(start.x+60,start.y-20,{steps:4});
+  await page.mouse.up();
+  const promise=page.waitForEvent('download');
+  await controls.getByText('Download positions').click();
+  const download=await promise;
+  const layout=JSON.parse(readFileSync(await download.path(),'utf8'));
+  const original=JSON.parse(readFileSync(artifact('harness','design.json'),'utf8')).layouts.formboards['split-harness.star'];
+  assert.notDeepEqual(layout.nodes.X1.at,original.nodes.X1.at);
+  layout.nodes.X1.at=original.nodes.X1.at;
+  assert.deepEqual(layout,original);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
 test('the vehicle\'s Layout shows each device\'s plug and the harness\'s umbilical receptacle',async()=>{
   const {page,errors}=await open('methalox');
   await view(page,'layout');await enter(page,'plant/VEHICLE');

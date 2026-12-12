@@ -705,16 +705,16 @@ function render(ctx: Context, ticket: number, capability: Offered<"loom" | "comp
       art.append(...glyph.draw(sides));
       const title = short(named, 16);
       const detail = short(point.label || (/^(connector|splice)$/i.test(kindOf) ? "" : kindOf), 20);
-      const [tx, ty] = beside(point, Math.max(title.length * 4.8, detail.length * 3.4), detail ? 16 : 9);
+      const [tx, ty] = beside(point, Math.max(title.length * 4.8, detail.length * 3.4), detail ? 19 : 9);
       const name = svg(
         "text",
-        {x: tx, y: ty + (detail ? -2 : 5), "text-anchor": "middle", class: "route-part-name"},
+        {x: tx, y: ty + (detail ? -4 : 5), "text-anchor": "middle", class: "route-part-name"},
         title,
       );
       name.addEventListener("click", () => pickPoint(subject));
       group.append(frame, art, name);
       if (detail)
-        group.append(svg("text", {x: tx, y: ty + 13, "text-anchor": "middle", class: "route-part-type"}, detail));
+        group.append(svg("text", {x: tx, y: ty + 15, "text-anchor": "middle", class: "route-part-type"}, detail));
       const tip = svg(
         "title",
         {},
