@@ -446,8 +446,13 @@ fn datasheet(library: &Path, rest: &str) -> Option<Vec<u8>> {
             return None;
         }
     }
-    let path = library.join("datasheets").join(part).join(file);
-    path.is_file().then(|| fs::read(&path).ok()).flatten()
+    let (_, dir) = crate::explore::sheet_directories(library).find(|(name, _)| name == part)?;
+    let path = dir.join(file);
+    fs::symlink_metadata(&path)
+        .ok()?
+        .is_file()
+        .then(|| fs::read(path).ok())
+        .flatten()
 }
 
 /// A path component's percent-encoding undone; none when it is not valid.

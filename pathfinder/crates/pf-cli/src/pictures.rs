@@ -1,5 +1,5 @@
 //! Images attached to a library definition, independent of its part number.
-//! A picture lives in pictures/<relative source file>/<exported name>/.
+//! The public address names the source file and the exported component.
 use crate::comments::Refused;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use std::{fs, io::Write, path::Path};
@@ -60,11 +60,7 @@ pub fn attach(root: &Path, upload: Upload) -> Result<String, Refused> {
         return Err(Refused::new(404, "Unknown library entry"));
     }
     let mut folder = root.to_owned();
-    for segment in ["pictures"]
-        .into_iter()
-        .chain(file.split('/'))
-        .chain([name.as_str()])
-    {
+    for segment in pf_build::database::picture_directory(&file, &name).iter() {
         folder.push(segment);
         match fs::create_dir(&folder) {
             Ok(()) => {}
@@ -106,10 +102,10 @@ pub fn read(root: &Path, names: &[String]) -> Option<(&'static str, Vec<u8>)> {
         return None;
     }
     let mut path = root.to_owned();
-    for name in ["pictures"]
-        .into_iter()
-        .chain(names.iter().map(String::as_str))
-    {
+    let (leaf, rest) = names.split_last()?;
+    let (component, source) = rest.split_last()?;
+    let directory = pf_build::database::picture_directory(&source.join("/"), component);
+    for name in directory.join(leaf).iter() {
         path.push(name);
         if path.is_symlink() {
             return None;

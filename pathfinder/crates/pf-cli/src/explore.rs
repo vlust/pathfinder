@@ -106,6 +106,12 @@ fn scan(root: &Path, output: &Path) -> BTreeMap<PathBuf, u64> {
     let _ = watch::snapshot(root, output, &mut files);
     // Also notice images added by hand or restored by Git.
     let mut dirs = vec![root.join("pictures")];
+    for (_, part) in package_parts(root) {
+        let photos = part.join("pictures");
+        if photos.is_dir() {
+            dirs.push(photos);
+        }
+    }
     while let Some(dir) = dirs.pop() {
         if dir.is_symlink() {
             continue;
@@ -132,33 +138,59 @@ fn scan(root: &Path, output: &Path) -> BTreeMap<PathBuf, u64> {
         fs::read(&path).ok().hash(&mut hash);
         files.insert(path, hash.finish());
     }
-    for (part, names) in datasheets(root) {
-        for name in names {
-            let path = root.join("datasheets").join(&part).join(name);
-            files.insert(path.clone(), fs::metadata(&path).map_or(0, |m| m.len()));
+    for (_, dir) in sheet_directories(root) {
+        for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+            if entry.file_type().is_ok_and(|t| t.is_file()) {
+                files.insert(entry.path(), entry.metadata().map_or(0, |m| m.len()));
+            }
         }
     }
     files
 }
 
-/// The files kept for each part under `datasheets/<part number>/`, by part
-/// number; a folder of a folder is not read.
+fn directories(root: &Path) -> impl Iterator<Item = (String, PathBuf)> {
+    fs::read_dir(root)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            (!name.starts_with('.') && entry.file_type().ok()?.is_dir())
+                .then(|| (name, entry.path()))
+        })
+}
+
+/// A package keeps a family definition alongside its parts. Do not follow
+/// symlinks or walk arbitrary subtrees to find files served by the explorer.
+fn package_parts(root: &Path) -> impl Iterator<Item = (String, PathBuf)> {
+    directories(root)
+        .filter(|(name, dir)| dir.join(format!("{name}.star")).is_file())
+        .flat_map(|(_, dir)| directories(&dir))
+}
+
+pub fn sheet_directories(root: &Path) -> impl Iterator<Item = (String, PathBuf)> {
+    let local = package_parts(root).filter_map(|(name, part)| {
+        let dir = part.join("datasheets");
+        fs::symlink_metadata(&dir)
+            .is_ok_and(|m| m.is_dir())
+            .then_some((name, dir))
+    });
+    local.chain(directories(&root.join("datasheets")))
+}
+
 fn datasheets(root: &Path) -> BTreeMap<String, Vec<String>> {
     let mut found = BTreeMap::new();
-    let Ok(parts) = fs::read_dir(root.join("datasheets")) else {
-        return found;
-    };
-    for part in parts.flatten().filter(|e| e.path().is_dir()) {
-        let mut names: Vec<String> = fs::read_dir(part.path())
+    for (part, dir) in sheet_directories(root) {
+        let mut names: Vec<_> = fs::read_dir(dir)
             .into_iter()
             .flatten()
             .flatten()
-            .filter(|e| e.path().is_file())
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
             .map(|e| e.file_name().to_string_lossy().into_owned())
             .filter(|name| !name.starts_with('.'))
             .collect();
         names.sort();
-        found.insert(part.file_name().to_string_lossy().into_owned(), names);
+        found.entry(part).or_insert(names);
     }
     found
 }

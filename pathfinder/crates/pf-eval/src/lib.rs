@@ -723,12 +723,29 @@ impl ModuleRoots {
             let (name, relative) = named
                 .split_once('/')
                 .ok_or_else(|| anyhow!("library import needs @name/path"))?;
-            self.libraries
+            let file = self
+                .libraries
                 .get(name)
                 .ok_or_else(|| {
                     anyhow!("unknown shared library {name:?}; declare it in pathfinder.json")
                 })?
-                .join(relative)
+                .join(relative);
+            // A family can grow from foo.star into foo/foo.star without
+            // changing the public import. Prefer an explicit file.
+            let module = Path::new(relative);
+            if module.extension().is_some_and(|ext| ext == "star")
+                && module.components().count() == 1
+                && !cache::is_file(&file)
+            {
+                let package = file.with_extension("").join(relative);
+                if cache::is_file(&package) {
+                    package
+                } else {
+                    file
+                }
+            } else {
+                file
+            }
         } else if let Some(relative) = requested.strip_prefix("//") {
             self.project_root.join(relative)
         } else {
