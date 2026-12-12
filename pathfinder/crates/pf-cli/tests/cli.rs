@@ -4006,6 +4006,45 @@ fn render(source: &Path, args: &[&str]) -> Option<std::process::Output> {
 }
 
 #[test]
+fn rendering_a_snapshot_preserves_the_published_build() {
+    let out = Output::new();
+    let dir = &out.0;
+    assert!(build(&example("explicit-panel/plant.star"), dir, &[])
+        .status
+        .success());
+    let saved = dir.join("design.json");
+    let files = [
+        "design.json",
+        "sources.json",
+        "index.html",
+        "build-status.json",
+    ];
+    let before = files.map(|name| fs::read(dir.join(name)).unwrap());
+    let Some(output) = render(
+        &saved,
+        &[
+            "-o",
+            dir.to_str().unwrap(),
+            "--view",
+            "3d",
+            "--size",
+            "600x500",
+        ],
+    ) else {
+        return;
+    };
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    for (name, bytes) in files.into_iter().zip(before) {
+        assert!(fs::read(dir.join(name)).unwrap() == bytes, "{name} changed");
+    }
+    assert!(dir.join("render/plant/CAB-EX/3d-front.png").is_file());
+}
+
+#[test]
 fn render_draws_each_view_of_the_scope_and_every_assembly_in_it() {
     let out = Output::new();
     let images = out.0.join("pictures");
