@@ -146,4 +146,10 @@ def catalogue_variants():
   await page.locator('.type[data-key="series.star:Socket_17"]').click();
   await page.getByRole('button',{name:'Layout',exact:true}).click();
   await page.locator('#canvas .pin-region').first().waitFor();
+  await page.goto(url+'?q=Sockets#series.star:ByNumber');
+  await group.waitFor();
+  assert.equal(await page.locator('#filter').inputValue(),'Sockets');
+  assert.equal(await group.getAttribute('aria-expanded'),'true');
+  await page.locator('#filter').press('Enter');
+  await page.waitForURL(/Socket_\d+$/);
 });
