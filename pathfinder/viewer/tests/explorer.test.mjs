@@ -93,7 +93,11 @@ Bare = ComponentType("acme.Bare", parent = RELAY, pins = ["1"], part = Part(manu
   await page.locator('#picture-input').setInputFiles([image,image]);
   await page.locator('#canvas image').waitFor();
   await page.waitForFunction(()=>document.querySelector('#picture-choice').options.length===2);
-  await page.waitForFunction(async()=> (await (await fetch('library.json')).json()).pictures['sample.star:Contact']?.length===2);
+  // Both previews appear before the background build publishes the catalogue.
+  await t.waitFor(async()=>{
+    const saved=await (await page.request.get(url+'library.json')).json();
+    assert.equal(saved.pictures['sample.star:Contact']?.length,2);
+  },{interval:200,timeout:30000});
   await page.reload();
   await page.locator('#canvas image').waitFor();
   assert.equal(await page.locator('#picture-choice option').count(),2);
