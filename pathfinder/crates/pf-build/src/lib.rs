@@ -488,6 +488,7 @@ pub fn build_for(
     pf_wiring::restore(&mut design);
     // Two mated ports are a connection built by `mate`, derived from the
     // faces every build.
+    design.clear_derived(pf_harness::TOOL);
     design.clear_derived(pf_aspects::MATING);
     let mated = mates(&design).map_err(BuildError::Aspect)?;
     design
@@ -508,10 +509,15 @@ pub fn build_for(
     findings.extend(measured);
     let (racks, measured) = measure_racks(&mut design, &mut diagnostics)?;
     findings.extend(measured);
-    let conductors = conductors(&design).map_err(BuildError::Aspect)?;
-    design.clear_derived(pf_harness::TOOL);
-    let (harnesses, routed) = measure_harnesses(&design, &conductors, &layouts, &mut diagnostics)?;
+    let before = conductors(&design).map_err(BuildError::Aspect)?;
+    let (harnesses, routed) = measure_harnesses(&design, &before, &layouts, &mut diagnostics)?;
     pf_harness::annotate(&mut design, &harnesses);
+    // Refresh the conductor records for checks, the viewer and exports.
+    let conductors = if harnesses.is_empty() {
+        before
+    } else {
+        conductors(&design).map_err(BuildError::Aspect)?
+    };
 
     // What the sheets require comes first, in the order they stated it, and
     // then what each step above found.
@@ -872,9 +878,12 @@ fn measure_harnesses(
         }
         match layouts.formboards.get(sheet) {
             Some(board) => {
-                let (routed, found) =
+                let (mut routed, found) =
                     pf_harness::route(design, conductors, &harness.path, board)
                         .map_err(|error| BuildError::Formboard(file.clone(), error))?;
+                let (labels, unfit) = pf_harness::labels(design, conductors, &routed);
+                routed.labels = labels;
+                findings.extend(unfit);
                 absent(diagnostics, file, &routed.absent);
                 harnesses.push(routed);
                 findings.extend(found);

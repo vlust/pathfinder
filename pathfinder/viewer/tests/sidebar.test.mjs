@@ -961,7 +961,7 @@ test('a view is drawn on the face of the ports it reaches: a transmitter\'s conn
   assert.deepEqual(errors,[]);await page.close();
 });
 
-test('a part\'s layout fills each pin with what is on it: its conductor\'s colour, grey where NotConnected(), else nothing',async()=>{
+test('a part\'s layout outlines wired pins in conductor colours and leaves the markings clear',async()=>{
   const {page,errors}=await open('methalox');
   // The vehicle harness's plug P3: cavities A to F wired, E and F with a
   // tracer, G with nothing on it, and H, J and K NotConnected().
@@ -975,9 +975,10 @@ test('a part\'s layout fills each pin with what is on it: its conductor\'s colou
       const colour=getComputedStyle(probe).color;probe.remove();return colour;
     };
     return Object.fromEntries(regions.map(one=>{
-      const style=getComputedStyle(one), gradient=style.fill.match(/url\("?#([^")]+)/)?.[1];
+      const style=getComputedStyle(one), gradient=style.stroke.match(/url\("?#([^")]+)/)?.[1];
       return [one.dataset.port,{pin:one.dataset.pin,colours:one.dataset.colours,title:one.querySelector('title')?.textContent,
-        red:style.fill===ink('RD'),fill:gradient?'gradient':style.fill,
+        red:style.stroke===ink('RD'),stroke:gradient?'gradient':style.stroke,fill:style.fill,
+        width:parseFloat(style.strokeWidth),textStroke:getComputedStyle(one.nextElementSibling).stroke,
         bands:gradient?[...document.getElementById(gradient).querySelectorAll('stop')].map(stop=>
           [Number(stop.getAttribute('offset')).toFixed(2),getComputedStyle(stop).stopColor===ink('WH')?'WH':getComputedStyle(stop).stopColor===ink('RD')?'RD':'?']):null,
         label:Number(getComputedStyle(one.nextElementSibling).opacity)}];
@@ -987,19 +988,25 @@ test('a part\'s layout fills each pin with what is on it: its conductor\'s colou
     await theme(page,name);
     await side(page,'mating-face');
     let shown=await pins();
+    assert.equal(await page.locator('#preview-canvas .landmark').count(),0,'no crosshair through cavity A');
     // The mating face shows the conductor landed at the back of each cavity.
     assert.equal(shown['face.A'].pin,'wired');
     assert.equal(shown['face.A'].colours,'RD');
-    assert.equal(shown['face.A'].red,true,`${name}: filled with the ink its conductor is drawn in`);
+    assert.equal(shown['face.A'].red,true,`${name}: outlined with the ink its conductor is drawn in`);
     assert.match(shown['face.A'].title,/ RD$/,'its conductor and colour on hover');
     // A conductor with a tracer is its colour with the tracer down its middle.
-    assert.equal(shown['face.E'].fill,'gradient');
+    assert.equal(shown['face.E'].stroke,'gradient');
+    for (const pin of Object.values(shown)) {
+      assert.equal(pin.textStroke,'none');
+      assert.equal(pin.fill,'rgba(0, 0, 0, 0)');
+      if(pin.pin==='wired') assert.ok(pin.width>=2*shown['face.G'].width);
+    }
     assert.deepEqual(shown['face.E'].bands,[['0.00','WH'],['0.33','WH'],['0.33','RD'],['0.67','RD'],['0.67','WH'],['1.00','WH']]);
     assert.equal(shown['face.G'].pin,'neutral');
     assert.equal(shown['face.G'].fill,'rgba(0, 0, 0, 0)','a pin with nothing on it stays an outline');
     assert.equal(shown['face.G'].title,undefined);
     assert.equal(shown['face.H'].pin,'not-connected');
-    assert.notEqual(shown['face.H'].fill,'rgba(0, 0, 0, 0)','a NotConnected() pin is greyed out');
+    assert.notEqual(shown['face.H'].stroke,shown['face.G'].stroke,'a NotConnected() pin is greyed out');
     assert.equal(shown['face.H'].title,'NotConnected()');
     assert.equal(shown['face.H'].label,0.38,'its number faded as its row is');
     assert.equal(shown['face.G'].label,1);
@@ -1014,6 +1021,8 @@ test('a part\'s layout fills each pin with what is on it: its conductor\'s colou
   await page.locator('#preview-canvas .pin-region[data-port="back.A"]').dispatchEvent('click');await ready(page);
   const followed=await pins();
   assert.equal(followed['back.A'].red,false,'a followed pin is lit, not coloured');
+  assert.equal(followed['back.A'].fill,'rgba(0, 0, 0, 0)');
+  assert.equal(followed['back.A'].textStroke,'none');
   assert.equal(followed['back.B'].pin,'wired');
   assert.deepEqual(errors,[]);await page.close();
 });

@@ -32,7 +32,7 @@
  * following a net on the plate shows the real wires that build it and the
  * way each one runs, and picking one of them follows that wire alone.
  */
-import type {Context} from "./context.ts";
+import type {PhysicalContext} from "./context.ts";
 import type {Estimate, FrontView, JsonValue} from "./design.gen.ts";
 import type {Offered} from "./layout.ts";
 import type {MountingRecord, Selection} from "./state.ts";
@@ -87,7 +87,7 @@ const TINTS: Record<string, string> = {
   green: "green",
 };
 const tint = (part: JsonValue | undefined) => TINTS[text(part && fieldsOf(part).colour).toLowerCase()] || "";
-function render(ctx: Context, ticket: number, capability: Offered<"panel">) {
+function render(ctx: PhysicalContext, ticket: number, capability: Offered<"panel">) {
   const canvas = PFUI.$("canvas"),
     merged = capability.idx,
     scope = ctx.scope;
@@ -657,6 +657,7 @@ function render(ctx: Context, ticket: number, capability: Offered<"panel">) {
         viewBox: `0 0 ${face.width} ${face.height}`,
         "aria-label": `${face.label} of ${path}`,
         "data-representation": face.id,
+        style: `--face-scale:${Math.min(box.width / face.width, box.height / face.height)}`,
       });
       // The face is the part seen from the front: a click on it selects the
       // part, and a click on one of its ports selects the part with
@@ -666,7 +667,7 @@ function render(ctx: Context, ticket: number, capability: Offered<"panel">) {
       drawPhysical(ctx, drawn, view, path, {
         idx: merged,
         filterDomains: true,
-        onPort: port => ctx.select("instances", path, port.net),
+        onPort: port => (ctx.pickPort ? ctx.pickPort(port.id) : ctx.select("instances", path, port.net)),
       });
       drawn.addEventListener("click", () => ctx.pick("instances", path));
       drawn.appendChild(svg("title", {}, face.source || "Authored component representation"));

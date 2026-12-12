@@ -175,7 +175,7 @@ function capability(ctx: Pick<Context, "snapshotFor" | "merged">, scope: string)
     return {
       provider: "loom",
       availability: partial ? "partial" : "ready",
-      label: "Loom layout · not to scale",
+      label: "Harness layout · not to scale",
       provenance: loom.source || "Authored Layout",
       loom,
       unplaced,
@@ -230,8 +230,8 @@ function capability(ctx: Pick<Context, "snapshotFor" | "merged">, scope: string)
     return {
       provider: "none",
       availability: "unavailable",
-      label: "No formboard recorded",
-      reason: `No formboard is authored for ${localName(scope)}.`,
+      label: "No harness sections recorded",
+      reason: `No sections are authored for ${localName(scope)}.`,
     };
   // A system's top level, as pf-system derived it: what stands here and
   // what runs between it.

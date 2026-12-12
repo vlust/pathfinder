@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as PF from './src/model.ts';
+import {pack} from './src/cross-section.ts';
 import * as PFLayout from './src/layout.ts';
 import * as PFSchematic from './src/schematic.ts';
 import * as PFBom from './src/bom.ts';
@@ -970,11 +971,9 @@ test('a loom projects the formboard onto the hardware the schematic already has'
   assert.equal(loom.sections.find(s=>s.id==='S3').length,undefined);
   assert.deepEqual(loom.routed,['p/H/connection:W1']);
   assert.deepEqual(loom.unrouted,['p/H/connection:W2']);
-  // Drawn out of scale: each section as long as twelve times the root of
-  // its length, in its own direction; each node keeps where it is in mm.
-  const drawn=2*12*Math.sqrt(300);
-  assert.deepEqual(loom.bounds,{minX:0,maxX:drawn,minY:100,maxY:100});
-  assert.deepEqual(loom.points.find(p=>p.id==='p/H/X2').mm,[600,100]);
+  // Keep the author's coordinates, even when segment lengths differ.
+  assert.deepEqual(loom.bounds,{minX:0,maxX:600,minY:100,maxY:100});
+  assert.deepEqual(loom.points.find(p=>p.id==='p/H/X2').at,[600,100]);
 });
 
 // Open leads that leave a connector together, each as long as the others,
@@ -1864,4 +1863,18 @@ test('a rack is one sheet: its elevations, sides and door side by side, each pla
   const one=PF.index(written({root:'p',instances:[{path:'p',kind:'module'},
     {path:'p/R',parent:'p',kind:'module',aspects:{assembly:{kind:'rack'}}}],derived:{racks:[rack]}}));
   assert.equal(one.arrangements.get('p/R').rack,true);
+});
+
+test('cross-section packing preserves size ratios, fits the bundle and has no overlaps',()=>{
+  for (const sizes of [[1],[1,1],[3,3,1,1,1],Array.from({length:80},(_,i)=>1+(i%6)/2)]) {
+    const discs=pack(sizes,x=>x);
+    assert.deepEqual(discs,pack(sizes,x=>x));
+    for (const [i,a] of discs.entries()) {
+      assert(Math.hypot(a.x,a.y)+a.r<=1+1e-8);
+      for (const b of discs.slice(i+1)) {
+        assert(Math.hypot(a.x-b.x,a.y-b.y)>=a.r+b.r-1e-8);
+        assert(Math.abs(a.r/b.r-a.item/b.item)<1e-8);
+      }
+    }
+  }
 });

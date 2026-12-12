@@ -1870,6 +1870,10 @@ segments: Array<string>,
  */
 length?: number, 
 /**
+ * Extra length in mm for conductors and cables, separate from the span.
+ */
+allowance?: number, 
+/**
  * The length it is cut to, in mm, as the design states it.
  */
 cut?: number, };
@@ -2016,7 +2020,11 @@ export type SceneItemKind = "body" | "copper" | "marking" | "part";
 /**
  * A segment of the board as built: as authored, with what runs through it.
  */
-export type Section = { from: string, to: string, length?: number, label?: string, 
+export type Section = { from: string, to: string, length?: number, 
+/**
+ * Extra length in mm for conductors and cables, separate from the span.
+ */
+allowance?: number, label?: string, 
 /**
  * The conductors that run through it, derived.
  */
@@ -2047,7 +2055,11 @@ export type Segment = { from: string, to: string,
  * Its measured length. Without one, nothing routed through it has a
  * routed length.
  */
-length?: number, label?: string, 
+length?: number, 
+/**
+ * Extra length in mm for conductors and cables, separate from the span.
+ */
+allowance?: number, label?: string, 
 /**
  * Instances sent through this segment on purpose. Anything named in
  * any segment takes exactly the segments that name it.
