@@ -496,32 +496,12 @@ pub const TESTS: &str = "tests";
 /// and is read with it, never alone. One with no sheet beside it is read,
 /// and fails where it names what nothing gives it.
 fn files(root: &Path) -> Vec<PathBuf> {
-    let mut found = vec![];
-    let mut pending = vec![root.to_owned()];
-    let tests = root.join(TESTS);
-    // Build output changes when we publish the catalogue itself.
-    let output = root.join("out");
-    let git = root.join(".git");
-    while let Some(dir) = pending.pop() {
-        let Ok(entries) = crate::cache::list(&dir) else {
-            continue;
-        };
-        for path in entries {
-            if path == tests || path == output || path == git {
-                continue;
-            }
-            if crate::cache::is_dir(&path) {
-                pending.push(path);
-            } else if path.extension().is_some_and(|e| e == "star")
-                && !(crate::layout::schematic_of(&path))
-                    .is_some_and(|sheet| crate::cache::is_file(&sheet))
-            {
-                found.push(path);
-            }
-        }
-    }
-    found.sort();
-    found
+    crate::cache::sheets(root)
+        .into_iter()
+        .filter(|path| {
+            !crate::layout::schematic_of(path).is_some_and(|sheet| crate::cache::is_file(&sheet))
+        })
+        .collect()
 }
 
 /// The first line of a doc, its summary: the first paragraph on one line,
