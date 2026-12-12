@@ -17,7 +17,10 @@ const root=fileURLToPath(new URL('../../',import.meta.url));
 const pf=process.env.PF_BIN || join(root,'pathfinder/target/debug/pf');
 let browser, temp, project, threads, served, child;
 const sheet=()=>join(project,'purge-bench/plant.star');
-const git=(...args)=>execFileSync('git',['-C',project,...args],{encoding:'utf8'}).trim();
+// The workspace and the simulated session both commit in the temporary repo.
+const gitEnv={...process.env,GIT_AUTHOR_NAME:'Test',GIT_AUTHOR_EMAIL:'test@example.invalid',
+  GIT_COMMITTER_NAME:'Test',GIT_COMMITTER_EMAIL:'test@example.invalid'};
+const git=(...args)=>execFileSync('git',['-C',project,...args],{encoding:'utf8',env:gitEnv}).trim();
 
 // An unregistered project rejects the first thread start. Once added,
 // each thread is answered at once unless the test simulates a failure.
@@ -62,8 +65,7 @@ before(async()=>{
   threads=join(temp,'threads.json');
   writeFileSync(join(bin,'t3'),T3.replace(JSON.stringify('THREADS'),JSON.stringify(threads)));chmodSync(join(bin,'t3'),0o755);
   project=join(temp,'bench');
-  const env={...process.env,PATH:`${bin}:${process.env.PATH}`,PF_CACHE:join(temp,'cache'),
-    GIT_AUTHOR_NAME:'Test',GIT_AUTHOR_EMAIL:'test@example.invalid',GIT_COMMITTER_NAME:'Test',GIT_COMMITTER_EMAIL:'test@example.invalid'};
+  const env={...gitEnv,PATH:`${bin}:${process.env.PATH}`,PF_CACHE:join(temp,'cache')};
   // One command makes the project and opens its workspace.
   child=spawn(pf,['new',project,'--no-browser','--serve','127.0.0.1:0'],{env,stdio:['ignore','ignore','pipe']});
   let log='';
