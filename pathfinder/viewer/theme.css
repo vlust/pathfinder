@@ -4,66 +4,52 @@
 :root {
   font:var(--w-text) 11px/1.45 var(--sans);
   color-scheme:dark;
-  /* Neutral greys, a hair cool. The pane ground and the recessed ground
-     are one black; panes are told apart by their lines. */
-  --paper:#0a0a0b; --well:#0a0a0b; --sheet:#0a0a0b; --surface:#141517; --hover:#1f2023; --selection:#2e3034;
-  --line:#43464b; --control-line:#9a9ea5; --frame:#9a9ea5; --grid:#383a3f; --band:#141517;
-  --ink:#ededed; --ink-strong:#ffffff; --ink-2:#e4e5e7; --muted:#c3c6cb; --symbol:#e4e5e7;
+  /* The sheet sits one shade behind the tools and the parts on it. */
+  --paper:#18191c; --well:#121315; --sheet:#101113; --surface:#212327; --hover:#292b30; --selection:#34373e;
+  --line:#303238; --rule:#282a2f; --control-line:#545862; --frame:#969ca6; --band:var(--surface);
+  --ink:#e7e8eb; --ink-strong:#fafafa; --ink-2:#d0d3d9; --muted:#a5aab4; --symbol:#e4e5e7;
   /* Light ink on black reads thinner than dark on white. */
   --w-text:450;
   --accent:#d8f24a; --accent-hover:#e9ff72; --on-accent:#000000;
   /* Status: an ink and the soft ground it sits on for text on the page,
      and a fill that looks the same in both themes, always with black ink. */
-  --run:#d8f24a; --run-bg:#2b3110; --active-bg:#1d2210;
+  --run:#d8f24a; --run-bg:#2b3110; --active-bg:#2b331d;
   --warn:#ffb020; --warn-bg:#3b2900; --fault:#ff6459; --fault-bg:#3f0e0a; --ok:#5ff2c0; --ok-bg:#0b3528;
   --run-fill:#d8f24a; --warn-fill:#ffb020; --fault-fill:#ff4438; --ok-fill:#5ff2c0; --on-fill:#000000;
   --electrical:#74b1f2; --fluidic:#f39a52; --network:#6fcf7f; --harness:#9a9ea5; --faded:.2;
   --added:var(--ok); --removed:var(--fault); --changed:var(--warn);
   /* What an agent (or the reader) marked to be seen together. */
   --mark:#c77dff;
-  --shadow:none;
-  --radius:0; --head:44px;
+  --shadow:0 2px 6px #0002,0 12px 32px #0002;
+  --radius:6px; --head:42px;
   --sans:"Hanken Grotesk",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;
   --mono:"Red Hat Mono","SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
-  /* Registration marks on the corners of what floats above the panes. */
-  --ticks:
-    linear-gradient(var(--ink),var(--ink)) left top / 12px 1px no-repeat,
-    linear-gradient(var(--ink),var(--ink)) left top / 1px 12px no-repeat,
-    linear-gradient(var(--ink),var(--ink)) right top / 12px 1px no-repeat,
-    linear-gradient(var(--ink),var(--ink)) right top / 1px 12px no-repeat,
-    linear-gradient(var(--ink),var(--ink)) left bottom / 12px 1px no-repeat,
-    linear-gradient(var(--ink),var(--ink)) left bottom / 1px 12px no-repeat,
-    linear-gradient(var(--ink),var(--ink)) right bottom / 12px 1px no-repeat,
-    linear-gradient(var(--ink),var(--ink)) right bottom / 1px 12px no-repeat;
   /* Reserved for what is actually in fault. */
   --hazard:repeating-linear-gradient(-45deg,var(--fault-fill) 0 10px,transparent 10px 20px);
   color:var(--ink); background:var(--paper);
 }
 :root[data-theme=light] {
   color-scheme:light;
-  --paper:#ffffff; --well:#ffffff; --sheet:#ffffff; --surface:#f3f4ee; --hover:#e9ebe0; --selection:#d9dccc;
-  /* Tiling lines recede; outlines stay black. */
-  --line:#aeb3a6; --control-line:#000000; --frame:#000000; --grid:#c4c7ba; --band:#f3f4ee;
-  --ink:#000000; --ink-strong:#000000; --ink-2:#0b0d09; --muted:#23271f; --symbol:#0b0d09;
+  --paper:#fff; --well:#f5f6f7; --sheet:#f6f7f8; --surface:#f1f3f5; --hover:#edf0f2; --selection:#e6e9ed;
+  --line:#dfe2e6; --rule:#edf0f2; --control-line:#bcc2cb; --frame:#606877; --band:var(--surface);
+  --ink:#24272e; --ink-strong:#101216; --ink-2:#393f48; --muted:#606773; --symbol:#171b20;
+  --shadow:0 2px 5px #1422340a,0 12px 34px #14223412;
   --w-text:400;
   --accent:#000000; --accent-hover:#2c3126; --on-accent:#ffffff;
-  --run:#4f6400; --run-bg:#eef7b4; --active-bg:#f3f8c9;
+  --run:#4f6400; --run-bg:#eef7b4; --active-bg:#eff6da;
   --warn:#8a5200; --warn-bg:#ffe9b8; --fault:#c8160b; --fault-bg:#ffdedb; --ok:#006b4a; --ok-bg:#c9f7e6;
   --electrical:#1a5fb4; --fluidic:#c25a0e; --network:#1f7a35; --harness:#23271f;
   --mark:#7b2cbf;
 }
 * { box-sizing:border-box; }
-/* No curves, anywhere in the interface. */
-*,*::before,*::after { border-radius:0 !important; }
 [hidden] { display:none !important; }
 /* Grayscale smoothing thins light-on-dark text, so only light uses it. */
 :root[data-theme=light] { -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale; }
 button,input,select { font:inherit; }
-/* Labels and controls: uppercase mono. What the design names stays as
-   written. A button is outlined, and fills white under the pointer. */
+button,input,select,textarea { border-radius:var(--radius); }
 button { color:var(--ink); background:transparent; border:1px solid var(--control-line); padding:0 10px; height:28px; cursor:pointer;
-  font:500 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; }
-button:hover { color:var(--paper); background:var(--ink); border-color:var(--ink); }
+  font:600 12px var(--sans); }
+button:hover { color:var(--ink-strong); background:var(--hover); border-color:var(--control-line); }
 :focus-visible { outline:2px solid var(--run); outline-offset:1px; }
 ::selection { background:var(--run-bg); }
 ::-webkit-scrollbar { width:10px; height:10px; }

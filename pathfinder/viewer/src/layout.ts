@@ -20,7 +20,7 @@ import * as PFLoom from "./loom.ts";
 import * as PFPanel from "./panel.ts";
 import * as PFBoard from "./board.ts";
 import * as Arrange from "./arrange/index.ts";
-const {svg, activate, short, localName, CHANGES, said, ticks} = PFUI;
+const {svg, activate, short, localName, CHANGES, said} = PFUI;
 const HEADER = 62,
   ROW = 36,
   TAB = 13;
@@ -1260,6 +1260,7 @@ function drawCard(
     y: 0,
     width: node.width,
     height: node.height,
+    rx: 7,
     class: `box ${instance.aspects?.assembly ? "assembly" : ""} ${ctx.mark("instances", path)} ${followed ? "highlight" : ""} ${selected ? "selected" : ""}`,
   });
   activate(shape, () => ctx.pick("instances", path));
@@ -1267,7 +1268,6 @@ function drawCard(
   shape.setAttribute("aria-label", `${path} · ${identity.type}`);
   group.append(
     shape,
-    svg("path", {class: "card-ticks", d: ticks(node.width, node.height)}),
     svg("text", {x: 14, y: 26, class: "node-title"}, short(localName(path), 22)),
     svg("text", {x: 14, y: 41, class: "node-subtitle"}, short(identity.type, 26)),
     svg("title", {}, said(path, identity.type, CHANGES[ctx.mark("instances", path)])),

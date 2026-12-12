@@ -1,9 +1,7 @@
 /* The sidebar: the selected thing, and only that.
  *
- * One structure for every selection, so a thing is found by where it is:
- * three zones, always drawn and always in this order, none of which moves or
- * changes height because a selection has nothing for it. Identity, four
- * lines (name, type, where it is, purpose). Tabs, the same ones in the same
+ * The identity shows the name and any details the selection supplies.
+ * The space it leaves goes to the tabs. They appear in the same
  * order for every part and module: Pinout (IO for a module), Channels,
  * About, Findings; a tab with nothing in it is dimmed and keeps its place.
  * And at the foot the view, Layout and 3D, at the height the reader gave it:
@@ -628,11 +626,7 @@ function faceShown(faces: Face[] | null, path: string): Face | null {
 }
 
 // --- Zone 1: Identity --------------------------------------------------------
-// Four lines, each at its own place for every selection and never
-// labelled, since the place says what a line is: the name, the type, where
-// it is, and its purpose in this project. A line with nothing for this
-// selection stays, empty, so the next one never moves. A value the sheet
-// gives it is in About, not here.
+// The name, then the type, location and purpose when supplied.
 interface Lines {
   name?: string;
   type?: string;

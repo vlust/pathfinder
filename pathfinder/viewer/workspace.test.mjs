@@ -83,7 +83,7 @@ async function open(hash='',colorScheme='dark') {
   const errors=[];page.on('pageerror',e=>errors.push(e.stack));
   await page.goto(served+hash);
   page.setDefaultTimeout(30000);
-  await page.locator('.switcher .state-mark[data-state]').waitFor();
+  await page.locator('.switcher .state-mark[data-state]').waitFor({state:'attached'});
   return {page,errors};
 }
 // The viewer in the frame a key names, once it has drawn.
@@ -122,9 +122,11 @@ test('one command makes a project, commits it, and opens its workspace on the de
     assert.equal(await theme(view),'light');
     // The library the project names is explored beside it.
     await page.locator('.nav-item[data-env=library]').click();
-    await page.locator('[data-env=library] .env-tab',{hasText:'@parts'}).waitFor();
     const library=page.frameLocator('iframe[data-frame="library:parts"]');
     await library.locator('#database',{hasText:'out/library.sqlite'}).waitFor();
+    assert.equal(await page.getByLabel('Select library').count(),0);
+    const top=await page.locator('.topbar').boundingBox();
+    assert.equal((await page.locator('iframe[data-frame="library:parts"]').boundingBox()).y,top.y+top.height);
     assert.equal(await library.locator('#theme').count(),0);
     assert.equal(await theme(library),'light');
     // When the system catches up with the override, subsequent changes still apply.
@@ -370,6 +372,25 @@ test('create, ask, switch and reload keep drafts, diffs and sessions scoped to t
     assert.equal(updated.length,2);
     assert.deepEqual(updated[0],all[0]);
     assert.match(updated[1].messages.at(-2).text,/Commit only the reviewed changes for design second-rig/);
+    assert.deepEqual(errors,[]);
+  } finally {await page.close();}
+});
+
+test('projects with multiple libraries switch from the top bar and remember the choice',async()=>{
+  const path=join(project,'pathfinder.json');
+  const manifest=JSON.parse(readFileSync(path,'utf8'));
+  manifest.libraries.extra=manifest.libraries.parts;
+  writeFileSync(path,JSON.stringify(manifest));
+  const {page,errors}=await open('#library/parts');
+  try {
+    const picker=page.getByLabel('Select library');
+    await picker.selectOption('extra');
+    await page.locator('iframe[data-frame="library:extra"]:visible').waitFor();
+    await page.reload();
+    await page.locator('iframe[data-frame="library:extra"]:visible').waitFor();
+    assert.equal(await picker.inputValue(),'extra');
+    await picker.selectOption('parts');
+    await page.locator('iframe[data-frame="library:parts"]:visible').waitFor();
     assert.deepEqual(errors,[]);
   } finally {await page.close();}
 });

@@ -1,17 +1,7 @@
-/* THE LOOK.
-   Black ground, white ink, visible 1 px lines, no curves in the
-   interface. Text is never grey: hierarchy comes from size and typeface.
-   Each colour has one job:
-     white   what is selected            mint   done, passed, added
-     lime    what is active now: the     amber  needs a look, changed
-             node being followed    red    fault, removed
-   Red Hat Mono carries labels, controls and everything the design names
-   (a tag, a pin, a net, a value); labels and controls are set in
-   uppercase, what the design names stays as written. Hanken Grotesk
-   carries prose. The one curve left is the line on a sheet: it bends on
-   an easing, so a line never reads as the edge of a card. */
+/* Interface labels use the sans face. Equipment, connections and measured
+   values keep their fixed-width labels in the drawing and inspector. */
 body { margin:0; height:100vh; height:100dvh; display:flex; flex-direction:column; background:var(--line); }
-/* A label: the small uppercase mono every key, heading and control wears. */
+/* Small column headings distinguish labels from design values. */
 .doc-block h3,.pin-table th,.bom-table th { font:500 10px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
 /* Four regions, and nothing outside them but cards lifted over them (the
    browser, a preview): the toolbar over the drawing, the drawing, the
@@ -66,9 +56,9 @@ pf-split.workspace > pf-split-pane > * { flex:1; min-width:0; }
 @keyframes pf-spin { to { transform:rotate(360deg); } }
 @media (prefers-reduced-motion:reduce) { #freshness .status-mark { animation:none !important; } }
 #freshness[data-state=failed] { color:var(--fault); }
-/* The trace table floats above the drawing: registration marks say so. */
+/* The trace table floats above the drawing. */
 #trace { position:fixed; left:auto; right:calc(var(--sidebar-width,360px) + 16px); bottom:40px; top:auto; margin:0; width:min(560px,60vw); max-height:60vh; overflow:auto;
-  padding:0; color:var(--ink); background:var(--ticks),var(--paper); border:1px solid var(--line); }
+  padding:0; color:var(--ink); background:var(--paper); border-radius:10px; box-shadow:var(--shadow); border:1px solid var(--line); }
 #trace::backdrop { background:transparent; }
 .trace-head { display:flex; align-items:center; gap:.6rem; height:40px; padding:0 8px 0 20px; border-bottom:1px solid var(--line); font:600 11.5px var(--mono); color:var(--ink-strong); }
 #trace-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -78,20 +68,20 @@ pf-split.workspace > pf-split-pane > * { flex:1; min-width:0; }
 /* Its table is a pinout's, its columns as many as its width holds. */
 #trace { container:pins / inline-size; }
 /* The drawing wants room the table does not: wider, and as tall as the
-   view allows, on the dot grid of the sheet it is a piece of. */
+   view allows, on the same ground as the sheet. */
 #trace[data-open][data-shows=drawing] { display:flex; flex-direction:column; width:min(1100px,calc(100vw - var(--sidebar-width,360px) - 48px));
   height:min(70vh,760px); max-height:none; overflow:hidden; }
 /* Its head and its two panels are a tab list's, filling the dialog. */
 .trace-tabs { display:flex; flex-direction:column; flex:1; min-height:0; }
 #trace-drawing { flex:1; min-height:0; overflow:hidden; cursor:grab; touch-action:none;
-  background:radial-gradient(circle at 1px 1px,var(--grid) 1px,transparent 1.5px) 0 0/14px 14px,var(--sheet); }
+  background:var(--sheet); }
 #trace-drawing.panning { cursor:grabbing; }
 #trace-canvas { display:block; width:100%; height:100%; font-family:var(--mono); user-select:none; -webkit-user-select:none; --hairline:1px; }
 /* Comments float above the drawing as the trace does: a list of what
    was said, each by the thing it is about, and the sessions started
    from them. The count in the bottom bar is lit while any is open. */
 #comments { position:fixed; left:auto; right:calc(var(--sidebar-width,360px) + 16px); bottom:40px; top:auto; margin:0; width:min(560px,60vw); max-height:70vh;
-  padding:0; color:var(--ink); background:var(--ticks),var(--paper); border:1px solid var(--line); z-index:21; }
+  padding:0; color:var(--ink); background:var(--paper); border-radius:10px; box-shadow:var(--shadow); border:1px solid var(--line); z-index:21; }
 #comments:is([open],[data-open]) { display:flex; flex-direction:column; }
 #comments-name { min-width:0; margin-right:auto; }
 #comments-filter,#comments-close { height:26px; }
@@ -119,7 +109,7 @@ pf-split.workspace > pf-split-pane > * { flex:1; min-width:0; }
 #comment-composer::backdrop { background:#0009; }
 /* The agent asks before it writes: what it wants, in its own words, and
    the reader's answer. */
-#agent-ask { position:fixed; inset:auto 16px 48px auto; width:min(420px,90vw); margin:0; padding:0; z-index:30; color:var(--ink); background:var(--paper); border:1px solid var(--mark); box-shadow:0 4px 14px #0004; }
+#agent-ask { position:fixed; inset:auto 16px 48px auto; width:min(420px,90vw); margin:0; padding:0; z-index:30; color:var(--ink); background:var(--paper); border:1px solid var(--mark); box-shadow:0 2px 6px #0000000c; border-radius:9px; }
 #agent-ask .agent-ask-text { display:block; margin:0; padding:14px 20px; white-space:pre-wrap; }
 #composer-head { gap:0; }
 #composer-on { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-transform:none; }
@@ -150,34 +140,28 @@ pf-split-edge:is([data-hovering],[data-dragging],:focus-visible)::after { conten
 .edge-handle { position:absolute; z-index:3; touch-action:none; }
 .edge-handle#sidebar-edge { left:0; top:0; bottom:0; width:5px; cursor:col-resize; }
 .edge-handle#sidebar-edge:hover,.edge-handle#sidebar-edge.dragging { background:linear-gradient(var(--run),var(--run)) left/2px 100% no-repeat; }
-/* The sidebar's three zones, the same for every selection and none of
-   them moving: Identity at a fixed height, the tabs under it, and the
-   view at the foot, at the height the reader gave it. */
-/* Identity: four lines, each one line high whether it has anything or
-   not, so a line is found by where it is: name, type, where it is,
-   purpose. The name is the pane's head, a head high, so its rule runs
-   on from the toolbar's and the tree's. */
-#identity { flex:none; height:calc(var(--head) + 79px); padding:0 0 10px; border-bottom:1px solid var(--line); overflow:hidden; }
+/* The name aligns with the toolbar. Only populated details take up
+   space above the inspector tabs. */
+#identity { flex:none; padding-bottom:6px; overflow:hidden; }
 /* The name line is a row centred on one line: the name, and the
    controls on it at the right end, each a picture of one size. */
-.identity-name { display:flex; align-items:center; gap:12px; height:var(--head); padding:0 12px 0 20px; margin-bottom:8px; border-bottom:1px solid var(--line);
-  font:600 13px/1 var(--mono); color:var(--ink-strong); white-space:nowrap; }
+.identity-name { display:flex; align-items:center; gap:12px; height:var(--head); padding:0 12px 0 20px; margin-bottom:0;
+  font:650 14px/1 var(--mono); color:var(--ink-strong); white-space:nowrap; }
 .identity-title { min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .identity-actions { display:flex; align-items:center; gap:2px; flex:none; margin-left:auto; }
 .identity-line { height:20px; line-height:20px; padding:0 20px; font-size:12.5px; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .identity-line[data-line=type] { font-size:13px; font-weight:600; color:var(--ink-strong); }
 .identity-line[data-line=where] { font:11px/20px var(--mono); color:var(--muted); }
-/* A line with nothing for this selection keeps its place, a dash in the
-   colour of the rules. */
-.identity-line:empty::before,.doc-none::before { content:"\2014"; color:var(--line); }
+.identity-line:empty { display:none; }
+.doc-none::before { content:"\2014"; color:var(--line); }
 /* The view: Layout and 3D over one frame, at the height the reader drags
    its upper edge to, the same for every selection. The drawing lies on
-   the dot grid of a plot well with a margin to the frame, right of the
+   the drawing surface with a margin to the frame, right of the
    faces' chips where a part has several. */
 #picture { position:relative; flex:0 0 var(--picture-height,240px) !important; display:flex; flex-direction:column; padding:0; }
 #picture-bar { display:flex; align-items:stretch; height:34px; flex:none; padding:0; border-bottom:1px solid var(--line); }
 #picture-views,#picture-tabs { display:flex; flex:1; }
-#picture-fit { width:36px; height:auto; border:0; border-left:1px solid var(--line); }
+#picture-fit { width:36px; height:auto; border:0; }
 #picture-fit:disabled { opacity:.45; cursor:default; color:var(--muted); background:transparent; }
 /* The side a part is shown from, its table and its drawing: two small
    choices between the views and Fit, the one shown on a raised ground,
@@ -187,7 +171,7 @@ pf-split-edge:is([data-hovering],[data-dragging],:focus-visible)::after { conten
 .side-choice:hover { color:var(--ink-strong); background:var(--hover); }
 .side-choice[aria-pressed=true],.side-choice[aria-pressed=true]:hover { color:var(--ink-strong); background:var(--selection); }
 #picture-frame { position:relative; flex:1; min-height:0; overflow:hidden; cursor:grab; touch-action:none;
-  background:radial-gradient(circle at 1px 1px,var(--grid) 1px,transparent 1.5px) 0 0/16px 16px,var(--paper); }
+  background:var(--paper); }
 #picture-frame.panning { cursor:grabbing; }
 #picture.empty #picture-frame { cursor:default; }
 #picture-frame svg { position:absolute; display:block; overflow:visible; --margin:16px;
@@ -200,16 +184,17 @@ pf-split-edge:is([data-hovering],[data-dragging],:focus-visible)::after { conten
 .picture-face:hover { color:var(--ink); background:var(--hover); }
 .picture-face[aria-selected=true] { color:var(--ink-strong); background:var(--hover); box-shadow:inset 2px 0 var(--ink); }
 #tabs,#sidebar-tabs,#sidebar-tabs > pf-tab-panel { flex:1; min-height:0; display:flex; flex-direction:column; }
-/* Tabs are cells of one strip, ruled off from each other; the chosen
-   one is solid white, as tesco's views and TestHub's sections are. A
-   count is the tab's own, beside its name. */
-#tab-bar { display:flex; height:40px; flex:none; padding:0; border-bottom:1px solid var(--line); overflow-x:auto; scrollbar-width:none; }
-.tab,.picture-tab { flex:none; height:100%; padding:0 11px; border:0; border-right:1px solid var(--line); color:var(--ink); background:transparent; font-size:10.5px; white-space:nowrap; }
-.tab:hover,.picture-tab:hover { color:var(--ink); background:var(--hover); border-color:var(--line); }
-.tab[aria-selected=true],.picture-tab[aria-selected=true] { color:var(--paper); background:var(--ink); }
-.tab-count { margin-left:6px; opacity:.75; }
-.picture-tab { padding:0 14px; font-size:10px; }
-@container sidebar (max-width:429px) { .tab { padding:0 8px; font-size:10px; letter-spacing:.04em; } .tab-count { margin-left:4px; } }
+/* The active tab is underlined both here and above the drawing. */
+#tab-bar { display:flex; height:36px; flex:none; padding:0 6px; border-bottom:1px solid var(--line); overflow-x:auto; scrollbar-width:none; }
+.tab,.picture-tab,.view-tab { position:relative; flex:none; padding:0 10px; border:0; color:var(--muted); background:transparent; font:600 12.5px var(--sans); white-space:nowrap; }
+.tab,.picture-tab { height:100%; }
+.tab:hover,.picture-tab:hover,.view-tab:hover { color:var(--ink-strong); background:var(--surface); }
+.tab[aria-selected=true],.picture-tab[aria-selected=true],.view-tab[aria-pressed=true] { color:var(--ink-strong); }
+.tab[aria-selected=true]::before,.picture-tab[aria-selected=true]::before,.view-tab[aria-pressed=true]::before {
+  content:""; position:absolute; left:9px; right:9px; bottom:0; height:2px; background:currentColor; border-radius:1px; }
+.tab-count { margin-left:5px; font:500 10.5px var(--mono); color:var(--muted); }
+@container sidebar (max-width:429px) { .tab { padding:0 8px; font-size:12px; } .tab-count { margin-left:4px; } }
+@container sidebar (max-width:320px) { .tab { padding:0 6px; } }
 /* A tab, a view or a face with nothing in it for this selection is
    dimmed and stays in its place. */
 :is(.tab,.picture-tab,.picture-face).nil { color:var(--muted); opacity:.45; }
@@ -276,7 +261,7 @@ input:hover,select:hover { background:var(--hover); }
   background:transparent no-repeat 20px 50%/13px 13px;
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23c3c6cb' stroke-width='1.6'%3E%3Ccircle cx='7' cy='7' r='5'/%3E%3Cpath d='m11 11 3.5 3.5'/%3E%3C/svg%3E"); }
 #search:focus { outline:none; box-shadow:inset 4px 0 var(--run); }
-input::placeholder { color:var(--muted); opacity:1; font:500 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; }
+input::placeholder { color:var(--muted); opacity:1; font:var(--w-text) 13px var(--sans); }
 label { font:500 10px var(--mono); letter-spacing:.06em; text-transform:uppercase; display:block; margin:.6rem 0 .35rem; color:var(--muted); }
 input[type=checkbox] { width:auto; height:auto; accent-color:var(--run); }
 /* The browser: the design's modules as a quiet outline, dropped from the
@@ -285,7 +270,7 @@ input[type=checkbox] { width:auto; height:auto; accent-color:var(--run); }
    one row that stands out is the sheet that is open, with a bar at its
    edge. Where a module is an assembly, its kind stands at the row's end. */
 #browser { position:fixed; z-index:31; width:340px; max-height:min(70vh,620px); display:flex; flex-direction:column;
-  background:var(--paper); border:1px solid var(--line); box-shadow:0 10px 30px #0006; }
+  background:var(--paper); border:1px solid var(--line); box-shadow:var(--shadow); border-radius:10px; }
 #browser[hidden] { display:none; }
 pf-search { display:flex; flex-direction:column; flex:1; min-height:0; }
 #tree-scroll { flex:1; min-height:0; overflow:auto; padding:8px 8px 12px; }
@@ -319,9 +304,9 @@ pf-search { display:flex; flex-direction:column; flex:1; min-height:0; }
 /* A module's sheet, shown beside the tree while its row is pointed at:
    a card lifted off the panes, its name over the sheet as drawn. */
 #tree-preview { position:fixed; z-index:30; width:420px; padding:0; background:var(--paper); border:1px solid var(--line);
-  box-shadow:0 10px 30px #0006; pointer-events:none; }
+  box-shadow:var(--shadow); border-radius:10px; pointer-events:none; }
 .tree-preview-head { height:34px; line-height:34px; padding:0 14px; font:500 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--ink); border-bottom:1px solid var(--line); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.tree-preview-sheet { height:260px; padding:10px; background:radial-gradient(circle at 1px 1px,var(--grid) 1px,transparent 1.5px) 0 0/14px 14px,var(--sheet); }
+.tree-preview-sheet { height:260px; padding:10px; background:var(--sheet); }
 #tree-preview-canvas { display:block; width:100%; height:100%; font-family:var(--mono); --hairline:1px; }
 #tree-preview.empty .tree-preview-sheet { display:flex; align-items:center; justify-content:center; color:var(--muted); font:10.5px var(--mono); }
 summary { cursor:pointer; }
@@ -349,7 +334,7 @@ summary { cursor:pointer; }
    a card floating over the sheet's corner, so going down the tree moves
    nothing in the toolbar, and a press opens the browser under it. */
 #breadcrumb { position:absolute; z-index:5; top:12px; left:12px; display:flex; align-items:center; max-width:calc(100% - 24px); padding:3px;
-  background:var(--paper); border:1px solid var(--line); box-shadow:0 4px 14px #0004; }
+  background:var(--paper); border:1px solid var(--line); box-shadow:0 2px 6px #0000000c; border-radius:9px; }
 #breadcrumb pf-browser { display:flex; min-width:0; max-width:100%; }
 #breadcrumb pf-scope { display:flex; min-width:0; max-width:100%; }
 #scope-button { display:flex; align-items:center; gap:8px; min-width:0; max-width:100%; height:30px; padding:0 10px; border:1px solid transparent;
@@ -361,7 +346,7 @@ summary { cursor:pointer; }
    things carry it and the control that clears them. */
 [data-marked] { filter:drop-shadow(0 0 1.5px var(--mark)) drop-shadow(0 0 3px var(--mark)); }
 #marks { position:absolute; z-index:5; top:12px; right:12px; display:flex; align-items:center; gap:6px; padding:3px 3px 3px 10px;
-  background:var(--paper); border:1px solid var(--mark); box-shadow:0 4px 14px #0004; font:600 11px var(--mono); color:var(--ink-strong); }
+  background:var(--paper); border:1px solid var(--mark); box-shadow:0 2px 6px #0000000c; border-radius:9px; font:600 11px var(--mono); color:var(--ink-strong); }
 #marks[hidden] { display:none; }
 #marks .status-mark { color:var(--mark); }
 #crumbs { display:flex; align-items:center; min-width:0; overflow:hidden; white-space:nowrap; }
@@ -372,37 +357,43 @@ summary { cursor:pointer; }
 #crumbs [data-crumb] { cursor:pointer; }
 #crumbs [data-crumb]:hover { color:var(--ink-strong); text-decoration:underline; text-underline-offset:3px; }
 #view-choices { margin-right:auto; }
-/* A choice from a set is a row of cells, ruled off from each other; the
-   chosen one is solid white, and its label is set in weight as well, so
-   which view you are in reads without telling two inks apart. */
-/* The views are tabs: small capitals in the muted ink, the one shown in
-   the strong ink over a rule of its width. */
 .view-tabs { display:inline-flex; align-items:stretch; padding:0 6px; }
-.view-tab { position:relative; height:auto; border:0; padding:0 11px; color:var(--muted); background:transparent; font:500 10.5px var(--mono); letter-spacing:.06em; }
-.view-tab:hover { color:var(--ink-strong); background:transparent; }
-.view-tab[aria-pressed=true] { color:var(--ink-strong); }
+.view-tab { height:auto; }
 .view-tab:is(:disabled,[aria-disabled=true]) { color:var(--muted); opacity:.4; cursor:default; }
 .view-tab:is(:disabled,[aria-disabled=true]):hover { color:var(--muted); }
-.view-tab[aria-pressed=true]::before { content:""; position:absolute; left:12px; right:12px; bottom:-1px; height:2px; background:var(--ink-strong); }
-.switch,.tools { display:inline-flex; flex-wrap:nowrap; align-items:center; gap:2px; padding:0 8px; border:0; border-left:1px solid var(--line); background:transparent; }
+.switch,.tools { display:inline-flex; flex-wrap:nowrap; align-items:center; gap:2px; padding:0 6px; border:0; background:transparent; }
 /* A control that is a picture: an icon on no ground, raised under the
    pointer. */
 button.icon { display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; padding:0; border:0; color:var(--ink); background:transparent; }
 button.icon:hover { color:var(--ink-strong); background:var(--hover); }
-button.icon svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.4; stroke-linecap:square; }
+button.icon svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.4; stroke-linecap:round; stroke-linejoin:round; }
 button.icon:is(:disabled,[aria-disabled=true]),button.icon:is(:disabled,[aria-disabled=true]):hover { color:var(--muted); background:transparent; opacity:.4; cursor:default; }
-/* The domain is which sheet of the schematic is on screen: two small
-   choices on the right, each with its domain's ink, the one shown on a
-   raised ground. */
-.toolbar { position:relative; z-index:5; }
-#domain-choices .toolbar-choice { display:inline-flex; align-items:center; gap:7px; height:28px; padding:0 10px; border:0;
-  color:var(--muted); background:transparent; font:500 10px var(--mono); letter-spacing:.06em; }
-#domain-choices .toolbar-choice::before { content:""; width:7px; height:7px; flex:none; background:var(--electrical); }
-#domain-choices .toolbar-choice[data-domain-choice=fluidic]::before { background:var(--fluidic); }
-#domain-choices .toolbar-choice[data-domain-choice=network]::before { background:var(--network); }
+/* Identify the selected discipline with its own colour, even when the
+   drawing shows only a few connections. */
+.toolbar { position:relative; z-index:5; container:toolbar / inline-size; }
+#domain-choices .toolbar-choice { --domain:var(--electrical); display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 9px; border:0;
+  color:var(--muted); background:transparent; font:600 12px var(--sans); }
+#domain-choices .toolbar-choice::before { content:""; width:7px; height:7px; border-radius:2px; flex:none; background:var(--domain); }
+#domain-choices .toolbar-choice[data-domain-choice=fluidic] { --domain:var(--fluidic); }
+#domain-choices .toolbar-choice[data-domain-choice=network] { --domain:var(--network); }
 #domain-choices .toolbar-choice:hover { color:var(--ink-strong); background:var(--hover); }
-#domain-choices .toolbar-choice:is(:disabled,[aria-disabled=true]),#domain-choices .toolbar-choice:is(:disabled,[aria-disabled=true]):hover { color:var(--muted); background:transparent; cursor:default; opacity:.4; }
-#domain-choices .toolbar-choice[aria-pressed=true],#domain-choices .toolbar-choice[aria-pressed=true]:hover { color:var(--ink-strong); background:var(--selection); }
+#domain-choices .toolbar-choice:is(:disabled,[aria-disabled=true]) { color:var(--muted); background:transparent; cursor:default; opacity:.4; }
+#domain-choices .toolbar-choice[aria-pressed=true] { color:color-mix(in srgb,var(--domain) 85%,var(--ink)); background:color-mix(in srgb,var(--domain) 11%,var(--paper)); }
+/* Keep the zoom controls on the same row when a sidebar narrows the drawing. */
+@container toolbar (max-width:800px) {
+  .view-tab { padding:0 6px; font-size:12px; }
+  .switch,.tools { padding:0 3px; gap:0; }
+  #domain-choices .toolbar-choice { padding:0 6px; gap:4px; }
+}
+@container toolbar (max-width:700px) {
+  .tools button.icon { width:27px; }
+  #zoom { margin-left:auto; }
+  #domain-choices { margin-right:auto; }
+}
+@container toolbar (max-width:370px) {
+  .view-tabs { max-width:100%; overflow-x:auto; scrollbar-width:none; }
+  .view-tab { padding:0 5px; }
+}
 #report { flex:1; min-height:0; overflow:auto; margin-top:56px; padding:0 0 20px; background:var(--paper); }
 #report h2 { margin:0 0 .8rem; }
 .report-controls { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-height:var(--head); padding:7px 20px; border-bottom:1px solid var(--line); }
@@ -601,10 +592,8 @@ button.icon.source-add:hover { color:var(--on-fill); background:var(--run-fill);
 .boundary-access:focus-visible .boundary-mark { stroke:var(--ink); stroke-width:3; }
 /* Scrollbars are noise on a sheet that is browsed by wheel and drag; the
    area still scrolls, so panning and reveal-on-focus keep working. */
-/* The sheet is a faint dot grid that pans with the drawing, so moving the
-   view reads as moving paper rather than as the hardware sliding about. */
 #components { flex:1; overflow:auto; position:relative; overscroll-behavior:contain; scrollbar-width:none;
-  background:radial-gradient(circle at 1px 1px,var(--grid) 1px,transparent 1.5px) 0 0/28px 28px local,var(--sheet); }
+  background:var(--sheet); }
 #components::-webkit-scrollbar { display:none; }
 /* Marks the far corner of a sheet scaled as a picture mid-zoom (see zoomTo). */
 #zoom-extent { position:absolute; left:0; top:0; width:1px; height:1px; visibility:hidden; pointer-events:none; }
@@ -620,25 +609,18 @@ button.icon.source-add:hover { color:var(--on-fill); background:var(--run-fill);
 #canvas { display:block; font-family:var(--mono); user-select:none; -webkit-user-select:none; --hairline:1px; }
 .text-ruler { position:absolute; left:0; top:0; width:0; height:0; overflow:hidden; visibility:hidden; pointer-events:none; font-family:var(--mono); }
 .print-drawing { display:block; font-family:var(--mono); --hairline:1px; }
-/* Hardware is a card laid on the sheet: a white face, a crisp frame in a
-   neutral grey rather than the ink, and a header band that separates what
-   the part is from the ports it offers. */
-/* Hardware is a card drawn as tesco draws a panel floating above its
-   panes: a quiet hairline frame, a registration mark on each corner, a
-   head holding its designator in mono over a rule, and its ports
-   ruled under it like the rows of a table. The lines between cards keep
-   their eased bends, so a line never reads as the edge of a card. */
-.box { fill:var(--paper); stroke:var(--line); stroke-width:max(1px,var(--hairline)); }
-.card-ticks { fill:none; stroke:var(--ink); stroke-width:max(1.5px,calc(1.5 * var(--hairline))); pointer-events:none; }
-.box:hover { stroke:var(--control-line); }
+/* The fine row rules keep each pin aligned with its wire. */
+.box { fill:var(--paper); stroke:var(--control-line); stroke-width:max(1px,var(--hairline)); }
+.box:hover { stroke:var(--frame); }
 .box.assembly { stroke-width:1.5; }
 .box.boundary { stroke-dasharray:5 4; fill:var(--surface); }
 .node-header { fill:transparent; pointer-events:none; }
-/* What is selected is white: the frame, and a raised head. */
+/* Selection strengthens the frame and tints the header. */
 .box.selected ~ .node-header { fill:var(--selection); }
 .node-rule { stroke:var(--line); stroke-width:max(1px,var(--hairline)); pointer-events:none; }
+.pin-rule { stroke:var(--rule); }
 .node-title { fill:var(--ink-strong); font:600 13px var(--mono); pointer-events:none; }
-.node-subtitle { fill:var(--ink-2); font:10.5px var(--sans); pointer-events:none; }
+.node-subtitle { fill:var(--muted); font:11px var(--sans); pointer-events:none; }
 .socket-label { fill:var(--ink-2); font:10px var(--mono); pointer-events:none; }
 /* A cable's row: the conductor runs through it, its id on the line; a
    twisted pair crosses between its two rows. */
@@ -670,8 +652,8 @@ button.icon.source-add:hover { color:var(--on-fill); background:var(--run-fill);
 .frame { fill:transparent; stroke:var(--frame); stroke-width:max(1px,var(--hairline)); stroke-dasharray:6 4; cursor:pointer; }
 .frame.selected { stroke:var(--ink-strong); stroke-dasharray:none; }
 .frame-toggle { cursor:pointer; }
-.frame-toggle-box { fill:var(--paper); stroke:var(--frame); stroke-width:max(1px,var(--hairline)); }
-.frame-toggle:hover .frame-toggle-box { fill:var(--hover); }
+.frame-toggle-box { fill:var(--surface); rx:4px; }
+.frame-toggle:hover .frame-toggle-box { fill:var(--selection); }
 .frame-toggle-mark { fill:none; stroke:var(--ink); stroke-width:1.5; }
 .box.symbol-frame { fill:transparent; stroke:none; }
 .box.symbol-frame.selected { fill:var(--selection); stroke:var(--ink-strong); stroke-width:1; }
@@ -686,7 +668,6 @@ button.icon.source-add:hover { color:var(--on-fill); background:var(--run-fill);
 .socket { fill:transparent; stroke:none; cursor:pointer; }
 .socket.row:hover { fill:var(--hover); }
 .socket.anchor:hover { fill:color-mix(in srgb,var(--ink) 12%,transparent); }
-.pin-rule { stroke:var(--line); }
 .edge { fill:none; stroke:var(--symbol); stroke-width:max(1.5px,var(--hairline)); stroke-linejoin:round; stroke-linecap:round; cursor:pointer; }
 .edge-hit { fill:none; stroke:transparent; stroke-width:13; cursor:pointer; }
 /* A link is one cord, never the conductors inside it: one line, thick, in
@@ -976,7 +957,7 @@ g[data-section]:hover .route-fill { stroke:var(--loom-shell); }
    to draw; its notes folded into the foot; and the words beside the
    pointer that say what is under it. */
 .view-controls { position:absolute; z-index:5; top:12px; right:12px; display:flex; flex-direction:column; min-width:172px;
-  background:var(--paper); border:1px solid var(--line); box-shadow:0 4px 14px #0004; font:500 10.5px var(--mono); letter-spacing:.06em; }
+  background:var(--paper); border:1px solid var(--line); box-shadow:0 2px 6px #0000000c; border-radius:9px; font:500 10.5px var(--mono); letter-spacing:.06em; }
 .view-controls-switch { display:flex; border-bottom:1px solid var(--line); }
 .view-controls-switch:last-child { border-bottom:0; }
 .view-controls-choice { flex:1; height:30px; padding:0 10px; border:0; border-left:1px solid var(--line); color:var(--muted); background:transparent; }
@@ -1001,14 +982,14 @@ g[data-section]:hover .route-fill { stroke:var(--loom-shell); }
    sheet's lower corner, clear of what a fitted drawing puts first, says
    whose layout it is, and opens that one. */
 .view-borrowed { position:absolute; z-index:5; bottom:12px; left:12px; max-width:calc(100% - 24px); margin:0; padding:7px 10px;
-  background:var(--paper); border:1px solid var(--line); box-shadow:0 4px 14px #0004; font:400 11.5px var(--mono); color:var(--muted); }
+  background:var(--paper); border:1px solid var(--line); box-shadow:0 2px 6px #0000000c; border-radius:9px; font:400 11.5px var(--mono); color:var(--muted); }
 .view-borrowed[hidden] { display:none; }
 .view-borrowed strong { font-weight:600; color:var(--ink-strong); }
 .view-borrowed-open { padding:0; border:0; background:none; font:600 11.5px var(--mono); letter-spacing:0; text-transform:none; color:var(--ink-strong);
   text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
 .view-borrowed-open:hover { color:var(--ink); }
 .view-note { position:absolute; z-index:4; left:50%; top:45%; transform:translate(-50%,-50%); width:min(480px,calc(100% - 48px)); padding:22px 26px;
-  background:var(--ticks),var(--paper); border:1px solid var(--line); }
+  background:var(--paper); border-radius:10px; box-shadow:var(--shadow); border:1px solid var(--line); }
 .view-note h2 { margin:0 0 .7rem; font:600 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--ink-strong); }
 .view-note p { margin:.4rem 0; font-size:12px; }
 .view-note-steps { display:grid; grid-template-columns:auto 1fr; gap:10px 16px; margin:18px 0; }
@@ -1078,7 +1059,8 @@ g[data-section]:hover .route-fill { stroke:var(--loom-shell); }
 .pin-table { display:block; width:100%; margin:0; border-collapse:collapse; border-spacing:0; font:11px var(--mono); }
 .pin-table :is(thead,tbody) { display:block; }
 .pin-table tr { position:relative; display:grid; grid-template-columns:var(--cols); align-items:center; column-gap:10px; min-height:30px;
-  padding:0 16px 0 20px; border-bottom:1px solid var(--line); }
+  padding:0 16px 0 20px; border-bottom:1px solid var(--rule); }
+.pin-table thead tr { background:var(--well); }
 .pin-table :is(th,td) { display:block; min-width:0; padding:0; border:0; text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--ink); }
 .pin-table th { font:500 10px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
 .pin-table .link { max-width:100%; padding:0; font:inherit; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; overflow-wrap:normal; vertical-align:middle; }
@@ -1090,7 +1072,7 @@ g[data-section]:hover .route-fill { stroke:var(--loom-shell); }
 .pin-table tr.highlight { background:var(--active-bg); box-shadow:inset 4px 0 var(--run); }
 .pin-table tr.highlight td { color:var(--ink-strong); }
 /* A pin with nothing at it, or NotConnected(), stands back. */
-.pin-table tr.off > * { opacity:.38; }
+.pin-table tr.off > * { opacity:.65; }
 /* Rows of one pin, or a contact's face and back, are one block. */
 .pin-table tr.joined { border-bottom-color:transparent; }
 .pin-name b { font-weight:600; color:var(--ink-strong); }
@@ -1131,6 +1113,12 @@ g[data-section]:hover .route-fill { stroke:var(--loom-shell); }
 /* Channels: Channel and Signal; from 430 px its pins, from 540 its
    interface. */
 .pin-table.channels { --cols:minmax(0,1.3fr) minmax(0,1fr); }
+/* A module with only spare channels often has long paths. Give the
+   channel name the space an empty Signal column would take. */
+@container pins (max-width:429px) {
+  .pin-table.channels:not(:has(tbody tr:not(.off))) { --cols:minmax(0,1fr); }
+  .pin-table.channels:not(:has(tbody tr:not(.off))) [data-col=signal] { display:none; }
+}
 .pin-table.channels :is([data-col=pins],[data-col=iface]) { display:none; }
 @container pins (min-width:430px) { .pin-table.channels { --cols:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr); } .pin-table.channels [data-col=pins] { display:block; } }
 @container pins (min-width:540px) { .pin-table.channels { --cols:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr); } .pin-table.channels [data-col=iface] { display:block; } }
@@ -1221,7 +1209,7 @@ hr { border:0; border-top:1px solid var(--line); margin:1.3rem 0; }
 .validation-table tbody tr[data-outcome=insufficient] td:first-child { box-shadow:inset 4px 0 var(--warn-fill); }
 .validation-table tbody tr[data-outcome=pass] td:first-child { box-shadow:inset 4px 0 var(--ok-fill); }
 .validation-detail-row td { padding:0 20px 14px 22px; box-shadow:inset 4px 0 var(--control-line); }
-.validation-expansion { max-width:76rem; padding:.45rem .8rem; border:1px solid var(--line); background:var(--ticks),var(--paper); }
+.validation-expansion { max-width:76rem; padding:.45rem .8rem; border:1px solid var(--line); background:var(--paper); border-radius:10px; box-shadow:var(--shadow); }
 .validation-expansion .finding { padding:.5rem 0; }
 /* PRINTING. An assembly prints as A3 landscape pages, each with a title
    block; print.js lays them out. A table row is 5 mm and one line, so
