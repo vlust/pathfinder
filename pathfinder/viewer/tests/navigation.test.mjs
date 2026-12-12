@@ -174,7 +174,9 @@ test('the bill of materials states each part\'s record as fields, never as JSON'
   await enter(page,'plant/CAB-IO');await view(page,'bom');
   const row=page.locator('#report tr[data-bom-row]').filter({hasText:'EK1100'});
   assert.equal(await row.locator('.bom-title').textContent(),'Beckhoff EK1100');
-  const fields=await row.locator('.bom-field').evaluateAll(all=>all.map(one=>[one.querySelector('dt')?.textContent,one.querySelector('dd')?.textContent]));
+  assert.equal(await page.locator('.bom-field').count(),0);
+  await row.locator('.bom-part').click();
+  const fields=await page.locator('.bom-details .bom-field').evaluateAll(all=>all.map(one=>[one.querySelector('dt')?.textContent,one.querySelector('dd')?.textContent]));
   assert.deepEqual(fields,[['kind','bus-coupler'],['width','44 mm'],['height','100 mm'],['depth','68 mm']]);
   assert.doesNotMatch(await page.locator('#report').innerText(),/[{}]|"unit"/,'no record is printed as JSON');
   assert.deepEqual(errors,[]);await page.close();
