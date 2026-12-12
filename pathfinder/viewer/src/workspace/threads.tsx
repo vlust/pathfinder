@@ -182,9 +182,6 @@ export function Session({design}: {design: S.DesignSummary}) {
           <div class="start">
             <Icon name="threads" size={24} />
             <h2>{sessions?.t3 ? "Start a session" : "Work from a terminal"}</h2>
-            <p>
-              Describe what to build or select a part and press <kbd>C</kbd> to ask about it.
-            </p>
             {!sessions?.t3 && <p>Run the generated command in a terminal to start {sessions?.agent}.</p>}
           </div>
         )}

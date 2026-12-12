@@ -170,10 +170,9 @@ function Header({setBrowser}: {setBrowser: (mode: BrowserMode) => void}) {
   const session = S.threadsOpen.value && env !== "library";
   return (
     <header class="topbar">
-      <div class="project" title={S.summary.value?.project.path}>
-        <Icon name="project" size={19} />
-        <strong>{S.summary.value?.project.name ?? "Pathfinder"}</strong>
-      </div>
+      <span class="project" title={S.summary.value?.project.path}>
+        {S.summary.value?.project.name ?? "Pathfinder"}
+      </span>
       <button
         class="switcher"
         type="button"
