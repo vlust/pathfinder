@@ -293,6 +293,7 @@ function offered(found: Found, name: string): boolean {
 // kind, file or doc, as `pf library find` searches.
 function matches(file: LibraryFile, type: LibraryType, words: string[]) {
   const text = [
+    record(type).variant?.family,
     file.path,
     type.name,
     type.id,
@@ -352,6 +353,7 @@ function resetFilters() {
 }
 const openGroups = new Set<string>(),
   closedGroups = new Set<string>();
+
 function list() {
   if (!library) return null;
   const words = ($("filter") as HTMLInputElement).value.toLowerCase().split(/\s+/).filter(Boolean);
@@ -394,11 +396,14 @@ function list() {
     members.push(match);
     group.profiles.set(v.profile, members);
   }
-  const expanded = (id: string, title: string, rows: typeof found) => {
+  const expanded = (id: string, title: string, rows: typeof found, profile = false) => {
     const open =
-      openGroups.has(id) || (!closedGroups.has(id) && rows.some(({file, type}) => key(file, type) === chosen));
+      openGroups.has(id) ||
+      (!closedGroups.has(id) &&
+        ((!profile && words.length > 0) || rows.some(({file, type}) => key(file, type) === chosen)));
     const toggle = el("button", undefined, "variant-group");
     toggle.type = "button";
+    toggle.toggleAttribute("data-profile", profile);
     toggle.setAttribute("aria-expanded", String(open));
     toggle.append(el("span", (open ? "▾ " : "▸ ") + title), el("span", String(rows.length)));
     toggle.onclick = () => {
@@ -439,7 +444,7 @@ function list() {
           const sub = `${id}:${variant.profile}`;
           if (!rendered.has(sub)) {
             rendered.add(sub);
-            if (expanded(sub, variant.profile, family.profiles.get(variant.profile)!)) visible.add(sub);
+            if (expanded(sub, variant.profile, family.profiles.get(variant.profile)!, true)) visible.add(sub);
           }
           if (!visible.has(sub)) continue;
         }
@@ -1456,6 +1461,13 @@ async function load() {
     }
   }
   library = read;
+  // A saved link can predate the move from family.star to family/family.star.
+  if (selected() && !find()) {
+    const [old, name] = selected().split(":");
+    const moved = read.files.find(file => file.path === `${old.replace(/\.star$/, "")}/${old}`);
+    if (moved?.defines.some(type => type.name === name))
+      history.replaceState(null, "", `#${encodeURIComponent(`${moved.path}:${name}`)}`);
+  }
   sources = text || {};
   drawings.clear();
   sourceStates.clear();
@@ -1523,9 +1535,19 @@ function begin() {
     event.preventDefault();
     attachPictures(event.clipboardData.files);
   });
-  $("filter").addEventListener("input", list);
+  const search = $("filter") as HTMLInputElement;
+  search.value = new URL(location.href).searchParams.get("q") || "";
+  search.addEventListener("input", () => {
+    closedGroups.clear();
+    list();
+    $("list").scrollTop = 0;
+  });
   $("filter").addEventListener("keydown", event => {
-    if (event.key === "Enter") document.querySelector<HTMLButtonElement>("#list .type")?.click();
+    if (event.key === "Enter")
+      (
+        document.querySelector<HTMLButtonElement>("#list .type[data-kind=component]") ||
+        document.querySelector<HTMLButtonElement>("#list .variant-group[aria-expanded=false], #list .type")
+      )?.click();
   });
   $("reset-filters").addEventListener("click", resetFilters);
   $("availability").addEventListener("change", () => filterBy(($("availability") as HTMLSelectElement).value || null));
