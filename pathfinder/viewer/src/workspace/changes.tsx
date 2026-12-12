@@ -293,16 +293,7 @@ function Sheets() {
     if (line) line.scrollIntoView({block: "center"});
     else pane.current?.scrollTo(0, 0);
   }, [file?.path, to?.line]);
-  if (!file)
-    return (
-      <div class="empty centred">
-        {!S.summary.value?.git
-          ? "Open a Git project to compare changes."
-          : !S.changes.value?.base
-            ? "No comparison commit available."
-            : `No file changes for ${S.design.value ?? "this project"} since ${S.changes.value.reference}.`}
-      </div>
-    );
+  if (!file) return null;
   const all = hunks(file.patch);
   return (
     <section class="changes-code" ref={pane} aria-label="Sheets">
@@ -353,6 +344,7 @@ export function ChangesEnvironment() {
   const current = S.current.value;
   const drawing = S.drawing.value;
   const files = S.files.value;
+  const count = S.records.value;
   const approve =
     current &&
     S.session.value?.thread &&
@@ -364,26 +356,40 @@ export function ChangesEnvironment() {
   return (
     <>
       <header class="review-bar">
-        <button
-          type="button"
-          class="mode"
-          aria-pressed={drawing}
-          onClick={() => {
-            S.reviewMode.value = "drawing";
-          }}
-        >
-          Drawing <span>{S.records.value}</span>
-        </button>
-        <button
-          type="button"
-          class="mode"
-          aria-pressed={!drawing}
-          onClick={() => {
-            S.reviewMode.value = "files";
-          }}
-        >
-          Files <span>{files.length}</span>
-        </button>
+        {files.length || count ? (
+          <>
+            <button
+              type="button"
+              class="mode"
+              title={count ? "Show changes on the drawing" : "Show the current drawing"}
+              aria-pressed={drawing}
+              onClick={() => {
+                S.reviewMode.value = "drawing";
+              }}
+            >
+              Drawing {count > 0 && <span>{count}</span>}
+            </button>
+            <button
+              type="button"
+              class="mode"
+              disabled={!files.length}
+              aria-pressed={!drawing}
+              onClick={() => {
+                S.reviewMode.value = "files";
+              }}
+            >
+              Files <span>{files.length}</span>
+            </button>
+          </>
+        ) : (
+          <span class="review-status">
+            {!S.changes.value
+              ? "Checking changes…"
+              : !S.changes.value.base
+                ? "No commit to compare"
+                : "No file changes"}
+          </span>
+        )}
         {S.summary.value?.git && <BasePicker />}
         {approve && (
           <button
@@ -405,16 +411,12 @@ export function ChangesEnvironment() {
           {S.said.value.text}
         </div>
       )}
-      {drawing ? (
+      {drawing && current && count > 0 && (
         <div class="records">
-          {current && <DesignRecords key={current.name} name={current.name} />}
-          {!S.records.value && (
-            <p class="empty">{S.delta.value?.base ? "No changes in the drawing." : "No baseline drawing available."}</p>
-          )}
+          <DesignRecords key={current.name} name={current.name} />
         </div>
-      ) : (
-        <Sheets />
       )}
+      {!drawing && <Sheets />}
     </>
   );
 }

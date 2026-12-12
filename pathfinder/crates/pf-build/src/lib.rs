@@ -990,6 +990,18 @@ pub fn load_for(
     inputs: &[PathBuf],
     wanted: Wanted,
 ) -> Result<Built, Box<dyn std::error::Error>> {
+    load_with_libraries(root, config, inputs, wanted, BTreeMap::new())
+}
+
+/// Build a sheet with explicit working copies for selected libraries.
+/// Other dependencies still come from the sheet's own manifest.
+pub fn load_with_libraries(
+    root: &Path,
+    config: BTreeMap<String, Value>,
+    inputs: &[PathBuf],
+    wanted: Wanted,
+    libraries: BTreeMap<String, PathBuf>,
+) -> Result<Built, Box<dyn std::error::Error>> {
     let everything = wanted == Wanted::Everything;
     let mut sources = BTreeMap::new();
     let (design, diagnostics, mut layouts) = if root.extension().is_some_and(|ext| ext == "json") {
@@ -1008,6 +1020,7 @@ pub fn load_for(
     } else {
         let options = pf_eval::EvaluateOptions {
             config,
+            libraries,
             ..Default::default()
         };
         let evaluated = {

@@ -396,6 +396,10 @@ pub fn library_roots(
     if let Some(manifest) = library_manifest(path) {
         let refused = |refused: sources::Refused| EvalError::new(refused.at, refused.message);
         for (name, source) in sources::named(&manifest).map_err(refused)? {
+            // An explicit working copy also avoids fetching the replaced revision.
+            if options.libraries.contains_key(&name) {
+                continue;
+            }
             let root = sources::root(&name, &source, &manifest).map_err(refused)?;
             libraries.insert(name, absolute(&root));
         }
