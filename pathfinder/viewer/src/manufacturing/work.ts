@@ -23,6 +23,7 @@ export interface Row {
   instance?: string;
   connection?: string;
   mounting?: string;
+  enclosure?: boolean;
   cavity?: string;
   colour?: string;
   issue?: string;
@@ -230,6 +231,7 @@ function placement(one: Bench): View {
   const base: Row[] = [];
   if (enclosure)
     base.push({
+      enclosure: true,
       instance: enclosure.instance,
       cells: [
         enclosure.instance ? name(enclosure.instance) : "Enclosure",
