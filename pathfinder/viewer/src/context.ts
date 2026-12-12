@@ -203,3 +203,27 @@ export function offered(name: View, path = scope.value, entering = false) {
     (!entering || (layout.at === path && layout.chosen.availability !== "unavailable"))
   );
 }
+
+// Layout sheets are also used independently by the manufacturing document.
+// Only the engineering viewer supplies redraw for editing a loom's positions.
+export type PhysicalContext = Pick<
+  Context,
+  | "scope"
+  | "current"
+  | "old"
+  | "snapshotFor"
+  | "mark"
+  | "selects"
+  | "pick"
+  | "select"
+  | "selectSection"
+  | "selectAspect"
+  | "setLayout"
+  | "finish"
+> & {
+  domains: ReadonlySet<string>;
+  selected: {kind: string; id?: string};
+  highlight: {snapshot: string; ports: ReadonlySet<string>; connections: ReadonlySet<string>};
+  pickPort?: (id: string) => void;
+  redraw?: () => void;
+};

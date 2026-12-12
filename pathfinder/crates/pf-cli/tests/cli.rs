@@ -197,6 +197,11 @@ fn stand_build_writes_matching_json_and_self_contained_html() {
     design.validate().unwrap();
     let html = fs::read_to_string(out.0.join("index.html")).unwrap();
     assert_eq!(inlined(&html, "design"), saved);
+    assert_eq!(inlined(&html, "bench"), read(&out.0.join("bench.json")));
+    let work = fs::read_to_string(out.0.join("manufacturing.html")).unwrap();
+    assert!(inlined(&work, "work")["bench"].is_array());
+    assert!(!work.contains("__PF_"));
+    assert!(!work.contains("<script src="));
     assert!(!html.contains("__PF_"));
     assert!(!html.contains("<script src="));
     assert!(html.contains("<link rel=\"icon\" type=\"image/svg+xml\" href=\"data:"));

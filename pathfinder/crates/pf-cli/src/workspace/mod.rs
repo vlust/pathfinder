@@ -629,7 +629,7 @@ impl Workspace {
         let result = (|| -> Result<pf_build::Built, Box<dyn Error>> {
             let built = pf_build::load(&design.root, BTreeMap::new(), &[])?;
             let page = pf_build::render_live_html(&built, None)?;
-            publish(&output.join("index.html"), &page.html)?;
+            crate::publish_pages(output, &page)?;
             state.graph = Some(page.graph);
             state.viewer = Some(page.viewer);
             publish(

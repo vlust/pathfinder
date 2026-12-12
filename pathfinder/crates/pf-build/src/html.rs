@@ -12,6 +12,9 @@ const TEMPLATE: &str = include_str!("../../../viewer/index.html");
 // crate's build script runs.
 const VIEWER_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/viewer/viewer.css"));
 const VIEWER_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/viewer/viewer.js"));
+const MANUFACTURING: &str = include_str!("../../../viewer/manufacturing.html");
+const MANUFACTURING_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/viewer/manufacturing.css"));
+const MANUFACTURING_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/viewer/manufacturing.js"));
 const EXPLORER_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/viewer/explorer.js"));
 const WORKSPACE_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/viewer/workspace.js"));
 const WORKSPACE_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/viewer/workspace.css"));
@@ -39,6 +42,9 @@ struct Viewer {
     explorer: Cow<'static, str>,
     css: Cow<'static, str>,
     js: Cow<'static, str>,
+    work: Cow<'static, str>,
+    work_js: Cow<'static, str>,
+    work_css: Cow<'static, str>,
     explorer_js: Cow<'static, str>,
 }
 
@@ -50,6 +56,9 @@ impl Viewer {
             css: VIEWER_CSS.into(),
             js: VIEWER_JS.into(),
             explorer_js: EXPLORER_JS.into(),
+            work: MANUFACTURING.into(),
+            work_js: MANUFACTURING_JS.into(),
+            work_css: MANUFACTURING_CSS.into(),
         }
     }
 
@@ -57,7 +66,8 @@ impl Viewer {
         let Some(dir) = viewer_dir() else {
             return Viewer::bundled();
         };
-        let [template, explorer, css, js, explorer_js] = viewer_paths(&dir);
+        let [template, explorer, css, js, explorer_js, work, work_js, work_css] =
+            viewer_paths(&dir);
         let read = |path: &PathBuf| {
             std::fs::read_to_string(path)
                 .map(Cow::Owned)
@@ -70,6 +80,9 @@ impl Viewer {
                 css: read(&css)?,
                 js: read(&js)?,
                 explorer_js: read(&explorer_js)?,
+                work: read(&work)?,
+                work_js: read(&work_js)?,
+                work_css: read(&work_css)?,
             })
         };
         read().unwrap_or_else(|error| {
@@ -88,13 +101,16 @@ fn viewer_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-fn viewer_paths(dir: &Path) -> [PathBuf; 5] {
+fn viewer_paths(dir: &Path) -> [PathBuf; 8] {
     [
         dir.join("index.html"),
         dir.join("../explorer/index.html"),
         dir.join("dist/viewer.css"),
         dir.join("dist/viewer.js"),
         dir.join("dist/explorer.js"),
+        dir.join("manufacturing.html"),
+        dir.join("dist/manufacturing.js"),
+        dir.join("dist/manufacturing.css"),
     ]
 }
 
@@ -123,6 +139,9 @@ impl Viewer {
             &viewer.css,
             &viewer.js,
             &viewer.explorer_js,
+            &viewer.work,
+            &viewer.work_js,
+            &viewer.work_css,
         ] {
             file.hash(&mut hash);
         }
@@ -252,6 +271,8 @@ pub fn render_html_against(
 /// build status without downloading and comparing the graph it opened with.
 pub struct LivePage {
     pub html: String,
+    pub manufacturing: String,
+    pub bench: String,
     pub graph: String,
     pub viewer: String,
 }
@@ -293,12 +314,43 @@ fn viewer_html(
     // The sheets the design was written in, for the Source view.
     let sources = inline_json(&design.sources)?;
     // What the bench prints, and the commit for its title blocks.
-    let bench =
-        inline_json(&serde_json::json!({"commit": design.commit, "bench": crate::bench(design)}))?;
+    let mut entries = crate::reports::bench_entries(design);
+    for one in &mut entries {
+        // A changed sheet can keep the same assembly name and Git commit.
+        // Never apply checkmarks to a different set of instructions.
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        serde_json::to_vec(&(&design.commit, &one))?.hash(&mut hash);
+        one["revision"] = format!("{:016x}", hash.finish()).into();
+    }
+    let bench = inline_json(&serde_json::json!({"commit": design.commit, "bench": entries}))?;
+    entries.retain(|one| one["kind"] != "rack");
+    for one in &mut entries {
+        if let Some(record) = one.as_object_mut() {
+            record.remove("bill");
+        }
+    }
+    let instructions =
+        inline_json(&serde_json::json!({"commit": design.commit, "bench": entries}))?;
     let fonts = fonts_css();
     let icon = icon_url();
     let viewer = Viewer::current();
     let revision = viewer.revision();
+    // The viewer carries the empty template to export just the selected
+    // assembly. The build directory also gets the complete set of jobs.
+    let shell = substitute(
+        &viewer.work,
+        &[
+            ("__PF_ICON__", &icon),
+            ("__PF_FONTS_CSS__", &fonts),
+            ("__PF_MANUFACTURING_CSS__", &viewer.work_css),
+            ("__PF_MANUFACTURING_JS__", &viewer.work_js),
+        ],
+    );
+    let (head, tail) = shell
+        .split_once("__PF_WORK_JSON__")
+        .expect("work template has data slot");
+    let manufacturing = format!("{head}{instructions}{tail}");
+    let template = inline_json(&(head, tail))?;
     // Include source-only edits. Changing the comparison alone must not
     // invalidate the current drawing.
     let mut hash = std::collections::hash_map::DefaultHasher::new();
@@ -312,28 +364,17 @@ fn viewer_html(
         ("__PF_PREVIOUS_JSON__", comparison.as_str()),
         ("__PF_SOURCES_JSON__", sources.as_str()),
         ("__PF_BENCH_JSON__", bench.as_str()),
+        ("__PF_MANUFACTURING_JSON__", template.as_str()),
         ("__PF_ICON__", icon.as_str()),
         ("__PF_FONTS_CSS__", fonts.as_str()),
         ("__PF_VIEWER_CSS__", &*viewer.css),
         ("__PF_VIEWER_JS__", &*viewer.js),
     ];
-    let mut html = String::with_capacity(
-        viewer.template.len() + replacements.iter().map(|(_, v)| v.len()).sum::<usize>(),
-    );
-    for line in viewer.template.split_inclusive('\n') {
-        if let Some((before, value, after)) = replacements.iter().find_map(|(token, value)| {
-            line.split_once(token)
-                .map(|(before, after)| (before, *value, after))
-        }) {
-            html.push_str(before);
-            html.push_str(value);
-            html.push_str(after);
-        } else {
-            html.push_str(line);
-        }
-    }
+    let html = substitute(&viewer.template, &replacements);
     Ok(LivePage {
         html,
+        manufacturing,
+        bench,
         graph,
         viewer: revision,
     })
@@ -353,18 +394,26 @@ pub fn render_explorer() -> String {
         ("__PF_VIEWER_CSS__", &*viewer.css),
         ("__PF_EXPLORER_JS__", &*viewer.explorer_js),
     ];
-    viewer
-        .explorer
-        .split_inclusive('\n')
-        .map(|line| {
-            for (token, value) in replacements {
-                if line.contains(token) {
-                    return line.replacen(token, value, 1);
-                }
-            }
-            line.to_owned()
-        })
-        .collect()
+    substitute(&viewer.explorer, &replacements)
+}
+
+fn substitute(template: &str, replacements: &[(&str, &str)]) -> String {
+    let mut html = String::with_capacity(
+        template.len() + replacements.iter().map(|(_, v)| v.len()).sum::<usize>(),
+    );
+    for line in template.split_inclusive('\n') {
+        if let Some((before, value, after)) = replacements.iter().find_map(|(token, value)| {
+            line.split_once(token)
+                .map(|(before, after)| (before, *value, after))
+        }) {
+            html.push_str(before);
+            html.push_str(value);
+            html.push_str(after);
+        } else {
+            html.push_str(line);
+        }
+    }
+    html
 }
 
 /// The workspace's page: the rail of environments and the frames each
@@ -380,17 +429,7 @@ pub fn render_workspace() -> String {
         ("__PF_WORKSPACE_CSS__", WORKSPACE_CSS),
         ("__PF_WORKSPACE_JS__", WORKSPACE_JS),
     ];
-    WORKSPACE
-        .split_inclusive('\n')
-        .map(|line| {
-            for (token, value) in replacements {
-                if line.contains(token) {
-                    return line.replacen(token, value, 1);
-                }
-            }
-            line.to_owned()
-        })
-        .collect()
+    substitute(WORKSPACE, &replacements)
 }
 
 #[cfg(test)]

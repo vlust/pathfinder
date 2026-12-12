@@ -29,7 +29,7 @@ function download(idx: Index, harness: Harness, sheet: string, pins: Pins) {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
-export function positions(ctx: Context, idx: Index, harness: Harness, points: LoomPoint[]) {
+export function positions(ctx: Pick<Context, "redraw">, idx: Index, harness: Harness, points: LoomPoint[]) {
   const state: Arrangement = arrangements.get(harness) ?? {editing: false, pins: new Map(), undo: []};
   arrangements.set(harness, state);
   const sheet = idx.instances.get(harness.assembly)?.type;

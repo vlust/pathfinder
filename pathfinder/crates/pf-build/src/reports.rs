@@ -167,10 +167,14 @@ fn cut_owner<'a>(index: &pf_ir::Index<'a>, row: &serde_json::Value) -> Option<&'
 
 /// What a bench builds each assembly from, in the order it prints: for a
 /// harness the cut list, a termination table per connector, the label list
-/// and the bill; for a cabinet the wire list, the terminal strip table and
-/// the bill. The drawings, the board and the faces, are the viewer's
-/// Layout. Each names the sheet it comes from.
+/// and the bill. Single-sided connectors, splices and loose ends accompany
+/// the connector report. A cabinet has its placement plan, wire list,
+/// terminal strips and bill. Each assembly names the sheet it comes from.
 pub fn bench(built: &Built) -> serde_json::Value {
+    serde_json::Value::Array(bench_entries(built))
+}
+
+pub(crate) fn bench_entries(built: &Built) -> Vec<serde_json::Value> {
     let design = &built.design;
     let derived = &built.derived;
     let index = design.index();
@@ -183,7 +187,19 @@ pub fn bench(built: &Built) -> serde_json::Value {
     };
     let about = |path: &str| {
         let instance = index.instance(path);
-        serde_json::json!({"assembly": path,
+        // The text of a finding can contain logical names. Carry only the
+        // failed check and its affected hardware into the work instructions.
+        let mut failed = BTreeMap::<_, Vec<_>>::new();
+        for finding in derived
+            .findings
+            .iter()
+            .filter(|f| f.outcome == Outcome::Fail)
+        {
+            for id in finding.coverage.iter().filter(|id| pf_ir::within(id, path)) {
+                failed.entry(id).or_default().push(&finding.check);
+            }
+        }
+        serde_json::json!({"assembly": path, "failed": failed,
             "name": instance.and_then(|i| i.aspects.get("assembly")).and_then(|a| a.get("name")),
             "sheet": instance.and_then(|i| i.ty.as_deref())})
     };
@@ -196,24 +212,44 @@ pub fn bench(built: &Built) -> serde_json::Value {
         }
     }
     let mut out = vec![];
-    for harness in &derived.harnesses {
-        let path = harness.assembly.as_str();
+    // A harness without a formboard still has cuts and connector ends.
+    // A cabinet without a panel can have wiring, but no placement plan.
+    for instance in crate::taken(design, crate::AssemblyCrate::Harness) {
+        let path = instance.path.as_str();
+        let board = derived.harnesses.iter().find(|h| h.assembly == path);
+        let labels = board.map_or(&[][..], |h| h.labels.as_slice());
         let mut entry = about(path);
         entry["kind"] = "harness".into();
         entry["cutlist"] = serde_json::Value::Array(cuts.remove(path).unwrap_or_default());
-        entry["terminations"] =
-            pf_harness::terminations(design, &derived.conductors, &derived.terminations, harness);
-        entry["labels"] = pf_harness::label_list(harness);
+        let tables = pf_harness::work_tables(
+            design,
+            &derived.conductors,
+            &derived.terminations,
+            path,
+            labels,
+        );
+        entry["terminations"] = tables.connectors;
+        entry["other"] = tables.other;
+        entry["leads"] = tables.leads;
+        entry["labels"] = serde_json::json!(labels);
+        entry["drawing"] = drawing(built, path, &entry["layout"]);
+        entry["has_layout"] = board.is_some().into();
         entry["bill"] = bill_of(path);
         out.push(entry);
     }
-    for arrangement in &derived.arrangements {
-        let path = arrangement.assembly.as_str();
+    for instance in crate::taken(design, crate::AssemblyCrate::Cabinet) {
+        let path = instance.path.as_str();
+        let arrangement = derived.arrangements.iter().find(|a| a.assembly == path);
         let mut entry = about(path);
         entry["kind"] = "cabinet".into();
         entry["wires"] =
             pf_cabinet::tables::wires(design, &derived.conductors, &derived.terminations, path);
-        entry["strips"] = pf_cabinet::tables::strips(design, &derived.conductors, arrangement);
+        if let Some(layout) = arrangement {
+            entry["strips"] = pf_cabinet::tables::strips(design, &derived.conductors, layout);
+            entry["layout"] = pf_cabinet::tables::placement(design, layout);
+        }
+        entry["drawing"] = drawing(built, path, &entry["layout"]);
+        entry["has_layout"] = arrangement.is_some().into();
         entry["bill"] = bill_of(path);
         out.push(entry);
     }
@@ -227,7 +263,125 @@ pub fn bench(built: &Built) -> serde_json::Value {
         entry["bill"] = bill_of(path);
         out.push(entry);
     }
-    serde_json::Value::Array(out)
+    out
+}
+
+/// The physical renderers use the same index as the viewer. Keep only the
+/// records for this job, with anonymous junctions for joining the two sides
+/// of a contact. No sheet sources, logical names or other assemblies.
+fn drawing(built: &Built, path: &str, layout: &serde_json::Value) -> serde_json::Value {
+    use serde_json::json;
+    let design = &built.design;
+    let inside = |owner: &str| pf_ir::within(owner, path);
+    let mut types = BTreeMap::new();
+    let mut instances = Vec::new();
+    for i in design.instances.iter().filter(|i| inside(&i.path)) {
+        if let Some(ty) = &i.ty {
+            if let Some(record) = design.types.get(ty) {
+                types.entry(ty).or_insert_with(|| {
+                    json!({"representations": record.get("representations"), "landing": record.get("landing")})
+                });
+            }
+        }
+        let aspects: BTreeMap<_, _> = i
+            .aspects
+            .iter()
+            .filter(|(k, _)| {
+                matches!(
+                    k.as_str(),
+                    "part" | "pf.not_connected" | "solid" | "presentation" | "assembly"
+                )
+            })
+            .collect();
+        instances.push(json!({"path": i.path, "parent": i.parent, "kind": i.kind, "type": i.ty, "aspects": aspects}));
+    }
+    // Projected solids can outweigh the whole job. Only the models used
+    // by this panel (including mounting hardware) belong in its document.
+    fn models<'a>(value: &'a serde_json::Value, files: &mut std::collections::BTreeSet<&'a str>) {
+        use serde_json::Value;
+        match value {
+            Value::Object(object) => {
+                if let Some(name) = object.get("solid").and_then(|v| v["file"].as_str()) {
+                    files.insert(name);
+                }
+                for v in object.values() {
+                    models(v, files);
+                }
+            }
+            Value::Array(values) => {
+                for v in values {
+                    models(v, files);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut files = std::collections::BTreeSet::new();
+    if !built.layouts.views.is_empty() && !layout.is_null() {
+        for instance in &instances {
+            models(instance, &mut files);
+        }
+        models(layout, &mut files);
+    }
+    let views: BTreeMap<_, _> = files
+        .into_iter()
+        .filter_map(|file| built.layouts.views.get_key_value(file))
+        .collect();
+    let mut keys = BTreeMap::new();
+    let mut key = |id: &str| {
+        let next = keys.len();
+        keys.entry(id.to_owned()).or_insert(next).to_string()
+    };
+    let nets: Vec<_> = design
+        .nets
+        .iter()
+        .filter(|n| inside(&n.owner))
+        .map(|n| json!({"id": key(&n.id), "owner": n.owner, "domain": n.domain, "ports": n.ports}))
+        .collect();
+    // A harness can supply the lug for a stud in the parent assembly.
+    // The formboard needs the far port to identify that piece of hardware.
+    let terminations: Vec<_> = built
+        .derived
+        .terminations
+        .iter()
+        .filter(|t| t.assembly == path && t.form == "lug")
+        .collect();
+    let studs: std::collections::BTreeSet<_> =
+        terminations.iter().filter_map(|t| t.at.as_ref()).collect();
+    let ports: Vec<_> = design
+        .ports
+        .iter()
+        .filter(|p| inside(&p.instance) || studs.contains(&p.id))
+        .map(|p| {
+            let mut port = p.clone();
+            port.net = key(&port.net);
+            port
+        })
+        .collect();
+    // A loose end may itself be placed on a formboard.
+    let connections: Vec<_> = design
+        .connections
+        .iter()
+        .filter(|c| inside(&c.owner) && c.by == "conductor")
+        .map(|c| {
+            json!({"id": c.id, "owner": c.owner, "by": c.by, "type": c.ty,
+            "designator": c.designator, "net": key(&c.net), "cable": c.cable})
+        })
+        .collect();
+    let conductors: Vec<_> = built.derived.conductors.iter().filter(|c| inside(&c.owner)).map(|c|
+        json!({"id": c.id, "owner": c.owner, "designator": c.designator, "by": c.by, "cable": c.cable,
+            "attributes": {"colour": c.attributes.get("colour")},
+            "a": {"lands": c.a.lands, "net": key(&c.a.net)}, "b": {"lands": c.b.lands, "net": key(&c.b.net)}})
+    ).collect();
+    let harnesses: Vec<_> = built
+        .derived
+        .harnesses
+        .iter()
+        .filter(|h| h.assembly == path)
+        .collect();
+    json!({"version": design.version, "root": path, "instances": instances, "ports": ports, "nets": nets,
+        "types": types, "connections": connections, "layouts": {"views": views},
+        "derived": {"conductors": conductors, "harnesses": harnesses, "terminations": terminations}})
 }
 
 /// The cable list of each system: one row per harness and per cable at its

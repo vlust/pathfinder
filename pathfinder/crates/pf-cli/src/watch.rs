@@ -9,7 +9,8 @@ use std::{
 };
 
 use crate::{
-    baseline, build_against, comments, editor, publish, publish_status, serve, sessions, Watch,
+    baseline, build_against, comments, editor, publish_pages, publish_status, serve, sessions,
+    Watch,
 };
 
 // Content hashes detect edits even on filesystems with coarse mtime resolution.
@@ -198,7 +199,7 @@ pub fn watch(watch: &Watch) -> Result<(), Box<dyn Error>> {
                     match &last {
                         Some(built) => {
                             let page = pf_build::render_live_html(built, comparison.as_ref())?;
-                            publish(&output.join("index.html"), &page.html)?;
+                            publish_pages(&output, &page)?;
                             publish_status(&output, "ready", None, Some(&page))?;
                             eprintln!("viewer changed: page written again");
                         }

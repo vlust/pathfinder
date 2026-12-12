@@ -26,6 +26,7 @@ import {
 } from "./bom.ts";
 import type {BomState} from "./state.ts";
 import {$} from "./ui.ts";
+import {manufacturing} from "./print.ts";
 
 // --- What both table reports share -------------------------------------------
 // What was last drawn into the pane, by its first node: Source draws there
@@ -294,6 +295,7 @@ function BomReport({
   state: BomState;
   ctx: Shown;
 }) {
+  const work = manufacturing(scope);
   const words = state.filter.toLowerCase().split(/\s+/).filter(Boolean);
   const groups = new Map<string, Line[]>();
   const visible: ReportRow[] = [];
@@ -330,6 +332,16 @@ function BomReport({
         >
           Export CSV
         </button>
+        {work && (
+          <button
+            class="report-action"
+            type="button"
+            data-report-focus="manufacturing"
+            onClick={() => save(work(), "text/html;charset=utf-8", `${scope.replaceAll("/", "-")}-manufacturing.html`)}
+          >
+            Manufacturing HTML
+          </button>
+        )}
       </div>
       <table class="bom-table materials">
         <colgroup>
