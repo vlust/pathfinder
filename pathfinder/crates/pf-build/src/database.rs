@@ -14,6 +14,7 @@
 //! with no prefix, V, A, W, Ω, F, H, Hz. A quantity whose unit was changed
 //! keeps what the library wrote as `stated`. A value a library wrote as
 //! text, `"9 A"`, stays text.
+use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::path::{Path, PathBuf};
 
@@ -26,7 +27,7 @@ use serde_json::{json, Map, Value};
 pub const SCHEMA: &str = "\
 CREATE TABLE compilation (
   -- A database is current only for this project and these source reads.
-  compiler TEXT NOT NULL, dependencies JSON NOT NULL
+  compiler TEXT NOT NULL, dependencies JSON NOT NULL, overview TEXT NOT NULL
 );
 CREATE TABLE libraries (
   -- Each library the project loads, in the order a sheet's load() looks.
@@ -79,6 +80,16 @@ CREATE TABLE types (
   maker_chain JSON,          -- all makers, outermost first
   FOREIGN KEY(library, file) REFERENCES library_files(library, file)
 );
+CREATE TABLE aliases (
+  alias TEXT, type INTEGER REFERENCES types(id), PRIMARY KEY(alias, type)
+) WITHOUT ROWID;
+CREATE TABLE search (
+  type INTEGER PRIMARY KEY REFERENCES types(id),
+  words TEXT, maker TEXT, kinds TEXT, peers TEXT, name TEXT
+);
+CREATE INDEX search_peers ON search(peers) WHERE peers IS NOT NULL;
+CREATE INDEX types_parent ON types(parent);
+CREATE INDEX types_factory ON types(library,file,name);
 CREATE TABLE pictures (
   type INTEGER REFERENCES types(id),
   file TEXT                  -- relative to the library root
@@ -210,7 +221,158 @@ pub fn compile(project: &Path) -> Result<Written, Box<dyn Error>> {
     )
 }
 
-fn current(path: &Path, key: &str) -> Result<Option<Vec<Library>>, Box<dyn Error>> {
+/// Read only records the formatter can inspect. The full catalogue
+/// remains available for exports and Explorer.
+#[derive(Clone, Copy)]
+enum Selection<'a> {
+    Find(&'a crate::finding::Query, bool),
+    Show(&'a str, bool),
+}
+
+/// Exact aliases use the formatter’s Unicode lowercase conversion. For fuzzy queries the
+/// index is a superset: ranking, ties, partial results and grouping still
+/// belong to the same formatter used without a writable database.
+fn candidates(
+    tx: &rusqlite::Transaction,
+    selection: Selection,
+    groups: &mut BTreeMap<String, Vec<String>>,
+) -> rusqlite::Result<BTreeSet<i64>> {
+    use crate::finding::{normal, Query};
+    let mut ids = BTreeSet::new();
+
+    let fallback;
+    let (query, json) = match selection {
+        Selection::Find(q, json) => (q, json),
+        Selection::Show(name, json) => {
+            let mut statement = tx.prepare("SELECT type FROM aliases WHERE alias=?1")?;
+            for row in statement.query_map([name.to_lowercase()], |r| r.get::<_, i64>(0))? {
+                ids.insert(row?);
+            }
+            if !ids.is_empty() {
+                let mut related = tx.prepare(
+                    "SELECT child.id FROM types t JOIN types child ON child.parent=json_extract(t.record,'$.type.name') WHERE t.id=?1
+                     UNION ALL SELECT f.id FROM types t JOIN types f ON f.library=t.library AND f.file=t.file
+                         AND f.name=json_extract(t.record,'$.variant.factory') WHERE t.id=?1")?;
+                let mut context = Vec::new();
+                for id in &ids {
+                    for row in related.query_map([id], |r| r.get::<_, i64>(0))? {
+                        context.push(row?);
+                    }
+                }
+                if !json {
+                    let mut peers =
+                        tx.prepare("SELECT name FROM search WHERE peers=?1 ORDER BY type")?;
+                    for id in &ids {
+                        let group: Option<String> =
+                            tx.query_row("SELECT peers FROM search WHERE type=?1", [id], |row| {
+                                row.get(0)
+                            })?;
+                        if let Some(key) = group {
+                            if let std::collections::btree_map::Entry::Vacant(slot) =
+                                groups.entry(key)
+                            {
+                                let members = peers
+                                    .query_map([slot.key()], |r| r.get(0))?
+                                    .collect::<Result<_, _>>()?;
+                                slot.insert(members);
+                            }
+                        }
+                    }
+                }
+                ids.extend(context);
+                return Ok(ids);
+            }
+            fallback = Query {
+                words: name.split_whitespace().map(str::to_owned).collect(),
+                ..Default::default()
+            };
+            (&fallback, json)
+        }
+    };
+    let words: Vec<_> = query.words.iter().map(|w| normal(w)).collect();
+    let makers: Vec<_> = query.makers.iter().map(|w| w.to_lowercase()).collect();
+    let kinds: Vec<_> = query.kinds.iter().map(|w| w.to_lowercase()).collect();
+    let mut scan = tx.prepare("SELECT type, words, maker, kinds FROM search")?;
+    let mut rows = scan.query([])?;
+
+    while let Some(row) = rows.next()? {
+        let field = |i: usize| row.get_ref(i)?.as_str().map_err(rusqlite::Error::from);
+        let text = field(1)?;
+        let maker = field(2)?;
+        let tree = field(3)?;
+        if makers.iter().any(|m| !maker.contains(m)) || kinds.iter().any(|k| !tree.contains(k)) {
+            continue;
+        }
+        // Keep partial matches. The scorer explains missing terms when
+        // no result matches every word.
+        if words.is_empty() || words.iter().any(|w| text.contains(w.as_str())) {
+            ids.insert(row.get::<_, i64>(0)?);
+        }
+    }
+    if !json && ids.len() > 1 {
+        include_groups(tx, &mut ids)?;
+    }
+    Ok(ids)
+}
+
+fn include_groups(tx: &rusqlite::Transaction, ids: &mut BTreeSet<i64>) -> rusqlite::Result<()> {
+    // A heading compares the entire series even when only some rows match.
+    let mut peers =
+        tx.prepare("SELECT b.type FROM search a JOIN search b ON a.peers=b.peers WHERE a.type=?1")?;
+    let mut seen = BTreeSet::new();
+    for &id in ids.iter() {
+        if !seen.contains(&id) {
+            for other in peers.query_map([id], |r| r.get::<_, i64>(0))? {
+                seen.insert(other?);
+            }
+        }
+    }
+    ids.extend(seen);
+    Ok(())
+}
+
+fn selected(
+    tx: &rusqlite::Transaction,
+    selection: Selection,
+    groups: &mut BTreeMap<String, Vec<String>>,
+) -> Result<Vec<Library>, Box<dyn Error>> {
+    let ids = candidates(tx, selection, groups)?;
+    let mut types = tx.prepare("SELECT name, what, summary, line, type, record, maker_chain, usage, example, library, file FROM types WHERE id=?1")?;
+    // IDs follow the insertion order of libraries, files and definitions.
+    let mut libraries: Vec<Library> = Vec::new();
+    for id in ids {
+        let mut rows = types.query([id])?;
+        let row = rows.next()?.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+        let name: String = row.get(9)?;
+        let path: String = row.get(10)?;
+        if libraries.last().is_none_or(|l| l.name != name) {
+            libraries.push(Library {
+                name,
+                root: PathBuf::new(),
+                files: vec![],
+            });
+        }
+        let files = &mut libraries.last_mut().unwrap().files;
+        if files.last().is_none_or(|f| f.path != path) {
+            files.push(File {
+                path,
+                defines: vec![],
+                error: None,
+                line: None,
+                choices: vec![],
+                names: vec![],
+            });
+        }
+        files.last_mut().unwrap().defines.push(definition(row)?);
+    }
+    Ok(libraries)
+}
+
+fn current<T>(
+    path: &Path,
+    key: &str,
+    read: &impl Fn(&rusqlite::Transaction) -> Result<T, Box<dyn Error>>,
+) -> Result<Option<T>, Box<dyn Error>> {
     let _reading = pf_eval::timing::span("libraries read back");
     let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let tx = db.unchecked_transaction()?;
@@ -222,29 +384,91 @@ fn current(path: &Path, key: &str) -> Result<Option<Vec<Library>>, Box<dyn Error
     if !serde_json::from_str::<pf_eval::cache::Reads>(&deps)?.hold() {
         return Ok(None);
     }
+    read(&tx).map(Some)
+}
+
+fn all(tx: &rusqlite::Transaction) -> Result<Vec<Library>, Box<dyn Error>> {
     let mut libraries = vec![];
     let mut list = tx.prepare("SELECT name, root FROM libraries ORDER BY rowid")?;
     let mut rows = list.query([])?;
     while let Some(row) = rows.next()? {
-        libraries.push(read_named(&tx, Path::new(&row.get::<_, String>(1)?), row.get(0)?)?.library);
+        libraries.push(read_named(tx, Path::new(&row.get::<_, String>(1)?), row.get(0)?)?.library);
     }
-    Ok(Some(libraries))
+    Ok(libraries)
 }
 
 /// Queries never require a preparatory build. If the project is read-only,
 /// use the same evaluator without persisting the result.
 pub fn catalogue(project: &Path) -> Result<Vec<Library>, Box<dyn Error>> {
+    load(project, all, std::convert::identity)
+}
+
+pub fn overview(project: &Path) -> Result<String, Box<dyn Error>> {
+    load(
+        project,
+        |tx| Ok(tx.query_row("SELECT overview FROM compilation", [], |row| row.get(0))?),
+        |libraries| crate::finding::overview(&libraries),
+    )
+}
+
+pub fn find(project: &Path, query: &crate::finding::Query) -> Result<String, Box<dyn Error>> {
+    lookup(project, Selection::Find(query, false), |libraries, _| {
+        crate::finding::find(libraries, query)
+    })
+}
+
+pub fn find_json(project: &Path, query: &crate::finding::Query) -> Result<Value, Box<dyn Error>> {
+    lookup(project, Selection::Find(query, true), |libraries, _| {
+        crate::finding::find_json(libraries, query)
+    })
+}
+
+pub fn show(project: &Path, name: &str) -> Result<String, Box<dyn Error>> {
+    lookup(
+        project,
+        Selection::Show(name, false),
+        |libraries, groups| crate::finding::show_with(libraries, name, groups),
+    )
+}
+
+pub fn show_json(project: &Path, name: &str) -> Result<Value, Box<dyn Error>> {
+    lookup(project, Selection::Show(name, true), |libraries, _| {
+        crate::finding::show_json(libraries, name)
+    })
+}
+
+fn lookup<T>(
+    project: &Path,
+    selection: Selection,
+    render: impl Fn(&[Library], &BTreeMap<String, Vec<String>>) -> T,
+) -> Result<T, Box<dyn Error>> {
+    load(
+        project,
+        |tx| {
+            let mut groups = BTreeMap::new();
+            let libraries = selected(tx, selection, &mut groups)?;
+            Ok(render(&libraries, &groups))
+        },
+        |libraries| render(&libraries, &BTreeMap::new()),
+    )
+}
+
+fn load<T>(
+    project: &Path,
+    read: impl Fn(&rusqlite::Transaction) -> Result<T, Box<dyn Error>>,
+    fallback: impl FnOnce(Vec<Library>) -> T,
+) -> Result<T, Box<dyn Error>> {
     let project = project.canonicalize()?;
     let path = path(&project);
     let key = compiler(&project)?;
     if std::env::var("PF_CACHE").as_deref() != Ok("off") {
-        if let Ok(Some(libraries)) = current(&path, &key) {
+        if let Ok(Some(libraries)) = current(&path, &key, &read) {
             return Ok(libraries);
         }
     }
     match compile(&project) {
         Ok(_) => {
-            if let Some(libraries) = current(&path, &key)? {
+            if let Some(libraries) = current(&path, &key, &read)? {
                 return Ok(libraries);
             }
         }
@@ -257,7 +481,7 @@ pub fn catalogue(project: &Path) -> Result<Vec<Library>, Box<dyn Error>> {
             }) => {}
         Err(e) => return Err(e),
     }
-    Ok(pf_eval::catalogue::libraries(&project)?)
+    Ok(fallback(pf_eval::catalogue::libraries(&project)?))
 }
 
 /// What was written: how many types, and the files that did not read.
@@ -337,26 +561,22 @@ fn write_with_inputs(
         db.execute_batch(SCHEMA)?;
         let tx = db.transaction()?;
         if let Some((compiler, dependencies)) = inputs {
-            tx.execute(
-                "INSERT INTO compilation VALUES (?1, ?2)",
-                params![compiler, serde_json::to_string(dependencies)?],
-            )?;
+            tx.prepare_cached("INSERT INTO compilation VALUES (?1, ?2, ?3)")?
+                .execute(params![
+                    compiler,
+                    serde_json::to_string(dependencies)?,
+                    crate::finding::overview(libraries)
+                ])?;
         }
         for library in libraries {
-            tx.execute(
-                "INSERT INTO libraries VALUES (?1, ?2)",
-                params![library.name, library.root.to_string_lossy()],
-            )?;
+            tx.prepare_cached("INSERT INTO libraries VALUES (?1, ?2)")?
+                .execute(params![library.name, library.root.to_string_lossy()])?;
             for file in &library.files {
-                tx.execute(
-                    "INSERT INTO library_files VALUES (?1, ?2)",
-                    params![library.name, file.path],
-                )?;
+                tx.prepare_cached("INSERT INTO library_files VALUES (?1, ?2)")?
+                    .execute(params![library.name, file.path])?;
                 if let Some(error) = &file.error {
-                    tx.execute(
-                        "INSERT INTO unreadable VALUES (?1, ?2, ?3, ?4)",
-                        params![library.name, file.path, file.line, error],
-                    )?;
+                    tx.prepare_cached("INSERT INTO unreadable VALUES (?1, ?2, ?3, ?4)")?
+                        .execute(params![library.name, file.path, file.line, error])?;
                     let at = match file.line {
                         Some(line) => format!("{}/{}:{line}", library.name, file.path),
                         None => format!("{}/{}", library.name, file.path),
@@ -425,6 +645,24 @@ pub fn read_library(path: &Path, root: &Path) -> Result<Compiled, Box<dyn Error>
     read_named(&tx, root, name)
 }
 
+fn definition(row: &rusqlite::Row) -> Result<Defined, Box<dyn Error>> {
+    Ok(Defined {
+        name: row.get(0)?,
+        kind: serde_json::from_value(Value::String(row.get(1)?))?,
+        doc: row.get(2)?,
+        line: row.get(3)?,
+        id: row.get(4)?,
+        record: row
+            .get::<_, Option<String>>(5)?
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()?,
+        made_by: serde_json::from_str(&row.get::<_, String>(6)?)?,
+        usage: row.get(7)?,
+        example: row.get(8)?,
+    })
+}
+
 fn read_named(
     tx: &rusqlite::Transaction,
     root: &Path,
@@ -439,21 +677,7 @@ fn read_named(
         let mut rows = types.query(params![name, path])?;
         let mut defines = vec![];
         while let Some(row) = rows.next()? {
-            defines.push(Defined {
-                name: row.get(0)?,
-                kind: serde_json::from_value(Value::String(row.get(1)?))?,
-                doc: row.get(2)?,
-                line: row.get(3)?,
-                id: row.get(4)?,
-                record: row
-                    .get::<_, Option<String>>(5)?
-                    .as_deref()
-                    .map(serde_json::from_str)
-                    .transpose()?,
-                made_by: serde_json::from_str(&row.get::<_, String>(6)?)?,
-                usage: row.get(7)?,
-                example: row.get(8)?,
-            });
+            defines.push(definition(row)?);
         }
         files.push(File {
             path,
@@ -487,8 +711,19 @@ fn insert(
     defined: &Defined,
 ) -> rusqlite::Result<()> {
     let library = &catalogue.name;
-    let raw = defined.record.clone().unwrap_or(Value::Null);
-    let record = canonical(&raw);
+    let raw = defined.record.as_ref().unwrap_or(&Value::Null);
+    let indexed = Defined {
+        name: defined.name.clone(),
+        id: defined.id.clone(),
+        doc: defined.doc.clone(),
+        kind: defined.kind,
+        line: defined.line,
+        made_by: defined.made_by.clone(),
+        record: defined.record.as_ref().map(canonical),
+        usage: None,
+        example: None,
+    };
+    let record = indexed.record.as_ref().unwrap_or(&Value::Null);
     let ty = &record["type"];
     let part = &record["aspects"]["part"];
     let text = |value: &Value| value.as_str().map(str::to_owned);
@@ -515,11 +750,9 @@ fn insert(
             .collect::<Vec<_>>()
             .join("/")
     });
-    tx.execute(
-        "INSERT INTO types (name, load, type, what, kind, parent, path, introduces, maker, mpn, \
+    tx.prepare_cached("INSERT INTO types (name, load, type, what, kind, parent, path, introduces, maker, mpn, \
          designation, series, made_by, made_by_source, usage, example, source, datasheet, doc, part, record, library, file, line, summary, maker_chain) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)",
-        params![
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)")?.execute(params![
             defined.name,
             load,
             defined.id,
@@ -547,11 +780,34 @@ fn insert(
                 .or_else(|| text(&record["maker"]["doc"]))
                 .or_else(|| defined.doc.clone()),
             json_text(part),
-            json_text(&record),
+            json_text(record),
             library, file, defined.line, defined.doc, json!(defined.made_by).to_string(),
         ],
     )?;
     let id = tx.last_insert_rowid();
+    let mut alias = tx.prepare_cached("INSERT OR IGNORE INTO aliases VALUES (?1, ?2)")?;
+    for name in [
+        Some(defined.name.as_str()),
+        defined.id.as_deref(),
+        part["mpn"].as_str(),
+        part["designation"].as_str(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        alias.execute(params![name.to_lowercase(), id])?;
+    }
+    // Index the same canonical quantities that a query reads back.
+    let (words, kinds, peers) = crate::finding::search_fields(library, file, &indexed);
+    tx.prepare_cached("INSERT INTO search VALUES (?1,?2,?3,?4,?5,?6)")?
+        .execute(params![
+            id,
+            words,
+            part["manufacturer"].as_str().unwrap_or("").to_lowercase(),
+            kinds,
+            peers,
+            defined.name
+        ])?;
     let directory = catalogue.root.join(picture_directory(file, &defined.name));
     for entry in std::fs::read_dir(directory).into_iter().flatten().flatten() {
         let Ok(name) = entry.file_name().into_string() else {
@@ -561,23 +817,22 @@ fn insert(
             && is_picture(&entry.path())
             && entry.file_type().is_ok_and(|t| t.is_file())
         {
-            tx.execute(
-                "INSERT INTO pictures VALUES (?1,?2)",
-                params![id, format!("pictures/{file}/{}/{name}", defined.name)],
-            )?;
+            tx.prepare_cached("INSERT INTO pictures VALUES (?1,?2)")?
+                .execute(params![
+                    id,
+                    format!("pictures/{file}/{}/{name}", defined.name)
+                ])?;
         }
     }
     ports(tx, id, &raw["type"])?;
     for parameter in raw["maker"]["parameters"].as_array().into_iter().flatten() {
-        tx.execute(
-            "INSERT INTO parameters VALUES (?1, ?2, ?3, ?4)",
-            params![
+        tx.prepare_cached("INSERT INTO parameters VALUES (?1, ?2, ?3, ?4)")?
+            .execute(params![
                 id,
                 text(&parameter["name"]),
                 text(&parameter["doc"]),
                 text(&parameter["default"])
-            ],
-        )?;
+            ])?;
     }
     let aspects = &record["aspects"];
     let mut faces = vec![];
@@ -589,9 +844,8 @@ fn insert(
         .into_iter()
         .filter(|f| f["arrangement"].is_string() || f["family"].is_string())
     {
-        tx.execute(
-            "INSERT INTO faces VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![
+        tx.prepare_cached("INSERT INTO faces VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")?
+            .execute(params![
                 id,
                 text(&face["arrangement"]),
                 text(&face["family"]),
@@ -600,15 +854,12 @@ fn insert(
                 text(&face["key"]),
                 json_text(&face["mates_with"]),
                 json_text(&face["ports"]),
-            ],
-        )?;
+            ])?;
     }
     let unread = ty["sourced"]["unread"].as_object();
     for (value, why) in unread.into_iter().flatten() {
-        tx.execute(
-            "INSERT INTO unread VALUES (?1, ?2, ?3)",
-            params![id, value, why.as_str().unwrap_or_default()],
-        )?;
+        tx.prepare_cached("INSERT INTO unread VALUES (?1, ?2, ?3)")?
+            .execute(params![id, value, why.as_str().unwrap_or_default()])?;
     }
     for (name, attribute) in raw["type"]["attributes"].as_object().into_iter().flatten() {
         let state = if part.get(name).is_some() {
@@ -619,9 +870,8 @@ fn insert(
             "open"
         };
         let shape = &attribute["shape"];
-        tx.execute(
-            "INSERT INTO attributes VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-            params![
+        tx.prepare_cached("INSERT INTO attributes VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)")?
+            .execute(params![
                 id,
                 name,
                 text(&attribute["sort"]),
@@ -631,8 +881,7 @@ fn insert(
                 text(&attribute["doc"]),
                 text(&attribute["declared"]),
                 state,
-            ],
-        )?;
+            ])?;
     }
     Ok(())
 }
@@ -660,9 +909,8 @@ fn ports(tx: &rusqlite::Transaction, id: i64, ty: &Value) -> rusqlite::Result<()
         let named = (pin.chars().next()).is_some_and(|c| c.is_alphabetic() || c == '_')
             && pin.chars().all(|c| c.is_alphanumeric() || c == '_');
         let parameter = (port["parameter"].as_str()).or(named.then_some(pin));
-        tx.execute(
-            "INSERT INTO ports VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-            params![
+        tx.prepare_cached("INSERT INTO ports VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)")?
+            .execute(params![
                 id,
                 parameter,
                 pin,
@@ -672,12 +920,10 @@ fn ports(tx: &rusqlite::Transaction, id: i64, ty: &Value) -> rusqlite::Result<()
                 port["doc"].as_str(),
                 land.map(capacity),
                 land.map(|l| canonical(l).to_string()),
-            ],
-        )?;
+            ])?;
         for row in land.map(sizes).unwrap_or_default() {
-            tx.execute(
-                "INSERT INTO sizes VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                params![
+            tx.prepare_cached("INSERT INTO sizes VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")?
+                .execute(params![
                     id,
                     pin,
                     row.termination,
@@ -686,8 +932,7 @@ fn ports(tx: &rusqlite::Transaction, id: i64, ty: &Value) -> rusqlite::Result<()
                     row.min,
                     row.max,
                     row.stated
-                ],
-            )?;
+                ])?;
         }
     }
     Ok(())

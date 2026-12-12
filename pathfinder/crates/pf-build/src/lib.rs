@@ -971,6 +971,63 @@ fn requirements(design: &Design, nodes: &[Node]) -> Result<Vec<Finding>, BuildEr
     Ok(required)
 }
 
+/// Only the Starlark result is reusable. Inputs, boards, models, locks,
+/// derived findings and source navigation are read afresh by each command.
+fn evaluate_sheet(
+    root: &Path,
+    options: &pf_eval::EvaluateOptions,
+) -> Result<pf_eval::Evaluation, Box<dyn std::error::Error>> {
+    use pf_eval::cache::{self, Key, Reads};
+    if std::env::var("PF_CACHE").as_deref() == Ok("off") {
+        return Ok(pf_eval::evaluate_with_options(root, options)?);
+    }
+    let cwd = std::env::current_dir()?;
+    let absolute = cwd.join(root);
+    // A workspace comparison can change working copies without editing
+    // the manifest or any file read from the previous copy.
+    let libraries: Vec<_> = options
+        .libraries
+        .iter()
+        .map(|(name, path)| (name, cwd.join(path)))
+        .collect();
+    let standard = pf_eval::standard_root()?;
+    let config = serde_json::to_vec(&options.config)?;
+    let mut inputs = vec![
+        absolute.as_os_str().as_encoded_bytes(),
+        standard.as_os_str().as_encoded_bytes(),
+        &config,
+    ];
+    for (name, path) in &libraries {
+        inputs.extend([name.as_bytes(), path.as_os_str().as_encoded_bytes()]);
+    }
+    let key = Key::new(&inputs);
+    // Keep the dependency header separate so an edited project never
+    // needs to deserialize the obsolete graph.
+    if let Some(bytes) = cache::get("evaluation", &key) {
+        let read = || {
+            let at = bytes.iter().position(|b| *b == b'\n')?;
+            let reads: Reads = serde_json::from_slice(&bytes[..at]).ok()?;
+            if !reads.hold() {
+                return None;
+            }
+            serde_json::from_slice(&bytes[at + 1..]).ok()
+        };
+        if let Some(evaluation) = read() {
+            let _hit = span("evaluation reused");
+            return Ok(evaluation);
+        }
+    }
+    let (result, reads) = cache::recording(|| pf_eval::evaluate_with_options(&absolute, options));
+    let evaluated = result?;
+    if let Ok(mut bytes) = serde_json::to_vec(&reads) {
+        bytes.push(b'\n');
+        if serde_json::to_writer(&mut bytes, &evaluated).is_ok() {
+            cache::put("evaluation", &key, &bytes);
+        }
+    }
+    Ok(evaluated)
+}
+
 /// Build a sheet, or load a saved build and build it again: evaluate it with
 /// `config`, read what lies beside its sheets, add the attribute values in
 /// `inputs`, and run [`build`]. A saved build keeps the files and inputs it
@@ -1025,7 +1082,7 @@ pub fn load_with_libraries(
         };
         let evaluated = {
             let _span = span("evaluate");
-            pf_eval::evaluate_with_options(root, &options)?
+            evaluate_sheet(root, &options)?
         };
         let mut layouts = {
             let _span = span("layouts");
@@ -1200,7 +1257,7 @@ pub fn locks(
         config,
         ..Default::default()
     };
-    let evaluated = pf_eval::evaluate_with_options(root, &options)?;
+    let evaluated = evaluate_sheet(root, &options)?;
     let sheets = evaluated.sheets.clone();
     let files = layouts(&evaluated)?;
     let built = build(evaluated.design, evaluated.diagnostics, files)?;

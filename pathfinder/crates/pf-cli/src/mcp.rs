@@ -79,7 +79,6 @@ fn library_tools() -> Vec<Value> {
 /// A library tool's answer, read from the libraries of the project in
 /// `project`, as the CLI's `--json` prints it.
 fn library_call(project: &std::path::Path, name: &str, input: &Value) -> Result<Value, String> {
-    let libraries = pf_build::database::catalogue(project).map_err(|e| e.to_string())?;
     let strings = |key: &str| -> Vec<String> {
         (input[key].as_array().into_iter().flatten())
             .filter_map(|v| v.as_str().map(str::to_owned))
@@ -96,10 +95,12 @@ fn library_call(project: &std::path::Path, name: &str, input: &Value) -> Result<
             if query.words.is_empty() && query.kinds.is_empty() && query.makers.is_empty() {
                 return Err("library_find takes words, a kind or a maker".to_owned());
             }
-            Ok(pf_build::finding::find_json(&libraries, &query))
+            pf_build::database::find_json(project, &query).map_err(|e| e.to_string())
         }
         _ => match input["name"].as_str() {
-            Some(wanted) => Ok(pf_build::finding::show_json(&libraries, wanted)),
+            Some(wanted) => {
+                pf_build::database::show_json(project, wanted).map_err(|e| e.to_string())
+            }
             None => Err("library_show takes the name of a type".to_owned()),
         },
     }
