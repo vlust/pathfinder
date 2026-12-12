@@ -445,9 +445,13 @@ function paintView(view: ViewDef, canvas: Element, each: (region: Region) => Reg
     canvas.appendChild(shape);
     const at = regionCentre(region);
     const room = region.shape === "circle" ? region.r : Math.min(region.width, region.height) / 2;
-    canvas.appendChild(
-      svg("text", {x: at[0], y: at[1], class: "region-label", "font-size": room * 0.9}, region.label || region.id),
+    const label = svg(
+      "text",
+      {x: at[0], y: at[1], class: "region-label", "font-size": room * 0.9},
+      region.label || region.id,
     );
+    for (const node of [shape, label]) node.style.setProperty("--pin-size", String(room * 2));
+    canvas.appendChild(label);
   }
 }
 

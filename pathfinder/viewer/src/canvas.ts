@@ -224,6 +224,7 @@ function applyZoom() {
   canvas.style.height = `${lastLayout.height * zoom}px`;
   // One screen pixel in drawing units: the floor under the thinnest strokes.
   canvas.style.setProperty("--hairline", `${1 / zoom}px`);
+  canvas.style.setProperty("--sheet-zoom", String(zoom));
 }
 // Zooming holds one point still — the pointer for the wheel, the centre of the
 // view for the buttons — so whatever is being read stays where it was. The

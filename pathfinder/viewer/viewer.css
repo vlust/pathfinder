@@ -256,6 +256,16 @@ tr.selectable:hover { background:var(--hover); }
 .pin-region:is(:hover,:focus-visible,.highlight,.selected) + .region-label { fill:var(--ink-strong); opacity:1; font-weight:600; }
 #picture:fullscreen .pin-region.wired { stroke-width:4; }
 #picture:fullscreen .pin-region:is(:hover,:focus-visible,.highlight,.selected) { stroke-width:5; }
+/* Face geometry is nested inside the sheet. Use its projected size so
+   close-up strokes stay crisp without closing the holes at cabinet scale. */
+#canvas svg[data-representation] { --face-zoom:calc(var(--sheet-zoom,1) * var(--face-scale,1)); }
+#canvas svg[data-representation] .view-art { stroke-width:clamp(.45px,calc(var(--face-zoom) * .45px),1.1px); }
+#canvas svg[data-representation] :is(.pin-region,.region-label) { --pin-px:calc(var(--pin-size) * var(--face-zoom)); }
+#canvas .pin-region { stroke-width:min(1.1px,calc(var(--pin-px) * .10px)); }
+#canvas .pin-region.wired { stroke-width:min(calc(var(--pin-px) * .23px),clamp(.9px,calc(var(--pin-px) * .17px),2.5px)); }
+#canvas .pin-region:is(:hover,:focus-visible,.highlight,.selected,.finding-subject) { stroke-width:min(3.5px,calc(var(--pin-px) * .24px)); }
+#canvas .region-label { opacity:clamp(0,calc((var(--pin-px) - 10) / 4),1); }
+#canvas .pin-region.spare + .region-label { opacity:clamp(0,calc((var(--pin-px) - 10) / 4),.38); }
 .landmark { fill:none; stroke:var(--muted); stroke-width:1; vector-effect:non-scaling-stroke; stroke-dasharray:2 2; }
 .landmark-label { fill:var(--muted); text-anchor:middle; }
 #preview-empty { display:flex; align-items:center; justify-content:center; height:100%; color:var(--muted); font-size:.8rem; text-align:center; padding:1rem; }
