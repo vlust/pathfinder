@@ -609,7 +609,7 @@ test('a plug shows what is built at each port: a conductor at its wire entry, a 
   // Mating face: mated to the cabinet's receptacle, named from where the
   // two meet, the STATION; what it carries, and the net it is on.
   const face=(await tableRows(page)).find(row=>row.port==='plant/STATION/W-FLD-1/X1:face.1');
-  assert.deepEqual(face.cells,['1','PT-301p+1','','CAB-1/X10.1','PT-301.wall.p','']);
+  assert.deepEqual(face.cells,['1','PT-301p+1','','CAB-1/X10.1','skid.wall.pin1','']);
   assert.deepEqual(face.links,['plant/STATION/CAB-1/X10:face.1']);
   assert.equal(await mark(face.port),'mate');
   // Wire entry: the conductor by its designator and colour, and the junction
