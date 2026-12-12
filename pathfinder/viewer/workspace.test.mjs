@@ -151,10 +151,20 @@ test('a fresh workspace follows a light system and switches live in both directi
 test('a saved change shows before it is committed: the file, its lines, the records it moved, and the drawing',async()=>{
   const text=readFileSync(sheet(),'utf8');
   assert.match(text,/outlet_pressure = bar\(4\)/);
-  writeFileSync(sheet(),text.replace('outlet_pressure = bar(4)','outlet_pressure = bar(6)')+'h2 = Lamp("H2", a = plus, b = zero)\n');
-  const {page,errors}=await open('#changes');
+  const {page,errors}=await open();
   try {
+    const live=await frame(page,'design:purge-bench');
+    // Count real polls, not wall-clock delays. The graph in index.html
+    // must not be fetched again until a new build is published.
+    const polls=async n=>live.waitForFunction(count=>performance.getEntriesByType('resource')
+      .filter(r=>r.name.endsWith('/build-status.json')).length>=count,n);
+    const reads=()=>live.evaluate(()=>performance.getEntriesByType('resource')
+      .filter(r=>r.name.endsWith('/design.json')).length);
+    await polls(3);
+    assert.equal(await reads(),0);
+    writeFileSync(sheet(),text.replace('outlet_pressure = bar(4)','outlet_pressure = bar(6)')+'h2 = Lamp("H2", a = plus, b = zero)\n');
     await changed(page,1);
+    await page.locator('.nav-item[data-env=changes]').click();
     await files(page);
     const row=page.locator('.file-head');
     assert.equal(await row.locator('select').inputValue(),'purge-bench/plant.star');
@@ -183,6 +193,7 @@ test('a saved change shows before it is committed: the file, its lines, the reco
     await page.locator('tr.line[data-target][data-new="18"]').waitFor();
     // The drawing marks what the change added.
     await review.waitForFunction(()=>window.pfViewer.affected().includes('plant/H2'));
+    assert.equal(await reads(),1,'one graph fetch for one saved edit');
     assert.deepEqual(errors,[]);
   } finally {await page.close();}
 });

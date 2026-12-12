@@ -222,6 +222,21 @@ pub fn render_html_against(
     design: &Built,
     previous: Option<&Built>,
 ) -> Result<String, serde_json::Error> {
+    Ok(render_live_html(design, previous)?.html)
+}
+
+/// A page and the revisions already in it. A live viewer can check the small
+/// build status without downloading and comparing the graph it opened with.
+pub struct LivePage {
+    pub html: String,
+    pub graph: String,
+    pub viewer: String,
+}
+
+pub fn render_live_html(
+    design: &Built,
+    previous: Option<&Built>,
+) -> Result<LivePage, serde_json::Error> {
     // Replace template tokens in a single pass: authored token-like text must
     // never be interpreted as a second template substitution.
     let json = inline_json(&page(design)?)?;
@@ -235,7 +250,14 @@ pub fn render_html_against(
     let icon = icon_url();
     let viewer = Viewer::current();
     let revision = viewer.revision();
+    // Include source-only edits. Changing the comparison alone must not
+    // invalidate the current drawing.
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    json.hash(&mut hash);
+    sources.hash(&mut hash);
+    let graph = format!("{:016x}", hash.finish());
     let replacements = [
+        ("__PF_GRAPH_REVISION__", graph.as_str()),
         ("__PF_DESIGN_JSON__", json.as_str()),
         ("__PF_VIEWER_REVISION__", revision.as_str()),
         ("__PF_PREVIOUS_JSON__", comparison.as_str()),
@@ -246,7 +268,7 @@ pub fn render_html_against(
         ("__PF_VIEWER_CSS__", &*viewer.css),
         ("__PF_VIEWER_JS__", &*viewer.js),
     ];
-    Ok(viewer
+    let html = viewer
         .template
         .split_inclusive('\n')
         .map(|line| {
@@ -257,7 +279,12 @@ pub fn render_html_against(
             }
             line.to_owned()
         })
-        .collect())
+        .collect();
+    Ok(LivePage {
+        html,
+        graph,
+        viewer: revision,
+    })
 }
 
 /// The library explorer's page: one library, read live from the files
