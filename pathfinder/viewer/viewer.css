@@ -418,7 +418,7 @@ button.icon:is(:disabled,[aria-disabled=true]),button.icon:is(:disabled,[aria-di
 :root[data-theme=light] { --code-keyword:#7b2d9c; --code-string:#2c6b2f; --code-number:#9a4f00; --code-call:#1a5fb4; --code-constant:#9a4f00; --code-comment:#5b6157; }
 /* The head stays put over the lines it names, as a table's head does. */
 .source-head { position:sticky; top:0; z-index:2; gap:14px; background:var(--paper); font:500 10.5px var(--mono); letter-spacing:.06em; }
-.source-file { color:var(--ink-strong); text-transform:none; letter-spacing:0; font-size:11.5px; }
+.source-head .source-file { color:var(--ink-strong); text-transform:none; letter-spacing:0; font-size:11.5px; }
 /* A schematic and its layout sheet, side by side: the one shown is ink and
    underlined, the other muted until hovered. */
 .source-head button.source-file,.source-head button.source-tab { border:0; background:none; padding:0 2px 2px; font:500 11.5px var(--mono); text-transform:none; letter-spacing:0; line-height:inherit; }
@@ -476,8 +476,6 @@ button.icon.source-add:hover { color:var(--on-fill); background:var(--run-fill);
 .tok-keyword { color:var(--code-keyword); } .tok-string { color:var(--code-string); } .tok-number { color:var(--code-number); }
 .tok-call { color:var(--code-call); } .tok-constant { color:var(--code-constant); } .tok-comment { color:var(--code-comment); font-style:italic; }
 .report-empty { padding:20px; color:var(--muted); }
-.bom-assembly { margin:0; }
-.bom-assembly > summary { padding:.6rem 20px; background:var(--surface); font-weight:600; }
 .bom-table { width:100%; border-collapse:collapse; font-size:11.5px; }
 .bom-table th,.bom-table td { padding:8px 12px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
 .bom-table :is(th,td):first-child { padding-left:20px; }
@@ -491,17 +489,80 @@ button.icon.source-add:hover { color:var(--on-fill); background:var(--run-fill);
 .bom-table tr.selected { background:var(--selection); box-shadow:inset 4px 0 var(--ink); }
 /* What is made, not bought: under a heading of its own after what is bought. */
 .bom-table tr.bom-make th { position:static; height:28px; color:var(--ink-strong); }
-.bom-table .link { height:auto; text-align:left; font:600 11.5px var(--mono); min-height:24px; color:var(--ink-strong); }
-.bom-title { font:600 11.5px var(--mono); color:var(--ink-strong); }
-/* A part's record as its fields: each key a small label over its value,
-   side by side, wrapping. */
-.bom-fields { display:flex; flex-wrap:wrap; gap:6px 18px; margin:6px 0 0; }
-.bom-field { display:flex; flex-direction:column; gap:1px; }
-.bom-field dt { font:500 9px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
-.bom-field dd { margin:0; font:11px var(--mono); color:var(--ink); }
+/* Keep the scope picker and the bill's tools on one line when they fit. */
+.drawing:has(> #report:not([hidden]) > .bom-controls) { container:bill / inline-size; }
+#report:has(> .bom-controls) { --bill-tools:62px; --bill-head:35px; margin-top:0; scroll-padding-top:calc(var(--bill-tools) + var(--bill-head) + 32px); }
+.bom-controls { position:sticky; top:0; z-index:4; height:var(--bill-tools); justify-content:flex-end; flex-wrap:nowrap; background:var(--paper); }
+.bom-controls input { width:220px; min-width:0; border-color:var(--line); font:13px var(--sans); }
+.bom-controls input::placeholder { color:var(--dim); }
+.bom-controls .report-action { flex:none; border-color:var(--line); }
+.bom-controls .report-action:disabled { opacity:.5; pointer-events:none; }
+@container bill (min-width:620px) {
+  #breadcrumb { max-width:calc(100% - 370px); }
+}
+@container bill (max-width:619px) {
+  #report:has(> .bom-controls) { --bill-tools:48px; margin-top:56px; }
+  .bom-controls { padding:0 12px; }
+  .bom-controls input { width:auto; flex:1; }
+}
+/* One line per part. The assembly stays below the column headings as the
+   reader scrolls. A part opens its full record and remaining references. */
+.materials { table-layout:fixed; border-collapse:separate; border-spacing:0; }
+.materials .bom-ref-col { width:23%; }
+.materials .bom-qty-col { width:9%; }
+.materials .bom-length-col { width:15%; }
+.materials :is(th,td) { padding:6px 10px; border-color:var(--rule); overflow-wrap:anywhere; }
+.materials thead th { top:var(--bill-tools); height:var(--bill-head); z-index:3; border-color:var(--line); }
+.materials tr.bom-group th { top:calc(var(--bill-tools) + var(--bill-head)); height:32px; z-index:2; background:var(--surface);
+  color:var(--ink-strong); font:600 12px var(--mono); letter-spacing:0; text-transform:none; white-space:normal; }
+.materials tr.bom-make th { color:var(--dim); }
+.materials tr[data-bom-row] td { height:39px; vertical-align:middle; min-width:0; max-width:none; font:12px/1.45 var(--mono); }
+.materials thead th:nth-child(n+3), .materials tr[data-bom-row] td:nth-child(n+3) { text-align:right; }
+.materials thead th:last-child, .materials td.bom-length { padding-right:20px; }
+.materials tr[data-bom-row] td.bom-qty { font-weight:600; color:var(--ink-strong); }
+.materials small { display:block; font:12px/1.35 var(--sans); color:var(--dim); }
+.bom-increase { color:var(--added); }
+.bom-decrease { color:var(--removed); }
+.bom-missing { color:var(--dim); }
+.materials td:first-child { padding-left:19px; }
+.materials .bom-part { display:grid; grid-template-columns:12px 1fr 1fr; align-items:center; gap:0 10px; width:100%; min-height:26px;
+  padding:0; border:0; height:auto; text-align:left; color:var(--ink-strong); background:transparent;
+  font:600 14px/1.35 var(--sans); text-transform:none; letter-spacing:0; overflow-wrap:anywhere; }
+.bom-part::before { content:""; width:6px; height:6px; margin-left:2px; border-right:1.5px solid var(--dim); border-bottom:1.5px solid var(--dim); transform:rotate(-45deg); }
+.bom-part[aria-expanded=true]::before { transform:rotate(45deg); }
+.bom-description { color:var(--dim); font:var(--w-text) 13px/1.35 var(--sans); }
+.bom-title::first-letter,.bom-description::first-letter { text-transform:uppercase; }
+.materials .bom-sources { display:flex; flex-wrap:wrap; gap:3px 10px; align-items:baseline; color:var(--muted); font:12px/1.55 var(--mono); }
+.materials .bom-sources > * { min-width:0; }
+.materials .link,.materials .bom-more { height:auto; padding:0; border:0; background:transparent; color:var(--ink); font:inherit; letter-spacing:0; text-transform:none; text-decoration-color:var(--line); }
+.materials .bom-more { color:var(--dim); }
+.materials :is(.link,.bom-more):hover { color:var(--ink-strong); text-decoration:underline; text-underline-offset:3px; }
+.materials .link[aria-current] { background:var(--selection); box-shadow:0 0 0 3px var(--selection); }
+.materials tr.bom-open,.materials tr.bom-details:hover,.materials tr.bom-details { background:var(--sheet); }
+.materials tr.bom-open td { border-color:transparent; }
+.materials tr.bom-details td { padding:0 20px 14px 41px; font-size:13px; }
+.bom-fields { display:flex; flex-wrap:wrap; gap:10px 24px; margin:4px 0 0; }
+.bom-field { display:flex; min-width:0; flex-direction:column; gap:2px; }
+.bom-field dt { font:500 10.5px var(--mono); letter-spacing:.04em; text-transform:uppercase; color:var(--dim); }
+.bom-field dd { margin:0; font:12px var(--mono); color:var(--ink); }
 .bom-field .datasheet-link { margin:auto 0 0; }
-.bom-sources { margin-top:.5rem; color:var(--muted); font-size:10.5px; overflow-wrap:anywhere; }
-.bom-sources { max-height:4rem; overflow:auto; }
+.bom-details .bom-sources { margin-top:12px; }
+.materials .bom-ends { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr)); gap:5px 16px; }
+@container bill (max-width:850px) {
+  .materials .bom-part { grid-template-columns:12px 1fr; }
+  .bom-description { grid-column:2; }
+  .materials .bom-length-col { width:19%; }
+  .materials .bom-qty-col { width:12%; }
+}
+@container bill (max-width:560px) {
+  .materials :is(th,td),.materials :is(th,td):first-child,.materials thead th:last-child,.materials td.bom-length { padding-inline:5px; }
+  .materials .bom-part { font-size:13px; gap:0 4px; }
+  .materials .bom-length-col { width:22%; }
+  .materials .bom-qty-col { width:14%; }
+  .materials thead th { font-size:9.5px; letter-spacing:0; white-space:normal; }
+  .materials thead th button { white-space:normal; }
+  .materials tr.bom-details td { padding-inline:20px; }
+}
 /* A carrier is a connection you can open. It is drawn as the bundle it is —
    one heavy route rather than a wire per core — because what it contains is
    inside it, not on this sheet. */

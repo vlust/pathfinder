@@ -208,7 +208,8 @@ export interface SourceState {
 export interface BomState {
   sort: string;
   descending: boolean;
-  collapsed: ReadonlySet<string>;
+  filter: string;
+  expandedRows: ReadonlySet<string>;
   top: number;
   left: number;
 }
@@ -220,7 +221,7 @@ export function freshReport(name: View): ReportState {
     ? {sort: "outcome", outcome: "all", descending: false, expanded: null, retained: null, top: 0, left: 0}
     : name === "source"
       ? {top: 0, left: 0, lines: null, reveal: false, file: null, back: [], composing: null}
-      : {sort: "part", descending: false, collapsed: new Set(), top: 0, left: 0};
+      : {sort: "part", descending: false, filter: "", expandedRows: new Set(), top: 0, left: 0};
 }
 
 /** The domains the scope's schematic has. */

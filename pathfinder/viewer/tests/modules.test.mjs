@@ -126,6 +126,14 @@ test('a part opens the lines of its layout sheet that name it, and those lines l
   // The head names both sheets, the one shown pressed.
   assert.deepEqual(await page.locator('.source-head [aria-pressed]').evaluateAll(tabs=>tabs.map(tab=>[tab.textContent,tab.getAttribute('aria-pressed')])),
     [['station/cabinet.star','false'],['station/cabinet.layout.star','true']]);
+  const activeFile=page.locator('.source-head .source-file');
+  for (const mode of ['dark','light']) {
+    await theme(page,mode);
+    await activeFile.hover();
+    assert.notEqual(await activeFile.evaluate(el=>getComputedStyle(el).color),
+      await page.locator('.source-head').evaluate(el=>getComputedStyle(el).backgroundColor),
+      `the active filename stays visible on hover in ${mode} mode`);
+  }
   // Each line that names the part is marked, and ends in its name.
   assert((await about()).includes(String(named)));
   assert.equal(await page.locator(`.source-line[data-line="${named}"] .source-instance`).textContent(),'G1');
