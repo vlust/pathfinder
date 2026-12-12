@@ -24,6 +24,20 @@ const portIds = (idx: PF.Index, id?: string) => {
   return conductor ? [...conductor.a.lands, ...conductor.b.lands] : [];
 };
 
+function partAnchor(sheet: SVGSVGElement, instance: string) {
+  const path = CSS.escape(instance);
+  return sheet.querySelector(`[data-placed="${path}"] .panel-part, [data-on-face="${path}"]`);
+}
+
+function placementAnchor(sheet: SVGSVGElement, row: Row) {
+  if (row.mounting) return sheet.querySelector(".selected > :is(.panel-rail,.panel-duct,.panel-item)");
+  if (row.instance) {
+    const part = partAnchor(sheet, row.instance);
+    if (part) return part;
+  }
+  return row.enclosure ? sheet.querySelector(".panel-plate:not(.face-plate)") : null;
+}
+
 // Include the full route, even when it takes the long way around a duct.
 // Use the authored part positions for wires without a drawn route.
 function followWire(sheet: SVGSVGElement, full: string) {
@@ -64,6 +78,8 @@ export function Drawing({one, group, active, pick, checked, children}: DrawingPr
   const views = path && active.cavity ? PF.views(idx, path).filter((v): v is PF.ViewDef => !v.missing) : [];
   const chosen = views.find(v => v.id.endsWith(side)) ?? views[0];
   const layout = one.layout;
+  const wire = layout && active.connection && idx.conductors.get(active.connection);
+  const labelText = active.landings ?? (layout && !active.blocked ? [active.cells[0]] : []);
   const hasSheet = !!layout || !!loom?.points.length;
   const matchPin = (id: string) => {
     const port = idx.ports.get(id);
@@ -72,6 +88,14 @@ export function Drawing({one, group, active, pick, checked, children}: DrawingPr
         ? !!port && r.instance === port.instance && pinName(port.name) === r.cavity
         : portIds(idx, r.connection).includes(id);
   };
+  // The viewer sets this when it scales the canvas. Here zoom comes
+  // from the SVG viewBox, including the initial fit and window resizes.
+  function syncViewport() {
+    const sheet = canvas.current;
+    const scale = sheet?.getScreenCTM()?.a;
+    if (sheet && scale) sheet.style.setProperty("--sheet-zoom", String(scale));
+    positionLabels.current();
+  }
   useLayoutEffect(() => {
     const sheet = canvas.current!;
     const connections = new Set(active.connection ? [active.connection] : path ? idx.cables.get(path) : []);
@@ -138,21 +162,21 @@ export function Drawing({one, group, active, pick, checked, children}: DrawingPr
     }
     // Place readable endpoint names in screen pixels. A wire between
     // different faces may have no route at all. Never draw a guessed path.
-    const wire = layout && active.connection && idx.conductors.get(active.connection);
     if (layout && follow) {
       if (wire) followWire(sheet, full.current);
       else sheet.setAttribute("viewBox", full.current);
     }
-    if (wire && labels.current) {
-      const anchors = [wire.a, wire.b].map(end => {
-        const id = end.lands[0];
-        if (!id) return null;
-        const path = CSS.escape(idx.ports.get(id)?.instance ?? "");
-        return (
-          sheet.querySelector(`[data-placed="${path}"] .panel-part, [data-on-face="${path}"]`) ??
-          sheet.querySelector(`[data-port-id="${CSS.escape(id)}"]`)
-        );
-      });
+    if (labels.current) {
+      const anchors = wire
+        ? [wire.a, wire.b].map(end => {
+            const id = end.lands[0];
+            if (!id) return null;
+            const instance = idx.ports.get(id)?.instance;
+            return (
+              (instance && partAnchor(sheet, instance)) || sheet.querySelector(`[data-port-id="${CSS.escape(id)}"]`)
+            );
+          })
+        : [placementAnchor(sheet, active)];
       const names = labels.current;
       positionLabels.current = () => {
         const bounds = sheet.getBoundingClientRect();
@@ -176,6 +200,7 @@ export function Drawing({one, group, active, pick, checked, children}: DrawingPr
           const y = (i === upper && above >= 0) || below > limit ? above : below;
           label.style.top = `${Math.max(0, Math.min(limit, y))}px`;
         });
+        if (anchors.length < 2) return;
         // Both components may be against the same edge after a pan.
         const a = names.children[upper] as HTMLElement;
         const b = names.children[1 - upper] as HTMLElement;
@@ -193,13 +218,6 @@ export function Drawing({one, group, active, pick, checked, children}: DrawingPr
         a.style.top = `${top}px`;
         b.style.top = `${top + first.height + 3}px`;
       };
-      const observer = new ResizeObserver(() => positionLabels.current());
-      observer.observe(sheet);
-      positionLabels.current();
-      return () => {
-        observer.disconnect();
-        positionLabels.current = () => {};
-      };
     }
     const detail = face.current;
     if (detail && chosen && path) {
@@ -210,6 +228,13 @@ export function Drawing({one, group, active, pick, checked, children}: DrawingPr
         if (rows.length && rows.every(r => r.id && checked[r.id])) pin.classList.add("done");
       }
     }
+    const observer = new ResizeObserver(syncViewport);
+    observer.observe(sheet);
+    syncViewport();
+    return () => {
+      observer.disconnect();
+      positionLabels.current = () => {};
+    };
   }, [active, checked, side, follow]);
   const drag = useRef<{x: number; y: number} | null>(null);
   function zoom(scale: number, clientX?: number, clientY?: number) {
@@ -226,7 +251,7 @@ export function Drawing({one, group, active, pick, checked, children}: DrawingPr
     box.y += (point.y - box.y) * (1 - scale);
     box.width *= scale;
     box.height *= scale;
-    positionLabels.current();
+    syncViewport();
   }
   return (
     <>
@@ -247,17 +272,18 @@ export function Drawing({one, group, active, pick, checked, children}: DrawingPr
               onClick={() => {
                 setFollow(false);
                 canvas.current!.setAttribute("viewBox", full.current);
-                positionLabels.current();
+                syncViewport();
               }}
             />
           </div>
         )}
       </header>
       <div class="sheet" hidden={!hasSheet || (enlarged && !!active.cavity && !!chosen)}>
-        {active.landings && (
+        {labelText.length > 0 && (!active.landings || wire) && (
           <div class="landings" ref={labels}>
-            <span>{active.landings[0]}</span>
-            <span>{active.landings[1]}</span>
+            {labelText.map((name, i) => (
+              <span key={i}>{name}</span>
+            ))}
           </div>
         )}
         <svg

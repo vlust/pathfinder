@@ -211,6 +211,54 @@ test('a late check wraps to the skipped pin and the report leads back to it',asy
   assert(await button(page,'Finish work').isEnabled());
 });
 
+test('placement follows a single part by name and keeps pin centres open at fit',async t=>{
+  const page=await work(t,'methalox');
+  await select(page,'plant/STATION/CAB-1');
+  const label=page.locator('.landings span:visible');
+  const choose=async name=>{
+    await page.getByRole('button',{name,exact:true}).click();
+    assert.deepEqual(await label.allTextContents(),[name]);
+  };
+  await start(page);
+  assert.deepEqual(await label.allTextContents(),['Enclosure']);
+  await button(page,'Check & next').click();
+  assert.deepEqual(await label.allTextContents(),['R1']);
+  for (const name of ['D1','R1.1','X0.L','X10','K3']) await choose(name);
+  const component=page.locator('#canvas [data-placed="plant/STATION/CAB-1/K3"]');
+  const pin=component.locator('.pin-region.wired').first();
+  const measure=()=>pin.evaluate(one=>({
+    size:one.getBoundingClientRect().width, rim:parseFloat(getComputedStyle(one).strokeWidth),
+    label:Number(getComputedStyle(one.nextElementSibling).opacity),
+  }));
+  const small=await measure();
+  assert(small.rim>0 && small.rim<=small.size/4);
+  assert.equal(small.label,0);
+  const part=await component.locator('.panel-part').boundingBox();
+  const tag=await label.boundingBox();
+  assert(Math.abs(tag.x+tag.width/2-part.x-part.width/2)<2);
+  await page.mouse.move(part.x+part.width/2,part.y+part.height/2);
+  await page.mouse.wheel(0,-2000);
+  await page.mouse.move(2,2);
+  for(let n=0;n<8;n++) await button(page,'Zoom in').click();
+  const large=await measure();
+  assert(large.rim>small.rim && large.rim<=2.5);
+  assert.equal(large.label,1);
+  await button(page,'Fit').click();
+  assert.deepEqual(await measure(),small);
+  assert.deepEqual(await label.allTextContents(),['K3']);
+  await page.setViewportSize({width:900,height:680});
+  await page.waitForFunction(()=>{
+    const sheet=document.querySelector('#canvas');
+    return Number(sheet.style.getPropertyValue('--sheet-zoom'))===sheet.getScreenCTM().a;
+  });
+  const resized=await measure();
+  assert(resized.rim>0 && resized.rim<=resized.size/4 && resized.rim<small.rim);
+  await button(page,'Wiring').click();
+  assert.deepEqual(await label.allTextContents(),['F1:1','G1:+']);
+  await button(page,'Placement').click();
+  assert.deepEqual(await label.allTextContents(),['R1']);
+});
+
 test('cabinet placement and wiring allow any order and completed work is a printable, static report',async t=>{
   const page=await work(t,'panel');
   assert.equal(await page.locator('nav [aria-current]').textContent(),'Placement');
