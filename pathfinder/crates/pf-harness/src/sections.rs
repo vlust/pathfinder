@@ -83,8 +83,49 @@ pub fn solve(
         let mut covers = BTreeMap::new();
         let mut order: Vec<(String, String)> = vec![];
         for (n, section) in sections.iter().enumerate() {
-            let id = format!("S{}", n + 1);
+            let id = section
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("S{}", n + 1));
+            if id.trim().is_empty() || id.contains(['+', '#']) || segments.contains_key(&id) {
+                return Err(FormboardError(format!(
+                    "invalid or duplicate section name {id:?} in {path}"
+                )));
+            }
+            let allowance = section
+                .get("allowance")
+                .map(|v| {
+                    millimetres(Some(v)).filter(|n| *n >= 0.0).ok_or_else(|| {
+                        FormboardError(format!("section {id} needs a non-negative allowance in mm"))
+                    })
+                })
+                .transpose()?;
+            let mut carries = vec![];
+            if let Some(values) = section.get("carries") {
+                for value in values.as_array().ok_or_else(|| {
+                    FormboardError(format!(
+                        "section {id} carries a list of cables or conductors"
+                    ))
+                })? {
+                    let target = value.as_str().ok_or_else(|| {
+                        FormboardError(format!("invalid carrier in section {id}"))
+                    })?;
+                    let carrier = design.connections.iter().any(|c| {
+                        c.cable.as_deref() == Some(target)
+                            || (c.id == target && c.by == "conductor" && c.cable.is_none())
+                    });
+                    let Some(local) = target.strip_prefix(&format!("{path}/")).filter(|_| carrier)
+                    else {
+                        return Err(FormboardError(format!(
+                            "section {id} cannot carry {target}, expected a cable or loose conductor in {path}"
+                        )));
+                    };
+                    carries.push(local.to_owned());
+                }
+            }
             let length = millimetres(section.get("length"))
+                .filter(|n| *n > 0.0)
                 .ok_or_else(|| FormboardError(format!("section {id} states no length")))?;
             let mut ends = vec![];
             for key in ["a", "b"] {
@@ -115,8 +156,12 @@ pub fn solve(
                     from: ends[0].clone(),
                     to: ends[1].clone(),
                     length: Some(length),
-                    label: None,
-                    carries: vec![],
+                    label: section
+                        .get("label")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                    allowance,
+                    carries,
                 },
             );
         }
@@ -141,7 +186,7 @@ pub fn solve(
             .map(str::to_owned);
         Ok(Derived {
             board: Formboard {
-                assembly: name,
+                assembly: pinned.and_then(|board| board.assembly.clone()).or(name),
                 units: "mm".into(),
                 nodes,
                 segments,

@@ -384,3 +384,54 @@ fn a_harness_names_its_markers_once_and_every_label_text_is_derived_from_designa
         .unwrap();
     assert_eq!(eighth["quantity"], 8, "{eighth}");
 }
+
+#[test]
+fn explicit_runs_and_service_loops_are_independent_of_the_diagram_and_cover() {
+    let design = harness(
+        "a = Net('a')\nb = Net('b')\nc = Net('c')\n\
+         x1 = Heavycon('X1', housing = HC_STA_B10_HLFD, insert = HC_B10_I_CT_M, back1 = a, back2 = b, back3 = c)\n\
+         x2 = Heavycon('X2', housing = HC_STA_B10_HLFD, insert = HC_B10_I_CT_M, back1 = a, back2 = b, back3 = c)\n",
+        "load('@pf/harness.star', 'Breakout', 'Section')\n\
+         load('@hardware/cables.star', 'ThinWire')\n\
+         load('@hardware/sleeving.star', 'PTN0_25')\n\
+         w = TwoCore05('W1', a1 = x1.back1, a2 = x1.back2, b1 = x2.back1, b2 = x2.back2)\n\
+         lead = ThinWire('L', x1.back3, x2.back3, length = mm(420))\n\
+         b1 = Breakout('B')\n\
+         Section(x1, x2, mm(200), name = 'DIRECT')\n\
+         Section(x1, b1, mm(300), name = 'TRUNK', label = 'Main leg', cover = PTN0_25, allowance = mm(30), carries = [w, lead])\n\
+         Section(b1, x2, mm(100), allowance = mm(10), carries = [w, lead])\n\
+         Harness(name = 'H')\n",
+    );
+    let built = pf_build::derive(design, vec![]).unwrap();
+    let h = &built.derived.harnesses[0];
+    assert_eq!(h.segments["TRUNK"].label.as_deref(), Some("Main leg"));
+    assert_eq!(h.routes.len(), 2);
+    for route in &h.routes {
+        assert_eq!(route.segments, ["TRUNK", "S3"]);
+        assert_eq!(route.length, Some(400.0));
+        assert_eq!(route.allowance, Some(40.0));
+    }
+    assert!(built
+        .derived
+        .findings
+        .iter()
+        .any(|f| f.check == "route-length"
+            && f.outcome == Outcome::Fail
+            && f.message.contains("20 mm short")));
+    let cuts = pf_build::cutlist(&built);
+    let rows = cuts.as_array().unwrap();
+    let cable = rows.iter().find(|r| r["instance"] == "plant/W1").unwrap();
+    assert_eq!(cable["length"]["value"], 440.0);
+    assert_eq!(cable["route"]["allowance"]["value"], 40.0);
+    assert_eq!(
+        rows.iter().find(|r| r["section"] == "TRUNK").unwrap()["length"]["value"],
+        300.0
+    );
+    assert_eq!(
+        rows.iter().find(|r| r["designator"] == "L").unwrap()["length"]["value"],
+        420
+    );
+    let rebuilt = pf_build::derive(built.design, vec![]).unwrap();
+    assert_eq!(rebuilt.derived.harnesses, built.derived.harnesses);
+    assert_eq!(pf_build::cutlist(&rebuilt), cuts);
+}

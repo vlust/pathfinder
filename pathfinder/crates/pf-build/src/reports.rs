@@ -181,6 +181,7 @@ pub fn bench(built: &Built) -> serde_json::Value {
                 let at = row
                     .get("instance")
                     .or_else(|| row.get("connection"))
+                    .or_else(|| row.get("assembly"))
                     .and_then(|v| v.as_str())
                     .unwrap_or("");
                 pf_ir::within(at, path)

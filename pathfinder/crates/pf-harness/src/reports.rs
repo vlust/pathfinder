@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use pf_aspects::{aspect, landings, Conductor, End, Part, Termination};
-use pf_ir::{within, Design, InstanceKind, Port};
+use pf_ir::{Design, InstanceKind, Port};
 use serde_json::{json, Value};
 
 use crate::{Harness, Route};
@@ -22,6 +22,9 @@ fn routes(harnesses: &[Harness]) -> BTreeMap<&str, &Route> {
 
 fn routed(route: &Route) -> Value {
     let mut stated = json!({"segments": route.segments});
+    if let Some(extra) = route.allowance {
+        stated["allowance"] = json!({"value": extra, "unit": "mm"});
+    }
     if let Some(length) = route.length {
         stated["length"] = json!({"value": length, "unit": "mm"});
     }
@@ -101,7 +104,7 @@ pub fn connections(design: &Design, conductors: &[Conductor], harnesses: &[Harne
 /// its length, its part `moulded`, and so is a network cord: nobody cuts
 /// either, so each is on the bill and never here.
 pub fn cutlist(design: &Design, harnesses: &[Harness]) -> Value {
-    let routes = routes(harnesses);
+    let routes = crate::cut_routes(design, harnesses);
     let route = |row: &mut Value, id: &str| {
         if let Some(route) = routes.get(id) {
             row["route"] = routed(route);
@@ -136,6 +139,14 @@ pub fn cutlist(design: &Design, harnesses: &[Harness]) -> Value {
         route(&mut row, &connection.id);
         rows.push(row);
     }
+    for harness in harnesses {
+        for (id, part) in &harness.covers {
+            if let Some(length) = harness.segments.get(id).and_then(|s| s.length) {
+                rows.push(json!({"assembly":harness.assembly,"section":id,
+                    "designator":format!("{id} cover"),"part":part,"length":{"value":length,"unit":"mm"}}));
+            }
+        }
+    }
     json!(rows)
 }
 
@@ -161,10 +172,25 @@ pub fn terminations(
 ) -> Value {
     let path = harness.assembly.as_str();
     let local = |p: &str| p.strip_prefix(&format!("{path}/")).unwrap_or(p).to_owned();
+    let index = design.index();
+    let ports: BTreeMap<_, _> = design.ports.iter().map(|p| (p.id.as_str(), p)).collect();
+    let types: BTreeMap<_, _> = design
+        .connections
+        .iter()
+        .map(|c| (c.id.as_str(), c.ty.as_deref()))
+        .collect();
+    let markers: BTreeMap<_, _> = harness
+        .labels
+        .iter()
+        .map(|label| (label.on.as_str(), &label.text))
+        .collect();
     let finished = finishes(terminations);
     let stated = landings(design).unwrap_or_default();
     let mut landing: BTreeMap<&str, Vec<(&Conductor, &End)>> = BTreeMap::new();
-    for conductor in conductors.iter().filter(|c| within(&c.owner, path)) {
+    for conductor in conductors
+        .iter()
+        .filter(|c| super::builder(&index, c) == Some(path))
+    {
         for end in conductor.ends() {
             for port in &end.lands {
                 landing
@@ -175,7 +201,7 @@ pub fn terminations(
         }
     }
     let tables: Vec<Value> = (design.instances.iter())
-        .filter(|i| within(&i.path, path) && i.path != path)
+        .filter(|i| super::owner(&index, &i.path) == Some(path))
         .filter_map(|instance| {
             let mating = instance.aspects.get("mating")?;
             let face: Vec<&str> = (mating
@@ -235,7 +261,24 @@ pub fn terminations(
                         .map(|(conductor, end)| {
                             let key = end.key(&conductor.id);
                             let finish = finished.get(key.as_str());
+                            let opposite = if end.name == "a" {
+                                &conductor.b
+                            } else {
+                                &conductor.a
+                            };
+                            let destinations: Vec<_> = opposite
+                                .lands
+                                .iter()
+                                .filter_map(|id| ports.get(id.as_str()))
+                                .map(|p| json!({"port":p.id,"instance":p.instance,"name":p.name}))
+                                .collect();
                             json!({"cavity": cavity, "conductor": conductor.designator,
+                                "connection":conductor.id, "end":end.name, "cable":conductor.cable,
+                                "type":types.get(conductor.id.as_str()),
+                                "length":conductor.attributes.get("length"),
+                                "pair":conductor.attributes.get("pair"),
+                                "layers":conductor.attributes.get("layers"),
+                                "marker":markers.get(key.as_str()), "destinations":destinations,
                                 "colour": conductor.attributes.get("colour"),
                                 "gauge": conductor.attributes.get("gauge"),
                                 "strip": strip,
