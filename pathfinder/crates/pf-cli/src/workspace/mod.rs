@@ -234,6 +234,16 @@ fn folder(kind: &str, name: &str) -> String {
     format!("{kind}-{name}")
 }
 
+fn track_database(library: &Library, files: &mut BTreeMap<PathBuf, u64>) {
+    let path = pf_build::database::path(&library.root);
+    let mut hash = DefaultHasher::new();
+    fs::metadata(&path)
+        .and_then(|m| m.modified())
+        .ok()
+        .hash(&mut hash);
+    files.insert(path, hash.finish());
+}
+
 impl Workspace {
     fn bump(&self) {
         self.revision.fetch_add(1, Ordering::SeqCst);
@@ -336,12 +346,13 @@ impl Workspace {
                 continue;
             }
             let output = self.cache.join(folder("library", &name));
-            if let Err(error) = explore::prepare(&root, &output) {
-                trouble.push(format!("library {name:?}: {error}"));
-                continue;
-            }
-            let label =
-                pf_eval::catalogue::library(&root).map_or_else(|_| name.clone(), |l| l.name);
+            let label = match explore::prepare(&root, &output, 0) {
+                Ok(value) => value.unwrap_or_else(|| name.clone()),
+                Err(error) => {
+                    trouble.push(format!("library {name:?}: {error}"));
+                    continue;
+                }
+            };
             let local = Local {
                 comments: None,
                 editor: Editor::find(self.editor.as_deref(), &root.join("_"), &output),
@@ -382,13 +393,12 @@ impl Workspace {
         // the copy this binary unpacks.
         let mut roots = vec![self.project.clone()];
         roots.extend(pf_eval::standard_root());
-        for library in self.libraries() {
-            if !library.root.starts_with(&self.project) {
-                roots.push(library.root.clone());
-            }
-        }
         for root in roots {
             let _ = watch::snapshot(&root, &self.cache, &mut files);
+        }
+        for library in self.libraries() {
+            files.extend(explore::scan(&library.root, &library.output));
+            track_database(&library, &mut files);
         }
         for manifest in [
             self.manifest.clone(),
@@ -472,7 +482,7 @@ impl Workspace {
                     continue;
                 }
             }
-            let now = self.scan();
+            let mut now = self.scan();
             if now == previous {
                 continue;
             }
@@ -497,10 +507,20 @@ impl Workspace {
                 .filter(|l| changed.iter().any(|path| path.starts_with(&l.root)))
                 .cloned()
                 .collect();
+            let mut published = vec![];
             for library in &touched {
+                let db = pf_build::database::path(&library.root);
+                let rebuild = !db.exists()
+                    || changed
+                        .iter()
+                        .any(|path| path.starts_with(&library.root) && **path != db);
                 let version = library.version.fetch_add(1, Ordering::SeqCst) + 1;
-                if let Err(error) = explore::publish(&library.root, &library.output, version) {
+                if let Err(error) =
+                    explore::publish(&library.root, &library.output, version, rebuild)
+                {
                     eprintln!("workspace: library {}: {error}", library.name);
+                } else if rebuild {
+                    published.push(library);
                 }
             }
             let dirty: Vec<Arc<Design>> = self
@@ -518,6 +538,9 @@ impl Workspace {
                         || touched.iter().any(|l| state.libraries.contains(&l.name))
                 })
                 .collect();
+            for library in published {
+                track_database(library, &mut now);
+            }
             previous = now;
             self.refresh_files();
             for design in dirty {

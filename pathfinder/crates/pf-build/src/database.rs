@@ -18,7 +18,7 @@ use std::error::Error;
 use std::path::{Path, PathBuf};
 
 use pf_aspects::{equivalent_area, Quantity};
-use pf_eval::catalogue::{Defined, Kind, Library};
+use pf_eval::catalogue::{Defined, File, Kind, Library};
 use rusqlite::{params, Connection};
 use serde_json::{json, Map, Value};
 
@@ -28,6 +28,10 @@ CREATE TABLE libraries (
   -- Each library the project loads, in the order a sheet's load() looks.
   name TEXT PRIMARY KEY,     -- as a sheet loads it: @pf, @parts, //lib
   root TEXT                  -- its directory on this machine
+);
+CREATE TABLE library_files (
+  -- Includes empty files, in catalogue order.
+  library TEXT REFERENCES libraries(name), file TEXT, PRIMARY KEY(library, file)
 );
 CREATE TABLE unreadable (
   -- Each library file that did not evaluate: none of its types is here.
@@ -64,9 +68,18 @@ CREATE TABLE types (
   datasheet TEXT,
   doc TEXT,
   part JSON,                 -- its part's values: json_extract(part, '$.width.value')
-  record JSON                -- all it says: $.type (ports, landing, sourced,
+  record JSON,               -- all it says: $.type (ports, landing, sourced,
                              -- attributes, accessories) and $.aspects
+  library TEXT, file TEXT, line INTEGER,
+  summary TEXT,              -- first line as listed in the catalogue
+  maker_chain JSON,          -- all makers, outermost first
+  FOREIGN KEY(library, file) REFERENCES library_files(library, file)
 );
+CREATE TABLE pictures (
+  type INTEGER REFERENCES types(id),
+  file TEXT                  -- relative to the library root
+);
+CREATE INDEX pictures_type ON pictures(type);
 CREATE TABLE ports (
   -- Each port of a type, in its order.
   type INTEGER REFERENCES types(id),
@@ -123,6 +136,7 @@ CREATE TABLE attributes (
   state TEXT                 -- fixed, its part states it; unread, its datasheet
                              -- was not read for it; open, it states neither
 );
+CREATE INDEX types_file ON types(library, file);
 CREATE INDEX types_kind ON types(kind);
 CREATE INDEX types_path ON types(path);
 CREATE INDEX attributes_type ON attributes(type);
@@ -223,7 +237,7 @@ pub fn write(libraries: &[Library], path: &Path) -> Result<Written, Box<dyn Erro
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let partial = path.with_extension("sqlite.partial");
+    let partial = path.with_extension(format!("sqlite.{}.partial", std::process::id()));
     let _ = std::fs::remove_file(&partial);
     let mut written = Written {
         types: 0,
@@ -239,6 +253,10 @@ pub fn write(libraries: &[Library], path: &Path) -> Result<Written, Box<dyn Erro
                 params![library.name, library.root.to_string_lossy()],
             )?;
             for file in &library.files {
+                tx.execute(
+                    "INSERT INTO library_files VALUES (?1, ?2)",
+                    params![library.name, file.path],
+                )?;
                 if let Some(error) = &file.error {
                     tx.execute(
                         "INSERT INTO unreadable VALUES (?1, ?2, ?3, ?4)",
@@ -251,7 +269,7 @@ pub fn write(libraries: &[Library], path: &Path) -> Result<Written, Box<dyn Erro
                     written.unreadable.push(format!("{at}: {error}"));
                 }
                 for defined in &file.defines {
-                    insert(&tx, &library.name, &file.path, defined)?;
+                    insert(&tx, library, &file.path, defined)?;
                     written.types += 1;
                 }
             }
@@ -262,12 +280,89 @@ pub fn write(libraries: &[Library], path: &Path) -> Result<Written, Box<dyn Erro
     Ok(written)
 }
 
+pub fn is_picture(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| {
+            matches!(
+                ext.to_ascii_lowercase().as_str(),
+                "png" | "jpg" | "jpeg" | "webp"
+            )
+        })
+}
+
+pub struct Compiled {
+    pub library: Library,
+    pub pictures: std::collections::BTreeMap<String, Vec<String>>,
+}
+
+/// Read a compiled catalogue for display, including files with no types.
+/// Evaluation-only exports (names and choices) are already reflected in usage.
+pub fn read_library(path: &Path, root: &Path) -> Result<Compiled, Box<dyn Error>> {
+    let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let tx = db.unchecked_transaction()?;
+    let name: String = tx.query_row(
+        "SELECT name FROM libraries WHERE root = ?1 ORDER BY rowid LIMIT 1",
+        [root.to_string_lossy()],
+        |row| row.get(0),
+    )?;
+    let mut files = vec![];
+    let mut listed = tx.prepare("SELECT f.file, u.error, u.line FROM library_files f LEFT JOIN unreadable u USING(library,file) WHERE f.library = ?1 ORDER BY f.rowid")?;
+    let mut types = tx.prepare("SELECT name, what, summary, line, type, record, maker_chain, usage, example FROM types WHERE library = ?1 AND file = ?2 ORDER BY id")?;
+    let mut entries = listed.query([&name])?;
+    while let Some(entry) = entries.next()? {
+        let path: String = entry.get(0)?;
+        let mut rows = types.query(params![name, path])?;
+        let mut defines = vec![];
+        while let Some(row) = rows.next()? {
+            defines.push(Defined {
+                name: row.get(0)?,
+                kind: serde_json::from_value(Value::String(row.get(1)?))?,
+                doc: row.get(2)?,
+                line: row.get(3)?,
+                id: row.get(4)?,
+                record: row
+                    .get::<_, Option<String>>(5)?
+                    .as_deref()
+                    .map(serde_json::from_str)
+                    .transpose()?,
+                made_by: serde_json::from_str(&row.get::<_, String>(6)?)?,
+                usage: row.get(7)?,
+                example: row.get(8)?,
+            });
+        }
+        files.push(File {
+            path,
+            defines,
+            error: entry.get(1)?,
+            line: entry.get(2)?,
+            choices: vec![],
+            names: vec![],
+        });
+    }
+    let mut pictures = std::collections::BTreeMap::<String, Vec<String>>::new();
+    let mut query = tx.prepare("SELECT t.file || ':' || t.name, p.file FROM pictures p JOIN types t ON p.type=t.id WHERE t.library=?1 ORDER BY p.file")?;
+    let mut rows = query.query([&name])?;
+    while let Some(row) = rows.next()? {
+        pictures.entry(row.get(0)?).or_default().push(row.get(1)?);
+    }
+    Ok(Compiled {
+        library: Library {
+            name,
+            root: root.to_owned(),
+            files,
+        },
+        pictures,
+    })
+}
+
 fn insert(
     tx: &rusqlite::Transaction,
-    library: &str,
+    catalogue: &Library,
     file: &str,
     defined: &Defined,
 ) -> rusqlite::Result<()> {
+    let library = &catalogue.name;
     let raw = defined.record.clone().unwrap_or(Value::Null);
     let record = canonical(&raw);
     let ty = &record["type"];
@@ -295,8 +390,8 @@ fn insert(
     });
     tx.execute(
         "INSERT INTO types (name, load, type, what, kind, parent, path, introduces, maker, mpn, \
-         designation, series, made_by, made_by_source, usage, example, source, datasheet, doc, part, record) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)",
+         designation, series, made_by, made_by_source, usage, example, source, datasheet, doc, part, record, library, file, line, summary, maker_chain) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)",
         params![
             defined.name,
             load,
@@ -326,9 +421,29 @@ fn insert(
                 .or_else(|| defined.doc.clone()),
             json_text(part),
             json_text(&record),
+            library, file, defined.line, defined.doc, json!(defined.made_by).to_string(),
         ],
     )?;
     let id = tx.last_insert_rowid();
+    let directory = catalogue
+        .root
+        .join("pictures")
+        .join(file)
+        .join(&defined.name);
+    for entry in std::fs::read_dir(directory).into_iter().flatten().flatten() {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        if !name.starts_with('.')
+            && is_picture(&entry.path())
+            && entry.file_type().is_ok_and(|t| t.is_file())
+        {
+            tx.execute(
+                "INSERT INTO pictures VALUES (?1,?2)",
+                params![id, format!("pictures/{file}/{}/{name}", defined.name)],
+            )?;
+        }
+    }
     ports(tx, id, &raw["type"])?;
     for parameter in raw["maker"]["parameters"].as_array().into_iter().flatten() {
         tx.execute(

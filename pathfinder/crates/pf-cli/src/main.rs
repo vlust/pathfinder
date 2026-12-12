@@ -13,6 +13,8 @@ mod comments;
 mod editor;
 mod explore;
 mod mcp;
+mod model;
+mod pictures;
 mod relay;
 mod render;
 mod requests;
@@ -315,6 +317,17 @@ struct Library {
 
 #[derive(Subcommand)]
 enum LibraryCommand {
+    /// Measure a STEP or STL in its own axes before declaring a Solid
+    Model {
+        /// The manufacturer's model file
+        file: PathBuf,
+        /// Draw all six sides, labelled with the right and up axes
+        #[arg(long)]
+        svg: Option<PathBuf>,
+        /// Print bounds, size, triangle count and model problems as JSON
+        #[arg(long)]
+        json: bool,
+    },
     /// Print the types of every library the project can load that hold
     /// every word, best first, one line a type: the types one function
     /// made together under one line, with the values that tell them apart.
@@ -933,6 +946,10 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             }
         }
         Command::Develop { project, open } => workspace::develop(open.options(project))?,
+        Command::Library(Library {
+            command: Some(LibraryCommand::Model { file, svg, json }),
+            ..
+        }) => model::inspect(&file, svg.as_deref(), json)?,
         Command::Library(Library {
             command: None,
             project,

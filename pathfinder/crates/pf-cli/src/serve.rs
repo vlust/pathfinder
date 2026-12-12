@@ -126,6 +126,15 @@ pub fn address(value: &str) -> String {
 
 /// The most a request body may hold: a comment and the lines it quotes.
 const MAX_BODY: usize = 1 << 20;
+fn body_limit(target: &str) -> usize {
+    // Eight MiB of image bytes, base64 encoded in a JSON object.
+    if target == "/pictures" || (target.starts_with("/libraries/") && target.ends_with("/pictures"))
+    {
+        11 << 20
+    } else {
+        MAX_BODY
+    }
+}
 
 pub struct Request {
     pub method: String,
@@ -174,7 +183,8 @@ fn read_request(stream: &TcpStream) -> std::io::Result<Request> {
         }
     }
     let mut body = vec![];
-    if length > 0 && length <= MAX_BODY {
+    let limit = body_limit(&target);
+    if length > 0 && length <= limit {
         body.resize(length, 0);
         reader.read_exact(&mut body)?;
     }
@@ -187,8 +197,8 @@ fn read_request(stream: &TcpStream) -> std::io::Result<Request> {
         json,
         here: stream.peer_addr()?.ip().is_loopback(),
         mount: String::new(),
-        body: if length > MAX_BODY {
-            vec![0; MAX_BODY + 1]
+        body: if length > limit {
+            vec![0; limit + 1]
         } else {
             body
         },
@@ -212,9 +222,22 @@ fn answer(mut stream: TcpStream, site: &dyn Site) -> std::io::Result<()> {
     let (root, local) = (mount.root.as_path(), mount.local.as_ref());
     let under = |root: &str| path == root || path.starts_with(&format!("{root}/"));
     let (comments, requests, agent) = (under("/comments"), under("/requests"), under("/agent"));
-    if let (Some(local), true) = (local, comments || requests || agent || path == "/editor") {
+    if let (Some(local), true) = (
+        local,
+        comments || requests || agent || path == "/editor" || path == "/pictures",
+    ) {
         let answered = guard(&request, request.here).and_then(|()| {
-            if comments {
+            if path == "/pictures" {
+                if request.method != "POST" {
+                    return Err(Refused::new(405, "Use POST to attach a picture"));
+                }
+                let library = local
+                    .library
+                    .as_deref()
+                    .ok_or_else(|| Refused::new(404, "No library"))?;
+                let file = crate::pictures::attach(library, body(&request)?)?;
+                json(serde_json::json!({"file":file}))
+            } else if comments {
                 let store = (local.comments.as_ref())
                     .ok_or_else(|| Refused::new(404, "this page keeps no comments"))?;
                 api(store, &request, path)
@@ -235,6 +258,16 @@ fn answer(mut stream: TcpStream, site: &dyn Site) -> std::io::Result<()> {
     }
     if request.method != "GET" && !head {
         return respond(&mut stream, 405, "text/plain; charset=utf-8", b"", head);
+    }
+    if let (Some(library), Some(rest)) = (
+        local.and_then(|local| local.library.as_deref()),
+        path.strip_prefix("/pictures/"),
+    ) {
+        let names = rest.split('/').map(decode).collect::<Option<Vec<_>>>();
+        return match names.and_then(|names| crate::pictures::read(library, &names)) {
+            Some((mime, bytes)) => respond(&mut stream, 200, mime, &bytes, head),
+            None => respond(&mut stream, 404, "text/plain; charset=utf-8", b"", head),
+        };
     }
     if let (Some(library), Some(rest)) = (
         local.and_then(|local| local.library.as_deref()),
@@ -301,8 +334,8 @@ fn guard(request: &Request, here: bool) -> Result<(), Refused> {
     if !request.json {
         return Err(Refused::new(415, "send it as application/json"));
     }
-    if request.body.len() > MAX_BODY {
-        return Err(Refused::new(413, "a request is at most 1 MiB"));
+    if request.body.len() > body_limit(&request.target) {
+        return Err(Refused::new(413, "Request too large"));
     }
     Ok(())
 }

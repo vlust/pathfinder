@@ -22,7 +22,6 @@ fused = Dc24("+24V-F")
 zero_v = Dc0("0V")
 pc_24v = Net("PC24")
 pc_0v = Net("PC0")
-pc_pe = Net("PC-PE")
 filtered_l = AcL("L-F")
 filtered_n = AcN("N-F")
 
@@ -40,9 +39,9 @@ g1 = QUINT4_PS_1AC_24DC_5("G1", L = filtered_l, N = filtered_n, PE = mains.PE, p
     purpose = "24 V DC control supply")
 f1 = PT_4_HESI("F1", p1 = psu_p, p2 = fused, purpose = "24 V DC control circuit fuse")
 k1 = EK1100("K1", us_p = fused, up_p = fused, us_n = zero_v, up_n = zero_v,
-    pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pc_pe)
-k2 = EL1008("K2", pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pc_pe)
-k3 = EL2008("K3", pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pc_pe)
+    pc_24v = pc_24v, pc_0v = pc_0v)
+k2 = EL1008("K2", pc_24v = pc_24v, pc_0v = pc_0v)
+k3 = EL2008("K3", pc_24v = pc_24v, pc_0v = pc_0v)
 k4 = EL9011("K4")
 
 # --- Rail 2: 24 V distribution ---------------------------------------------------
