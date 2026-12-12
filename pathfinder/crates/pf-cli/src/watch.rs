@@ -18,7 +18,18 @@ pub(crate) fn snapshot(
     output: &Path,
     files: &mut BTreeMap<PathBuf, u64>,
 ) -> std::io::Result<()> {
-    if root.canonicalize().is_ok_and(|p| p == output) {
+    // Descend only through real directories. Resolve the starting root
+    // once instead of resolving every ancestor again on every poll.
+    let root = root.canonicalize()?;
+    snapshot_tree(&root, output, files)
+}
+
+fn snapshot_tree(
+    root: &Path,
+    output: &Path,
+    files: &mut BTreeMap<PathBuf, u64>,
+) -> std::io::Result<()> {
+    if root == output {
         return Ok(());
     }
     for entry in fs::read_dir(root)? {
@@ -29,7 +40,7 @@ pub(crate) fn snapshot(
             let name = entry.file_name();
             let name = name.to_string_lossy();
             if name != ".git" && name != "target" {
-                snapshot(&path, output, files)?;
+                snapshot_tree(&path, output, files)?;
             }
         } else if path.extension().is_some_and(|ext| ext == "star")
             || pf_build::READS
