@@ -12,7 +12,7 @@ import {ctx, offered} from "./context.ts";
 import * as PF from "./model.ts";
 import * as S from "./state.ts";
 import * as PFSource from "./source.tsx";
-import {Fullscreen, Icon, Picture, type PictureName} from "./pictures.tsx";
+import {Icon, Picture, type PictureName} from "./pictures.tsx";
 import {domainLabel} from "./ui.ts";
 // The SDK elements the bars are made of are defined before they render.
 import "./elements.ts";
@@ -149,9 +149,6 @@ function Zoom() {
       </ui-toolbar-button>
       <ui-toolbar-button>
         <Icon id="fit" name="fit" label="Fit" title="Fit the sheet to the view" onClick={Canvas.fit} />
-      </ui-toolbar-button>
-      <ui-toolbar-button>
-        <Fullscreen target="drawing-main" />
       </ui-toolbar-button>
     </span>
   );
