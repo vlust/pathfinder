@@ -190,7 +190,9 @@ const keep = (name: string, value: string) => {
 let library: Catalogue | null = null,
   sources: Sources = {},
   version: unknown = null;
-let preferredView = stored("pf-explorer-view", "symbol"),
+const linkedView = new URL(location.href).searchParams.get("view");
+let preferredView =
+    linkedView && VIEWS.some(([name]) => name === linkedView) ? linkedView : stored("pf-explorer-view", "symbol"),
   view = preferredView,
   tab = stored("pf-explorer-tab", "pins");
 // Which state the list is narrowed to, by a count pressed in the bottom bar.
@@ -702,6 +704,9 @@ function toolbar(found: Found | null) {
         preferredView = name;
         view = name;
         keep("pf-explorer-view", view);
+        const url = new URL(location.href);
+        url.searchParams.set("view", view);
+        history.replaceState(null, "", url);
         draw();
       });
       return choice;
@@ -860,6 +865,7 @@ async function attachPictures(files: FileList) {
   const status = $("picture-status");
   attaching = true;
   const errors: string[] = [];
+  // The input is cleared as soon as the picker closes. Snapshot its live list.
   for (const image of Array.from(files)) {
     try {
       status.textContent = `Adding ${image.name} to ${type.name}…`;
@@ -1414,10 +1420,11 @@ function begin() {
     picture = ($("picture-choice") as HTMLSelectElement).value;
     draw();
   };
-  $("components").addEventListener("dragover", event => {
+  const drawing = $("components").parentElement!;
+  drawing.addEventListener("dragover", event => {
     if (view === "pictures") event.preventDefault();
   });
-  $("components").addEventListener("drop", event => {
+  drawing.addEventListener("drop", event => {
     if (view !== "pictures" || !event.dataTransfer) return;
     event.preventDefault();
     attachPictures(event.dataTransfer.files);
