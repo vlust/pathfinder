@@ -212,6 +212,22 @@ function Header({setBrowser}: {setBrowser: (mode: BrowserMode) => void}) {
           </button>
         ))}
       </nav>
+      {env === "library" && S.libraries.value.length > 1 && (
+        <select
+          class="library-picker"
+          aria-label="Select library"
+          value={S.library.value ?? ""}
+          onChange={event => {
+            S.library.value = event.currentTarget.value;
+          }}
+        >
+          {S.libraries.value.map(one => (
+            <option key={one.name} value={one.name} title={one.root}>
+              @{one.name}
+            </option>
+          ))}
+        </select>
+      )}
       <span class="spacer" />
       {current && env !== "library" && (
         <button
@@ -235,23 +251,6 @@ function LibraryEnvironment() {
   const chosen = S.environment.value === "library" ? S.library.value : null;
   return (
     <section class="env" data-env="library">
-      <div class="env-head tabs" role="tablist" aria-label="Libraries">
-        {S.libraries.value.map(one => (
-          <button
-            key={one.name}
-            type="button"
-            role="tab"
-            class="env-tab"
-            aria-selected={one.name === chosen}
-            title={one.root}
-            onClick={() => {
-              S.library.value = one.name;
-            }}
-          >
-            @{one.name}
-          </button>
-        ))}
-      </div>
       <Frames
         active={chosen ? `library:${chosen}` : null}
         src={key => `/libraries/${encodeURIComponent(key.slice("library:".length))}/`}

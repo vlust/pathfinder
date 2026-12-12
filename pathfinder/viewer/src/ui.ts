@@ -345,15 +345,6 @@ const CHANGES: Readonly<Record<string, string>> = {
   changed: "Changed since the previous build",
 };
 const said = (...lines: (string | null | undefined | false)[]) => lines.filter(Boolean).join("\n");
-// Registration marks on a card's four corners, as the test tooling marks
-// what stands apart from the sheet it lies on.
-const ticks = (width: number, height: number, size = 10) =>
-  [
-    `M0,${size} V0 H${size}`,
-    `M${width - size},0 H${width} V${size}`,
-    `M${width},${height - size} V${height} H${width - size}`,
-    `M${size},${height} H0 V${height - size}`,
-  ].join(" ");
 // A symbol's art, as every drawing paints it: its paths, a fill of its
 // own colour where it has one, an LED's light, and its words, a pin's
 // name and number where the drawing places them. A word reading upward
@@ -473,7 +464,6 @@ export {
   STATES,
   CHANGES,
   said,
-  ticks,
   paint,
   paintView,
 };

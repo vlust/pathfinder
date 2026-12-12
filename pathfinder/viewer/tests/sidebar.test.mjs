@@ -600,10 +600,9 @@ test('a harness says what each of its wires is for, without leaving it',async()=
   assert.deepEqual(errors,[]);await page.close();
 });
 
-// Nothing in the sidebar moves because a selection lacks something: the
-// tabs and the view stand at one place and one height for a part with a
-// layout and one without, a module, a cable, a conductor and a net.
-test('selecting one thing after another never moves the tabs, nor the view or its height',async()=>{
+// Empty identity lines return their space to the tabs. The picture stays
+// anchored when moving between selections with different amounts of detail.
+test('the tabs follow the populated details and the picture stays at the same height',async()=>{
   const {page,errors}=await open('methalox');
   const zones=()=>page.evaluate(()=>Object.fromEntries(['identity','tab-bar','tab-panel','picture','picture-frame'].map(id=>{
     const box=document.getElementById(id).getBoundingClientRect();
@@ -612,6 +611,7 @@ test('selecting one thing after another never moves the tabs, nor the view or it
   const viewless=()=>page.evaluate(()=>document.getElementById('picture').hidden);
   await pick(page,'plant/STATION/CAB-1/K1');
   const first=await zones();
+  const heights=new Set();
   const things=[['plant/STATION/CAB-1/K1'],['plant/STATION/CAB-1/K2'],['plant/STATION/CAB-1/X1.1'],['plant/STATION/CAB-1/F1'],
     ['plant/STATION/CAB-1/X10'],['plant/MAINS'],['plant/VEHICLE/FV-201'],['plant/VEHICLE/TT-101'],['plant/VEHICLE/W-VEH-1/P1'],
     ['plant/STATION/SKID-1/JB-1/X1.1'],['plant/VEHICLE/TK-101'],['plant/VEHICLE/AV-1'],['plant/STATION/CAB-1'],['plant/VEHICLE/W-VEH-1/W1'],
@@ -619,20 +619,25 @@ test('selecting one thing after another never moves the tabs, nor the view or it
   const drawn=new Set();
   for (const [path,kind,id] of things) {
     if (kind) await searchFor(page,path,kind,id); else await pick(page,path);
-    // A module has no view: its tabs reach the foot, from where they stand.
+    const now=await zones();
+    heights.add(now.identity[1]);
+    assert.equal(await page.locator('#identity .identity-line:empty:visible').count(),0,path);
+    assert.equal(now['tab-bar'][0],now.identity[0]+now.identity[1],path);
+    assert.equal(now['tab-bar'][1],first['tab-bar'][1],path);
+    assert.equal(now['tab-panel'][0],now['tab-bar'][0]+now['tab-bar'][1],path);
     if (await viewless()) {
-      const now=await zones();
-      assert.deepEqual([now.identity,now['tab-bar'],now['tab-panel'][0]],[first.identity,first['tab-bar'],first['tab-panel'][0]],path);
       assert.equal(await page.evaluate(()=>Math.round(document.getElementById('inspector').getBoundingClientRect().bottom-
         document.getElementById('tabs').getBoundingClientRect().bottom)),0,path);
       continue;
     }
-    assert.deepEqual(await zones(),first,path);
+    assert.deepEqual(now.picture,first.picture,path);
+    assert.deepEqual(now['picture-frame'],first['picture-frame'],path);
     // The view stands at the foot of the sidebar.
     assert.equal(await page.evaluate(()=>Math.round(document.getElementById('inspector').getBoundingClientRect().bottom-
       document.getElementById('picture').getBoundingClientRect().bottom)),0,path);
     if (await page.locator('#picture-frame svg').count()) drawn.add(path);
   }
+  assert(heights.size>1,'the identity shrinks when there are fewer details');
   // Both kinds were seen: parts with a layout and things without one.
   assert(drawn.has('plant/STATION/CAB-1/K2')&&!drawn.has('plant/VEHICLE/TK-101'),[...drawn].join());
   assert.deepEqual(errors,[]);await page.close();

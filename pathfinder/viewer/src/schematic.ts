@@ -11,7 +11,7 @@ import type {SelectionKind} from "./state.ts";
 import * as PF from "./model.ts";
 import * as PFUI from "./ui.ts";
 import * as Arrange from "./arrange/index.ts";
-const {svg, activate, short, localName, domainLabel, wrapText, roundedPath, CHANGES, said, ticks, paint} = PFUI;
+const {svg, activate, short, localName, domainLabel, wrapText, roundedPath, CHANGES, said, paint} = PFUI;
 
 /** What a sheet is drawn from. The page hands it the whole context; a
  * module's sheet beside the tree and a trace hand it their own, with the
@@ -1441,13 +1441,14 @@ async function render(ctx: SheetContext, ticket: number) {
         canvas.appendChild(group);
         continue;
       }
-      const frameHeight = placed.height;
+      const frameHeight = placed.height,
+        radius = symbol || box.connector ? 0 : 7;
       const rect = box.junction
         ? null
         : svg("rect", {
             width: placed.width,
             height: frameHeight,
-            rx: 0,
+            rx: radius,
             class: `box ${symbol || box.connector ? "symbol-frame" : box.instance?.aspects?.assembly ? "assembly" : ""} ${box.boundary ? "boundary" : ""} ${mark("instances", path!)} ${count && !symbol && !box.connector ? "highlight" : ""} ${selected.kind === "instances" && selected.id === path ? "selected" : ""}`,
           });
       if (rect && path) {
@@ -1524,24 +1525,19 @@ async function render(ctx: SheetContext, ticket: number) {
         captionAbove();
         group.appendChild(svg("title", {}, said(path!, captionOf(box), null, CHANGES[mark("instances", path!)])));
       } else if (box.cable) {
-        group.append(
-          svg("path", {class: "card-ticks", d: ticks(placed.width, frameHeight)}),
-          svg("title", {}, said(path!, box.identity!.type, null, CHANGES[mark("instances", path!)])),
-        );
+        group.append(svg("title", {}, said(path!, box.identity!.type, null, CHANGES[mark("instances", path!)])));
       } else if (!box.junction) {
-        // The head sits just inside the frame so the frame stays one
-        // unbroken line, and ends where the first port row begins; a
-        // rule divides what the part is from the ports it offers. A card
-        // carries registration marks on its corners, as a panel floating
-        // above tesco's panes does.
+        // Follow the rounded frame inside its stroke when selection fills the header.
         const band = box.purposeLines.length * 14 + 55,
           w = placed.width,
           i = 0.75;
         group.append(
-          svg("path", {class: "node-header", d: `M${i},${band} V${i} H${w - i} V${band} Z`}),
+          svg("path", {
+            class: "node-header",
+            d: `M${i},${band} V${radius} Q${i},${i} ${radius},${i} H${w - radius} Q${w - i},${i} ${w - i},${radius} V${band} Z`,
+          }),
           svg("path", {class: "node-rule", d: `M0,${band} H${w}`}),
         );
-        if (!box.boundary) group.appendChild(svg("path", {class: "card-ticks", d: ticks(w, frameHeight)}));
         const subtitle = box.boundary ? `${localName(path!)} · ${box.field}` : box.identity!.type;
         group.append(
           svg(
