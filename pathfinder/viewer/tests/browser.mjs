@@ -65,7 +65,7 @@ export async function ready(page) {
 // The design a page was built with, as the page holds it.
 export const designOf=async page=>JSON.parse(await page.locator('#design').textContent());
 export async function open(name) {
-  const page=await browser.newPage({viewport:{width:1600,height:1000}});
+  const page=await browser.newPage({colorScheme:'dark',viewport:{width:1600,height:1000}});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(pathToFileURL(artifact(name,'index.html')).href);await ready(page);
   return {page,errors};

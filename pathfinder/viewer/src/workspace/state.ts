@@ -138,7 +138,6 @@ export type Environment = "design" | "library" | "changes";
 export const environment = signal<Environment>("design");
 export const design = signal<string | null>(null);
 export const library = signal<string | null>(null);
-export const theme = signal<"dark" | "light">("dark");
 export const designs = computed(() => summary.value?.designs ?? []);
 export const libraries = computed(() => summary.value?.libraries ?? []);
 export const current = computed(() => designs.value.find(one => one.name === design.value));

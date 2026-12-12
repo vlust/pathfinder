@@ -9,7 +9,6 @@ const PATHS = {
   changes: "M6 3v14M14 3v14M3 6h6M3 14h6M11 10h6M14 7v6",
   // Threads: a speech bubble.
   threads: "M3 4h14v9H9l-4 3v-3H3z",
-  theme: "M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM10 3v14",
   close: "M5 5l10 10M15 5L5 15",
   external: "M8 4H4v12h12v-4M11 3h6v6M17 3l-8 8",
   chevron: "M6 8l4 4 4-4",

@@ -3,6 +3,7 @@
 import {batch, effect} from "@preact/signals";
 import {render} from "preact";
 import {useEffect, useRef, useState} from "preact/hooks";
+import {startTheme, ThemeButton} from "../theme.tsx";
 import * as Api from "./api.ts";
 import {ChangesEnvironment} from "./changes.tsx";
 import {Frames} from "./frames.tsx";
@@ -167,7 +168,6 @@ function Header({setBrowser}: {setBrowser: (mode: BrowserMode) => void}) {
     current = S.current.value;
   const count = S.files.value.length;
   const session = S.threadsOpen.value && env !== "library";
-  const themeLabel = `Switch to ${S.theme.value === "dark" ? "light" : "dark"} theme`;
   return (
     <header class="topbar">
       <span class="project" title={S.summary.value?.project.path}>
@@ -227,17 +227,7 @@ function Header({setBrowser}: {setBrowser: (mode: BrowserMode) => void}) {
           {S.pending.value.length > 0 && <span class="count">{S.pending.value.length}</span>}
         </button>
       )}
-      <button
-        type="button"
-        class="icon"
-        title={themeLabel}
-        aria-label={themeLabel}
-        onClick={() => {
-          S.theme.value = S.theme.value === "dark" ? "light" : "dark";
-        }}
-      >
-        <Icon name="theme" size={16} />
-      </button>
+      <ThemeButton />
     </header>
   );
 }
@@ -365,20 +355,7 @@ effect(() => {
   S.picked.value = null;
   if (design) Api.focus(design);
 });
-// --- The theme, the workspace's and every frame's ---------------------------------
-try {
-  if (localStorage.getItem("pf-theme") === "light") S.theme.value = "light";
-} catch (_) {
-  /* Storage is optional. */
-}
-effect(() => {
-  const theme = S.theme.value;
-  document.documentElement.dataset.theme = theme;
-  try {
-    localStorage.setItem("pf-theme", theme);
-  } catch (_) {
-    /* Storage is optional. */
-  }
+startTheme(() => {
   for (const frame of document.querySelectorAll<HTMLIFrameElement>("iframe.env-frame"))
     frame.contentWindow?.dispatchEvent(new Event("pf-theme"));
 });

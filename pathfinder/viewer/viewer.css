@@ -66,15 +66,6 @@ pf-split.workspace > pf-split-pane > * { flex:1; min-width:0; }
 @keyframes pf-spin { to { transform:rotate(360deg); } }
 @media (prefers-reduced-motion:reduce) { #freshness .status-mark { animation:none !important; } }
 #freshness[data-state=failed] { color:var(--fault); }
-/* The theme is one button at the end of the bar: a sun while dark, a
-   moon while light. */
-#theme { display:inline-flex; align-items:center; justify-content:center; width:32px; height:auto; padding:0;
-  color:var(--muted); background:transparent; border:0; }
-#theme:hover { color:var(--ink-strong); background:var(--hover); }
-#theme svg { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
-#theme .theme-moon { display:none; }
-:root[data-theme=light] #theme .theme-sun { display:none; }
-:root[data-theme=light] #theme .theme-moon { display:block; }
 /* The trace table floats above the drawing: registration marks say so. */
 #trace { position:fixed; left:auto; right:calc(var(--sidebar-width,360px) + 16px); bottom:40px; top:auto; margin:0; width:min(560px,60vw); max-height:60vh; overflow:auto;
   padding:0; color:var(--ink); background:var(--ticks),var(--paper); border:1px solid var(--line); }

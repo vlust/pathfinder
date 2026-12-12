@@ -66,8 +66,8 @@ after(async()=>{
   if (temp) rmSync(temp,{recursive:true,force:true});
 });
 
-async function open(hash='') {
-  const page=await browser.newPage({viewport:{width:1600,height:950}});
+async function open(hash='',colorScheme='dark') {
+  const page=await browser.newPage({colorScheme,viewport:{width:1600,height:950}});
   const errors=[];page.on('pageerror',e=>errors.push(e.stack));
   await page.goto(served+hash);
   page.setDefaultTimeout(30000);
@@ -103,7 +103,10 @@ test('one command makes a project, commits it, and opens its workspace on the de
     // One workspace switch governs the drawing, review and library, even when hidden.
     const theme=frame=>frame.locator('html').getAttribute('data-theme');
     assert.equal(await view.locator('#theme').count(),0);
+    assert.equal(await theme(page),'dark');
+    await page.locator('#theme .theme-sun').waitFor();
     await page.getByLabel('Switch to light theme').click();
+    await page.locator('#theme .theme-moon').waitFor();
     assert.equal(await theme(view),'light');
     // The library the project names is explored beside it.
     await page.locator('.nav-item[data-env=library]').click();
@@ -112,7 +115,11 @@ test('one command makes a project, commits it, and opens its workspace on the de
     await library.locator('#database',{hasText:'out/library.sqlite'}).waitFor();
     assert.equal(await library.locator('#theme').count(),0);
     assert.equal(await theme(library),'light');
-    await page.getByLabel('Switch to dark theme').click();
+    // When the system catches up with the override, subsequent changes still apply.
+    await page.emulateMedia({colorScheme:'light'});
+    await page.waitForFunction(()=>!sessionStorage.getItem('pf-theme-override'));
+    await page.emulateMedia({colorScheme:'dark'});
+    await page.getByLabel('Switch to light theme').waitFor();
     for(const frame of [page,view,library])assert.equal(await theme(frame),'dark');
     await page.locator('.nav-item[data-env=changes]').click();
     await drawing(page);
@@ -122,6 +129,21 @@ test('one command makes a project, commits it, and opens its workspace on the de
     await page.reload();
     await page.getByLabel('Switch to dark theme').waitFor();
     assert.equal(await theme(await frame(page,'design:purge-bench')),'light');
+    assert.deepEqual(errors,[]);
+  } finally {await page.close();}
+});
+
+test('a fresh workspace follows a light system and switches live in both directions',async()=>{
+  const {page,errors}=await open('','light');
+  try {
+    const view=await frame(page,'design:purge-bench');
+    for (const scheme of ['light','dark','light']) {
+      await page.emulateMedia({colorScheme:scheme});
+      const icon=scheme==='light'?'moon':'sun';
+      await page.locator('#theme .theme-'+icon).waitFor();
+      assert.equal(await page.locator('#theme svg:visible').count(),1);
+      assert.equal(await view.locator('html').getAttribute('data-theme'),scheme);
+    }
     assert.deepEqual(errors,[]);
   } finally {await page.close();}
 });

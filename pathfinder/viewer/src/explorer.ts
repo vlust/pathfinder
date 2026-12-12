@@ -59,7 +59,8 @@ import type {
 import type {SymbolArt, ViewDef} from "./model.ts";
 import type {SourceState, Sources} from "./state.ts";
 import * as PFUI from "./ui.ts";
-import * as Workspace from "./workspace/viewer.ts";
+import {h, render} from "preact";
+import {startTheme, ThemeButton} from "./theme.tsx";
 import * as PFBoard from "./board.ts";
 import * as PFScene from "./scene.ts";
 import * as PFSource from "./source.tsx";
@@ -1451,20 +1452,10 @@ function begin() {
     reveal(false);
     show();
   });
-  if (
-    Workspace.followTheme(theme => {
-      document.documentElement.dataset.theme = theme;
-      if (library && view !== "scene") draw();
-    })
-  )
-    $("theme").remove();
-  else
-    $("theme").addEventListener("click", () => {
-      const light = document.documentElement.dataset.theme !== "light";
-      document.documentElement.dataset.theme = light ? "light" : "dark";
-      keep("pf-theme", light ? "light" : "dark");
-      if (view !== "scene") draw();
-    });
+  const embedded = startTheme(() => {
+    if (library && view !== "scene") draw();
+  });
+  if (!embedded) render(h(ThemeButton, null), $("theme-slot"));
   $("zoom-in").addEventListener("click", () => (view === "scene" ? PFScene.zoomBy(1 / 1.25) : framing!.zoom(1 / 1.25)));
   $("zoom-out").addEventListener("click", () => (view === "scene" ? PFScene.zoomBy(1.25) : framing!.zoom(1.25)));
   $("fit").addEventListener("click", () => (view === "scene" ? PFScene.fit() : framing!.fit()));

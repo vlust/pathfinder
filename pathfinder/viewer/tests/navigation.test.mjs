@@ -476,12 +476,13 @@ test('search shows parent context and selects a result without moving the drawin
   assert.deepEqual(errors,[]);await page.close();
 });
 
-// The look of the test tooling: dark unless the reader chose light, and the
-// three pane heads (the tree's search, the toolbar, the sidebar's name) a
-// head high, their rules meeting in one line across the screen.
-test('the viewer opens dark, and its two pane heads end on one rule',async()=>{
+test('the viewer follows the system theme, and its two pane heads end on one rule',async()=>{
   const {page,errors}=await open('methalox');
   assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),'dark');
+  await page.emulateMedia({colorScheme:'light'});
+  await page.locator('#theme .theme-moon').waitFor();
+  await page.emulateMedia({colorScheme:'dark'});
+  await page.locator('#theme .theme-sun').waitFor();
   for (const path of ['plant/STATION/CAB-1/K4','plant/STATION/CAB-1','plant/VEHICLE/W-VEH-1/W1']) {
     await pick(page,path);
     const heads=await page.evaluate(()=>['.toolbar','#identity .identity-name'].map(selector=>{

@@ -149,8 +149,7 @@ export const expanded = signal<ReadonlySet<string>>(new Set());
  * their sheets state. Kept nowhere: a reload shows the authored default. */
 export const opened = signal<ReadonlyMap<string, boolean>>(new Map());
 export const freshness = signal<Freshness>({state: "checking"});
-/** The page's theme. Dark is the default; light is the reader's choice. */
-export const theme = signal<"dark" | "light">("dark");
+export {theme} from "./theme.tsx";
 
 /** What `pf watch` keeps of the comments: every one, and which sessions
  * it can start. Null where nothing keeps them (a file, the site). */

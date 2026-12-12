@@ -2,6 +2,7 @@
  * scope is drawn as, and the bottom bar below, which says what state the
  * reader is in. Both read the state and set it only through actions.
  */
+import {ThemeButton} from "./theme.tsx";
 import * as Workspace from "./workspace/viewer.ts";
 import * as Actions from "./actions.ts";
 import * as Canvas from "./canvas.ts";
@@ -292,31 +293,6 @@ function Freshness() {
   );
 }
 
-// The theme is one button, as in the test tooling: it switches to the other
-// theme, and says which it switches to.
-function Theme() {
-  const other = S.theme.value === "light" ? "dark" : "light",
-    label = `Switch to ${other} theme`;
-  return (
-    <button
-      id="theme"
-      type="button"
-      class="theme-toggle"
-      aria-label={label}
-      title={label}
-      onClick={Actions.switchTheme}
-    >
-      <svg class="theme-sun" viewBox="0 0 16 16" aria-hidden="true">
-        <circle cx="8" cy="8" r="3" />
-        <path d="M8 1v1M8 14v1M1 8h1M14 8h1M3 3l1 1M12 12l1 1M3 13l1-1M12 4l1-1" />
-      </svg>
-      <svg class="theme-moon" viewBox="0 0 16 16" aria-hidden="true">
-        <path d="M13.5 9.5A6 6 0 0 1 6.5 2.5a6 6 0 1 0 7 7Z" />
-      </svg>
-    </button>
-  );
-}
-
 // The bottom bar is state, left to right: what is followed, the findings in
 // this scope, the comments still open, how fresh the build is, and the theme.
 export function BottomBar() {
@@ -326,7 +302,7 @@ export function BottomBar() {
       <FindingCounts />
       <CommentsCount />
       <Freshness />
-      {!Workspace.host() && <Theme />}
+      {!Workspace.host() && <ThemeButton />}
     </>
   );
 }
