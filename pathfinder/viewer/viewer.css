@@ -1184,7 +1184,15 @@ g[data-section]:hover .route-fill { stroke:var(--loom-shell); }
 .via-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 /* A table of connections: Connection, Signal, From, To. */
 .pin-table.conn { --cols:minmax(0,1fr) minmax(0,1.1fr) minmax(0,1fr) minmax(0,1fr); }
-.pin-table .member-row.core td:first-child { padding-left:14px; }
+.pin-table.carries { --cols:minmax(82px,1.3fr) minmax(0,1.1fr) repeat(2,minmax(0,1fr)); }
+.pin-table.carries .member-row.core td:first-child { padding-left:10px; }
+.pin-table.carries .sig { padding:0; border:0; }
+.pin-table.carries .sig:hover { background:none; color:var(--electrical); text-decoration:underline; }
+.pin-table.carries .sig:hover i { color:inherit; }
+@container pins (max-width:429px) {
+  .pin-table.carries .via-mark { width:21px; }
+  .pin-table.carries [data-col=via] { gap:5px; }
+}
 /* Channels: Channel and Signal; from 430 px its pins, from 540 its
    interface. */
 .pin-table.channels { --cols:minmax(0,1.3fr) minmax(0,1fr); }

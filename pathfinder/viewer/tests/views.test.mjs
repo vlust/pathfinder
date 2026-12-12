@@ -108,6 +108,8 @@ test('the trunk of the vehicle harness carries four cables, each with its conduc
     'W11','  W11/1 WHRD','  W11/2 WHBU','  W11/S','W12','  W12/1 WHRD','  W12/2 WHBU','  W12/S',
     'W3 OG','W5 OG','W7 BU','W13 OG','W15 OG','W17 BU']);
   assert.equal(await page.locator('#tab-panel .carries-count').textContent(),'4 cables · 18 conductors');
+  assert.deepEqual(await page.locator('.carries .connection-link').evaluateAll(links=>
+    links.filter(link=>link.scrollWidth>link.clientWidth+1).map(link=>link.textContent)),[],'core designators fit the default sidebar');
   // The section's sidebar holds no sentence: a name, the count line and
   // the table; its ends and its length are in About.
   assert.deepEqual(await identityLines(page),['S4','Harness section','plant / VEHICLE / W-VEH-1','']);

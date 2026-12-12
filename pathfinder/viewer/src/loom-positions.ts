@@ -68,7 +68,8 @@ export function positions(ctx: Context, idx: Index, harness: Harness, points: Lo
   host.replaceChildren(controls);
   host.hidden = false;
   const location = (point: LoomPoint): Pt => state.pins.get(point.leads?.[0] || point.id) ?? point.at;
-  const coordinates = points.map(location);
+  // Keep the original frame stable when a boundary point moves inward.
+  const coordinates = points.flatMap(point => [point.at, location(point)]);
   const bounds = {
     minX: Math.min(...coordinates.map(p => p[0])),
     maxX: Math.max(...coordinates.map(p => p[0])),
