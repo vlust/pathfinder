@@ -119,6 +119,9 @@
     "plant/CAB-IO/K1:Us 0 V carries plant/FV-201#coil ret",
     "plant/CAB-IO/K2:1 carries plant/TT-101#rtd p",
     "plant/CAB-IO/K2:2 carries plant/TT-101#rtd n",
+    "plant/CAB-IO/K2:4 carries plant/TT-101#rtd n",
+    "plant/CAB-IO/K2:6 carries plant/TT-101#rtd n",
+    "plant/CAB-IO/K2:8 carries plant/TT-101#rtd n",
     "plant/CAB-IO/K3:0 V carries plant/FV-201#coil ret",
     "plant/CAB-IO/K3:1 carries plant/PT-101#loop n",
     "plant/CAB-IO/K3:2 carries plant/PT-101#loop p",
@@ -306,11 +309,7 @@
       "plant/PS-1:-"
     ],
     [
-      "plant/CAB-IO/K1:PE",
-      "plant/CAB-IO/K3:PE",
-      "plant/CAB-IO/K4:PE",
-      "plant/CAB-IO/K5:PE",
-      "plant/CAB-IO/K6:PE"
+      "plant/CAB-IO/K1:PE"
     ],
     [
       "plant/CAB-IO/K1:X1"
@@ -327,6 +326,9 @@
     ],
     [
       "plant/CAB-IO/K2:2",
+      "plant/CAB-IO/K2:4",
+      "plant/CAB-IO/K2:6",
+      "plant/CAB-IO/K2:8",
       "plant/CAB-IO/X1.2:1",
       "plant/CAB-IO/X1.2:2",
       "plant/CAB-IO/X1.2:jumper",
@@ -336,19 +338,10 @@
       "plant/CAB-IO/K2:3"
     ],
     [
-      "plant/CAB-IO/K2:4"
-    ],
-    [
       "plant/CAB-IO/K2:5"
     ],
     [
-      "plant/CAB-IO/K2:6"
-    ],
-    [
       "plant/CAB-IO/K2:7"
-    ],
-    [
-      "plant/CAB-IO/K2:8"
     ],
     [
       "plant/CAB-IO/K3:1",
