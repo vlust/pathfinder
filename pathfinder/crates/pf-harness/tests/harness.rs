@@ -290,7 +290,7 @@ fn a_route_is_derived_from_where_a_conductors_ends_land() {
         said(&findings, "route-length", "W6"),
         (
             Outcome::NotApplicable,
-            "W6 states no length and is cut to its route, 1000 mm".into()
+            "W6 requires 1000 mm from its route".into()
         )
     );
     let finding = finding(&findings, "route-length", "W5");
@@ -571,6 +571,49 @@ fn a_core_routed_on_its_own_has_its_flying_lead_where_its_cable_is_placed() {
             (Outcome::Pass, said_.into())
         );
     }
+}
+
+#[test]
+fn a_local_jumper_needs_a_cut_and_a_split_cable_needs_every_span() {
+    let mut design = split();
+    wire(&mut design, "J", "X1:1", "X1:2", None);
+    let (harness, findings) = routed(&design, &board(json!({})));
+    assert_eq!(
+        said(&findings, "route-length", "J").0,
+        Outcome::Insufficient
+    );
+    pf_harness::annotate(&mut design, &[harness]);
+    assert!(!design
+        .connections
+        .last()
+        .unwrap()
+        .attributes
+        .contains_key("length"));
+
+    let mut design = cabled();
+    for c in &mut design.connections {
+        c.attributes.remove("length");
+    }
+    for i in &mut design.instances {
+        i.attributes.remove("length");
+    }
+    let file = json!({"units":"mm","nodes":{
+        "X1":{"instance":"X1","at":[0,0]}, "BD":{"instance":"SP","at":[100,0]},
+        "END":{"instance":"W1","at":[200,0]}},
+        "segments":{"S1":{"from":"X1","to":"BD"},"S2":{"from":"BD","to":"END","length":300}}});
+    let (harness, _) = routed(&design, &Formboard::parse(&file.to_string()).unwrap());
+    assert!(harness.routes.iter().any(|r| r.length == Some(300.0)));
+    pf_harness::annotate(&mut design, &[harness]);
+    assert!(!design
+        .index()
+        .instance("plant/H/W1")
+        .unwrap()
+        .attributes
+        .contains_key("length"));
+    assert!(design
+        .connections
+        .iter()
+        .all(|c| !c.attributes.contains_key("length")));
 }
 
 #[test]

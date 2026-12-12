@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use pf_aspects::{aspect, landings, Conductor, End, Part, Termination};
-use pf_ir::{within, Design, InstanceKind, Port};
+use pf_ir::{Design, InstanceKind, Port};
 use serde_json::{json, Value};
 
 use crate::{Harness, Route};
@@ -22,6 +22,9 @@ fn routes(harnesses: &[Harness]) -> BTreeMap<&str, &Route> {
 
 fn routed(route: &Route) -> Value {
     let mut stated = json!({"segments": route.segments});
+    if let Some(extra) = route.allowance {
+        stated["allowance"] = json!({"value": extra, "unit": "mm"});
+    }
     if let Some(length) = route.length {
         stated["length"] = json!({"value": length, "unit": "mm"});
     }
@@ -101,7 +104,7 @@ pub fn connections(design: &Design, conductors: &[Conductor], harnesses: &[Harne
 /// its length, its part `moulded`, and so is a network cord: nobody cuts
 /// either, so each is on the bill and never here.
 pub fn cutlist(design: &Design, harnesses: &[Harness]) -> Value {
-    let routes = routes(harnesses);
+    let routes = crate::cut_routes(design, harnesses);
     let route = |row: &mut Value, id: &str| {
         if let Some(route) = routes.get(id) {
             row["route"] = routed(route);
@@ -136,6 +139,14 @@ pub fn cutlist(design: &Design, harnesses: &[Harness]) -> Value {
         route(&mut row, &connection.id);
         rows.push(row);
     }
+    for harness in harnesses {
+        for (id, part) in &harness.covers {
+            if let Some(length) = harness.segments.get(id).and_then(|s| s.length) {
+                rows.push(json!({"assembly":harness.assembly,"section":id,
+                    "designator":format!("{id} cover"),"part":part,"length":{"value":length,"unit":"mm"}}));
+            }
+        }
+    }
     json!(rows)
 }
 
@@ -159,13 +170,68 @@ pub fn terminations(
     terminations: &[Termination],
     harness: &Harness,
 ) -> Value {
-    let path = harness.assembly.as_str();
+    work_tables(
+        design,
+        conductors,
+        terminations,
+        &harness.assembly,
+        &harness.labels,
+    )
+    .connectors
+}
+
+/// Tables for one harness, whether or not its formboard has been laid out.
+pub struct WorkTables {
+    pub connectors: Value,
+    pub other: Value,
+    /// Free ends and leads landed outside the harness, keyed as a termination is.
+    pub leads: Value,
+}
+
+/// Keep the mating connectors of the termination report separate from
+/// single-sided connectors and other places the bench must land a wire
+/// (a splice, an earth stud). Use the same end records for both.
+pub fn work_tables(
+    design: &Design,
+    conductors: &[Conductor],
+    terminations: &[Termination],
+    path: &str,
+    labels: &[crate::Label],
+) -> WorkTables {
     let local = |p: &str| p.strip_prefix(&format!("{path}/")).unwrap_or(p).to_owned();
+    let index = design.index();
+    let ports: BTreeMap<_, _> = design.ports.iter().map(|p| (p.id.as_str(), p)).collect();
+    let types: BTreeMap<_, _> = design
+        .connections
+        .iter()
+        .map(|c| (c.id.as_str(), c.ty.as_deref()))
+        .collect();
+    let markers: BTreeMap<_, _> = labels
+        .iter()
+        .map(|label| (label.on.as_str(), &label.text))
+        .collect();
     let finished = finishes(terminations);
     let stated = landings(design).unwrap_or_default();
+    let mut leads = BTreeMap::new();
     let mut landing: BTreeMap<&str, Vec<(&Conductor, &End)>> = BTreeMap::new();
-    for conductor in conductors.iter().filter(|c| within(&c.owner, path)) {
+    for conductor in conductors
+        .iter()
+        .filter(|c| super::builder(&index, c) == Some(path))
+    {
         for end in conductor.ends() {
+            if !end.lands.iter().any(|id| {
+                ports
+                    .get(id.as_str())
+                    .is_some_and(|p| pf_ir::within(&p.instance, path))
+            }) {
+                let key = end.key(&conductor.id);
+                let finish = finished.get(key.as_str());
+                leads.insert(
+                    key,
+                    json!({"free": end.at == pf_ir::End::Free,
+                    "form": finish.map(|t| &t.form), "parts": finish.map(|t| &t.parts)}),
+                );
+            }
             for port in &end.lands {
                 landing
                     .entry(port.as_str())
@@ -174,10 +240,16 @@ pub fn terminations(
             }
         }
     }
-    let tables: Vec<Value> = (design.instances.iter())
-        .filter(|i| within(&i.path, path) && i.path != path)
+    let mut other = Vec::new();
+    let tables: Vec<_> = (design.instances.iter())
+        .filter(|i| super::owner(&index, &i.path) == Some(path))
         .filter_map(|instance| {
-            let mating = instance.aspects.get("mating")?;
+            let mating = instance.aspects.get("mating").unwrap_or(&Value::Null);
+            let generic = mating.is_null()
+                && aspect::<Part>(instance, "part")
+                    .ok()
+                    .flatten()
+                    .is_some_and(|p| p.is("connector"));
             let face: Vec<&str> = (mating
                 .get("face")
                 .and_then(Value::as_array)
@@ -209,9 +281,19 @@ pub fn terminations(
             .collect();
             let mut behind: Vec<&Port> = (design.ports.iter())
                 .filter(|port| {
-                    port.instance == instance.path && !face.contains(&port.name.as_str())
+                    port.instance == instance.path
+                        && !face.contains(&port.name.as_str())
+                        && (!mating.is_null()
+                            || (port.domain == "electrical"
+                                && (generic || landing.contains_key(port.id.as_str()))))
                 })
                 .collect();
+            if mating.is_null() && behind.is_empty() {
+                return None;
+            }
+            if mating.is_null() {
+                behind.sort_by(|a, b| super::natural(&a.name, &b.name));
+            }
             behind.sort_by_key(|port| {
                 let cavity = port.name.strip_prefix("back.").unwrap_or(&port.name);
                 order
@@ -235,7 +317,24 @@ pub fn terminations(
                         .map(|(conductor, end)| {
                             let key = end.key(&conductor.id);
                             let finish = finished.get(key.as_str());
+                            let opposite = if end.name == "a" {
+                                &conductor.b
+                            } else {
+                                &conductor.a
+                            };
+                            let destinations: Vec<_> = opposite
+                                .lands
+                                .iter()
+                                .filter_map(|id| ports.get(id.as_str()))
+                                .map(|p| json!({"port":p.id,"instance":p.instance,"name":p.name}))
+                                .collect();
                             json!({"cavity": cavity, "conductor": conductor.designator,
+                                "connection":conductor.id, "end":end.name, "cable":conductor.cable,
+                                "type":types.get(conductor.id.as_str()),
+                                "length":conductor.attributes.get("length"),
+                                "pair":conductor.attributes.get("pair"),
+                                "layers":conductor.attributes.get("layers"),
+                                "marker":markers.get(key.as_str()), "destinations":destinations,
                                 "colour": conductor.attributes.get("colour"),
                                 "gauge": conductor.attributes.get("gauge"),
                                 "strip": strip,
@@ -258,13 +357,21 @@ pub fn terminations(
                     rows
                 })
                 .collect();
-            Some(
-                json!({"connector": instance.path, "designator": local(&instance.path),
-                "part": instance.aspects.get("part"), "rows": rows}),
-            )
+            let table = json!({"connector": instance.path, "designator": local(&instance.path),
+                "part": instance.aspects.get("part"), "rows": rows});
+            if mating.is_null() {
+                other.push(table);
+                None
+            } else {
+                Some(table)
+            }
         })
         .collect();
-    json!(tables)
+    WorkTables {
+        connectors: Value::Array(tables),
+        other: Value::Array(other),
+        leads: json!(leads),
+    }
 }
 
 /// A harness's label list: every label's text, the marker it is printed

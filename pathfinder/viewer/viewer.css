@@ -243,23 +243,29 @@ tr.selectable:hover { background:var(--hover); }
 .view-art.fill-surface { fill:var(--paper); }
 .view-art.fill-ink { fill:var(--ink); }
 .pin-region { fill:transparent; stroke:var(--muted); stroke-width:1.1; vector-effect:non-scaling-stroke; cursor:pointer; }
-/* A pin is filled by what is on it: a wired pin with its conductor's
-   insulation colour (--pin, set per pin), keeping the neutral outline so
-   a white or a black one still reads against the sheet, and its number
-   haloed in the sheet's colour so it reads on any fill; a pin the sheet
-   left NotConnected() greyed out, its number faded as its row is. Every
-   other pin stays an outline. Following and selection outrank both. */
-.pin-region.wired { fill:var(--pin); }
-.pin-region.wired + .region-label { fill:var(--ink-strong); stroke:var(--paper); stroke-width:.22em; stroke-linejoin:round; paint-order:stroke; }
-.pin-region.spare { fill:color-mix(in srgb,var(--line) 45%,transparent); stroke:var(--line); }
+/* Keep the whole cavity clickable. Its rim carries the conductor
+   colours, leaving the marking on the same ground as the face. */
+.pin-region.wired { stroke:var(--pin); stroke-width:2.5; }
+.pin-region.spare { stroke:var(--line); stroke-width:1.6; }
 .pin-region.spare + .region-label { opacity:.38; }
-/* A port on the node being followed is lit lime: it is the
-   active thing. Pointing at one outlines it white. */
-.pin-region:hover { stroke:var(--ink-strong); stroke-width:2; }
-.pin-region.highlight { stroke:var(--run); stroke-width:2.4; fill:color-mix(in srgb,var(--run) 35%,transparent); }
-.pin-region.selected { fill:var(--ink-strong); fill-opacity:.3; stroke:var(--ink-strong); stroke-width:3; }
-.region-label { fill:var(--muted); text-anchor:middle; dominant-baseline:central; pointer-events:none; font-family:var(--mono); }
-.pin-region.highlight + .region-label,.pin-region.selected + .region-label { fill:var(--ink-strong); }
+.region-label { fill:var(--muted); stroke:none; text-anchor:middle; dominant-baseline:central; pointer-events:none; font-family:var(--mono); }
+.pin-region.wired + .region-label { fill:var(--ink-strong); }
+.pin-region:is(:hover,:focus-visible) { stroke-width:3.3; }
+.pin-region.highlight { stroke:var(--run); stroke-width:3.5; }
+.pin-region.selected { stroke:var(--ink-strong); stroke-width:3.5; }
+.pin-region:is(:hover,:focus-visible,.highlight,.selected) + .region-label { fill:var(--ink-strong); opacity:1; font-weight:600; }
+#picture:fullscreen .pin-region.wired { stroke-width:4; }
+#picture:fullscreen .pin-region:is(:hover,:focus-visible,.highlight,.selected) { stroke-width:5; }
+/* Face geometry is nested inside the sheet. Use its projected size so
+   close-up strokes stay crisp without closing the holes at cabinet scale. */
+#canvas svg[data-representation] { --face-zoom:calc(var(--sheet-zoom,1) * var(--face-scale,1)); }
+#canvas svg[data-representation] .view-art { stroke-width:clamp(.45px,calc(var(--face-zoom) * .45px),1.1px); }
+#canvas svg[data-representation] :is(.pin-region,.region-label) { --pin-px:calc(var(--pin-size) * var(--face-zoom)); }
+#canvas .pin-region { stroke-width:min(1.1px,calc(var(--pin-px) * .10px)); }
+#canvas .pin-region.wired { stroke-width:min(calc(var(--pin-px) * .23px),clamp(.9px,calc(var(--pin-px) * .17px),2.5px)); }
+#canvas .pin-region:is(:hover,:focus-visible,.highlight,.selected,.finding-subject) { stroke-width:min(3.5px,calc(var(--pin-px) * .24px)); }
+#canvas .region-label { opacity:clamp(0,calc((var(--pin-px) - 10) / 4),1); }
+#canvas .pin-region.spare + .region-label { opacity:clamp(0,calc((var(--pin-px) - 10) / 4),.38); }
 .landmark { fill:none; stroke:var(--muted); stroke-width:1; vector-effect:non-scaling-stroke; stroke-dasharray:2 2; }
 .landmark-label { fill:var(--muted); text-anchor:middle; }
 #preview-empty { display:flex; align-items:center; justify-content:center; height:100%; color:var(--muted); font-size:.8rem; text-align:center; padding:1rem; }
@@ -823,12 +829,22 @@ svg circle:focus-visible,svg rect:focus-visible { stroke:var(--ink); stroke-widt
    reads as one object laid out on a board. */
 :root { --loom-shell:#d5d9df; --loom-jacket:#bfc5cd; --loom-boot:#747c89; --loom-edge:#4b5361; }
 :root[data-theme=dark] { --loom-shell:#c4c4c4; --loom-jacket:#a3a3a3; --loom-boot:#5f5f5f; --loom-edge:#050505; }
-.route-casing { fill:none; stroke:var(--loom-edge); stroke-width:15; stroke-linecap:round; stroke-linejoin:round; }
-.route-fill { fill:none; stroke:var(--loom-jacket); stroke-width:12; stroke-linecap:round; stroke-linejoin:round; pointer-events:none; }
-.route-casing.selected { stroke:var(--ink-strong); stroke-width:17; }
+.route-casing { fill:none; stroke:var(--loom-edge); stroke-width:calc(var(--bundle) + 2.5px); stroke-linecap:round; stroke-linejoin:round; }
+.route-fill { fill:none; stroke:var(--loom-jacket); stroke-width:var(--bundle); stroke-linecap:round; stroke-linejoin:round; pointer-events:none; }
+.route-casing.selected { stroke:var(--ink-strong); stroke-width:calc(var(--bundle) + 5px); }
+[data-covered=true] .route-fill { stroke:color-mix(in srgb,var(--electrical) 52%,var(--loom-jacket)); }
+.route-caption { cursor:pointer; }
+.route-caption:hover .route-length,.route-caption.selected .route-length { fill:var(--electrical); }
 g[data-section]:hover .route-fill { stroke:var(--loom-shell); }
 .route-conductor-casing { fill:none; stroke:var(--ink); stroke-width:3.4; stroke-linecap:butt; pointer-events:none; }
 .route-conductor { fill:none; stroke-width:2.2; stroke-linecap:butt; pointer-events:none; }
+.view-controls:has(.loom-tools) { min-width:0; border:0; background:none; box-shadow:none; }
+.loom-tools { display:flex; gap:14px; align-items:center; padding:6px; background:var(--sheet); }
+.loom-tools button.link { font:500 11px var(--mono); color:var(--muted); text-decoration:none; }
+.loom-tools button.link:is(:hover,[aria-pressed=true]) { color:var(--electrical); text-decoration:underline; text-underline-offset:4px; }
+.loom-movable,.loom-movable :is(.loom-target,.route-part-name) { cursor:grab; touch-action:none; }
+.loom-movable:active,.loom-movable:active * { cursor:grabbing; }
+.loom-guides { stroke:var(--electrical); stroke-width:2; stroke-dasharray:6 4; pointer-events:none; }
 .route-hit { fill:transparent; stroke:none; cursor:pointer; }
 .loom-pigtail { cursor:pointer; }
 .loom-pigtail-lead { fill:none; stroke:var(--loom-jacket); stroke-width:3; stroke-linecap:round; }
@@ -836,15 +852,16 @@ g[data-section]:hover .route-fill { stroke:var(--loom-shell); }
 .loom-pigtail.selected .loom-pigtail-lead { stroke:var(--ink-strong); }
 .loom-pigtail-hit { fill:transparent; stroke:none; }
 .loom-pigtail-detail { font-size:9px; opacity:.8; }
-.route-label { font:10.5px var(--sans); paint-order:stroke; stroke:var(--sheet); stroke-width:4px; stroke-linejoin:round; cursor:pointer; }
-.route-length { fill:var(--ink); font-weight:600; }
+.route-label { font:14px var(--sans); }
+.route-length { fill:var(--ink); font-weight:450; font-variant-numeric:tabular-nums; }
 .route-length.unset { fill:var(--muted); font-weight:400; font-style:italic; }
-.route-name { fill:var(--muted); font:10px var(--mono); }
-.route-point-label { fill:var(--muted); font:10px var(--mono); paint-order:stroke; stroke:var(--sheet); stroke-width:3px; stroke-linejoin:round; pointer-events:none; }
+.route-name { fill:var(--dim); font:12px var(--sans); }
+.route-point-label { fill:var(--muted); font:12px var(--sans); pointer-events:none; }
 .loom-shell { fill:var(--loom-shell); stroke:var(--loom-edge); stroke-width:1.3; stroke-linejoin:round; }
 .loom-boot { fill:var(--loom-boot); stroke:var(--loom-edge); stroke-width:1.3; stroke-linejoin:round; }
 .loom-boot-casing { fill:var(--loom-edge); stroke:var(--loom-edge); stroke-width:2.6; }
-.route-branch .loom-boot { stroke:none; }
+.splice-cover { fill:var(--loom-shell); }
+.splice-barrel { stroke-width:1; }
 .loom-lug { fill:none; stroke:var(--loom-boot); stroke-width:3.4; }
 .loom-lead { fill:none; stroke:var(--loom-edge); stroke-width:2; stroke-linecap:round; }
 .loom-bare { fill:none; stroke:var(--loom-boot); stroke-width:1.2; stroke-linecap:round; }
@@ -852,15 +869,13 @@ g[data-section]:hover .route-fill { stroke:var(--loom-shell); }
 .loom-rib { fill:none; stroke:var(--loom-edge); stroke-width:1; opacity:.55; }
 .loom-glyph { pointer-events:none; }
 .loom-glyph.highlight :is(.loom-shell,.loom-boot) { stroke:var(--ink); stroke-width:1.8; }
-.route-part-name { fill:var(--ink); font:600 12px var(--mono); paint-order:stroke; stroke:var(--sheet); stroke-width:4px; stroke-linejoin:round; cursor:pointer; }
-.route-part-type { fill:var(--muted); font:10.5px var(--sans); paint-order:stroke; stroke:var(--sheet); stroke-width:3px; stroke-linejoin:round; pointer-events:none; }
-.route-part-labels { fill:var(--muted); font:italic 9.5px var(--sans); paint-order:stroke; stroke:var(--sheet); stroke-width:3px; stroke-linejoin:round; }
-.splice-cover { fill:none; }
-.splice-barrel { stroke-width:1; }
-/* A breakout is a place in the harness, not a component and not a joint. */
-.route-branch { cursor:pointer; }
-.route-branch:hover .loom-boot { fill:color-mix(in srgb,var(--loom-boot) 80%,var(--paper)); }
-.route-branch.selected .loom-boot-casing,.route-branch:focus-visible .loom-boot-casing { fill:var(--ink); stroke:var(--ink); stroke-width:4; }
+.route-part-name { fill:var(--ink); font:550 16px var(--sans); cursor:pointer; }
+.route-part-type { fill:var(--dim); font:12px var(--sans); pointer-events:none; }
+.route-branch { fill:var(--ink-2); stroke:var(--sheet); stroke-width:1.5; }
+.branch-name { fill:var(--dim); font:450 13px var(--sans); }
+.box.route-placement.loom-target { fill:transparent; stroke:transparent; }
+.box.loom-target:is(:hover,:focus-visible,.selected,.highlight) ~ .route-part-name { fill:var(--electrical); }
+.box.loom-target:is(:hover,:focus-visible,.selected,.highlight) ~ .loom-glyph .loom-shell { stroke:var(--electrical); stroke-width:2; }
 .box.route-placement.glyph { fill:transparent; stroke:transparent; }
 .box.route-placement.glyph:hover { fill:var(--hover); stroke:var(--frame); }
 .box.route-placement.glyph.selected { fill:var(--selection); stroke:var(--ink-strong); stroke-width:1.2; filter:none; }
@@ -1174,7 +1189,15 @@ g[data-section]:hover .route-fill { stroke:var(--loom-shell); }
 .via-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 /* A table of connections: Connection, Signal, From, To. */
 .pin-table.conn { --cols:minmax(0,1fr) minmax(0,1.1fr) minmax(0,1fr) minmax(0,1fr); }
-.pin-table .member-row.core td:first-child { padding-left:14px; }
+.pin-table.carries { --cols:minmax(82px,1.3fr) minmax(0,1.1fr) repeat(2,minmax(0,1fr)); }
+.pin-table.carries .member-row.core td:first-child { padding-left:10px; }
+.pin-table.carries .sig { padding:0; border:0; }
+.pin-table.carries .sig:hover { background:none; color:var(--electrical); text-decoration:underline; }
+.pin-table.carries .sig:hover i { color:inherit; }
+@container pins (max-width:429px) {
+  .pin-table.carries .via-mark { width:21px; }
+  .pin-table.carries [data-col=via] { gap:5px; }
+}
 /* Channels: Channel and Signal; from 430 px its pins, from 540 its
    interface. */
 .pin-table.channels { --cols:minmax(0,1.3fr) minmax(0,1fr); }
@@ -1317,3 +1340,11 @@ hr { border:0; border-top:1px solid var(--line); margin:1.3rem 0; }
      height rather than flexing to none under the identity. */
   #tabs { flex:none !important; min-height:360px !important; }
 }
+
+/* Section members and cable construction in the component preview. */
+.cross-member { cursor:pointer; outline:none; }
+.cross-outline { stroke:var(--frame); stroke-width:1; }
+.cross-member:is(:hover,:focus-visible,.highlight) circle { stroke:var(--ink-strong); stroke-width:2; }
+.cross-label { text-anchor:middle; dominant-baseline:central; font-family:var(--sans); font-weight:550; pointer-events:none; }
+.cross-title { fill:var(--ink); font:550 13px var(--sans); }
+.cross-note { fill:var(--muted); font:12px var(--sans); }

@@ -353,8 +353,6 @@ export interface LoomPoint {
   // A pigtail is where open leads that leave together end, drawn as one.
   kind: "placement" | "branch" | "pigtail";
   at: [number, number];
-  // Where the node is in mm, once the board is drawn out of scale.
-  mm?: [number, number];
   rotation?: number;
   label: string | null;
   instance?: string;
@@ -2164,45 +2162,6 @@ function rowName(idx: Index, one: {id: string}): string {
 // piece: a conductor of a cable is that cable on a run, the way it is on the
 // bench. A loose conductor is itself.
 const cableOf = (idx: Index, id: string): string => idx.conductors.get(id)?.cable || id;
-const DRAWN = {per: 12, least: 80};
-function drawnShort(points: Map<string, LoomPoint>, sections: LoomSection[]) {
-  const next = new Map<LoomPoint, {to: LoomPoint; real: number}[]>();
-  for (const section of sections) {
-    if (!section.from || !section.to) continue;
-    const real =
-      section.length?.value ?? Math.hypot(section.to.at[0] - section.from.at[0], section.to.at[1] - section.from.at[1]);
-    for (const [a, b] of [
-      [section.from, section.to],
-      [section.to, section.from],
-    ]) {
-      if (!next.has(a)) next.set(a, []);
-      next.get(a)!.push({to: b, real});
-    }
-  }
-  const placed = new Map<LoomPoint, [number, number]>();
-  // Each part of the board from its first node, as the board has it.
-  for (const start of points.values()) {
-    if (placed.has(start)) continue;
-    placed.set(start, [start.at[0], start.at[1]]);
-    const queue = [start];
-    while (queue.length) {
-      const from = queue.shift()!;
-      for (const {to, real} of next.get(from) || []) {
-        if (placed.has(to)) continue;
-        const [dx, dy] = [to.at[0] - from.at[0], to.at[1] - from.at[1]],
-          along = Math.hypot(dx, dy) || 1;
-        const drawn = Math.max(DRAWN.least, DRAWN.per * Math.sqrt(real));
-        const [x, y] = placed.get(from)!;
-        placed.set(to, [x + (dx / along) * drawn, y + (dy / along) * drawn]);
-        queue.push(to);
-      }
-    }
-  }
-  for (const [point, at] of placed) {
-    point.mm = point.at;
-    point.at = at;
-  }
-}
 // Open leads that leave one point together, each as long as the others,
 // are made as one: cut to length, bundled, their far ends left free to land
 // where the sheet above lands them. The board says that once rather than
@@ -2211,14 +2170,26 @@ function drawnShort(points: Map<string, LoomPoint>, sections: LoomSection[]) {
 // stands for, `S1+S2+S3`, and carries what they carry. A lead that ends on
 // a part, or is cut to a length of its own, keeps its own run.
 const PIGTAIL = 3;
-function pigtails(idx: Index, points: Map<string, LoomPoint>, sections: LoomSection[], carried: Map<string, string[]>) {
+function pigtails(
+  idx: Index,
+  harness: Harness,
+  points: Map<string, LoomPoint>,
+  sections: LoomSection[],
+  carried: Map<string, string[]>,
+) {
   const open = (point: LoomPoint | null) =>
     !!point && point.kind === "placement" && !!point.instance && idx.connections.has(point.instance);
   const groups = new Map<string, LoomSection[]>();
   for (const section of sections) {
     const [hub, end] = open(section.to) ? [section.from, section.to] : [section.to, section.from];
     if (!hub || !open(end) || open(hub)) continue;
-    const key = `${hub.id}|${section.length?.value ?? ""}`;
+    const key = JSON.stringify([
+      hub.id,
+      section.length?.value,
+      section.label,
+      harness.segments[section.id]?.allowance,
+      harness.covers?.[section.id],
+    ]);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(section);
   }
@@ -2235,7 +2206,7 @@ function pigtails(idx: Index, points: Map<string, LoomPoint>, sections: LoomSect
     const pigtail: LoomPoint = {
       id: `pigtail:${id}`,
       kind: "pigtail",
-      at: [mean(0), mean(1)],
+      at: Math.hypot(mean(0) - hub.at[0], mean(1) - hub.at[1]) < 70 ? ends[0].at : [mean(0), mean(1)],
       label: `${leads.length} leads · open`,
       labels: [],
       leads,
@@ -2325,7 +2296,7 @@ function loom(idx: Index, scope: string): Loom | null {
         .filter((one): one is IndexedConductor => !!one),
     };
   });
-  pigtails(idx, points, sections, carried);
+  pigtails(idx, harness, points, sections, carried);
   // The conductors inside the assembly, each drawn whole. What no section
   // carries is named rather than left out: a conductor nobody routed is a
   // fact about the design, not an absence in the drawing.
@@ -2333,11 +2304,8 @@ function loom(idx: Index, scope: string): Loom | null {
     .filter(one => one.by !== "mate" && within(one.owner, scope))
     .map(one => one.id)
     .sort();
-  // The board is drawn out of scale, so a trunk of metres does not shrink
-  // a breakout of centimetres to nothing: each section keeps its direction
-  // and is drawn as long as the square root of its length, and says its
-  // length in mm. Where each node is in mm stays on it as `mm`.
-  drawnShort(points, sections);
+  // The crate reserves room for whole subtrees. Recalculating distances
+  // from material lengths here would also move explicitly pinned nodes.
   const at = (axis: 0 | 1) => [...points.values()].map(point => point.at[axis]);
   const bounds = points.size
     ? {minX: Math.min(...at(0)), maxX: Math.max(...at(0)), minY: Math.min(...at(1)), maxY: Math.max(...at(1))}

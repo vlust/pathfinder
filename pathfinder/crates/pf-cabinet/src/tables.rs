@@ -59,13 +59,14 @@ fn end(
     conductor: &Conductor,
     end: &End,
     finished: &BTreeMap<&str, &Termination>,
+    strip_length: &impl Fn(&Port) -> Value,
 ) -> Value {
     let ports: Vec<&Port> = (end.lands.iter())
         .filter_map(|id| design.ports.iter().find(|p| &p.id == id))
         .collect();
     let finish = finished.get(end.key(&conductor.id).as_str());
     json!({
-        "lands": ports.iter().map(|p| json!({"part": local(design, &p.instance, assembly), "port": p.name})).collect::<Vec<_>>(),
+        "lands": ports.iter().map(|p| json!({"part": local(design, &p.instance, assembly), "port": p.name, "strip": strip_length(p)})).collect::<Vec<_>>(),
         "form": finish.map(|t| t.form.as_str()),
         "parts": finish.map(|t| t.parts.clone()).unwrap_or_default(),
     })
@@ -100,18 +101,28 @@ pub fn wires(
     assembly: &str,
 ) -> Value {
     let finished = finishes(terminations);
+    let index = design.index();
+    let stated = landings(design).unwrap_or_default();
+    let strip_length = |port: &Port| {
+        let landing = index
+            .instance(&port.instance)
+            .and_then(|i| i.ty.as_deref())
+            .and_then(|ty| stated.get(ty))
+            .and_then(|ports| ports.get(&port.name));
+        json!(landing.and_then(|l| l.strip.as_ref()))
+    };
     let mut listed: Vec<&Conductor> = (conductors.iter())
         .filter(|c| c.by == "conductor" && within(&c.owner, assembly))
         .collect();
     listed.sort_by_key(|c| natural(&c.designator));
     let rows: Vec<Value> = (listed.into_iter())
         .map(|c| {
-            json!({"conductor": c.designator,
+            json!({"conductor": c.designator, "connection": c.id,
                 "colour": c.attributes.get("colour"),
                 "gauge": c.attributes.get("gauge"),
                 "length": c.attributes.get("length"),
-                "from": end(design, assembly, c, &c.a, &finished),
-                "to": end(design, assembly, c, &c.b, &finished)})
+                "from": end(design, assembly, c, &c.a, &finished, &strip_length),
+                "to": end(design, assembly, c, &c.b, &finished, &strip_length)})
         })
         .collect();
     json!(rows)
@@ -235,7 +246,7 @@ pub fn strips(design: &Design, conductors: &[Conductor], arrangement: &Arrangeme
                         .and_then(|i| i.aspects.get("presentation"))
                         .and_then(|p| p.get("purpose"))
                         .cloned();
-                    json!({"block": local(design, path, assembly), "purpose": purpose, "points": points})
+                    json!({"instance": path, "block": local(design, path, assembly), "purpose": purpose, "points": points})
                 })
                 .collect();
             strips.push(json!({"strip": name, "rail": rail, "blocks": blocks}));
@@ -251,4 +262,34 @@ pub fn strips(design: &Design, conductors: &[Conductor], arrangement: &Arrangeme
         flush(&mut run);
     }
     json!(strips)
+}
+
+/// Placement instructions use the same local names as both wiring tables,
+/// including blocks inside strips. Include hardware on enclosure faces and
+/// hardware still waiting for a position. Layout notes belong to the drawing.
+pub fn placement(design: &Design, layout: &Arrangement) -> Value {
+    let index = design.index();
+    let faces = layout.enclosure.iter().flat_map(|enclosure| {
+        enclosure
+            .faces
+            .values()
+            .flat_map(|face| face.items.iter().map(|item| &item.id))
+    });
+    let mut parts = BTreeMap::new();
+    for path in layout.placed.keys().chain(&layout.unplaced).chain(faces) {
+        if let Some(instance) = index.instance(path) {
+            let purpose = instance
+                .aspects
+                .get("presentation")
+                .and_then(|p| p.get("purpose"));
+            parts.insert(
+                path,
+                json!({"name": local(design, path, &layout.assembly),
+                "part": instance.aspects.get("part"), "purpose": purpose}),
+            );
+        }
+    }
+    json!({"parts": parts, "panel": layout.panel, "rails": layout.rails, "ducts": layout.ducts,
+        "items": layout.items, "placed": layout.placed, "unplaced": layout.unplaced,
+        "absent": layout.absent, "enclosure": layout.enclosure, "estimates": layout.estimates})
 }

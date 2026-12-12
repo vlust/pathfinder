@@ -1,0 +1,859 @@
+/* The layout viewer's sheet, toolbar and inspector. Only the active
+   operation needs instructions. The rest are a short, scrollable index. */
+body {
+  height: 100dvh;
+  min-height: 0;
+  background: var(--paper);
+  font-size: 14px;
+}
+main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+.job,
+.review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(300px, 25vw, 360px);
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+.job {
+  --task-height: clamp(185px, 22dvh, 210px);
+  grid-template-rows: auto auto minmax(0, 1fr) var(--task-height);
+  flex: 1;
+  min-height: 0;
+}
+.toolbar {
+  grid-area: 1 / 1;
+  align-content: center;
+}
+dialog .identity-name {
+  justify-content: space-between;
+}
+.job > .identity-name,
+.review > .identity-name {
+  grid-area: 1 / 2;
+  height: auto;
+  min-height: var(--head);
+  min-width: 0;
+  gap: 6px;
+  padding: 0 8px 0 16px;
+  margin: 0;
+  border-left: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+h1 {
+  font: 650 16px var(--mono);
+  margin-right: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+button {
+  border: 0;
+  white-space: nowrap;
+}
+button:where(:disabled, :disabled:hover) {
+  color: var(--dim);
+  background: var(--surface);
+  cursor: default;
+}
+h1 button,
+dialog > button,
+.step-name {
+  text-transform: none;
+  letter-spacing: 0;
+  font: inherit;
+  text-align: left;
+  padding: 0;
+  height: auto;
+  white-space: inherit;
+  overflow-wrap: anywhere;
+}
+h1 button {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+h1 svg {
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  fill: none;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+dialog {
+  width: min(440px, 90vw);
+  max-height: 72dvh;
+  padding: 0;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  background: var(--paper);
+}
+dialog::backdrop {
+  background: #0005;
+}
+dialog > button {
+  display: block;
+  width: 100%;
+  padding: 9px 20px;
+  font: 500 13px var(--mono);
+  white-space: normal;
+}
+h1 button:hover,
+dialog > button:hover {
+  background: var(--hover);
+  color: var(--ink-strong);
+}
+dialog > button[aria-current] {
+  background: var(--active-bg);
+}
+.meter {
+  font: 500 12px var(--mono);
+  color: var(--dim);
+}
+small {
+  color: var(--dim);
+}
+.warning {
+  color: var(--warn);
+}
+strong.warning,
+p[role="alert"] {
+  display: block;
+  font: 600 13px var(--sans);
+  padding-top: 6px;
+}
+p[role="alert"] {
+  padding: 6px 12px;
+}
+form,
+.stepbar,
+.step-actions,
+.actions,
+.caption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+form {
+  margin-left: 8px;
+}
+input[type="text"] {
+  width: 150px;
+  padding: 4px;
+  font: 14px var(--sans);
+  color: var(--ink);
+  border: 0;
+  border-bottom: 1px solid var(--control-line);
+  background: transparent;
+}
+button.primary:enabled,
+button[type="submit"]:enabled {
+  background: var(--accent);
+  color: var(--on-accent);
+  height: 32px;
+}
+button.primary:enabled:hover,
+button[type="submit"]:enabled:hover {
+  background: var(--accent-hover);
+}
+.actions {
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+}
+.actions > :first-child {
+  margin-right: auto;
+}
+.zoom {
+  margin-left: auto;
+}
+.sheet,
+.missing,
+.face.enlarged {
+  grid-area: 2 / 1 / 4;
+  min-height: 0;
+  min-width: 0;
+  position: relative;
+  background: var(--sheet);
+}
+.face {
+  grid-area: 2 / 2;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: clamp(150px, 33dvh, 320px);
+  background: var(--sheet);
+  border-left: 1px solid var(--line);
+}
+.face.enlarged {
+  height: auto;
+  border: 0;
+}
+.caption {
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  font: 500 11px var(--mono);
+  padding: 4px;
+}
+.caption fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+}
+#canvas,
+#face {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+#canvas text,
+#face text {
+  stroke: none;
+  paint-order: normal;
+}
+#canvas .panel-part:is(.selected, .highlight),
+#canvas .selected :is(.panel-duct, .panel-rail, .panel-item),
+#canvas .loom-target.selected {
+  stroke: var(--run);
+  stroke-width: 3px;
+  vector-effect: non-scaling-stroke;
+  fill: var(--run-fill);
+  fill-opacity: 0.28;
+}
+#canvas .panel-wire-end {
+  fill: var(--run-fill);
+  stroke: #111;
+}
+#face {
+  flex: 1;
+  min-height: 0;
+}
+#face .pin-region.done {
+  fill: var(--ok-bg);
+}
+#face .pin-region.highlight {
+  fill: var(--run-fill);
+  stroke: black;
+  stroke-width: 2;
+}
+#face .pin-region.highlight + .region-label {
+  fill: #111;
+  opacity: 1;
+  font-weight: 700;
+}
+.pins {
+  padding: 10px;
+  overflow: auto;
+}
+.pins [aria-pressed="true"] {
+  background: var(--run-fill);
+  color: black;
+}
+.missing {
+  padding: 16px;
+  background: var(--paper);
+  color: var(--warn);
+}
+/* Keep the action under the pointer. Only the instructions scroll when
+   a long part name or several destinations need more room. */
+.task {
+  grid-area: 4 / 1;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: 48px minmax(0, 1fr);
+  border-top: 1px solid var(--line);
+}
+.stepbar {
+  padding: 0 20px;
+  justify-content: space-between;
+}
+.step-title {
+  min-width: 0;
+  max-height: 100%;
+  overflow: auto;
+  display: flex;
+  align-items: baseline;
+  gap: 4px 12px;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.stepbar b {
+  font: 650 16px var(--mono);
+}
+.step-actions {
+  flex: none;
+  gap: 2px;
+}
+.next svg {
+  transform: rotate(180deg);
+}
+.primary {
+  margin-left: 10px;
+  width: 114px;
+  height: 32px;
+}
+.instructions {
+  overflow: auto;
+  padding: 2px 20px 10px;
+  overscroll-behavior: contain;
+}
+.instructions .warning {
+  padding: 0 0 6px;
+}
+.attributes,
+.details {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 24px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.attributes {
+  grid-template-columns: 1.3fr 0.7fr 1.1fr 1.1fr;
+}
+.attributes dl {
+  margin: 0;
+  min-width: 0;
+  display: grid;
+  gap: 4px 10px;
+  grid-template-columns: min(45%, 84px) minmax(0, 1fr);
+  align-content: start;
+}
+.attributes[data-view="Connectors"] dl:nth-child(2) {
+  grid-template-columns: min(43%, 48px) minmax(0, 1fr);
+}
+.attributes[data-view="Placement"] {
+  grid-template-columns: 1.2fr 1fr 1.2fr;
+}
+.attributes dl > div {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: baseline;
+}
+.attributes dt {
+  color: var(--dim);
+  font: 500 11.5px var(--mono);
+  overflow-wrap: anywhere;
+}
+.attributes dd {
+  text-wrap: balance;
+  white-space: pre-line;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+/* Keep the two landings on one line, even in a narrow pane. The wire
+   itself is common to both ends, so its measurements sit above them. */
+.attributes[data-view="Wiring"] {
+  max-width: 860px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 48px;
+}
+.attributes .wire-spec {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 36px;
+}
+.attributes .wire-spec > div {
+  display: flex;
+  gap: 10px;
+}
+.attributes .landing {
+  position: relative;
+  grid-template-columns: 90px minmax(0, 1fr);
+}
+.attributes .endpoint dt {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.attributes .endpoint dd {
+  grid-column: 1 / -1;
+  font: 650 20px / 28px var(--mono);
+  color: var(--ink-strong);
+}
+.task .details > div,
+td {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+:where(.details) small {
+  display: block;
+  font: 500 10.5px var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-bottom: 4px;
+}
+.swatch {
+  display: inline-flex;
+  width: 16px;
+  height: 10px;
+  margin-right: 7px;
+  border: 1px solid var(--line);
+  vertical-align: middle;
+}
+.swatch i {
+  flex: 1;
+}
+.checklist {
+  grid-area: 2 / 2 / 5;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-left: 1px solid var(--line);
+}
+.job:has(.face:not(.enlarged)) .checklist {
+  grid-row-start: 3;
+}
+.checklist p {
+  margin: 10px 14px;
+  color: var(--dim);
+}
+h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font: 600 14px var(--mono);
+}
+h3 small {
+  font: 500 13px var(--sans);
+}
+h3 span {
+  margin-left: auto;
+  white-space: nowrap;
+  font: 500 11px var(--mono);
+  color: var(--dim);
+}
+.checklist h3 {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 9px 16px;
+  background: var(--surface);
+  font-size: 13px;
+}
+table {
+  border-collapse: collapse;
+  table-layout: fixed;
+  width: 100%;
+  text-align: left;
+}
+.checklist tr {
+  cursor: pointer;
+  font: 550 13px var(--mono);
+}
+.checklist tr.checked {
+  color: var(--dim);
+}
+.checklist tr:hover {
+  background: var(--hover);
+}
+.checklist tr[aria-current] {
+  background: var(--active-bg);
+  box-shadow: inset 3px 0 var(--run);
+  color: var(--ink-strong);
+}
+.checklist td {
+  height: 35px;
+  padding: 4px 0;
+}
+.checklist td.check {
+  width: 48px;
+  text-align: center;
+}
+.checklist .warning {
+  font-size: 11px;
+  padding: 0;
+}
+.checklist td.hint {
+  padding: 4px 10px 4px 6px;
+  font: 450 12px var(--mono);
+  color: var(--muted);
+  width: 53%;
+}
+.checklist [data-view="Wiring"] td.hint {
+  width: 62%;
+}
+.checklist [data-view="Preparation"] td.hint {
+  width: 27%;
+}
+.checklist [data-view="Placement"] td.hint {
+  width: 28px;
+}
+.step-name:hover {
+  background: transparent;
+  color: inherit;
+  text-decoration: underline;
+}
+/* A generous hit area around the same fine square and lime selection
+   used on the drawing. Keep the native input for keyboard and AT. */
+.checklist td.check {
+  padding: 0;
+}
+input[type="checkbox"] {
+  appearance: none;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  width: 34px;
+  height: 34px;
+  vertical-align: middle;
+}
+input[type="checkbox"]::before,
+input[type="checkbox"]::after {
+  content: "";
+  grid-area: 1 / 1;
+}
+input[type="checkbox"]::before {
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--dim);
+}
+input[type="checkbox"]:checked::before {
+  background: var(--run-fill);
+  border-color: var(--run-fill);
+}
+input[type="checkbox"]:enabled:hover::before,
+tr[aria-current] input[type="checkbox"]:enabled::before {
+  border-color: var(--run);
+  box-shadow: inset 0 0 0 1px var(--run);
+}
+input[type="checkbox"]:checked::after {
+  width: 4px;
+  height: 8px;
+  border: solid var(--on-fill);
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+input:disabled {
+  cursor: default;
+}
+input:disabled:not(:checked) {
+  opacity: 0.55;
+}
+@media (forced-colors: active) {
+  input[type="checkbox"] {
+    appearance: auto;
+    width: 18px;
+    height: 18px;
+  }
+  input[type="checkbox"]::before,
+  input[type="checkbox"]::after {
+    content: none;
+  }
+}
+.static {
+  height: auto;
+}
+#record {
+  padding: 24px;
+  width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
+}
+#record p {
+  margin: 5px 0;
+}
+#record h1 {
+  font-size: 22px;
+}
+#record h2 {
+  font-size: 20px;
+  margin-top: 24px;
+}
+#record h3 {
+  margin-top: 16px;
+}
+#record th,
+#record td {
+  border-bottom: 1px solid var(--line);
+  padding: 8px;
+  vertical-align: top;
+}
+#record .check {
+  width: 13%;
+}
+#record small {
+  display: block;
+}
+#record tr:not(.checked) td.check {
+  color: var(--warn);
+  font-weight: bold;
+}
+@media (max-width: 1180px) {
+  .job {
+    --task-height: 224px;
+  }
+  .attributes,
+  .details {
+    column-gap: 14px;
+  }
+  .attributes dl {
+    column-gap: 6px;
+  }
+  .attributes dt {
+    font-size: 11px;
+  }
+  .stepbar,
+  .instructions {
+    padding-inline: 12px;
+  }
+}
+@media (max-width: 1020px) {
+  .job {
+    --task-height: 254px;
+  }
+  .attributes,
+  .attributes[data-view="Placement"],
+  .details {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .attributes dl {
+    row-gap: 2px;
+  }
+}
+@media (max-width: 1020px) {
+  .attributes[data-view="Wiring"] {
+    gap: 10px 24px;
+  }
+  .attributes .wire-spec {
+    column-gap: 18px;
+  }
+  .attributes .landing {
+    grid-template-columns: 76px minmax(0, 1fr);
+  }
+  .attributes .endpoint dd {
+    font-size: 16px;
+  }
+}
+@media (max-width: 530px), (min-width: 761px) and (max-width: 860px) {
+  .attributes .wire-spec {
+    justify-content: space-between;
+    gap: 4px 10px;
+  }
+  .attributes .wire-spec > div,
+  .attributes .landing > div {
+    display: block;
+  }
+  .attributes .endpoint dd {
+    font-size: 15px;
+    line-height: 1.35;
+  }
+}
+@media (max-width: 760px) {
+  .job,
+  .review {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: auto auto minmax(0, 1fr) var(--task-height) minmax(135px, 0.85fr);
+  }
+  .review {
+    grid-template-rows: auto auto auto;
+  }
+  .job {
+    --task-height: clamp(218px, 32dvh, 275px);
+    min-height: 600px;
+  }
+  .toolbar {
+    grid-area: 2 / 1 / 3 / -1;
+    min-height: 34px;
+  }
+  .toolbar > * {
+    height: 34px;
+  }
+  .job > .identity-name,
+  .review > .identity-name {
+    grid-area: 1 / 1 / 2 / -1;
+    border: 0;
+    min-height: 34px;
+  }
+  .sheet,
+  .missing,
+  .face.enlarged {
+    grid-area: 3 / 1 / 4 / -1;
+  }
+  .job:has(.face:not(.enlarged)) :is(.sheet, .missing) {
+    grid-column-end: 2;
+  }
+  .face {
+    grid-area: 3 / 2;
+    height: auto;
+  }
+  .caption {
+    padding: 0;
+  }
+  .caption .side-choice {
+    font-size: 9px;
+    padding: 0 3px;
+  }
+  .task {
+    grid-area: 4 / 1 / 5 / -1;
+    grid-template-rows: 68px minmax(0, 1fr);
+    border-bottom: 1px solid var(--line);
+  }
+  .stepbar {
+    display: grid;
+    grid-template-rows: 30px 34px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    padding: 0 10px;
+  }
+  .step-title {
+    flex-wrap: nowrap;
+    white-space: nowrap;
+    align-items: center;
+  }
+  .step-actions {
+    justify-content: flex-end;
+  }
+  .primary {
+    width: 102px;
+  }
+  .instructions {
+    padding: 4px 10px 10px;
+  }
+  .attributes {
+    font-size: 13px;
+  }
+  .attributes dl:where(:not(.landing)) {
+    grid-template-columns: minmax(0, 0.87fr) minmax(0, 1.35fr);
+  }
+  .attributes dt {
+    font-size: 10px;
+    overflow-wrap: anywhere;
+  }
+  .stepbar b {
+    font-size: 14px;
+  }
+  .details {
+    font-size: 13px;
+    gap: 6px 12px;
+  }
+  :where(.details) small {
+    font-size: 9px;
+    margin-bottom: 1px;
+  }
+  .checklist,
+  .job:has(.face:not(.enlarged)) .checklist {
+    grid-area: 5 / 1 / 6 / -1;
+    border: 0;
+  }
+  input[type="text"] {
+    width: 130px;
+  }
+  .view-tabs {
+    flex: 0 1 auto;
+    overflow-x: auto;
+  }
+  button {
+    font-size: 10px;
+    padding: 0 6px;
+  }
+  #record {
+    padding: 10px;
+  }
+  #record table,
+  #record tr,
+  #record td,
+  #record tbody {
+    display: block;
+  }
+  #record thead {
+    display: none;
+  }
+  #record td:not(:empty):before {
+    content: attr(data-label) " ";
+    color: var(--dim);
+  }
+  #record td.check {
+    width: auto;
+    font-weight: 600;
+    background: var(--sheet);
+  }
+}
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 12mm;
+  }
+  :root,
+  body,
+  main,
+  #record {
+    display: block;
+    height: auto;
+    overflow: visible;
+    background: white;
+    color: black;
+    --dim: #444;
+    --warn: #7e3700;
+    --line: #aaa;
+  }
+  .interactive {
+    display: none;
+  }
+  #record {
+    padding: 0;
+    max-width: none;
+  }
+  h1,
+  h2,
+  h3,
+  p,
+  thead {
+    break-after: avoid;
+  }
+  tr {
+    break-inside: avoid;
+  }
+  #record th,
+  #record td {
+    font-size: 10pt;
+    padding: 4px;
+    line-height: 1.25;
+  }
+  td.check small {
+    font-size: 8pt;
+  }
+}
+.landings {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.landings span {
+  position: absolute;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  background: var(--run-fill);
+  color: #111;
+  font: 600 13px var(--mono);
+  padding: 2px 6px;
+}
+#canvas .panel-wire-label {
+  display: none;
+}

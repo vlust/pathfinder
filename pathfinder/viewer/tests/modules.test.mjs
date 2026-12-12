@@ -413,7 +413,7 @@ test('a splice on the board shows the ends entering each side, and each part say
 
 test('printing an assembly gives whole A3 pages with a title block: the pilot harness and cabinet',async()=>{
   // Each is printed from its own tab: a browser fires beforeprint once a tab.
-  for (const [id,count,sheet,first] of [['plant/VEHICLE/W-VEH-1',8,'vehicle/harness.star','Board'],
+  for (const [id,count,sheet,first] of [['plant/VEHICLE/W-VEH-1',8,'vehicle/harness.star','Harness layout'],
     ['plant/STATION/CAB-1',7,'station/cabinet.star','Mounting plate']]) {
     const {page,errors}=await open('methalox');
     await enter(page,id);
@@ -428,6 +428,14 @@ test('printing an assembly gives whole A3 pages with a title block: the pilot ha
     assert.match(block,/commit\s*[0-9a-f]{12}/i);
     // The first page is the drawing, the last the bill.
     assert.equal(await page.locator('#print .print-page[data-page="1"] svg.print-drawing').count(),1);
+    if (first==='Harness layout') {
+      await page.emulateMedia({media:'print'});
+      assert.ok(await page.locator('#print svg.print-drawing').first().evaluate(svg=>{
+        const b=svg.getBBox(), v=svg.viewBox.baseVal;
+        return b.width>0 && b.x>=v.x && b.y>=v.y && b.x+b.width<=v.x+v.width && b.y+b.height<=v.y+v.height;
+      }),'the printed diagram includes the outermost labels');
+      await page.emulateMedia({media:'screen'});
+    }
     assert.match(await page.locator(`#print .print-page[data-page="${count}"] h1`).innerText(),/bill of materials/i);
     // After printing, the screen is as it was.
     await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
@@ -478,8 +486,67 @@ test('the harness board is drawn out of scale, each section labelled with its le
   const long=loom.sections.reduce((a,b)=>a.length.value>b.length.value?a:b), short_=loom.sections.reduce((a,b)=>a.length.value<b.length.value?a:b);
   assert(long.length.value/short_.length.value>10,'the board has a long trunk and short breakouts');
   assert(drawn(long)/drawn(short_)<5,'drawn, they are within a few times of each other');
-  for (const point of loom.points) assert(point.mm,'where each node is in mm stays on it');
+  assert.equal(new Set(loom.points.map(p=>String(p.at))).size,loom.points.length,'separate places for every node');
   assert.match(await page.locator('#canvas').getAttribute('aria-label'),/not to scale/);
+  assert.ok(await page.locator('#canvas text, #canvas tspan').evaluateAll(nodes=>
+    nodes.length>0 && nodes.every(n=>getComputedStyle(n).stroke==='none')),'labels have no stroke');
+  const boxes=await page.locator('#canvas :is(.route-label,.loom-glyph,.route-part-name,.route-part-type,.route-branch,.branch-name)').evaluateAll(rects=>
+    rects.map(rect=>rect.getBoundingClientRect().toJSON()));
+  assert(boxes.length>=2*loom.points.length+loom.sections.length);
+  for (const [i,a] of boxes.entries()) for (const b of boxes.slice(i+1))
+    assert(a.right<=b.left || b.right<=a.left || a.bottom<=b.top || b.bottom<=a.top,'no dimension or node overlaps another');
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('arranging a breakout saves only its position and leaves the cut dimensions alone',async()=>{
+  const {page,errors}=await open('methalox');
+  await view(page,'layout');await enter(page,'plant/VEHICLE/W-VEH-1');
+  const controls=page.locator('.loom-tools');
+  await controls.getByText('Arrange',{exact:true}).click();
+  const branch=page.locator('#canvas [data-branch="B1"]');
+  const start=await branch.getAttribute('transform');
+  const dot=await branch.locator('circle').boundingBox();
+  await page.mouse.move(dot.x+dot.width/2,dot.y+dot.height/2);
+  await page.mouse.down();
+  await page.mouse.move(dot.x+45,dot.y+34,{steps:5});
+  await page.mouse.up();
+  await controls.getByText('Undo').waitFor();
+  assert.notEqual(await branch.getAttribute('transform'),start);
+  assert.equal(await page.locator('[data-section-caption="S4"] .route-length').textContent(),'1800 mm');
+  const promise=page.waitForEvent('download');
+  await controls.getByText('Download positions').click();
+  const download=await promise;
+  assert.equal(download.suggestedFilename(),'harness.formboard.json');
+  const pins=JSON.parse(readFileSync(await download.path(),'utf8'));
+  assert.equal(pins.units,'mm');
+  assert.deepEqual(Object.keys(pins.nodes),['B1']);
+  assert.ok(pins.nodes.B1.at.every(Number.isFinite));
+  assert.equal(pins.segments,undefined);
+  await controls.getByText('Undo').click();
+  assert.equal(await branch.getAttribute('transform'),start);
+  await controls.getByText('Done').click();
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('moving an existing layout preserves its section data, labels and local part references',async()=>{
+  const {page,errors}=await open('harness');
+  await enter(page,'plant/SPLIT-HARNESS');await view(page,'layout');
+  const controls=page.locator('.loom-tools');
+  await controls.getByText('Arrange',{exact:true}).click();
+  const plug=page.locator('#canvas [data-placed="plant/SPLIT-HARNESS/X1"] .loom-target');
+  const start=await plug.boundingBox();
+  await page.mouse.move(start.x+start.width/2,start.y+start.height/2);
+  await page.mouse.down();
+  await page.mouse.move(start.x+60,start.y-20,{steps:4});
+  await page.mouse.up();
+  const promise=page.waitForEvent('download');
+  await controls.getByText('Download positions').click();
+  const download=await promise;
+  const layout=JSON.parse(readFileSync(await download.path(),'utf8'));
+  const original=JSON.parse(readFileSync(artifact('harness','design.json'),'utf8')).layouts.formboards['split-harness.star'];
+  assert.notDeepEqual(layout.nodes.X1.at,original.nodes.X1.at);
+  layout.nodes.X1.at=original.nodes.X1.at;
+  assert.deepEqual(layout,original);
   assert.deepEqual(errors,[]);await page.close();
 });
 

@@ -464,7 +464,7 @@ enum Command {
         #[command(flatten)]
         open: Opening,
     },
-    /// Write design.json and a self-contained index.html
+    /// Write design.json and standalone engineering and manufacturing HTML pages
     Build(Build),
     /// Validate a design, printing diagnostics and failing on errors
     Check(Source),
@@ -620,7 +620,7 @@ fn build_against(build: &Build, previous: Option<&Built>) -> Result<Built, Box<d
     let _span = pf_eval::timing::span("write");
     fs::create_dir_all(&build.output)?;
     // Rename complete files so HTTP polling never reads a partial JSON write.
-    publish(&build.output.join("index.html"), &page.html)?;
+    publish_pages(&build.output, &page)?;
     publish(&build.output.join("design.json"), &json)?;
     // The sheets beside the design, so a page that is watching shows the
     // source of the build it shows.
@@ -631,6 +631,10 @@ fn build_against(build: &Build, previous: Option<&Built>) -> Result<Built, Box<d
     publish_status(&build.output, "ready", None, Some(&page))?;
     print!("{}", pf_build::summary(&built, previous));
     println!("viewer: {}", build.output.join("index.html").display());
+    println!(
+        "manufacturing: {}",
+        build.output.join("manufacturing.html").display()
+    );
     Ok(built)
 }
 
@@ -705,6 +709,14 @@ fn publish_status(
         &serde_json::to_string(&status)?,
     )?;
     Ok(())
+}
+
+// A live viewer refreshes the same tables it would have read on opening
+// index.html, so a download after an edit uses the current instructions.
+fn publish_pages(output: &Path, page: &pf_build::LivePage) -> std::io::Result<()> {
+    publish(&output.join("index.html"), &page.html)?;
+    publish(&output.join("bench.json"), &page.bench)?;
+    publish(&output.join("manufacturing.html"), &page.manufacturing)
 }
 
 fn publish(path: &Path, contents: &str) -> std::io::Result<()> {
