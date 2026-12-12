@@ -29,14 +29,20 @@ test('every table has the columns of what is selected, and no other',async()=>{
     }
     assert.deepEqual(await headings(page),[PIN],path);
   }
-  // A valve: its coil is electrical, its process face fluidic, a table each,
+  // A valve: its coil is electrical, its process face fluidic, one domain at a time,
   // the fluidic one with no Signal.
   await pick(page,'plant/VEHICLE/FV-201');
-  assert.deepEqual(await headings(page),[PIN,PORT],'valve');
+  assert.deepEqual(await headings(page),[PIN],'coil');
+  await domain(page,'fluidic');
+  assert.deepEqual(await headings(page),[PORT],'process');
+  await domain(page,'electrical');
   // A module's ports are its io fields, a table per domain: the cabinet's
   // EtherCAT to the skid is a link, with no Signal.
   await pick(page,'plant/STATION/CAB-1');
-  assert.deepEqual(await headings(page),[IO,['Io','Via','To','Link','Description']],'module');
+  assert.deepEqual(await headings(page),[IO],'module');
+  await domain(page,'network');
+  assert.deepEqual(await headings(page),[['Io','Via','To','Link','Description']],'EtherCAT');
+  await domain(page,'electrical');
   // Things made of connections: a cable, a net, a harness section.
   await pick(page,'plant/VEHICLE/W-VEH-1/W1');
   assert.deepEqual(await headings(page),[CONNECTION],'cable');
@@ -103,20 +109,15 @@ test('a part with sides is shown from one, its drawing and its table together, c
   await page.reload();await ready(page);
   await pick(page,'plant/STATION/W-FLD-1/X1');
   assert.equal((await faces(page)).chosen,ENTRY);
-  // A part in both domains: its faces are its domains, chosen by chips in
-  // the frame, and they choose the drawing alone: a table each, always.
+  // The domain toolbar replaces the separate face choices on a valve.
   await pick(page,'plant/VEHICLE/FV-201');
   shown=await faces(page);
-  assert.deepEqual(shown.tabs,['electrical','fluidic']);
-  assert.equal(await page.locator('#side-choices').count(),0);
-  assert.equal(shown.tables,2);
-  // The valve's coil is on its own D38999 receptacle; its process ports are fluidic.
-  const both=[['plant/VEHICLE/FV-201:face.A','plant/VEHICLE/FV-201:face.B','plant/VEHICLE/FV-201:face.C','plant/VEHICLE/FV-201:shell'],
-    ['plant/VEHICLE/FV-201:a','plant/VEHICLE/FV-201:b']];
-  assert.deepEqual(await ports(),both);
-  await page.locator('#picture-faces [data-face="fluidic"]').click();await ready(page);
-  assert.equal((await faces(page)).chosen,'fluidic');
-  assert.deepEqual(await ports(),both);
+  assert.deepEqual(shown.tabs,[]);
+  assert.equal(shown.tables,1);
+  assert.deepEqual(await ports(),[['plant/VEHICLE/FV-201:face.A','plant/VEHICLE/FV-201:face.B','plant/VEHICLE/FV-201:face.C','plant/VEHICLE/FV-201:shell']]);
+  await domain(page,'fluidic');
+  assert.deepEqual(await ports(),[['plant/VEHICLE/FV-201:a','plant/VEHICLE/FV-201:b']]);
+  await domain(page,'electrical');
   // A part with one face has nothing to choose: no chips, no sides, its one
   // drawing and its one table.
   await pick(page,'plant/STATION/CAB-1/X1.1');

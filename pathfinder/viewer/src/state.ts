@@ -137,7 +137,7 @@ export const selected = signal<Selection>(NOTHING);
 export const view = signal<View>("schematic");
 /** The last drawing (not a report) shown: what a link from a report draws in. */
 export const lastDrawing = signal<View>("schematic");
-/** The schematic's domain, where the scope has both. */
+/** The preferred domain for the schematic and the selection's details. */
 export const domain = signal<Domain>("electrical");
 export const followed = signal<Trace | null>(null);
 /** The browser of modules: whether it is open, and what its search asks. */
@@ -225,12 +225,13 @@ export function freshReport(name: View): ReportState {
 
 /** The domains the scope's schematic has. */
 export const scopeDomains = computed(() => PF.instanceDomains(indexes.value.merged, scope.value) as Domain[]);
-/** The domain the schematic shows: the chosen one where the scope has it,
+/** The domain the schematic and inspector show: the chosen one where the scope has it,
  * else the first the scope has. */
 export const shownDomain = computed<Domain>(() => {
   const has = scopeDomains.value;
   return has.length === 0 || has.includes(domain.value) ? domain.value : has[0];
 });
+/** Physical drawings keep the complete assembly in view. */
 export const shownDomains = computed<ReadonlySet<Domain>>(() =>
   view.value === "schematic" ? new Set([shownDomain.value]) : new Set(PF.DOMAINS),
 );
@@ -252,7 +253,7 @@ export const pictureShows = signal<"layout" | "3d">("layout");
  * drawing together: the kind of its view, `mating-face` or `wire-entry`. */
 export const partSide = signal<string>("mating-face");
 /** The face of a part the reader chose, by part, where its faces are no
- * sides: its domains, or a moulded cable's two ends. */
+ * sides: for example, a moulded cable's two ends. */
 export const faceChosen = signal<ReadonlyMap<string, string>>(new Map());
 /** Which of a part's models its 3D shows, by part: the part with what is
  * fitted to it, the part alone, or one fitted part alone. */

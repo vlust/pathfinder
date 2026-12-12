@@ -70,17 +70,14 @@ function chosen<T extends string>(
 }
 const isDomain = (one: unknown): one is S.Domain => (PF.DOMAINS as readonly unknown[]).includes(one);
 
-// Always there in Schematic, so the reader sees which domain a sheet is in;
-// a domain the scope has nothing of cannot be chosen. Outside Schematic its
-// place stays, empty, so no control in the toolbar moves when the view
-// changes; the frames and zoom keep their places the same way.
+// The same choice drives the schematic and the inspector beside every view.
 function DomainChoices() {
   const has = S.scopeDomains.value,
     shown = S.shownDomain.value;
   return (
     <ui-toggle-group
       id="domain-choices"
-      class={S.view.value === "schematic" ? "switch" : "switch idle"}
+      class="switch"
       aria-label="Domain"
       deselectable="false"
       value={[shown]}
@@ -96,7 +93,7 @@ function DomainChoices() {
               type="button"
               data-domain-choice={one}
               data-label={label}
-              title={disabled ? `Nothing here is ${label.toLowerCase()}` : undefined}
+              title={disabled ? `Nothing here is ${label.toLowerCase()}` : `${label} schematic and component details`}
             >
               {label}
             </button>

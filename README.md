@@ -60,6 +60,11 @@ pathfinder/run new ~/purge-bench
 its parts, then opens the workspace. Click the design name to browse the
 project or **+** to create a design. Each sheet rebuilds as you save it.
 
+Select a part and switch between **Electrical**, **Fluidic** and **Network**
+to see its connections on the schematic and in the inspector. For example,
+switching a valve from Electrical to Fluidic replaces the coil pins with
+the process ports. The physical layout and reports still show the full assembly.
+
 With T3 Code, each design has its own conversation in **Chat**. The first
 message registers the project folder with T3 Code if needed. Select a part
 or source line and press `C` to write a comment. Send it or save it for later.

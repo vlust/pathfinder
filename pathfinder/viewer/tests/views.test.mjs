@@ -149,10 +149,16 @@ test('the schematic shows one domain, each arranged on its own, and switching ke
   assert(both.length>=3,`parts drawn in both domains: ${both.join(', ')}`);
   assert(!fluidic.includes('plant/VEHICLE/W-VEH-1'),'a part in one domain is not drawn in the other');
   assert.equal(await page.locator('#canvas g[data-edge-id] path.edge.electrical').count(),0);
-  // The domain switch is only in Schematic.
+  // The inspector keeps its lens in a physical view and in reports.
+  await pick(page,'plant/VEHICLE/FV-101');
   for (const name of ['layout','bom','validation']) {
     await view(page,name);
-    assert.equal(await switcher.isVisible(),false,`no domain switch in ${name}`);
+    assert.equal(await switcher.isVisible(),true,name);
+    for(const lens of ['electrical','fluidic']) {
+      await switcher.locator(`[data-domain-choice="${lens}"]`).click();
+      await page.locator(`#tab-panel table[data-domain="${lens}"]`).waitFor();
+      assert.equal(await page.locator('#canvas').getAttribute('data-view'),name);
+    }
   }
   // A scope without the domain chosen shows the first it has, and says so;
   // one it has nothing of cannot be chosen.
@@ -592,8 +598,8 @@ test('no control in the toolbar moves when the view changes',async()=>{
   for (const name of ['layout','bom','source','validation']) {
     await view(page,name);
     const here=await edges();
-    // The domain and the frames are a schematic's alone, and leave with it.
-    assert(!('Electrical' in here) && !('collapse-all' in here),name);
+    // The shared lens stays put. Only the frame controls leave.
+    assert('Electrical' in here && !('collapse-all' in here),name);
     for (const [control,left] of Object.entries(here)) if (control in schematic)
       assert.equal(left,schematic[control],`${control} in ${name}`);
   }
