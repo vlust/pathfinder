@@ -173,6 +173,15 @@ x2_1 = PT_2_5("X2.1", p1 = in1.feed, p2 = fused, purpose = "switch 1 feed")
 - A conductor, a cable, a tube, a termination, a `Panel`, a policy or a
   kind call in a schematic stops the build at its line and names the layout
   sheet it belongs in.
+- For a connector shared across sheets, name the interface fields after
+  the cavities. Use `A` for cavity A and `pin1` for cavity 1. Document what
+  each carries next to the declaration, such as
+  `TankAtBox = interface(A = Net, B = Net, ...)`. Pass the same instance
+  to both connectors with `face = lox`. Each sheet assigns the circuit at
+  the back, as in `backA = w1.c1` on the harness and `backA = board.p_p`
+  in the box. The schematic draws a whole point-to-point electrical
+  interface between modules as one line. Click the line to see each pin.
+  The harness sheet always shows the individual conductors.
 
 **Why:** "The schematic should be able to create the full net list." With
 one way to connect, a net is read in one file, and a connection made by

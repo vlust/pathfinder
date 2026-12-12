@@ -581,7 +581,7 @@ test('a double click on a placed part selects it and opens nothing',async()=>{
   assert.deepEqual(errors,[]);await page.close();
 });
 
-test('the overview names each line by what is built and each port by its part, never by an interface or a count',async()=>{
+test('the overview groups a mated interface and keeps the individual conductors to the skid',async()=>{
   const {page,errors}=await open('methalox');
   // The station's sheet: the cabinet, the skid, and the field harness.
   await enter(page,'plant/STATION');
@@ -596,8 +596,8 @@ test('the overview names each line by what is built and each port by its part, n
   assert(!labels.some(label=>/W1\/|connections|Loop420|Umbilical/.test(label)));
   const harness=await page.locator('[data-instance="plant/STATION/W-FLD-1"] .socket-label').allTextContents();
   const skid=await page.locator('[data-instance="plant/STATION/SKID-1"] .socket-label').allTextContents();
-  assert(harness.includes('X1:face.1')&&skid.includes('JB-1/X1.1:1'),'a pin is named by the part and pin it is');
-  assert(![...harness,...skid].some(label=>['jb','jb2','field','field2'].includes(label)),'no pin stands for an interface');
+  assert(harness.includes('X1 · field ×4')&&skid.includes('JB-1/X1.1:1'),'the mate names the plug and the individual pin names its part');
+  assert(![...harness,...skid].some(label=>['jb','jb2','field','field2'].includes(label)),'individual conductors keep their physical labels');
   assert.deepEqual(errors,[]);await page.close();
 });
 
@@ -609,7 +609,7 @@ test('a plug shows what is built at each port: a conductor at its wire entry, a 
   // Mating face: mated to the cabinet's receptacle, named from where the
   // two meet, the STATION; what it carries, and the net it is on.
   const face=(await tableRows(page)).find(row=>row.port==='plant/STATION/W-FLD-1/X1:face.1');
-  assert.deepEqual(face.cells,['1','PT-301p+1','','CAB-1/X10.1','PT-301.wall.p','']);
+  assert.deepEqual(face.cells,['1','PT-301p+1','','CAB-1/X10.1','skid.wall.pin1','']);
   assert.deepEqual(face.links,['plant/STATION/CAB-1/X10:face.1']);
   assert.equal(await mark(face.port),'mate');
   // Wire entry: the conductor by its designator and colour, and the junction

@@ -23,6 +23,7 @@ import {
   shownDomain,
   shownDomains,
   opened,
+  openInterfaces,
   owner,
   type View,
   view,
@@ -66,9 +67,18 @@ function assemblyWithLayout(path: string) {
 /** One schematic projection per build, scope and domain. */
 let projected: {key: unknown[]; value: PF.Schematic} | null = null;
 function projection() {
-  const key = [indexes.value, scope.value, shownDomain.value, opened.value];
+  const key = [indexes.value, scope.value, shownDomain.value, opened.value, openInterfaces.value];
   if (!projected || key.some((one, n) => one !== projected?.key[n]))
-    projected = {key, value: PF.projectSchematic(indexes.value.merged, scope.value, shownDomain.value, opened.value)};
+    projected = {
+      key,
+      value: PF.projectSchematic(
+        indexes.value.merged,
+        scope.value,
+        shownDomain.value,
+        opened.value,
+        openInterfaces.value,
+      ),
+    };
   return projected.value;
 }
 /** The path the selection stands at: the instance, or what owns it. */
@@ -176,6 +186,7 @@ export const ctx = {
   enter: Actions.enter,
   setView: Actions.setView,
   toggleFrame: Actions.toggleFrame,
+  toggleInterface: Actions.toggleInterface,
   reportState: Actions.reportState,
   updateReport: Actions.updateReport,
   selectFinding: Actions.selectFinding,

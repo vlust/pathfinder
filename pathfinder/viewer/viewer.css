@@ -820,6 +820,13 @@ svg circle:focus-visible,svg rect:focus-visible { stroke:var(--ink); stroke-widt
 .edge.logical-link { stroke:var(--wire-unknown); stroke-width:max(1.5px,var(--hairline)); stroke-dasharray:0 4; stroke-linecap:round; }
 .edge.logical-link.added { stroke:var(--added); } .edge.logical-link.changed { stroke:var(--changed); }
 .edge.mated-link { stroke-dasharray:9 4; }
+/* The rows carry the count. The line keeps the mate's dashes or the
+   net's dots at one screen pixel, regardless of how many pins it carries. */
+.edge.interface-link { stroke:var(--dim); stroke-width:var(--hairline); }
+.edge.interface-link:is(.highlight,.selected):where(:not(.added,.removed,.changed)) { stroke:var(--ink-strong); stroke-width:calc(1.5 * var(--hairline)); }
+.interface-toggle { cursor:pointer; }
+.interface-mark { pointer-events:none; fill:none; stroke:var(--dim); stroke-width:max(1.2px,var(--hairline)); }
+.interface-toggle:is(:hover,:focus-visible) { fill:var(--hover); }
 .edge.logical-link.removed { stroke:var(--removed); stroke-dasharray:0 4; }
 /* A run of harness is neither a wire nor a net, so it is drawn as neither:
    it is the jacketed bundle itself, a pale band with a dark edge, and the

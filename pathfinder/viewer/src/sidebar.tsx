@@ -1623,9 +1623,6 @@ function partPinout(idx: PF.Index, record: Instance): Tab["fill"] {
     return domainTable({groups, loose, face: side?.id});
   };
 }
-// How a module states an io: where it stands, its fields, its interface.
-// The build writes this aspect as JSON.
-type DeclaredIo = {at?: number; fields?: string[]; type?: string};
 // A module's io, as a part's pinout: each io that is an interface a
 // group, its fields under it, then the io that is one net. A field's row
 // says what is built where it crosses the module's edge, and what that
@@ -1633,10 +1630,8 @@ type DeclaredIo = {at?: number; fields?: string[]; type?: string};
 function moduleIo(idx: PF.Index, record: Instance): Tab["fill"] {
   const path = record.path,
     io = record.io || {};
-  const declared = Object.entries(objectOf(record.aspects?.["pf.io"]) as Record<string, DeclaredIo>).sort(
-    ([, a], [, b]) => (a.at ?? 0) - (b.at ?? 0),
-  );
-  const fieldsOf = (name: string, one: DeclaredIo) =>
+  const declared = Object.entries(PF.aspects(record)["pf.io"] || {}).sort(([, a], [, b]) => (a.at ?? 0) - (b.at ?? 0));
+  const fieldsOf = (name: string, one: PF.DeclaredIo) =>
     one.fields ||
     Object.keys(io).filter(field => field === name || field.startsWith(`${name}.`) || field.startsWith(`${name}[`));
   if (!declared.some(([name, one]) => fieldsOf(name, one).length)) return null;

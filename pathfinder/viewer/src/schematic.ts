@@ -43,6 +43,7 @@ export interface SheetContext
   select(kind: SelectionKind, id: string, net?: string | null): void;
   affected?: ReadonlySet<string>;
   toggleFrame?(path: string): void;
+  toggleInterface?(id: string): void;
 }
 /** What is followed, as a sheet lights it. */
 export interface Highlight {
@@ -890,7 +891,7 @@ async function arrange(
             String(groupOf.get(a.id)).localeCompare(String(groupOf.get(b.id)), undefined, {numeric: true}),
           );
         for (const socket of mine) {
-          if (last !== null && groupOf.get(socket.id) !== last) row++;
+          if (last !== null && groupOf.get(socket.id) !== last && !socket.disclosure) row++;
           take(socket, row++);
           last = groupOf.get(socket.id);
         }
@@ -917,7 +918,9 @@ async function arrange(
     const labelWidth = (side: PF.Side) =>
       Math.max(
         0,
-        ...placed.filter(p => p.side === side).map(p => Math.min((p.socket.label || p.socket.name).length, 28) * 6),
+        ...placed
+          .filter(p => p.side === side)
+          .map(p => Math.min((p.socket.label || p.socket.name).length, 28) * 6 + (p.socket.disclosure ? 12 : 0)),
       );
     // A join between two pins on one row, one each side, runs straight
     // across: only the others need a track of their own between the sides,
@@ -1249,10 +1252,13 @@ async function render(ctx: SheetContext, ticket: number) {
     const carrying = (edge: PF.Edge) =>
       edge.connections.some(id => ctx.highlight.connections.has(id)) ||
       edge.nets.some(id => ctx.highlight.nets.has(id));
-    // A line is one connection, or one net where nothing is built: a click
-    // selects that, and follows the wire it is, else its node.
-    const pickEdge = (edge: PF.Edge) =>
-      edge.connections.length ? ctx.pick("connections", edge.connections[0]) : ctx.pick("nets", edge.nets[0]);
+    // Open a whole interface first so the reader can pick which pin to
+    // follow. A single line selects its own connection or net.
+    const pickEdge = (edge: PF.Edge) => {
+      if (edge.fold) ctx.toggleInterface?.(edge.fold);
+      else if (edge.connections.length) ctx.pick("connections", edge.connections[0]);
+      else ctx.pick("nets", edge.nets[0]);
+    };
     const chosen = (edge: PF.Edge) =>
       (ctx.selected.kind === "connections" && edge.connections.includes(ctx.selected.id)) ||
       (ctx.selected.kind === "nets" && !edge.connections.length && edge.nets.includes(ctx.selected.id));
@@ -1277,14 +1283,19 @@ async function render(ctx: SheetContext, ticket: number) {
         ...(route.bridge ? {"data-bridge": route.bridge} : {}),
         class: onFocus ? "on-trace" : "",
       });
+      const hint = edge.fold ? `Expand ${edge.label} · ${edge.nets.length} nets` : edge.label;
       const ink = svg("g");
       group.appendChild(ink);
       {
         const d = crossing.paths.get(route)!,
-          classes = edgeClasses(edge);
+          classes = edgeClasses(edge) + (edge.fold ? " interface-link" : "");
         if (edge.domain === "electrical") paintWire(ink, d, classes, PF.edgeColour(merged, edge, ctx.scope));
         else ink.append(svg("path", {d, class: classes}));
-        const hit = svg("path", {d, class: "edge-hit", "aria-label": edge.label});
+        const hit = svg("path", {
+          d,
+          class: "edge-hit",
+          "aria-label": hint,
+        });
         activate(hit, () => pickEdge(edge));
         group.appendChild(hit);
       }
@@ -1308,8 +1319,8 @@ async function render(ctx: SheetContext, ticket: number) {
           "title",
           {},
           said(
-            edge.label,
-            what,
+            hint,
+            edge.fold ? edge.nets.map(ctx.netLabel).join("\n") : what,
             look.logical
               ? `Nothing built: drawn as its ${net}`
               : look.copper
@@ -1603,7 +1614,9 @@ async function render(ctx: SheetContext, ticket: number) {
         const text = socket.label || socket.name;
         // A port is pointed at by its label, so the card's body between
         // the labels still selects the card.
-        const reach = Math.min(placed.width / 2, Math.min(text.length, 28) * 6 + 20);
+        const disclosure = socket.disclosure;
+        const inset = disclosure ? 24 : 12;
+        const reach = Math.min(disclosure ? placed.width : placed.width / 2, Math.min(text.length, 28) * 6 + inset + 8);
         const region =
           symbol || box.junction
             ? {x: x - 7, y: y - 7, width: 14, height: 14}
@@ -1632,7 +1645,7 @@ async function render(ctx: SheetContext, ticket: number) {
         // A port is a way in: it selects its part and highlights its node,
         // so its row is marked.
         const owner = path;
-        if (owner)
+        if (owner && (!disclosure || disclosure.open))
           activate(row, () =>
             socket.nets.length === 1 ? ctx.select("instances", owner, socket.nets[0]) : ctx.pick("instances", owner),
           );
@@ -1648,6 +1661,37 @@ async function render(ctx: SheetContext, ticket: number) {
               class: `socket-bar ${active ? "highlight" : ""}`,
             }),
           );
+        if (disclosure && ctx.toggleInterface) {
+          const {id, name, open} = disclosure;
+          const hint = `${open ? "Collapse" : "Expand"} ${name}`;
+          // The entire folded row opens. Once open, leave the pin label
+          // to select the pin and put the minus beside it.
+          const control = open
+            ? svg("rect", {
+                x: east ? placed.width - 22 : 2,
+                y: y - 11,
+                width: 20,
+                height: 22,
+                fill: "transparent",
+              })
+            : row;
+          if (open) {
+            control.appendChild(svg("title", {}, hint));
+            group.appendChild(control);
+          }
+          control.classList.add("interface-toggle");
+          control.setAttribute("data-interface", name);
+          control.setAttribute("aria-label", open ? hint : `Expand ${text}`);
+          control.setAttribute("aria-expanded", String(open));
+          activate(control, () => ctx.toggleInterface!(id));
+          group.appendChild(
+            svg("path", {
+              class: "interface-mark",
+              transform: `translate(${east ? placed.width - 12 : 12},${y})`,
+              d: open ? "M-4 0 H4" : "M-4 0 H4 M0 -4 V4",
+            }),
+          );
+        }
         if (symbol) {
           const side = anchorSide(symbol, x, y);
           const label = {
@@ -1673,7 +1717,7 @@ async function render(ctx: SheetContext, ticket: number) {
             svg(
               "text",
               {
-                x: east ? placed.width - 12 : 12,
+                x: east ? placed.width - inset : inset,
                 y: p.y + 7,
                 "text-anchor": east ? "end" : "start",
                 class: `socket-label ${active ? "highlight" : ""}`,

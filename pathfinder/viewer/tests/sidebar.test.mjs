@@ -226,8 +226,8 @@ test('a module lists its io and no pin of anything inside it',async()=>{
   await pick(page,'plant/STATION/CAB-1');
   const rows=await page.locator('#tab-panel table.connections tbody tr[data-io]').evaluateAll(rows=>rows.map(row=>row.dataset.io));
   // One row per io field, in the order the sheet declares them.
-  assert.deepEqual(rows.slice(0,5),['mains.L','mains.N','mains.PE','field.p','field.n']);
-  assert.deepEqual(rows.slice(-2),['umbilical.present_feed','umbilical.present_sig']);
+  assert.deepEqual(rows.slice(0,5),['mains.L','mains.N','mains.PE','field.pin1','field.pin2']);
+  assert.deepEqual(rows.slice(-2),['umbilical.pin5','umbilical.pin6']);
   assert.equal(rows.length,13);
   await domain(page,'network');
   assert.deepEqual(await page.locator('#tab-panel [data-io]').evaluateAll(rows=>rows.map(row=>row.dataset.io)),['ethercat']);
@@ -352,8 +352,8 @@ test('rows are grouped by the interfaces the selection states, each under a bar 
   assert.equal(electrical.headings[0],'Io');
   assert.deepEqual(electrical.groups.map(one=>[one.title,one.iface,one.signal]),
     [['lox','TankAtBox',null],['ch4','TankAtBox',null],['power','PowerAtBox',null]]);
-  assert.deepEqual(electrical.groups[0].rows,['p_p','p_n','t_p','t_n','fill_out','vent_out','valve_ret'].map(one=>`lox.${one}`));
-  assert.equal(await page.locator('#tab-panel tr[data-io="lox.p_p"] [data-col=pin]').textContent(),'p_p');
+  assert.deepEqual(electrical.groups[0].rows,['A','B','C','D','E','F','G'].map(one=>`lox.${one}`));
+  assert.equal(await page.locator('#tab-panel tr[data-io="lox.A"] [data-col=pin]').textContent(),'A');
   // A module whose io is a channel shows the signal it shows on its bar.
   await pick(page,'plant/VEHICLE/AV-1/A1/LOX-P');
   [electrical]=await pinout(page);
@@ -404,7 +404,7 @@ test('what is at a pin is a mark: a wire, a mate, a pipe, a net with nothing bui
   // A mate: the two bars, and the contact it meets.
   await pick(page,'plant/VEHICLE/AV-1/J1');
   row=await pinRow(page,'plant/VEHICLE/AV-1/J1:face.A');
-  assert.deepEqual([row.via,row.name,row.to,row.net],['mate',null,'W-VEH-1/P1.A','LOX.p_p']);
+  assert.deepEqual([row.via,row.name,row.to,row.net],['mate',null,'W-VEH-1/P1.A','LOX.A']);
   // NotConnected(): a cross, and the row dimmed.
   await side(page,'wire-entry');
   row=await pinRow(page,'plant/VEHICLE/AV-1/J1:back.H');
@@ -547,8 +547,8 @@ test('the Channels tab lists a device\'s channels, and a module\'s from it down,
   await domain(page,'electrical');
   assert.equal((await sidebar(page)).shown,'Channels');
   const rows=await channels();
-  assert.deepEqual(rows.find(row=>row[0]==='A1/LOX-P · loop'),['A1/LOX-P · loop','PT-101','lox.p_p · p_n','Loop420',false]);
-  assert.deepEqual(rows.find(row=>row[0]==='A1/LOX-V · out1'),['A1/LOX-V · out1','FV-101','lox.fill_out','DigitalOut24V',false]);
+  assert.deepEqual(rows.find(row=>row[0]==='A1/LOX-P · loop'),['A1/LOX-P · loop','PT-101','lox.A · B','Loop420',false]);
+  assert.deepEqual(rows.find(row=>row[0]==='A1/LOX-V · out1'),['A1/LOX-V · out1','FV-101','lox.E','DigitalOut24V',false]);
   assert.deepEqual(rows.filter(row=>row[4]).map(row=>row[0]),['A1/K · out2'],'the spare output is dimmed');
   // A channel's name selects its module; its signal follows.
   await page.locator('#tab-panel tr[data-channel="plant/VEHICLE/AV-1/A1/LOX-P#loop"] [data-col=channel] [data-select]').click();await ready(page);
@@ -926,9 +926,11 @@ test('a node highlighted in the drawing marks the selected component\'s rows on 
   const row=page.locator('#tab-panel tr[data-port-id="plant/STATION/CAB-1/X10:face.1"]');
   const net=await row.getAttribute('data-net');
   assert.equal(await row.evaluate(one=>one.classList.contains('highlight')),false);
-  // The line where the cabinet's receptacle and the harness's plug are
-  // mated: clicking it selects the mate and highlights its node.
-  await page.locator(`#canvas g[data-edge-id][data-nets~="${net}"] .edge-hit`).first().dispatchEvent('click');await ready(page);
+  // Open the field interface, then select the mate on the first pin.
+  const link=page.locator(`#canvas g[data-edge-id][data-nets~="${net}"] .edge-hit`);
+  await link.dispatchEvent('click');await ready(page);
+  assert.equal((await state(page)).selected,'plant/STATION/CAB-1/X10');
+  await link.dispatchEvent('click');await ready(page);
   let shown=await state(page);
   assert.match(shown.selected,/^connections:/);
   assert.notEqual(shown.followed,'');

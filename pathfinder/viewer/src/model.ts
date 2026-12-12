@@ -53,9 +53,12 @@ export interface RecordOf {
 export type AnyRecord = RecordOf[Kind];
 // The connection domains a design can be read in.
 export type Domain = "electrical" | "fluidic" | "network";
+// A module's io in declaration order, with the fields of each interface.
+export type DeclaredIo = {at?: number; fields?: string[]; type?: string};
 // What an instance's aspects mean to the viewer. The kernel keeps them as
 // JSON under a name; `aspects` reads them as these.
 export interface Aspects {
+  "pf.io"?: Record<string, DeclaredIo>;
   part?: Part;
   assembly?: Assembly;
   presentation?: Presentation;
@@ -232,6 +235,7 @@ export interface Socket {
   ports: string[];
   domain: string;
   label?: string;
+  disclosure?: {id: string; name: string; open: boolean};
   physicalName?: string;
   physicalPorts?: string[];
   // A cable's row: which conductor passes, and at which end.
@@ -287,6 +291,7 @@ export interface Edge {
   domain: string | undefined;
   label: string;
   cable?: string;
+  fold?: string;
   quiet?: boolean;
   interrupted?: boolean;
 }
@@ -2331,7 +2336,13 @@ function loom(idx: Index, scope: string): Loom | null {
 //
 // This is presentation only. The index stays whole, so what one sheet
 // leaves out is still connected and still counted.
-function projectSchematic(idx: Index, scope: string, domain: Domain, opened?: Opened | null): Schematic {
+function projectSchematic(
+  idx: Index,
+  scope: string,
+  domain: Domain,
+  opened?: Opened | null,
+  expanded: ReadonlySet<string> = new Set(),
+): Schematic {
   const full = project(idx, scope, opened);
   const sockets = new Map<string, Socket>();
   for (const [id, s] of full.sockets) {
@@ -2360,7 +2371,7 @@ function projectSchematic(idx: Index, scope: string, domain: Domain, opened?: Op
   for (const box of boxes)
     for (let at = box.frame; at; at = full.frames.find(one => one.id === at)?.frame) inside.add(at);
   const frames = full.frames.filter(frame => inside.has(frame.id));
-  return {
+  const sheet = {
     boxes,
     sockets,
     edges,
@@ -2368,6 +2379,112 @@ function projectSchematic(idx: Index, scope: string, domain: Domain, opened?: Op
     frames,
     hidden: {boxes: full.boxes.length - boxes.length, edges: full.edges.length - edges.length},
   };
+  if (domain === "electrical") foldInterfaces(idx, sheet, expanded);
+  return sheet;
+}
+// A whole interface between two modules (or a module and the sheet edge)
+// takes one row at each end. Match declared fields by name and net, never
+// by parallel routes. At a component, a branch, or a built wire, the
+// individual pins matter. The detailed projection and traces stay intact.
+function foldInterfaces(idx: Index, sheet: Schematic, expanded: ReadonlySet<string>) {
+  const {boxes, sockets, edges} = sheet;
+  const alone = new Map<string, Edge | null>();
+  for (const edge of edges) for (const net of edge.nets) alone.set(net, alone.has(net) ? null : edge);
+
+  type End = {box: Box; name: string; pins: Socket[]};
+  const pairs = new Map<string, End[]>();
+  for (const box of boxes) {
+    if (box.instance?.kind !== "module" || box.symbol?.drawn || box.cable) continue;
+    const declared = aspects(box.instance)["pf.io"] || {};
+    const byName = new Map(box.sockets.map(pin => [pin.name, pin]));
+    for (const [name, {fields, type}] of Object.entries(declared)) {
+      if (!fields || fields.length < 2 || !fields.every(field => field.startsWith(`${name}.`))) continue;
+      const pins = fields.map(field => byName.get(field)).filter((pin): pin is Socket => !!pin);
+      if (
+        pins.length !== fields.length ||
+        !pins.every(pin => {
+          const edge = alone.get(pin.nets[0]);
+          return pin.nets.length === 1 && edge && !edge.interrupted && (edge.a === pin.id || edge.b === pin.id);
+        })
+      )
+        continue;
+      const key = JSON.stringify([type, pins.map(pin => [pin.name.slice(name.length), pin.nets[0]]).sort()]);
+      if (!pairs.has(key)) pairs.set(key, []);
+      pairs.get(key)!.push({box, name, pins});
+    }
+  }
+
+  const replaced = new Set<Edge>();
+  for (const ends of pairs.values()) {
+    if (ends.length !== 2) continue;
+    const [a, b] = ends;
+    const nets = a.pins.map(pin => pin.nets[0]);
+    if (new Set(nets).size !== nets.length) continue;
+    const members = nets.map(net => alone.get(net)!);
+    // A mix of loose nets and mates, or two different mates, is not
+    // one crossing. A harness's actual conductors always keep their rows.
+    const connections = members.flatMap(edge => edge.connections);
+    if (
+      connections.length &&
+      (connections.length !== nets.length ||
+        connections.some(id => idx.conductors.get(id)?.by !== "mate") ||
+        !idx.mates.some(mate => nets.every(net => mate.nets.includes(net))))
+    )
+      continue;
+    const id = ends
+      .map(end => `${end.box.id}#${end.name}`)
+      .sort()
+      .join("|");
+    if (expanded.has(id)) {
+      for (const {box, name, pins} of ends) if (!box.boundary) pins[0].disclosure = {id, name, open: true};
+      continue;
+    }
+    const endOf = ({box, name, pins}: End) => {
+      const physicalPorts = pins.flatMap(pin => pin.physicalPorts || []);
+      const owners = new Set(physicalPorts.map(port => idx.ports.get(port)?.instance));
+      const part = owners.size === 1 ? [...owners][0] : null;
+      const physicalName = part?.startsWith(`${box.id}/`) ? part.slice(box.id.length + 1) : undefined;
+      const label = physicalName ? `${physicalName} · ${name}` : name;
+      const socket: Socket = {
+        id: `interface:${box.id}#${name}`,
+        box: box.id,
+        name,
+        physicalName,
+        physicalPorts,
+        label: shortInterface(label, pins.length),
+        domain: sheet.domain,
+        nets,
+        ports: [],
+        disclosure: {id, name, open: false},
+      };
+      for (const pin of pins) sockets.delete(pin.id);
+      sockets.set(socket.id, socket);
+      box.sockets = box.sockets.filter(pin => !pins.includes(pin));
+      box.sockets.push(socket);
+      return socket;
+    };
+    const left = endOf(a),
+      right = endOf(b);
+    for (const edge of members) replaced.add(edge);
+    edges.push({
+      id: `edge:interface:${id}`,
+      fold: id,
+      a: left.id,
+      b: right.id,
+      domain: sheet.domain,
+      nets,
+      connections,
+      owner: members[0].owner,
+      quiet: true,
+      label: a.name === b.name ? a.name : `${a.name} ↔ ${b.name}`,
+    });
+  }
+  sheet.edges = edges.filter(edge => !replaced.has(edge));
+}
+
+function shortInterface(label: string, count: number) {
+  const suffix = ` ×${count}`;
+  return (label.length + suffix.length > 28 ? `${label.slice(0, 27 - suffix.length)}…` : label) + suffix;
 }
 // A trace as a drawing: the hardware on what is followed and nothing
 // else, across every sheet it passes through. Each part keeps only its
