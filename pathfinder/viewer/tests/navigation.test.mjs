@@ -544,6 +544,7 @@ test('comparison shows added and removed instances, ports and edges',async()=>{
     assert(await page.locator(`#canvas g[data-instance="plant/TT-102"] rect.${state}`).count());
     assert(await page.locator(`#canvas path.edge.${state},#canvas .wire-paint.${state}`).count());
     assert.match(await hoverOf(page,`g[data-instance="plant/TT-102"] rect.${state}`),new RegExp(`${state[0].toUpperCase()+state.slice(1)} since the previous build`));
+    assert(await page.locator('#canvas [data-frame-toggle="plant/CAB-1"][data-affected]').count());
     await enter(page,'plant/CAB-1');
     assert(await page.locator(`rect.socket[data-port-id="plant/CAB-1/A_RTD:3"].${state}`).count());
     // A removed port is followed through the build that still has it.

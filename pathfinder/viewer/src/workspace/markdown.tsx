@@ -5,7 +5,7 @@ import type {ComponentChildren} from "preact";
 
 function inline(text: string): ComponentChildren[] {
   const out: ComponentChildren[] = [];
-  const pattern = /(`[^`]+`)|(\*\*[^*]+\*\*)|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g;
+  const pattern = /(`[^`]+`)|(\*\*[^*]+\*\*)|\[([^\]]+)\]\(((?:https?:\/\/|t3-thread:\/\/v2\/)[^)\s]+)\)/g;
   let at = 0;
   for (const match of text.matchAll(pattern)) {
     if (match.index > at) out.push(text.slice(at, match.index));

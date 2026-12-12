@@ -60,11 +60,14 @@ pathfinder/run new ~/purge-bench
 its parts, then opens the workspace. Click the design name to browse the
 project or **+** to create a design. Each sheet rebuilds as you save it.
 
-With T3 Code, each design has its own **Session**. The first message
-registers the project folder with T3 Code if needed. Ask for a change
-there or comment directly on a part or source line. Open **Review** to see
-what changed in the drawing or files. When the changes look good, send
-`LGTM` to ask the session to commit them locally.
+With T3 Code, each design has its own conversation in **Chat**. The first
+message registers the project folder with T3 Code if needed. Select a part
+or source line and press `C` to write a comment. Send it or save it for later.
+
+The drawing highlights changes as the design rebuilds. Click the changed
+file count to see the source diff. In **Chat**, you can choose a comparison
+commit or use **Approve & commit** to ask the session to commit the reviewed
+changes locally.
 
 Run `pf develop` to open an existing project or `pathfinder/run develop`
 to open this repository's examples.

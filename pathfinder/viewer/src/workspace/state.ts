@@ -180,7 +180,7 @@ export function compose(name: string, target?: Target) {
 export const picked = signal<{design: string; kind: string; id: string} | null>(null);
 export const scrolledTo = signal<{path: string; line: number} | null>(null);
 export const said = signal<{text: string; error?: boolean} | null>(null);
-export const reviewMode = signal<"drawing" | "files" | null>(null);
+export const receipt = signal<{design: string; sent: boolean} | null>(null);
 export const delta = computed(() => (design.value ? changes.value?.designs[design.value] : null));
 export const records = computed(() => (delta.value?.records.length ?? 0) + (delta.value?.findings.length ?? 0));
 
@@ -221,7 +221,10 @@ export const files = computed(() => {
   return [...own, ...shared];
 });
 
-// Keep the live drawing in view when there is no file diff to read.
-export const drawing = computed(
-  () => !files.value.length || (reviewMode.value ?? (records.value ? "drawing" : "files")) === "drawing",
-);
+// A diff only takes the place of the drawing when there are files to read.
+export const showingDiff = computed(() => environment.value === "changes" && files.value.length > 0);
+
+export function showDrawing() {
+  environment.value = "design";
+  if (matchMedia("(max-width:1050px)").matches) threadsOpen.value = false;
+}

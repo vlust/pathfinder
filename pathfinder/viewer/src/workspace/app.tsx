@@ -5,7 +5,7 @@ import {render} from "preact";
 import {useEffect, useRef, useState} from "preact/hooks";
 import {startTheme, ThemeButton} from "../theme.tsx";
 import * as Api from "./api.ts";
-import {ChangesEnvironment} from "./changes.tsx";
+import {DiffButton, Sheets} from "./changes.tsx";
 import {Frames} from "./frames.tsx";
 import {Icon} from "./icons.tsx";
 import * as S from "./state.ts";
@@ -166,7 +166,7 @@ type BrowserMode = "new" | "browse";
 function Header({setBrowser}: {setBrowser: (mode: BrowserMode) => void}) {
   const env = S.environment.value,
     current = S.current.value;
-  const count = S.files.value.length;
+  const receipt = S.receipt.value;
   const session = S.threadsOpen.value && env !== "library";
   return (
     <header class="topbar">
@@ -195,22 +195,43 @@ function Header({setBrowser}: {setBrowser: (mode: BrowserMode) => void}) {
         +
       </button>
       <nav aria-label="Workspace">
-        {(["design", "changes", "library"] as const).map(item => (
+        <button
+          type="button"
+          class="nav-item"
+          data-env="design"
+          aria-current={env !== "library" && !S.showingDiff.value}
+          onClick={S.showDrawing}
+        >
+          <Icon name="design" size={16} /> Design
+        </button>
+        {current && (
           <button
             type="button"
-            key={item}
-            class="nav-item"
-            data-env={item}
-            aria-current={env === item}
+            class="nav-item session-toggle"
+            aria-pressed={session}
             onClick={() => {
-              S.environment.value = item;
+              if (session) S.threadsOpen.value = false;
+              else {
+                if (env === "library") S.environment.value = "design";
+                S.compose(current.name);
+              }
             }}
           >
-            <Icon name={item} size={16} />
-            {item === "changes" ? "Review" : item === "design" ? "Design" : "Library"}
-            {item === "changes" && count > 0 && <span class="count">{count}</span>}
+            <Icon name="threads" size={16} /> Chat
+            {S.pending.value.length > 0 && <span class="count">{S.pending.value.length}</span>}
           </button>
-        ))}
+        )}
+        <button
+          type="button"
+          class="nav-item"
+          data-env="library"
+          aria-current={env === "library"}
+          onClick={() => {
+            S.environment.value = "library";
+          }}
+        >
+          <Icon name="library" size={16} /> Library
+        </button>
       </nav>
       {env === "library" && S.libraries.value.length > 1 && (
         <select
@@ -229,19 +250,16 @@ function Header({setBrowser}: {setBrowser: (mode: BrowserMode) => void}) {
         </select>
       )}
       <span class="spacer" />
-      {current && env !== "library" && (
-        <button
-          class="session-toggle"
-          type="button"
-          aria-pressed={session}
-          onClick={() => {
-            if (session) S.threadsOpen.value = false;
-            else S.compose(current.name);
-          }}
-        >
-          <Icon name="threads" size={16} /> Session{" "}
-          {S.pending.value.length > 0 && <span class="count">{S.pending.value.length}</span>}
-        </button>
+      {current && env !== "library" && !session && <DiffButton />}
+      {receipt && receipt.design === current?.name && env !== "library" && (
+        <div class="receipt" role="status">
+          {receipt.sent ? "Sent to chat" : "Comment saved"}
+          {!session && (
+            <button type="button" class="link" onClick={() => S.compose(receipt.design)}>
+              Open chat
+            </button>
+          )}
+        </div>
       )}
       <ThemeButton />
     </header>
@@ -265,7 +283,7 @@ function Workspace() {
   const env = S.environment.value,
     current = S.current.value;
   const session = env !== "library" && S.threadsOpen.value && current;
-  const review = env === "changes";
+  const review = S.showingDiff.value;
   return (
     <div class="ws">
       <Header setBrowser={setBrowser} />
@@ -284,8 +302,8 @@ function Workspace() {
               <pre>{current.error}</pre>
             </details>
           )}
-          {review && <ChangesEnvironment />}
-          <div class="drawing" hidden={review && !S.drawing.value}>
+          {review && <Sheets />}
+          <div class="drawing" hidden={review}>
             {current?.empty && current.state === "ready" && !review && !S.session.value && (
               <div class="blank">
                 <span>Blank design · {current.root}</span>
@@ -321,8 +339,18 @@ function Workspace() {
   );
 }
 
+let dismissReceipt: ReturnType<typeof setTimeout>;
 const host: Host = {
-  compose: (name, on, label) => S.compose(name, {on, label}),
+  commentsChanged(name, sent) {
+    Api.readThreads();
+    S.forDesign(name).refresh.value++;
+    if (name !== S.design.value) return;
+    clearTimeout(dismissReceipt);
+    S.receipt.value = {design: name, sent};
+    dismissReceipt = setTimeout(() => {
+      S.receipt.value = null;
+    }, 3500);
+  },
   openThreads(name) {
     Api.readThreads();
     S.compose(name);
@@ -334,11 +362,16 @@ function readAddress() {
   const [env, name] = location.hash.slice(1).split("/");
   batch(() => {
     if (env === "design" || env === "changes" || env === "library") S.environment.value = env;
+    if (env === "changes" && matchMedia("(min-width:1051px)").matches) S.threadsOpen.value = true;
     if (name && (env === "design" || env === "changes")) S.design.value = decodeURIComponent(name);
     if (env === "library" && name) S.library.value = decodeURIComponent(name);
   });
 }
 readAddress();
+// A commit or a design switch can remove the last file from the diff.
+effect(() => {
+  if (S.environment.value === "changes" && S.changes.value && !S.files.value.length) S.environment.value = "design";
+});
 window.addEventListener("hashchange", readAddress);
 effect(() => {
   const env = S.environment.value;
@@ -349,7 +382,7 @@ effect(() => {
 });
 effect(() => {
   const design = S.design.value;
-  S.reviewMode.value = null;
+  S.receipt.value = null;
   S.scrolledTo.value = null;
   S.picked.value = null;
   if (design) Api.focus(design);

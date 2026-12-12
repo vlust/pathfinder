@@ -2,6 +2,7 @@
  * clickable reference to a part or a range of source lines. */
 import {useEffect, useRef, useState} from "preact/hooks";
 import * as Api from "./api.ts";
+import {GitReview} from "./changes.tsx";
 import {whenReady} from "./frames.tsx";
 import {Icon} from "./icons.tsx";
 import {Markdown} from "./markdown.tsx";
@@ -28,7 +29,7 @@ function Comment({one}: {one: S.WorkspaceComment}) {
           type="button"
           title={`Show ${one.label}`}
           onClick={() => {
-            S.environment.value = "design";
+            S.showDrawing();
             whenReady(`design:${one.design}`, view => view.reveal(one.on));
           }}
         >
@@ -70,7 +71,11 @@ function Transcript({messages, thread}: {messages: S.Message[]; thread: string})
         {message.role === "assistant" ? (
           <Markdown text={message.text} />
         ) : (
-          <p class="comment-text">{message.text === approval ? "LGTM · Commit" : message.text}</p>
+          <p class="comment-text">
+            {approval && (message.text === approval || message.text === approval.replace(/^Approved/, "LGTM"))
+              ? "Approved · Commit requested"
+              : message.text}
+          </p>
         )}
       </div>
     );
@@ -129,7 +134,7 @@ export function Session({design}: {design: S.DesignSummary}) {
   }, [messages.length, waiting.length, refresh]);
   const canSend = !!draft.text.value.trim() && !draft.busy.value;
   return (
-    <aside class="session" aria-label="Design session">
+    <aside class="session" aria-label="Design chat">
       <header class="session-head">
         <strong>{name}</strong>
         {status && (
@@ -153,7 +158,7 @@ export function Session({design}: {design: S.DesignSummary}) {
         <button
           class="icon"
           type="button"
-          aria-label="Close session"
+          aria-label="Close chat"
           onClick={() => {
             S.threadsOpen.value = false;
           }}
@@ -161,6 +166,7 @@ export function Session({design}: {design: S.DesignSummary}) {
           <Icon name="close" size={16} />
         </button>
       </header>
+      <GitReview design={design} />
       <div class="messages" ref={log}>
         {past.length > 0 && (
           <details>

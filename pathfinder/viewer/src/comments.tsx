@@ -16,7 +16,7 @@
  * it, or a command copied to start any agent from a terminal. Either way the
  * session is handed the same prompt, written by the server from the comments.
  */
-import {effect} from "@preact/signals";
+import {effect, signal} from "@preact/signals";
 import {render} from "preact";
 import {type Context, ctx as shared} from "./context.ts";
 import type {Comment, CommentTarget, SessionVia} from "./design.gen.ts";
@@ -212,29 +212,45 @@ const onLines = (file: string) =>
   );
 
 // --- Writing one -------------------------------------------------------------
-/** Open the composer on a comment about `on`. */
+const saving = signal(false);
+// Saving and sending are separate requests. If sending fails, retry the same
+// saved comment instead of creating another copy of it.
+const saved = signal<Comment | null>(null);
 function compose(on: CommentTarget | null) {
-  if (!S.served.value || !on) return;
-  const host = Workspace.host();
-  if (host) return host.compose(Workspace.designOf(location), on, label(on));
+  if (!S.served.value || !on || saving.value) return;
+  saved.value = null;
   S.composerText.value = "";
   S.composerSaid.value = "";
   S.composing.value = on;
 }
 async function save(start: boolean) {
+  const on = S.composing.value;
+  if (!on || saving.value) return;
   const text = S.composerText.value.trim();
   if (!text) {
     S.composerSaid.value = "Write something first.";
     return;
   }
+  const host = Workspace.host();
+  saving.value = true;
+  S.composerSaid.value = "";
+  let sent = false;
   try {
-    const comment = await call<Comment>("POST", "comments", {text, on: S.composing.value});
-    if (start) await session("t3", [comment.id]);
+    if (!saved.value) saved.value = await call<Comment>("POST", "comments", {text, on});
+    if (start) {
+      await session("t3", [saved.value.id]);
+      sent = true;
+    }
     S.composing.value = null;
-    await refresh();
-    if (start) S.commentsOpen.value = true;
+    if (start && !host) S.commentsOpen.value = true;
   } catch (error) {
-    S.composerSaid.value = message(error);
+    S.composerSaid.value = (saved.value ? "Saved, but sending failed. " : "") + message(error);
+  } finally {
+    if (saved.value) {
+      host?.commentsChanged(Workspace.designOf(location), sent);
+      await refresh();
+    }
+    saving.value = false;
   }
 }
 // The composer: what the comment is about, the comment, and what can be
@@ -242,6 +258,7 @@ async function save(start: boolean) {
 // the one gesture from a comment to a session working on it. Cancel closes
 // it, as Escape does.
 function Composer() {
+  const workspace = !!Workspace.host();
   const on = S.composing.value,
     about = on ? label(on) : "";
   return (
@@ -259,6 +276,7 @@ function Composer() {
       >
         <textarea
           id="composer-text"
+          readOnly={saving.value || !!saved.value}
           rows={6}
           aria-label="Comment"
           placeholder="What should change, or what do you want to know?"
@@ -285,22 +303,29 @@ function Composer() {
         </pf-dialog-close>
         <button
           id="composer-save"
+          disabled={saving.value}
+          hidden={!!saved.value}
           type="button"
           data-agent-confirm="Saves this comment where pf watch keeps the design's comments"
           onClick={() => save(false)}
         >
-          Save
+          {workspace && t3() ? "Save for later" : "Save"}
         </button>
         <button
           id="composer-start"
+          disabled={saving.value}
           class="primary"
           type="button"
-          title="Save, and start a T3 Code thread on it (Ctrl+Enter)"
-          data-agent-confirm="Saves this comment and starts a T3 Code thread working on it"
+          title={
+            workspace
+              ? "Send to this design’s chat (Ctrl+Enter)"
+              : "Save, and start a T3 Code thread on it (Ctrl+Enter)"
+          }
+          data-agent-confirm="Saves this comment and sends it to T3 Code"
           hidden={!t3()}
           onClick={() => save(true)}
         >
-          Save and start in T3
+          {saving.value ? "Saving…" : saved.value ? "Retry send" : workspace ? "Send" : "Save and start in T3"}
         </button>
       </div>
     </>

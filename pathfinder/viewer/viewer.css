@@ -333,7 +333,7 @@ summary { cursor:pointer; }
    a card floating over the sheet's corner, so going down the tree moves
    nothing in the toolbar, and a press opens the browser under it. */
 #breadcrumb { position:absolute; z-index:5; top:12px; left:12px; display:flex; align-items:center; max-width:calc(100% - 24px); padding:3px;
-  background:var(--paper); border:0; }
+  background:var(--paper); border:1px solid var(--line); box-shadow:0 4px 14px #0004; }
 #breadcrumb pf-browser { display:flex; min-width:0; max-width:100%; }
 #breadcrumb pf-scope { display:flex; min-width:0; max-width:100%; }
 #scope-button { display:flex; align-items:center; gap:8px; min-width:0; max-width:100%; height:30px; padding:0 10px; border:1px solid transparent;
@@ -384,9 +384,11 @@ button.icon:is(:disabled,[aria-disabled=true]),button.icon:is(:disabled,[aria-di
   .switch,.tools { padding:0 3px; gap:0; }
   #domain-choices .toolbar-choice { padding:0 6px; gap:4px; }
 }
-@container toolbar (max-width:700px) {
+@container toolbar (max-width:765px) {
   .tools button.icon { width:27px; }
   .view-tab { padding:0 5px; }
+}
+@container toolbar (max-width:695px) {
   #zoom { margin-left:auto; }
   #domain-choices { margin-right:auto; }
 }
@@ -653,6 +655,8 @@ button.icon.source-add:hover { color:var(--on-fill); background:var(--run-fill);
 .frame.selected { stroke:var(--ink-strong); stroke-dasharray:none; }
 .frame-toggle { cursor:pointer; }
 .frame-toggle-box { fill:var(--paper); }
+.frame-toggle[data-affected] .frame-toggle-box { fill:var(--warn-bg); stroke:var(--changed); }
+.frame-toggle[data-affected] .frame-toggle-mark { stroke:var(--changed); }
 .frame-toggle:hover .frame-toggle-box { fill:var(--selection); }
 .frame-toggle-mark { fill:none; stroke:var(--ink); stroke-width:1.5; }
 .box.symbol-frame { fill:transparent; stroke:none; }
