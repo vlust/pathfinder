@@ -170,7 +170,12 @@ test('advancing keeps the sheet, checklist, details and controls in place',async
   for (const [width,height] of [[1440,900],[900,680],[390,844]]) {
     await page.setViewportSize({width,height});
     const ends=page.locator('.landing .endpoint');
-    assert.deepEqual(await ends.locator('dt').allTextContents(),['From','To']);
+    const names=page.locator('.landings span:visible');
+    assert.deepEqual(await names.allTextContents(),['X3.P1:1','K1:Up +24 V']);
+    assert.doesNotMatch(await task(page),/\b(?:from|to)\b|→/i);
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    const [a,b]=await names.evaluateAll(labels=>labels.map(l=>l.getBoundingClientRect()));
+    assert(a.right<=b.left || b.right<=a.left || a.bottom<=b.top || b.bottom<=a.top);
     const [from,to]=await ends.evaluateAll(rows=>rows.map(r=>r.getBoundingClientRect()));
     assert.equal(from.top,to.top);
     assert(from.right<to.left && to.right<=width);
@@ -208,7 +213,8 @@ test('cabinet placement and wiring allow any order and completed work is a print
   await button(page,'Wiring').click();
   assert(await checks(page).first().isEnabled());
   assert.match(await page.locator('#canvas [data-wire]').getAttribute('data-wire'),/:W1$/);
-  assert.equal(await page.locator('.landings, #canvas .panel-wire-label:visible').count(),0);
+  assert.equal(await page.locator('.landings span:visible').count(),2);
+  assert.equal(await page.locator('#canvas .panel-wire-label:visible').count(),0);
   assert.equal(await page.locator('#canvas .panel-wire-end:visible').count(),2);
   const initial=await page.locator('#canvas').getAttribute('viewBox');
   await button(page,'Zoom in').click();
@@ -224,7 +230,7 @@ test('cabinet placement and wiring allow any order and completed work is a print
   await button(page,'Placement').click();
   const terminal=page.getByRole('button',{name:'X1.P1',exact:true});
   await terminal.click();
-  assert.match(await task(page),/Position.*Point.*W1 →/s);
+  assert.match(await task(page),/Position.*Point.*W1 —/s);
   await button(page,'Check & next').click();
   assert.equal(await page.locator('tbody :checked').count(),1);
   assert.match(await page.locator('tr:has(:checked)').innerText(),/X1\.P1/);
@@ -244,7 +250,7 @@ test('cabinet placement and wiring allow any order and completed work is a print
   assert(await checks(page).count()>0);
   assert.equal(await page.locator('tbody input:not(:checked)').count(),0);
   await terminal.click();
-  assert.match(await task(page),/W1 →/);
+  assert.match(await task(page),/W1 —/);
   await button(page,'Wiring').click();
   await checkAll(page);
   await button(page,'Report').click();

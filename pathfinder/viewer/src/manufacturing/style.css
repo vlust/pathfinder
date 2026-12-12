@@ -380,22 +380,15 @@ button[type="submit"]:enabled:hover {
   position: relative;
   grid-template-columns: 90px minmax(0, 1fr);
 }
-.attributes .landing:last-child::before {
-  content: "→";
-  position: absolute;
-  right: 100%;
-  width: 48px;
-  color: var(--dim);
-  font: 500 22px / 28px var(--mono);
-  text-align: center;
-}
 .attributes .endpoint dt {
-  font: 600 12px var(--mono);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--ink);
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 .attributes .endpoint dd {
+  grid-column: 1 / -1;
   font: 650 20px / 28px var(--mono);
   color: var(--ink-strong);
 }
@@ -647,9 +640,6 @@ input:disabled:not(:checked) {
   .attributes[data-view="Wiring"] {
     gap: 10px 24px;
   }
-  .attributes .landing:last-child::before {
-    width: 24px;
-  }
   .attributes .wire-spec {
     column-gap: 18px;
   }
@@ -669,15 +659,9 @@ input:disabled:not(:checked) {
   .attributes .landing > div {
     display: block;
   }
-  .attributes .landing .endpoint dt {
-    font-size: 10px;
-  }
   .attributes .endpoint dd {
     font-size: 15px;
     line-height: 1.35;
-  }
-  .attributes .landing:last-child::before {
-    top: 7px;
   }
 }
 @media (max-width: 760px) {
@@ -854,6 +838,21 @@ input:disabled:not(:checked) {
   td.check small {
     font-size: 8pt;
   }
+}
+.landings {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.landings span {
+  position: absolute;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  background: var(--run-fill);
+  color: #111;
+  font: 600 13px var(--mono);
+  padding: 2px 6px;
 }
 #canvas .panel-wire-label {
   display: none;
