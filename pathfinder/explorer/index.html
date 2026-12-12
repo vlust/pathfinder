@@ -80,6 +80,14 @@
     .pin-table tr.gap td:first-child { box-shadow:inset 3px 0 var(--fault); }
     .pin-table .mark { display:inline-block; margin-right:6px; }
     .pin-table td.prose { font-family:var(--sans); font-size:12px; }
+    #picture-tools:not([hidden]) { display:flex; gap:9px; align-items:center; flex-wrap:wrap; padding:8px 12px; border-bottom:1px solid var(--line); }
+    #picture-choice { flex:1; min-width:90px; max-width:100%; padding:5px; background:var(--paper); color:var(--ink); border:1px solid var(--line); font:12px var(--sans); }
+    #picture-original,#picture-status { font:12px var(--sans); color:var(--ink); overflow-wrap:anywhere; }
+    #picture-status:empty { display:none; }
+    .picture-count { border-radius:4px; background:var(--selection); margin-left:5px; padding:2px 4px; }
+    #canvas image { user-select:none; }
+    .view-tabs { min-width:0; flex-wrap:wrap; height:auto; }
+    .view-tab { padding:0 8px; min-height:36px; }
     .catalogue,.inspector { min-width:0; }
     #database { font:10px var(--mono); color:var(--muted); padding:7px 15px; border-top:1px solid var(--line); }
     #filter { min-width:0; text-transform:none; font:12px var(--sans); }
@@ -152,6 +160,7 @@
         <select id="availability" aria-label="Filter by availability">
           <option value="">All types</option>
           <optgroup label="Drawings">
+            <option value="pictures">Has pictures</option>
             <option value="hasmodel">Has 3D model</option>
             <option value="haslayout">Has layout or footprint</option>
             <option value="symbol">Has library symbol</option>
@@ -178,6 +187,13 @@
       <div class="toolbar" data-region="toolbar">
         <span id="view-choices" class="view-tabs" role="group" aria-label="View"></span>
         <span id="zoom" class="tools"><button id="zoom-out" class="icon" type="button" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9"/></svg></button><button id="zoom-in" class="icon" type="button" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9M8 3.5v9"/></svg></button><button id="fit" class="icon" type="button" aria-label="Fit" title="Fit the drawing to the view"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button></span>
+      </div>
+      <div id="picture-tools" hidden>
+        <input id="picture-input" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
+        <button id="picture-add" type="button">Attach picture</button>
+        <select id="picture-choice" aria-label="Picture"></select>
+        <a id="picture-original" rel="noopener" target="_blank">Open original</a>
+        <span id="picture-status" role="status"></span>
       </div>
       <div class="drawing" data-region="drawing">
         <section id="components" aria-label="Drawing"><svg id="canvas" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg" aria-label="Drawing"></svg></section>

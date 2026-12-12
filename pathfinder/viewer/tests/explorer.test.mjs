@@ -80,4 +80,28 @@ Bare = ComponentType("acme.Bare", parent = RELAY, pins = ["1"], part = Part(manu
   assert.equal(await page.locator('.type[data-kind=component]').count(),4);
   await page.setViewportSize({width:830,height:760});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),830);
+  // Multiple pictures of one entry survive the next catalogue generation.
+  await page.getByRole('button',{name:'Pictures'}).click();
+  const buffer=await page.screenshot();
+  const image={name:'Terminal front.png',mimeType:'image/png',buffer};
+  const upload={file:'sample.star',name:'Contact',filename:image.name,data:buffer.toString('base64')};
+  assert.equal((await page.request.post(url+'pictures',{data:{...upload,name:'Unknown'}})).status(),404);
+  assert.equal((await page.request.post(url+'pictures',{data:{...upload,filename:'../unsafe.png'}})).status(),400);
+  assert.equal((await page.request.post(url+'pictures',{data:{...upload,data:'YWJj'}})).status(),415);
+  assert.equal((await page.request.post(url+'pictures',{data:upload,headers:{Origin:'https://example.com'}})).status(),403);
+  await page.locator('#picture-input').setInputFiles([image,image]);
+  await page.locator('#canvas image').waitFor();
+  await page.waitForFunction(()=>document.querySelector('#picture-choice').options.length===2);
+  await page.waitForFunction(async()=> (await (await fetch('library.json')).json()).pictures['sample.star:Contact']?.length===2);
+  await page.reload();
+  await page.locator('#canvas image').waitFor();
+  assert.equal(await page.locator('#picture-choice option').count(),2);
+  const original=await page.locator('#picture-original').getAttribute('href');
+  assert.deepEqual(await (await page.request.get(url+original)).body(),buffer);
+  await page.locator('#availability').selectOption('pictures');
+  assert.deepEqual(await page.locator('.type .name').allTextContents(),['Contact']);
+  await page.getByRole('button',{name:'Reset',exact:true}).click();
+  await page.locator('.type').filter({hasText:'Bare'}).click();
+  await page.getByText('No pictures attached').waitFor();
+  assert.equal(await page.locator('#canvas image').count(),0);
 });

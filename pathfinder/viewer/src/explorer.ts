@@ -62,7 +62,7 @@ import * as PFUI from "./ui.ts";
 import * as PFBoard from "./board.ts";
 import * as PFScene from "./scene.ts";
 import * as PFSource from "./source.tsx";
-const {$, el, svg, icon, paint, paintView, picture} = PFUI;
+const {$, el, svg, icon, paint, paintView, picture: statusIcon} = PFUI;
 
 /** A part's fields, as a type's record states them. */
 type LibraryPart = {
@@ -126,6 +126,7 @@ interface Drawings {
  * type. */
 interface Catalogue extends Library {
   database?: string;
+  pictures?: Record<string, string[]>;
   datasheets?: Record<string, string[] | undefined>;
   footprints?: Record<string, Beside | undefined>;
   solids?: Record<string, Beside | undefined>;
@@ -162,6 +163,7 @@ const VIEWS = [
   ["symbol", "Symbol"],
   ["layout", "Layout"],
   ["scene", "3D"],
+  ["pictures", "Pictures"],
   ["source", "Source"],
 ];
 const TABS = [
@@ -274,6 +276,7 @@ function offered(found: Found, name: string): boolean {
     symbol: () => symbolsOf(found.type).length > 0 || wired(found.type).length > 0,
     layout: () => !!footprint || !!solidOf(found.file, found.type)?.front || facesOf(found.type).length > 0,
     scene: () => !!footprint?.solid || !!solidOf(found.file, found.type),
+    pictures: () => !!library?.pictures,
     source: () => !!sources[label(found.file.path)],
   };
   return views[name]?.() ?? false;
@@ -313,6 +316,7 @@ function branch(file: LibraryFile, type: LibraryType): string[] {
 // A type can lack both drawings and still have a datasheet. Count
 // these independently of the sourcing marks. Cut stock has no fixed face.
 function drawingFilter(file: LibraryFile, type: LibraryType, drawing: string) {
+  if (drawing === "pictures") return !!picturesOf({file, type}).length;
   if (drawing === "symbol") return symbolsOf(type).length > 0;
   if (drawing === "pinmap") return wired(type).length > 0 && !symbolsOf(type).length;
   if (drawing === "hasmodel") return !!(footprintOf(type)?.solid || solidOf(file, type)?.file);
@@ -325,7 +329,7 @@ function drawingFilter(file: LibraryFile, type: LibraryType, drawing: string) {
   return drawing === "projection" ? !!solid?.front : !solid?.front;
 }
 function included(file: LibraryFile, type: LibraryType) {
-  if (only && ["model", "layout", "projection", "pinmap", "symbol", "haslayout", "hasmodel"].includes(only))
+  if (only && ["model", "layout", "projection", "pinmap", "symbol", "haslayout", "hasmodel", "pictures"].includes(only))
     return drawingFilter(file, type, only);
   return !only || stateOf(file, type) === only;
 }
@@ -686,6 +690,11 @@ function toolbar(found: Found | null) {
     ...VIEWS.map(([name, title]) => {
       if (name === "symbol" && found && !symbolsOf(found.type).length && wired(found.type).length) title = "Pin map";
       const choice = el("button", title, "view-tab");
+      if (name === "pictures" && found && picturesOf(found).length) {
+        const badge = el("span", String(picturesOf(found).length), "picture-count");
+        badge.setAttribute("aria-hidden", "true");
+        choice.append(badge);
+      }
       choice.type = "button";
       choice.setAttribute("aria-pressed", String(name === view));
       choice.disabled = !found || !offered(found, name);
@@ -804,10 +813,92 @@ function note(title: string, text: string) {
   $("view-note").replaceChildren(el("h2", title), el("p", text));
   $("view-note").hidden = false;
 }
+const picturesOf = ({file, type}: Found) => library?.pictures?.[key(file, type)] || [];
+const pictureURL = (path: string) => path.split("/").map(encodeURIComponent).join("/");
+let picture = "",
+  attaching = false;
+function drawPicture(found: Found, mine: number) {
+  $("picture-tools").hidden = false;
+  const files = picturesOf(found);
+  const select = $("picture-choice") as HTMLSelectElement;
+  select.replaceChildren(...files.map(file => new Option(file.split("/").at(-1), file)));
+  select.hidden = !files.length;
+  const original = $("picture-original") as HTMLAnchorElement;
+  original.hidden = !files.length;
+  if (!files.includes(picture)) picture = files[0] || "";
+  if (!picture) {
+    framing!.clear();
+    return note(
+      "No pictures attached",
+      "Choose a picture above, drop it here or paste from your clipboard. PNG, JPEG or WebP up to 8 MiB each.",
+    );
+  }
+  select.value = picture;
+  const path = picture,
+    src = pictureURL(path);
+  original.href = src;
+  const image = new Image();
+  image.onload = () => {
+    if (ticket !== mine) return;
+    const width = image.naturalWidth,
+      height = image.naturalHeight;
+    $("canvas").append(svg("image", {href: src, width, height}));
+    const pad = Math.max(width, height) * 0.045;
+    framing!.show(path, [-pad, -pad, width + 2 * pad, height + 2 * pad]);
+  };
+  image.onerror = () => {
+    if (ticket === mine) note("Cannot open picture", path);
+  };
+  image.src = src;
+}
+
+async function attachPictures(files: FileList) {
+  const found = library && find();
+  if (!found || attaching || !files.length) return;
+  const {file, type} = found,
+    id = key(file, type);
+  const status = $("picture-status");
+  attaching = true;
+  const errors: string[] = [];
+  for (const image of Array.from(files)) {
+    try {
+      status.textContent = `Adding ${image.name} to ${type.name}…`;
+      if (image.size > 8 * 1024 * 1024) throw new Error("Maximum size is 8 MiB");
+      if (!["image/png", "image/jpeg", "image/webp"].includes(image.type)) throw new Error("Choose PNG, JPEG or WebP");
+      const data = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(",")[1]);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(image);
+      });
+      const response = await fetch("pictures", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({file: file.path, name: type.name, filename: image.name, data}),
+      });
+      const result = (await response.json()) as {file: string; error?: string};
+      if (!response.ok) throw new Error(result.error || "Upload failed");
+      if (library) {
+        const photos = ((library.pictures ??= {})[id] ??= []);
+        if (!photos.includes(result.file)) photos.push(result.file);
+        if (selected() === id && view === "pictures") {
+          picture = result.file;
+          draw();
+        }
+      }
+    } catch (error) {
+      errors.push(`${image.name} · ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  attaching = false;
+  status.textContent = errors.join(" · ");
+}
+
 async function draw(): Promise<void> {
   const mine = ++ticket,
     found = library && find();
-  for (const id of ["view-controls", "view-note", "view-notes", "view-tip", "layers", "measure"]) $(id).hidden = true;
+  for (const id of ["picture-tools", "view-controls", "view-note", "view-notes", "view-tip", "layers", "measure"])
+    $(id).hidden = true;
   $("layers").replaceChildren();
   $("canvas").replaceChildren();
   $("canvas").removeAttribute("viewBox");
@@ -825,7 +916,11 @@ async function draw(): Promise<void> {
     return;
   }
   view = preferredView;
-  if (!offered(found, view)) view = VIEWS.map(([name]) => name).find(name => offered(found, name)) || view;
+  if (!offered(found, view))
+    view =
+      VIEWS.map(([name]) => name).find(
+        name => (name !== "pictures" || picturesOf(found).length) && offered(found, name),
+      ) || view;
   toolbar(found);
   $("components").hidden = view === "source" || view === "scene";
   $("report").hidden = view !== "source";
@@ -834,6 +929,7 @@ async function draw(): Promise<void> {
     framing!.clear();
     return;
   }
+  if (view === "pictures") return drawPicture(found, mine);
   if (view === "symbol") return drawSymbols(found);
   if (view === "source") return PFSource.render(context(found, null, mine), mine);
   let footprint = footprintOf(found.type);
@@ -1105,7 +1201,7 @@ async function requests() {
   open.hidden = !asking;
   if (asking) {
     const n = asking.requests.length;
-    open.replaceChildren(picture("comment", "status-mark"), String(n));
+    open.replaceChildren(statusIcon("comment", "status-mark"), String(n));
     open.dataset.count = String(n);
     open.title = `${n} ${n === 1 ? "request" : "requests"} for a part to be added or read again`;
     if (dialog("comments").open) drawRequests();
@@ -1252,7 +1348,7 @@ function freshness(status: Status | null) {
       : ["ready", "Up to date", "ready"];
   const node = $("freshness");
   node.dataset.state = state;
-  node.replaceChildren(picture(mark, "status-mark"), said);
+  node.replaceChildren(statusIcon(mark, "status-mark"), said);
   node.title = !status
     ? "The explorer's server is not answering: this is the library as it was last read"
     : status.state === "failed"
@@ -1308,6 +1404,34 @@ async function poll() {
 }
 function begin() {
   framing = PFUI.framed($("components"));
+  const fileInput = $("picture-input") as HTMLInputElement;
+  $("picture-add").onclick = () => fileInput.click();
+  fileInput.onchange = () => {
+    if (fileInput.files) attachPictures(fileInput.files);
+    fileInput.value = "";
+  };
+  $("picture-choice").onchange = () => {
+    picture = ($("picture-choice") as HTMLSelectElement).value;
+    draw();
+  };
+  $("components").addEventListener("dragover", event => {
+    if (view === "pictures") event.preventDefault();
+  });
+  $("components").addEventListener("drop", event => {
+    if (view !== "pictures" || !event.dataTransfer) return;
+    event.preventDefault();
+    attachPictures(event.dataTransfer.files);
+  });
+  document.addEventListener("paste", event => {
+    if (
+      view !== "pictures" ||
+      !event.clipboardData?.files.length ||
+      (event.target instanceof HTMLElement && event.target.closest("input,textarea,dialog"))
+    )
+      return;
+    event.preventDefault();
+    attachPictures(event.clipboardData.files);
+  });
   $("filter").addEventListener("input", list);
   $("filter").addEventListener("keydown", event => {
     if (event.key === "Enter") document.querySelector<HTMLButtonElement>("#list .type")?.click();
@@ -1315,6 +1439,7 @@ function begin() {
   $("reset-filters").addEventListener("click", resetFilters);
   $("availability").addEventListener("change", () => filterBy(($("availability") as HTMLSelectElement).value || null));
   addEventListener("hashchange", () => {
+    $("picture-status").textContent = "";
     reveal(false);
     show();
   });

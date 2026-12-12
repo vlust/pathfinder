@@ -104,6 +104,26 @@ pub fn serve(
 fn scan(root: &Path, output: &Path) -> BTreeMap<PathBuf, u64> {
     let mut files = BTreeMap::new();
     let _ = watch::snapshot(root, output, &mut files);
+    // Also notice images added by hand or restored by Git.
+    let mut dirs = vec![root.join("pictures")];
+    while let Some(dir) = dirs.pop() {
+        if dir.is_symlink() {
+            continue;
+        }
+        for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                dirs.push(path)
+            } else if database::is_picture(&path) {
+                let mut hash = DefaultHasher::new();
+                fs::metadata(&path)
+                    .map(|m| (m.len(), m.modified().ok()))
+                    .ok()
+                    .hash(&mut hash);
+                files.insert(path, hash.finish());
+            }
+        }
+    }
     let usages = root.join("out/usages");
     files.retain(|path, _| !path.starts_with(&usages));
     for manifest in ["pathfinder.json", pf_eval::sources::LOCAL_MANIFEST] {
@@ -145,7 +165,7 @@ fn datasheets(root: &Path) -> BTreeMap<String, Vec<String>> {
 
 /// Keep the same database as `pf library build`. An external build only
 /// needs to be read again. Source edits first regenerate the database.
-fn compiled(root: &Path, rebuild: bool) -> Result<Library, Box<dyn Error>> {
+fn compiled(root: &Path, rebuild: bool) -> Result<database::Compiled, Box<dyn Error>> {
     let path = database::path(root);
     if rebuild {
         let libraries = pf_build::catalogue(root)?;
@@ -174,12 +194,13 @@ fn publish(
 ) -> Result<Option<String>, Box<dyn Error>> {
     let mut name = None;
     let status = match compiled(root, rebuild) {
-        Ok(library) => {
+        Ok(database::Compiled { library, pictures }) => {
             name = Some(library.name.clone());
             let mut kept = std::collections::BTreeSet::new();
             let page = json!({
                 "name": library.name,
                 "database": "out/library.sqlite",
+                "pictures":pictures,
                 "files": library.files,
                 "datasheets": datasheets(root),
                 "footprints": footprints(root, output, &library, &mut kept)?,
