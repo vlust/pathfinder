@@ -152,7 +152,5 @@ fn a_cabinet_prints_its_wire_list_its_terminal_strips_and_its_bill() {
     let x2 = (cabinet["strips"].as_array().unwrap().iter())
         .find(|s| s["strip"] == "X2")
         .unwrap();
-    assert!(
-        !(x2["blocks"][0]["points"].as_array().unwrap().iter()).any(|p| p["point"] == "bridge")
-    );
+    assert!(!(x2["blocks"][0]["points"].as_array().unwrap().iter()).any(|p| p["point"] == "bridge"));
 }

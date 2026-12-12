@@ -148,6 +148,23 @@ pub fn label_lists(built: &Built) -> serde_json::Value {
     )
 }
 
+// A nested harness is prepared on its own bench. Match the bill's
+// ownership rule even for a cut on a wire, which has no instance.
+fn cut_owner<'a>(index: &pf_ir::Index<'a>, row: &serde_json::Value) -> Option<&'a str> {
+    let path = row
+        .get("assembly")
+        .or_else(|| row.get("instance"))
+        .or_else(|| row.get("connection"))?
+        .as_str()?;
+    let mut at = index
+        .instance(path)
+        .or_else(|| index.instance(path.rsplit_once('/')?.0))?;
+    while !at.aspects.contains_key("assembly") {
+        at = index.instance(at.parent.as_deref()?)?;
+    }
+    Some(&at.path)
+}
+
 /// What a bench builds each assembly from, in the order it prints: for a
 /// harness the cut list, a termination table per connector, the label list
 /// and the bill; for a cabinet the wire list, the terminal strip table and
@@ -170,24 +187,20 @@ pub fn bench(built: &Built) -> serde_json::Value {
             "name": instance.and_then(|i| i.aspects.get("assembly")).and_then(|a| a.get("name")),
             "sheet": instance.and_then(|i| i.ty.as_deref())})
     };
-    let cuts = cutlist(built);
+    let mut cuts = BTreeMap::<_, Vec<_>>::new();
+    if let serde_json::Value::Array(rows) = cutlist(built) {
+        for row in rows {
+            if let Some(owner) = cut_owner(&index, &row) {
+                cuts.entry(owner).or_default().push(row);
+            }
+        }
+    }
     let mut out = vec![];
     for harness in &derived.harnesses {
         let path = harness.assembly.as_str();
         let mut entry = about(path);
         entry["kind"] = "harness".into();
-        entry["cutlist"] = (cuts.as_array().into_iter().flatten())
-            .filter(|row| {
-                let at = row
-                    .get("instance")
-                    .or_else(|| row.get("connection"))
-                    .or_else(|| row.get("assembly"))
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("");
-                pf_ir::within(at, path)
-            })
-            .cloned()
-            .collect();
+        entry["cutlist"] = serde_json::Value::Array(cuts.remove(path).unwrap_or_default());
         entry["terminations"] =
             pf_harness::terminations(design, &derived.conductors, &derived.terminations, harness);
         entry["labels"] = pf_harness::label_list(harness);
@@ -858,4 +871,35 @@ fn test_sheets(root: &std::path::Path) -> Vec<std::path::PathBuf> {
         .collect();
     sheets.sort();
     sheets
+}
+
+#[cfg(test)]
+mod tests {
+    use pf_ir::{Design, Instance, InstanceKind};
+    use serde_json::json;
+
+    #[test]
+    fn nested_harness_cuts_belong_only_to_the_inner_assembly() {
+        let mut design = Design::new("plant");
+        for (path, parent) in [("plant/H", "plant"), ("plant/H/inner", "plant/H")] {
+            let mut module = Instance::new(path, Some(parent), InstanceKind::Module);
+            module
+                .aspects
+                .insert("assembly".into(), json!({"kind":"harness"}));
+            design.instances.push(module);
+        }
+        design.instances.push(Instance::new(
+            "plant/H/inner/W1",
+            Some("plant/H/inner"),
+            InstanceKind::Component,
+        ));
+        let index = design.index();
+        for row in [
+            json!({"instance":"plant/H/inner/W1"}),
+            json!({"connection":"plant/H/inner/connection:W2"}),
+            json!({"assembly":"plant/H/inner","section":"S1"}),
+        ] {
+            assert_eq!(super::cut_owner(&index, &row), Some("plant/H/inner"));
+        }
+    }
 }
