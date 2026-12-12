@@ -324,11 +324,8 @@ summary { cursor:pointer; }
 /* Too narrow for one row, the cells wrap onto a second row of the same
    height rather than leave a control off the end. */
 .toolbar > * { height:calc(var(--head) - 1px); }
-/* A control with nothing to do in this view keeps its place, unseen;
-   the domain and the frames, which only a schematic has, give theirs to
-   the views, and zoom stays at the right edge either way. */
+/* Keep the domain and zoom controls in place when frame controls hide. */
 .toolbar .idle { visibility:hidden; }
-.toolbar :is(#domain-choices,#frames).idle { display:none; }
 /* The breadcrumb is where the drawing is, and the way to anywhere else:
    a card floating over the sheet's corner, so going down the tree moves
    nothing in the toolbar, and a press opens the browser under it. */
@@ -1129,16 +1126,12 @@ g[data-section]:hover .route-fill { stroke:var(--loom-shell); }
 @container pins (min-width:540px) { .pin-table.channels { --cols:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr); } .pin-table.channels [data-col=iface] { display:block; } }
 .pin-table.channels td[data-col=channel] .link { font-weight:600; color:var(--ink-strong); }
 .pin-table.channels td[data-col=iface] { color:var(--muted); }
-/* A domain's band: its name and its colour's square, under a rule, the
-   two domains apart. A domain with nothing in it keeps its band, dim. */
-.domain-band { display:flex; align-items:center; gap:9px; height:30px; padding:0 20px; border-top:2px solid var(--control-line); border-bottom:1px solid var(--line);
+/* A part selected outside the active domain names its own domain. */
+.domain-band { display:flex; align-items:center; gap:9px; height:28px; padding:0 20px; border-bottom:1px solid var(--rule);
   font:600 10px var(--mono); letter-spacing:.08em; text-transform:uppercase; color:var(--ink-strong); }
 .domain-band i { flex:none; width:8px; height:8px; background:var(--electrical); }
 .domain-band.fluidic i { background:var(--fluidic); }
 .domain-band.network i { background:var(--network); }
-.domain-band.off { color:var(--muted); }
-.domain-band.off i { opacity:.38; }
-.pin-table + .domain-band,.domain-band + .domain-band { margin-top:14px; }
 /* A group: an interface the selection states. Its bar closes it, and
    its rows are tied to it by a rail down their left. */
 .pin-table tr.group-bar { display:block; padding:0; background:var(--surface); cursor:pointer; }

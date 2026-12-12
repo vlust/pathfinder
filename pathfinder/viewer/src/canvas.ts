@@ -97,7 +97,7 @@ export function install() {
       S.scope.value,
       S.selected.value,
       S.followed.value,
-      S.shownDomain.value,
+      S.view.value === "schematic" && S.shownDomain.value,
       S.opened.value,
       S.indexes.value,
       S.build.value.sources,
