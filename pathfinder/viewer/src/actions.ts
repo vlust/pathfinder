@@ -20,6 +20,7 @@ import {
   marked,
   NOTHING,
   opened,
+  openInterfaces,
   REPORTS,
   type ReportState,
   reportKey,
@@ -253,6 +254,11 @@ export function expandTo(path: string) {
   const next = new Set(expanded.value);
   for (let at = merged.instances.get(path)?.parent; at; at = merged.instances.get(at)?.parent) next.add(at);
   expanded.value = next;
+}
+export function toggleInterface(id: string) {
+  const next = new Set(openInterfaces.value);
+  if (!next.delete(id)) next.add(id);
+  openInterfaces.value = next;
 }
 /** Draw a module open or closed in place. */
 export function toggleFrame(path: string) {

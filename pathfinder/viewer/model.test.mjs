@@ -306,6 +306,37 @@ test('legacy authored domains seed initialization without assembly-based resets'
   assert.deepEqual([...PF.initialDomains(PF.index(data),'plant')],PF.DOMAINS);
 });
 
+test('only a whole point-to-point electrical interface folds, and opening it restores the original edges',()=>{
+  const module=(name,field,a,b)=>({path:`p/${name}`,parent:'p',kind:'module',
+    io:{[`${field}.A`]:a,[`${field}.B`]:b},
+    aspects:{'pf.io':{[field]:{type:'Pair',fields:[`${field}.A`,`${field}.B`]}}}});
+  const graph=written({instances:[{path:'p',kind:'module'},module('M','out','a','b'),module('N','input','a','b')],
+    nets:['a','b','c'].map(id=>({id,name:id,owner:'p',domain:'electrical',ports:[]}))});
+  const project=(data,expanded)=>PF.projectSchematic(PF.index(data),'p','electrical',null,expanded);
+  const original=structuredClone(graph);
+  const folded=project(graph);
+  assert.equal(folded.edges.length,1);
+  assert.deepEqual(folded.edges[0].nets,['a','b']);
+  assert.deepEqual([...folded.sockets.values()].map(s=>s.name),['out','input']);
+  assert.equal(folded.hidden.edges,0,'only domain filtering counts as hidden');
+  const open=project(graph,new Set([folded.edges[0].fold]));
+  assert.deepEqual(open.edges,PF.project(PF.index(graph),'p').edges);
+  assert.equal(open.sockets.size,4);
+  assert.deepEqual(graph,original);
+  for (const change of [
+    data=>data.instances.push({path:'p/tap',kind:'module',parent:'p',io:{sense:'a'}}),
+    data=>Object.assign(data.instances[2].io,{'input.A':'b','input.B':'a'}),
+    data=>{data.instances[2].io['input.B']='c';},
+    data=>{data.instances[2].aspects={};},
+    data=>{data.instances[2].aspects['pf.io'].input.type='Other';},
+    data=>{data.instances[1].io.extra='a';},
+  ]) {
+    const data=structuredClone(graph);
+    change(data);
+    assert.deepEqual(project(data).edges,PF.project(PF.index(data),'p').edges,String(change));
+  }
+});
+
 test('domains filter ports and connections without changing identity or connectivity',()=>{
   const before=PF.stable(design);
   for(const domain of ['electrical','fluidic']) {

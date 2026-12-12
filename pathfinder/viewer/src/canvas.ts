@@ -99,6 +99,7 @@ export function install() {
       S.followed.value,
       S.view.value === "schematic" && S.shownDomain.value,
       S.opened.value,
+      S.openInterfaces.value,
       S.indexes.value,
       S.build.value.sources,
       S.reportsChanged.value,

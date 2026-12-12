@@ -137,11 +137,19 @@ test('a part with sides is shown from one, its drawing and its table together, c
   assert.deepEqual(errors,[]);await page.close();
 });
 
-test('the overview draws one line per connection, named by its designator on hover, and its colour is the line\'s',async()=>{
+test('the expanded overview draws one line per connection, named by its designator on hover, and its colour is the line\'s',async()=>{
   const {page,errors}=await open('methalox');
   // The station's sheet, where the field harness's conductors are lines.
   await enter(page,'plant/STATION');
   await domain(page,'electrical');
+  // The cabinet meets the field harness and the parent umbilical at
+  // two whole mates. Opening them restores every original contact.
+  assert.equal(await page.locator('#canvas .interface-link.mated-link').count(),2);
+  for (const name of ['field','umbilical']) {
+    await page.locator(`#canvas [data-instance="plant/STATION/CAB-1"] [data-interface="${name}"]`).click();
+    await ready(page);
+  }
+  assert.equal(await page.locator('#canvas .interface-link.mated-link').count(),0);
   const drawn=await page.locator('#canvas g[data-edge-id]').evaluateAll(groups=>groups.map(group=>({
     connections:group.dataset.connections?group.dataset.connections.split(' '):[],
     title:group.querySelector('title')?.textContent.split('\n')[0]||'',
@@ -683,6 +691,7 @@ test('a module drawn open is a frame on its parent sheet, and its toggle opens o
   assert.equal(await frame.count(),0);
   assert.equal(await page.locator('#canvas g[data-instance="plant/VEHICLE/BAT-1"] rect.box').count(),1,'closed, it is a box');
   assert.equal(await page.locator('#canvas g[data-instance="plant/VEHICLE/BAT-1/K1"]').count(),0);
+  assert.equal(await page.locator('#canvas [data-instance="plant/VEHICLE/BAT-1"] [data-interface="battery"]').count(),1);
   assert.deepEqual(await state(page),before,'no selection, no scope, no view changed');
   assert.equal(readFileSync(artifact('methalox','design.json'),'utf8'),designBefore,'and no file');
   // And one click opens it again.

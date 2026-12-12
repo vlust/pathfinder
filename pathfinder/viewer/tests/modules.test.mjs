@@ -340,22 +340,30 @@ test('a harness\'s box groups its ports by connector, each group facing what it 
   const umbilical=await sides('plant/W-UMB-1');
   const [station,vehicle,harness]=[await centre('plant/STATION'),await centre('plant/VEHICLE'),await centre('plant/W-UMB-1')];
   assert(station<harness&&harness<vehicle,'the umbilical stands between what it joins');
-  assert.equal(umbilical.length,12);
-  assert.equal(umbilical.filter(one=>one.side==='WEST').length,6,JSON.stringify(umbilical));
+  assert.deepEqual(umbilical.map(one=>one.side).sort(),['EAST','WEST']);
+  for (const end of ['station','vehicle']) {
+    await page.locator(`#canvas [data-instance="plant/W-UMB-1"] [data-interface="${end}"]`).click();
+    await ready(page);
+  }
+  const expanded=await sides('plant/W-UMB-1');
+  assert.equal(expanded.length,12);
+  assert.equal(expanded.filter(one=>one.side==='WEST').length,6,JSON.stringify(expanded));
   // The field harness: its plug's mating side toward the cabinet, its wires
   // toward the skid.
   await enter(page,'plant/STATION');
   const field=await page.locator('#canvas g[data-instance="plant/STATION/W-FLD-1"] .socket-label').evaluateAll(labels=>labels.map(label=>({
     text:label.textContent,anchor:label.getAttribute('text-anchor')})));
-  const faceSide=new Set(field.filter(one=>one.text.includes('face')).map(one=>one.anchor));
+  const faceSide=new Set(field.filter(one=>one.text==='X1 · field ×4').map(one=>one.anchor));
   const backSide=new Set(field.filter(one=>one.text.includes('back')).map(one=>one.anchor));
   assert.equal(faceSide.size,1);assert.equal(backSide.size,1);
   assert.notDeepEqual([...faceSide],[...backSide],JSON.stringify(field));
   // A harness that splits: a row is left free between two connectors.
   await enter(page,'plant/VEHICLE');
-  const rows=(await sides('plant/VEHICLE/W-VEH-1')).filter(one=>one.side==='EAST').map(one=>one.y).sort((a,b)=>a-b);
+  const split=await sides('plant/VEHICLE/W-VEH-1');
+  const busiest=split.sort((a,b)=>b.y-a.y)[0].side;
+  const rows=split.filter(one=>one.side===busiest).map(one=>one.y).sort((a,b)=>a-b);
   const steps=new Set(rows.slice(1).map((y,i)=>Math.round(y-rows[i])));
-  assert(steps.size===2,`rows a step apart, and two steps between groups: ${[...steps]}`);
+  assert.deepEqual([...steps].sort(),[24,48],'rows a step apart, and two steps between groups');
   assert.deepEqual(errors,[]);await page.close();
 });
 
