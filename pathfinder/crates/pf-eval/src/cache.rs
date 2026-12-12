@@ -172,6 +172,8 @@ enum Seen {
     Bytes(Option<String>),
     /// What a path is: `file`, `dir`, or `none`.
     Is(String),
+    /// A module path can still exist after a symlink points elsewhere.
+    Resolved(Option<PathBuf>),
     /// A directory's entries, by name, sorted; none where it could not be
     /// listed.
     Listing(Option<Vec<String>>),
@@ -206,6 +208,7 @@ fn look(path: &Path, seen: &Seen) -> Seen {
     match seen {
         Seen::Bytes(_) => Seen::Bytes(std::fs::read(path).ok().map(|b| digest(&b))),
         Seen::Is(_) => Seen::Is(kind(path).to_owned()),
+        Seen::Resolved(_) => Seen::Resolved(path.canonicalize().ok()),
         Seen::Listing(_) => Seen::Listing(entries(path).ok().map(|found| {
             let mut names: Vec<String> = (found.iter())
                 .filter_map(|p| Some(p.file_name()?.to_string_lossy().into_owned()))
@@ -247,6 +250,7 @@ fn note(path: &Path, seen: Seen) {
         let tag = match seen {
             Seen::Bytes(_) => "bytes",
             Seen::Is(_) => "is",
+            Seen::Resolved(_) => "resolved",
             Seen::Listing(_) => "listing",
         };
         let entry = format!("{tag} {}", path.display());
@@ -265,6 +269,12 @@ pub fn recording<T>(compute: impl FnOnce() -> T) -> (T, Reads) {
         .with_borrow_mut(|open| open.pop())
         .expect("opened above");
     (result, reads)
+}
+
+pub(crate) fn resolve(path: &Path) -> io::Result<PathBuf> {
+    let resolved = path.canonicalize();
+    note(path, Seen::Resolved(resolved.as_ref().ok().cloned()));
+    resolved
 }
 
 /// Read a file's bytes, noted where a recording is open.
