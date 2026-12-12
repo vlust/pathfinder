@@ -480,11 +480,41 @@ test('the harness board is drawn out of scale, each section labelled with its le
   assert(drawn(long)/drawn(short_)<5,'drawn, they are within a few times of each other');
   assert.equal(new Set(loom.points.map(p=>String(p.at))).size,loom.points.length,'separate places for every node');
   assert.match(await page.locator('#canvas').getAttribute('aria-label'),/not to scale/);
-  const boxes=await page.locator('#canvas :is(.route-caption rect,.route-placement,.route-branch)').evaluateAll(rects=>
+  const boxes=await page.locator('#canvas :is(.route-label,.loom-glyph,.route-part-name,.route-part-type,.route-branch,.branch-name)').evaluateAll(rects=>
     rects.map(rect=>rect.getBoundingClientRect().toJSON()));
-  assert.equal(boxes.length,loom.points.length+loom.sections.length);
+  assert(boxes.length>=2*loom.points.length+loom.sections.length);
   for (const [i,a] of boxes.entries()) for (const b of boxes.slice(i+1))
     assert(a.right<=b.left || b.right<=a.left || a.bottom<=b.top || b.bottom<=a.top,'no dimension or node overlaps another');
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('arranging a breakout saves only its position and leaves the cut dimensions alone',async()=>{
+  const {page,errors}=await open('methalox');
+  await view(page,'layout');await enter(page,'plant/VEHICLE/W-VEH-1');
+  const controls=page.locator('.loom-tools');
+  await controls.getByText('Arrange',{exact:true}).click();
+  const branch=page.locator('#canvas [data-branch="B1"]');
+  const start=await branch.getAttribute('transform');
+  const dot=await branch.locator('circle').boundingBox();
+  await page.mouse.move(dot.x+dot.width/2,dot.y+dot.height/2);
+  await page.mouse.down();
+  await page.mouse.move(dot.x+45,dot.y+34,{steps:5});
+  await page.mouse.up();
+  await controls.getByText('Undo').waitFor();
+  assert.notEqual(await branch.getAttribute('transform'),start);
+  assert.equal(await page.locator('[data-section-caption="S4"] .route-length').textContent(),'1800 mm');
+  const promise=page.waitForEvent('download');
+  await controls.getByText('Download positions').click();
+  const download=await promise;
+  assert.equal(download.suggestedFilename(),'harness.formboard.json');
+  const pins=JSON.parse(readFileSync(await download.path(),'utf8'));
+  assert.equal(pins.units,'mm');
+  assert.deepEqual(Object.keys(pins.nodes),['B1']);
+  assert.ok(pins.nodes.B1.at.every(Number.isFinite));
+  assert.equal(pins.segments,undefined);
+  await controls.getByText('Undo').click();
+  assert.equal(await branch.getAttribute('transform'),start);
+  await controls.getByText('Done').click();
   assert.deepEqual(errors,[]);await page.close();
 });
 
