@@ -197,12 +197,26 @@ Read the cursor in mm from the top left for `terminal_face(at = ...)`.
 Check terminal centres against the openings and pin order against the
 datasheet. The footer filters `no 3D` and `no layout` show gaps among
 numbered components and parts. A model projection alone has no pin map.
+The Pin map view lists wired ports in declaration order when the part
+has no schematic symbol. Check the symbol anchors against the connection
+table and draw internal connections from the declared nets. Verify side
+contacts separately for each terminal, including where PE stops.
+
+Use Pictures → Attach picture for a supplied reference photo or wiring
+example. The explorer accepts PNG, JPEG and WebP files up to 8 MiB each.
+A script can put the same files in
+`pictures/<relative source file>/<exported name>/`, for example
+`pictures/beckhoff.star/EL3204/`. Move this folder when renaming the
+definition. Keep the external sensor or load out of the card's symbol.
 
 
 `pf library check <library>` must read every file, and its list of unread
 values must hold exactly what you meant to leave unread. Then start
-`pf library serve <library>` and tell the reader the part's name, so they
-open it in the explorer and review it beside its datasheet folder.
+`pf library serve <library>` or reuse the running explorer. It rebuilds
+`out/library.sqlite` on edits and reads the compiled entries and picture
+paths. Link to the part using the server URL followed by
+`?view=pictures#beckhoff.star:EL3204`, replacing the file, name and view
+as appropriate. Other views are `symbol`, `layout`, `scene` (3D) and `source`.
 
 **Why:** the reader reviews a part against its source, not against the
 code that describes it.
