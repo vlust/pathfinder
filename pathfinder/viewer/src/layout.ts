@@ -266,12 +266,11 @@ function drawnParts(chosen: Capability): string[] {
 }
 /** Where a scope's Layout is: its own layout, or, where it has none, the
  * layout of the nearest module above it that draws some of its parts,
- * with how many it draws. A module none of whose parts any layout above
+ * if any. A module none of whose parts any layout above
  * it draws has no Layout, as one with no layout above it. */
 export interface Seen {
   at: string;
   chosen: Capability;
-  parts: number;
 }
 const seenCache = new WeakMap<object, Map<string, Seen>>();
 function seenIn(ctx: Pick<Context, "snapshotFor" | "merged">, scope: string): Seen {
@@ -280,15 +279,14 @@ function seenIn(ctx: Pick<Context, "snapshotFor" | "merged">, scope: string): Se
   const kept = known.get(scope);
   if (kept) return kept;
   const own = capability(ctx, scope);
-  let seen: Seen = {at: scope, chosen: own, parts: 0};
+  let seen: Seen = {at: scope, chosen: own};
   // A cable is in its parent's schematic and nowhere else on its own.
   if (own.provider === "none" && !PF.carries(ctx.merged, scope))
     for (let at = ctx.merged.instances.get(scope)?.parent; at; at = ctx.merged.instances.get(at)?.parent) {
       const above = capability(ctx, at);
       if (above.provider === "none") continue;
-      const parts = new Set(drawnParts(above).filter(path => PF.within(path, scope))).size;
-      if (parts) {
-        seen = {at, chosen: above, parts};
+      if (drawnParts(above).some(path => PF.within(path, scope))) {
+        seen = {at, chosen: above};
         break;
       }
     }
@@ -296,29 +294,10 @@ function seenIn(ctx: Pick<Context, "snapshotFor" | "merged">, scope: string): Se
   return seen;
 }
 
-/** A module with no layout of its own is drawn where its parent's layout
- * draws it: that layout, its parts lit, under a note that says whose it
- * is and opens it. The open module stays the open one, and so does the
- * breadcrumb; the selection is the reader's as before. */
+/** Explicitly choosing Layout for a module drawn by its parent keeps
+ * the module in scope and highlights its parts in that layout. */
 function borrowed(ctx: Context, seen: Seen): Context {
   const open = ctx.scope;
-  const note = PFUI.$("view-borrowed");
-  const at = PFUI.el("button", localName(seen.at), "view-borrowed-open");
-  at.type = "button";
-  at.title = `Open ${seen.at} with ${localName(open)} selected`;
-  at.dataset.open = seen.at;
-  at.addEventListener("click", () => {
-    ctx.enter(seen.at);
-    ctx.select("instances", open);
-  });
-  const count = seen.parts === 1 ? "its one part" : `its ${seen.parts} parts`;
-  note.replaceChildren(
-    PFUI.el("strong", localName(open)),
-    " has no layout of its own. Shown in the layout of ",
-    at,
-    `, ${count} lit.`,
-  );
-  note.hidden = false;
   return Object.create(ctx, {
     scope: {get: () => seen.at},
     selects: {value: (path: string) => ctx.selects(path) || PF.within(path, open)},
