@@ -1,4 +1,8 @@
+/* Keep the sheet in view on phones. The engineering viewer switches to
+   a scrolling page at 800px, while this checklist scrolls independently. */
 body {
+  height: 100dvh;
+  min-height: 0;
   background: var(--paper);
   font-size: 14px;
 }
@@ -339,6 +343,7 @@ td {
   background: var(--sheet);
 }
 .checklist {
+  position: relative;
   overflow: auto;
   overscroll-behavior: contain;
 }

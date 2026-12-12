@@ -82,6 +82,14 @@ test('the offline document shows connector work inline and resumes one assembly 
   assert(await button(page,'Start work').isVisible());
   assert.equal(await page.locator('tbody :checked').count(),0);
   await select(page,'plant/VEHICLE/W-VEH-1');
+  await page.setViewportSize({width:390,height:844});
+  assert(await page.evaluate(()=>{
+    const list=document.querySelector('.checklist');
+    const drawing=document.querySelector('#canvas').getBoundingClientRect();
+    const active=list.querySelector('tr[aria-current]').getBoundingClientRect();
+    return drawing.height>100 && drawing.bottom<active.top && active.bottom<=innerHeight &&
+      list.scrollHeight>list.clientHeight && document.documentElement.scrollHeight<=innerHeight;
+  }));
   await button(page,'Report').click();
   assert.match(await page.locator('#record h1').innerText(),/Unfinished/);
   assert(await button(page,'Finish work').isDisabled());
