@@ -1021,6 +1021,8 @@ test('a part\'s layout fills each pin with what is on it: its conductor\'s colou
 test('the component layout and 3D preview share fullscreen and retain their tools',async()=>{
   const {page,errors}=await open('methalox');
   await pick(page,'plant/STATION/CAB-1/K2');
+  assert.equal(await page.locator('#zoom .fullscreen').count(),0);
+  assert.equal(await page.locator('#picture-fit path').getAttribute('d'),await page.locator('#fit path').getAttribute('d'));
   const fullscreen=page.locator('#picture-bar .fullscreen');
   for(const name of ['layout','3d']) {
     await page.locator(`#picture-tabs [data-view="${name}"]`).click();
