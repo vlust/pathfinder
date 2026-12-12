@@ -1,6 +1,6 @@
 import {useSignal} from "@preact/signals";
 import {render} from "preact";
-import {useEffect, useMemo, useRef, useState} from "preact/hooks";
+import {useEffect, useLayoutEffect, useMemo, useRef, useState} from "preact/hooks";
 import {startTheme, ThemeButton} from "../theme.tsx";
 import {wireColour} from "../model.ts";
 import {Icon, Picture} from "../pictures.tsx";
@@ -83,6 +83,7 @@ function Tables({view, run, toggle, report, pending, active, focus}: TableProps)
   return (
     <>
       {view.groups.map((group, n) => {
+        const columns = group.columns ?? view.columns;
         const visible = group.rows.filter(row => !(pending && row.id && run?.checked[row.id]));
         if (!visible.length && pending) return null;
         return (
@@ -97,8 +98,8 @@ function Tables({view, run, toggle, report, pending, active, focus}: TableProps)
               {report && (
                 <thead>
                   <tr>
-                    <th class="check">{report ? "Status" : "Done"}</th>
-                    {view.columns.map(col => (
+                    <th class="check">Status</th>
+                    {columns.map(col => (
                       <th key={col}>{col}</th>
                     ))}
                   </tr>
@@ -135,7 +136,7 @@ function Tables({view, run, toggle, report, pending, active, focus}: TableProps)
                         ) : (
                           <input
                             type="checkbox"
-                            aria-label={`${group.title} · ${view.columns[0]} ${row.cells[0].split("\n")[0]}`}
+                            aria-label={`${group.title} · ${columns[0]} ${row.cells[0].split("\n")[0]}`}
                             checked={!!checked}
                             disabled={!toggle}
                             onChange={() => toggle?.(id)}
@@ -146,7 +147,7 @@ function Tables({view, run, toggle, report, pending, active, focus}: TableProps)
                         <>
                           <td>
                             <button type="button" class="step-name">
-                              {row.label ?? row.cells[0].split("\n")[0]}
+                              {row.cells[0].split("\n")[0]}
                             </button>
                           </td>
                           <td class="hint">
@@ -163,9 +164,9 @@ function Tables({view, run, toggle, report, pending, active, focus}: TableProps)
                       ) : (
                         row.cells.map((cell, j) => (
                           <td
-                            key={view.columns[j]}
-                            data-label={view.columns[j]}
-                            colSpan={row.cells.length === 1 ? view.columns.length : 1}
+                            key={columns[j]}
+                            data-label={columns[j]}
+                            colSpan={row.cells.length === 1 ? columns.length : 1}
                           >
                             {j === 0 && row.colour && <Swatch colour={row.colour} />}
                             {cell}
@@ -199,7 +200,7 @@ function Swatch({colour}: {colour: string}) {
 function Job({one, choose}: {one: Bench; choose: (one: Bench) => void}) {
   const picker = useRef<HTMLDialogElement>(null);
   const views = useMemo(() => instructions(one), [one]);
-  const all = views.filter(v => !v.reference).flatMap(rows);
+  const all = views.flatMap(rows);
   const steps = tasks(all);
   const issues = all.filter(row => row.issue);
   const key = prefix + one.revision;
@@ -259,14 +260,17 @@ function Job({one, choose}: {one: Bench; choose: (one: Bench) => void}) {
       break;
     }
   }
-  useEffect(() => {
+  useLayoutEffect(() => {
     const row = document.querySelector<HTMLElement>('tr[aria-current="step"]');
     const panel = document.querySelector<HTMLElement>(".checklist");
     if (!row || !panel) return;
     const rect = row.getBoundingClientRect(),
       box = panel.getBoundingClientRect();
     const header = row.closest("section")?.querySelector("h3")?.offsetHeight ?? 0;
-    if (rect.top < box.top + header || rect.bottom > box.bottom) panel.scrollTop += rect.top - box.top - header - 5;
+    // Leave the list still while the selected row is in sight. Crossing
+    // the lower edge normally scrolls one row, not a whole screen.
+    if (rect.top < box.top + header) panel.scrollTop += rect.top - box.top - header;
+    else if (rect.bottom > box.bottom) panel.scrollTop += rect.bottom - box.bottom;
   }, [active, pending]);
   function save(next?: Run) {
     current.value = next;
@@ -290,7 +294,6 @@ function Job({one, choose}: {one: Bench; choose: (one: Bench) => void}) {
     } else {
       checked[id] = now();
       // Continue from the check itself, wrapping around to anything skipped.
-      // A strip is a second view of placement, never a second job.
       const unfinished = (row: Row) => !!row.id && !checked[row.id];
       const next = [...list.slice(at + 1), ...list.slice(0, at)].find(unfinished);
       if (next) {
@@ -300,7 +303,7 @@ function Job({one, choose}: {one: Bench; choose: (one: Bench) => void}) {
             document.querySelector<HTMLInputElement>('tr[aria-current="step"] input')?.focus({preventScroll: true});
           });
       } else {
-        const index = views.findIndex(v => !v.reference && rows(v).some(unfinished));
+        const index = views.findIndex(v => rows(v).some(unfinished));
         go(index < 0 ? views.length : index);
       }
     }
@@ -334,7 +337,11 @@ function Job({one, choose}: {one: Bench; choose: (one: Bench) => void}) {
     </>
   );
   const firstCell = active?.cells[0].split("\n") ?? [];
-  const heading = active?.cavity ? `${group?.title} · Cavity ${active.cavity}` : firstCell[0];
+  const heading = active?.cavity
+    ? `${group?.title} / Cavity ${active.cavity}`
+    : active?.landings
+      ? `Wire ${firstCell[0]}`
+      : firstCell[0];
   const start = (
     <form
       onSubmit={e => {
@@ -430,12 +437,16 @@ function Job({one, choose}: {one: Bench; choose: (one: Bench) => void}) {
               {group && (
                 <>
                   <div class="stepbar">
-                    <b>
-                      {!active.cavity && active.colour && <Swatch colour={active.colour} />}
-                      {heading}
-                    </b>
-                    {group.detail && <small>{group.detail}</small>}
-                    {!active.cavity && !group.detail && view.groups.length > 1 && <small>{group.title}</small>}
+                    <div class="step-title" key={heading}>
+                      <b>{heading}</b>
+                      {group.detail && (
+                        <small>
+                          {active.cavity && "Connector "}
+                          {group.detail}
+                        </small>
+                      )}
+                      {!active.cavity && !group.detail && view.groups.length > 1 && <small>{group.title}</small>}
+                    </div>
                     <div class="step-actions">
                       <Icon name="back" label="Back" disabled={visible.length < 2} onClick={() => move(-1)} />
                       <Icon
@@ -463,21 +474,43 @@ function Job({one, choose}: {one: Bench; choose: (one: Bench) => void}) {
                       )}
                     </div>
                   </div>
-                  <div class="details" aria-live="polite">
-                    {active.cells.map((value, i) => {
-                      const cell = i ? value : firstCell.slice(1).join("\n");
-                      return (
-                        cell && (
-                          <div key={i}>
-                            <small>{view.columns[i]}</small>
-                            {i === 1 && active.cavity && active.colour && <Swatch colour={active.colour} />}
-                            {cell}
-                          </div>
-                        )
-                      );
-                    })}
+                  <div class="instructions" key={active.id ?? heading} aria-live="polite">
+                    {active.issue && <strong class="warning">{active.issue}</strong>}
+                    {active.fields ? (
+                      <div class="attributes" data-view={view.title}>
+                        {active.fields.map((column, i) => (
+                          <dl key={i}>
+                            {column.map(
+                              ([name, value], j) =>
+                                value && (
+                                  <div key={j}>
+                                    <dt>{name}</dt>
+                                    <dd>
+                                      {name === "Colour" && active.colour && <Swatch colour={active.colour} />}
+                                      {value}
+                                    </dd>
+                                  </div>
+                                ),
+                            )}
+                          </dl>
+                        ))}
+                      </div>
+                    ) : (
+                      <div class="details">
+                        {active.cells.map((value, i) => {
+                          const cell = i ? value : firstCell.slice(1).join("\n");
+                          return (
+                            cell && (
+                              <div key={i}>
+                                <small>{(group.columns ?? view.columns)[i]}</small>
+                                {cell}
+                              </div>
+                            )
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
-                  {active.issue && <strong class="warning">{active.issue}</strong>}
                 </>
               )}
             </div>
@@ -564,30 +597,26 @@ function Job({one, choose}: {one: Bench; choose: (one: Bench) => void}) {
           </p>
           {issues.length > 0 && (
             <ul>
-              {views
-                .filter(v => !v.reference)
-                .flatMap(v =>
-                  v.groups.flatMap(g =>
-                    g.rows
-                      .filter(r => r.issue)
-                      .map((r, i) => (
-                        <li key={v.title + g.title + i}>
-                          {v.title} · {g.title} · {r.cells[0].split("\n")[0]} — {r.issue}
-                        </li>
-                      )),
-                  ),
-                )}
+              {views.flatMap(v =>
+                v.groups.flatMap(g =>
+                  g.rows
+                    .filter(r => r.issue)
+                    .map((r, i) => (
+                      <li key={v.title + g.title + i}>
+                        {v.title} · {g.title} · {r.cells[0].split("\n")[0]} — {r.issue}
+                      </li>
+                    )),
+                ),
+              )}
             </ul>
           )}
-          {views
-            .filter(v => !v.reference)
-            .map(v => (
-              <div key={v.title}>
-                <h2>{v.title}</h2>
-                {v.note && <p>{v.note}</p>}
-                <Tables view={v} run={run} report />
-              </div>
-            ))}
+          {views.map(v => (
+            <div key={v.title}>
+              <h2>{v.title}</h2>
+              {v.note && <p>{v.note}</p>}
+              <Tables view={v} run={run} report />
+            </div>
+          ))}
         </article>
       )}
     </>

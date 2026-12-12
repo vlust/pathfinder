@@ -235,8 +235,8 @@ export function Drawing({one, group, active, pick, checked, children}: DrawingPr
       <div class="sheet" hidden={!hasSheet || (enlarged && !!active.cavity && !!chosen)}>
         {layout && active.connection && (
           <div class="landings" ref={labels}>
-            <span>{active.cells[1].split("\n")[0]}</span>
-            <span>{active.cells[2].split("\n")[0]}</span>
+            <span>{active.landings?.[0]}</span>
+            <span>{active.landings?.[1]}</span>
           </div>
         )}
         <svg

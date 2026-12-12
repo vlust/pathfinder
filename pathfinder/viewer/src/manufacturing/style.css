@@ -20,6 +20,8 @@ main {
   grid-template-rows: auto auto minmax(0, 1fr) auto;
 }
 .job {
+  --task-height: clamp(185px, 22dvh, 210px);
+  grid-template-rows: auto auto minmax(0, 1fr) var(--task-height);
   flex: 1;
   min-height: 0;
 }
@@ -268,22 +270,34 @@ button[type="submit"]:enabled:hover {
   background: var(--paper);
   color: var(--warn);
 }
+/* Keep the action under the pointer. Only the instructions scroll when
+   a long part name or several destinations need more room. */
 .task {
   grid-area: 4 / 1;
-  padding: 10px 20px 16px;
-  max-height: 40dvh;
-  overflow: auto;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: 48px minmax(0, 1fr);
   border-top: 1px solid var(--line);
 }
 .stepbar {
-  flex-wrap: wrap;
+  padding: 0 20px;
+  justify-content: space-between;
 }
-.stepbar b {
-  font: 650 17px var(--mono);
+.step-title {
+  min-width: 0;
+  max-height: 100%;
+  overflow: auto;
+  display: flex;
+  align-items: baseline;
+  gap: 4px 12px;
+  flex-wrap: wrap;
   overflow-wrap: anywhere;
 }
+.stepbar b {
+  font: 650 16px var(--mono);
+}
 .step-actions {
-  margin-left: auto;
+  flex: none;
   gap: 2px;
 }
 .next svg {
@@ -291,18 +305,62 @@ button[type="submit"]:enabled:hover {
 }
 .primary {
   margin-left: 10px;
+  width: 114px;
+  height: 32px;
 }
+.instructions {
+  overflow: auto;
+  padding: 2px 20px 10px;
+  overscroll-behavior: contain;
+}
+.instructions .warning {
+  padding: 0 0 6px;
+}
+.attributes,
 .details {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px 24px;
-  justify-content: space-between;
-  line-height: 1.42;
-  font-size: 15px;
+  font-size: 14px;
+  line-height: 1.4;
 }
-.details:not(:empty) {
-  margin-top: 8px;
+.attributes {
+  grid-template-columns: 1.3fr 0.7fr 1.1fr 1.1fr;
 }
-.details > div,
+.attributes[data-view="Wiring"] {
+  grid-template-columns: 1fr 1.3fr 1.3fr;
+}
+.attributes dl {
+  margin: 0;
+  min-width: 0;
+  display: grid;
+  gap: 4px 10px;
+  grid-template-columns: min(45%, 84px) minmax(0, 1fr);
+  align-content: start;
+}
+.attributes[data-view="Connectors"] dl:nth-child(2) {
+  grid-template-columns: min(43%, 48px) minmax(0, 1fr);
+}
+.attributes[data-view="Placement"] {
+  grid-template-columns: 1.2fr 1fr 1.2fr;
+}
+.attributes dl > div {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: baseline;
+}
+.attributes dt {
+  color: var(--dim);
+  font: 500 11.5px var(--mono);
+  overflow-wrap: anywhere;
+}
+.attributes dd {
+  white-space: pre-line;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.task .details > div,
 td {
   white-space: pre-line;
   overflow-wrap: anywhere;
@@ -404,9 +462,10 @@ table {
 .checklist [data-view="Wiring"] td.hint {
   width: 62%;
 }
-.checklist [data-view="Placement"] td.hint,
-.checklist [data-view="Cut list"] td.hint,
-.checklist [data-view="Terminal strips"] td.hint {
+.checklist [data-view="Preparation"] td.hint {
+  width: 27%;
+}
+.checklist [data-view="Placement"] td.hint {
   width: 28px;
 }
 .step-name:hover {
@@ -414,16 +473,66 @@ table {
   color: inherit;
   text-decoration: underline;
 }
+/* A generous hit area around the same fine square and lime selection
+   used on the drawing. Keep the native input for keyboard and AT. */
+.checklist td.check {
+  padding: 0;
+}
 input[type="checkbox"] {
+  appearance: none;
+  display: inline-grid;
+  place-items: center;
   cursor: pointer;
   margin: 0;
-  width: 17px;
-  height: 17px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  width: 34px;
+  height: 34px;
   vertical-align: middle;
-  accent-color: var(--accent);
+}
+input[type="checkbox"]::before,
+input[type="checkbox"]::after {
+  content: "";
+  grid-area: 1 / 1;
+}
+input[type="checkbox"]::before {
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--dim);
+}
+input[type="checkbox"]:checked::before {
+  background: var(--run-fill);
+  border-color: var(--run-fill);
+}
+input[type="checkbox"]:enabled:hover::before,
+tr[aria-current] input[type="checkbox"]:enabled::before {
+  border-color: var(--run);
+  box-shadow: inset 0 0 0 1px var(--run);
+}
+input[type="checkbox"]:checked::after {
+  width: 4px;
+  height: 8px;
+  border: solid var(--on-fill);
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg);
 }
 input:disabled {
   cursor: default;
+}
+input:disabled:not(:checked) {
+  opacity: 0.55;
+}
+@media (forced-colors: active) {
+  input[type="checkbox"] {
+    appearance: auto;
+    width: 18px;
+    height: 18px;
+  }
+  input[type="checkbox"]::before,
+  input[type="checkbox"]::after {
+    content: none;
+  }
 }
 .static {
   height: auto;
@@ -463,31 +572,50 @@ input:disabled {
   color: var(--warn);
   font-weight: bold;
 }
-/* The controls stay under the pointer when the next cavity is a spare. */
-@media (min-width: 1001px) and (min-height: 600px) {
-  .job:has(.face) .task {
-    min-height: 150px;
+@media (max-width: 1180px) {
+  .job {
+    --task-height: 224px;
+  }
+  .attributes,
+  .details {
+    column-gap: 14px;
+  }
+  .attributes dl {
+    column-gap: 6px;
+  }
+  .attributes dt {
+    font-size: 11px;
+  }
+  .stepbar,
+  .instructions {
+    padding-inline: 12px;
   }
 }
-@media (max-width: 1000px) {
-  .details {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
+@media (max-width: 1020px) {
+  .job {
+    --task-height: 254px;
   }
-  .task {
-    padding: 8px 12px;
+  .attributes,
+  .attributes[data-view="Wiring"],
+  .attributes[data-view="Placement"],
+  .details {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .attributes dl {
+    row-gap: 2px;
   }
 }
 @media (max-width: 760px) {
   .job,
   .review {
     grid-template-columns: 1fr 1fr;
-    grid-template-rows: auto auto minmax(0, 1fr) auto minmax(140px, 0.85fr);
+    grid-template-rows: auto auto minmax(0, 1fr) var(--task-height) minmax(135px, 0.85fr);
   }
   .review {
     grid-template-rows: auto auto auto;
   }
   .job {
+    --task-height: clamp(218px, 32dvh, 275px);
     min-height: 600px;
   }
   .toolbar {
@@ -524,12 +652,39 @@ input:disabled {
   }
   .task {
     grid-area: 4 / 1 / 5 / -1;
-    max-height: 35dvh;
-    padding: 6px 10px 10px;
+    grid-template-rows: 68px minmax(0, 1fr);
     border-bottom: 1px solid var(--line);
   }
   .stepbar {
-    gap: 4px;
+    display: grid;
+    grid-template-rows: 30px 34px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    padding: 0 10px;
+  }
+  .step-title {
+    flex-wrap: nowrap;
+    white-space: nowrap;
+    align-items: center;
+  }
+  .step-actions {
+    justify-content: flex-end;
+  }
+  .primary {
+    width: 102px;
+  }
+  .instructions {
+    padding: 4px 10px 10px;
+  }
+  .attributes {
+    font-size: 13px;
+  }
+  .attributes dl {
+    grid-template-columns: minmax(0, 0.87fr) minmax(0, 1.35fr);
+  }
+  .attributes dt {
+    font-size: 10px;
+    overflow-wrap: anywhere;
   }
   .stepbar b {
     font-size: 14px;

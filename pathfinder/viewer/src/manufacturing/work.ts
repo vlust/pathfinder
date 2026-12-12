@@ -1,3 +1,4 @@
+import {wireColour} from "../model.ts";
 import {
   type Bench,
   type BenchPart,
@@ -10,12 +11,15 @@ import {
   type WireEnd,
 } from "../bench.ts";
 
+type Field = [name: string, value: string | undefined];
+
 // A single set of rows feeds the checklist, the progress counts and the
 // permanent record. Reference rows and missing instructions are never jobs.
 export interface Row {
   cells: string[];
+  fields?: Field[][];
   hint?: string;
-  label?: string;
+  landings?: string[];
   instance?: string;
   connection?: string;
   mounting?: string;
@@ -26,6 +30,7 @@ export interface Row {
   id?: string;
 }
 export interface Group {
+  columns?: string[];
   title: string;
   detail?: string;
   rows: Row[];
@@ -35,17 +40,56 @@ export interface View {
   note?: string;
   columns: string[];
   groups: Group[];
-  reference?: boolean;
 }
 const join = (...items: (string | undefined | null)[]) => items.filter(Boolean).join(" · ");
 const lines = (...items: (string | undefined | null)[]) => items.filter(Boolean).join("\n");
 const missing = (issue: string, name = "—"): Row => ({cells: [name], issue, blocked: true});
-const finish = (end?: Finished) => {
-  const parts = end?.parts?.map(part).filter(Boolean).join(" + ");
-  return parts && end?.form && parts.startsWith(end.form) ? parts : lines(end?.form, parts);
+// Use the names in std/colours.star. Preserve the printed code, including
+// codes this version of the viewer does not recognise.
+const colours: Record<string, string> = {
+  BK: "black",
+  BN: "brown",
+  RD: "red",
+  OG: "orange",
+  YE: "yellow",
+  GN: "green",
+  BU: "blue",
+  DB: "dark blue",
+  LB: "light blue",
+  VT: "violet",
+  GY: "grey",
+  WH: "white",
+  PK: "pink",
+  TQ: "turquoise",
+  SR: "silver",
+  SN: "tinned",
 };
-const wire = (row: Pick<Cavity, "conductor" | "colour" | "gauge" | "length">) =>
-  lines(join(row.conductor, row.colour), join(size(row.gauge), size(row.length)));
+function colourName(code?: string) {
+  const {label, colours: swatches} = wireColour(code);
+  if (!swatches.length) return code;
+  const [base, ...stripes] = label.split("/").map(c => colours[c]);
+  const name = stripes.length
+    ? `${base} with ${stripes.join(" and ")} ${stripes.length === 1 ? "stripe" : "stripes"}`
+    : base;
+  return `${name} (${code})`;
+}
+const describe = (fields: Field[]) => lines(...fields.map(([name, value]) => value && `${name} ${value}`));
+function termination(end?: Finished, far = false): Field[] {
+  const method = far ? "Far end termination" : "Termination";
+  const parts = end?.parts?.map(part).filter(Boolean).join(" + ");
+  if (parts && (!end?.form || parts.startsWith(end.form))) return [[method, parts]];
+  return [
+    [method, end?.form],
+    [far ? "Far end part" : "Part", parts],
+  ];
+}
+function wire(row: Pick<Cavity, "colour" | "gauge" | "length">, estimated = false): Field[] {
+  return [
+    ["Colour", colourName(row.colour)],
+    ["Size", size(row.gauge)],
+    [estimated ? "Layout length" : "Length", size(row.length)],
+  ];
+}
 
 function harness(one: Bench): View[] {
   const here = (path?: string) => local(path, one.assembly);
@@ -54,24 +98,30 @@ function harness(one: Bench): View[] {
   function cavity(row: Cavity): Row {
     if (!row.conductor) {
       if (!row.spare) return missing("No conductor or spare designation", row.cavity);
-      return {cells: [row.cavity, "Spare", "", finish(row) || "No parts specified"]};
+      const parts = termination(row);
+      if (!describe(parts)) parts.push(["Parts", "No parts specified"]);
+      return {cells: [row.cavity, "Spare", "", describe(parts)], fields: [[["Cavity", "Spare"]], [], [], parts]};
     }
     const cable = here(row.cable);
-    const core = row.layers?.length ? `Screen · ${row.layers.join(" + ")}` : `Core ${row.conductor.split("/").at(-1)}`;
+    const screen = row.layers?.join(" + ");
     const length = row.length ?? lengths.get(row.cable ?? row.connection);
     const opposite = row.destinations?.map(d => `${here(d.instance)}:${d.name.replace(/^back\./, "")}`).join(", ");
     const far = one.leads?.[`${row.connection}#${row.end === "a" ? "b" : "a"}`];
     const landing = opposite || (far?.free ? "Free end" : far ? "Flying lead" : "");
-    const cut = strip(row.strip);
+    const conductor: Field[] = [["Conductor", row.conductor], ...wire({...row, length})];
+    const cableFields: Field[] = [
+      ["Cable", cable],
+      screen ? ["Screen", screen] : ["Core", cable ? row.conductor.split("/").at(-1) : undefined],
+      ["Pair", row.pair],
+    ];
+    const oppositeEnd: Field[] = [["Opposite end", landing], ["Marker", row.marker], ...termination(far, true)];
+    const parts = termination(row);
+    const preparation: Field[] = [...parts, ["Strip", strip(row.strip)]];
     return {
-      cells: [
-        row.cavity,
-        lines(wire({...row, length}), join(cable && `Cable ${cable} · ${core}`, row.pair && `Pair ${row.pair}`)),
-        lines(landing, finish(far), row.marker && `Marker ${row.marker}`),
-        lines(finish(row), cut && `Strip ${cut}`),
-      ],
+      fields: [conductor, cableFields, oppositeEnd, preparation],
+      cells: [row.cavity, describe([...conductor, ...cableFields]), describe(oppositeEnd), describe(preparation)],
       issue: join(
-        !finish(row) ? "Termination missing" : "",
+        !describe(parts) ? "Termination missing" : "",
         !length ? "Length missing" : "",
         !landing ? "Opposite end missing" : "",
         !row.layers?.length && !row.colour ? "Colour missing" : "",
@@ -105,48 +155,61 @@ function harness(one: Bench): View[] {
     },
   ];
   if (!connectors.length) views[0].groups.push({title: "Connectors", rows: [missing("No connector data")]});
-  if (cuts.length)
-    views.push({
-      title: "Cut list",
-      columns: ["Item", "Material", "Cut length", "Route"],
-      groups: [
-        {
-          title: "Prepare materials",
-          rows: cuts.map(cut => {
-            const route = cut.route?.length;
-            const short = route && cut.length && route.unit === cut.length.unit && cut.length.value < route.value;
-            return {
-              instance: cut.instance,
-              connection: cut.connection,
-              cells: [
-                cut.designator || here(cut.instance),
-                part(cut.part),
-                size(cut.length),
-                lines(size(route), cut.route?.segments?.join(" → ")),
-              ],
-              issue: short ? "Cut shorter than route" : !cut.length ? "Cut length missing" : "",
-              blocked: short || !cut.length,
-            };
-          }),
-        },
+  // Preserve the saved identifiers from the original cut and marker lists.
+  // The technician sees them grouped by operation, not by source table.
+  const groups: Group[] = [];
+  const materials: Row[] = [],
+    sleeves: Row[] = [];
+  cuts.forEach((cut, i) => {
+    const route = cut.route?.length;
+    const short = route && cut.length && route.unit === cut.length.unit && cut.length.value < route.value;
+    const blocked = short || !cut.length;
+    const list = cut.part?.kind === "sleeve" ? sleeves : materials;
+    list.push({
+      id: blocked ? undefined : `Cut list-${i}`,
+      instance: cut.instance,
+      connection: cut.connection,
+      cells: [
+        cut.designator || here(cut.instance),
+        part(cut.part),
+        size(cut.length),
+        lines(size(route), cut.route?.segments?.join(" → ")),
       ],
+      issue: short ? "Cut shorter than route" : !cut.length ? "Cut length missing" : "",
+      blocked,
     });
-  if (one.labels?.length)
-    views.push({
-      title: "Markers",
-      columns: ["Text", "At", "Apply to", "Material"],
-      groups: [
-        {
-          title: "Apply markers",
-          rows: one.labels.map(label => ({
-            instance: label.at && `${one.assembly}/${label.at}`,
-            connection: label.on?.split("#")[0],
-            hint: label.at,
-            cells: [label.text, label.at || "—", here(label.on).replace(/^connection:/, ""), part(label.part)],
-          })),
-        },
-      ],
+  });
+  if (materials.length) groups.push({title: "Cut list", rows: materials});
+  if (sleeves.length) groups.push({title: "Sleeves", rows: sleeves});
+  if (one.labels?.length) {
+    const ends = new Map<string, Cavity>();
+    for (const connector of connectors)
+      for (const row of connector.rows ?? [])
+        if (row.connection && row.end) ends.set(`${row.connection}#${row.end}`, row);
+    const wires: Row[] = [],
+      cables: Row[] = [];
+    one.labels.forEach((label, i) => {
+      const target = label.on?.split("#")[0];
+      const end = label.on ? ends.get(label.on) : undefined;
+      const location = end?.cavity ? [label.at, `Cavity ${end.cavity}`].filter(Boolean).join(" / ") : label.at;
+      const localTarget = here(target);
+      const isWire = !!end || localTarget.startsWith("connection:");
+      const item = isWire ? end?.conductor || localTarget.replace(/^connection:/, "") : localTarget;
+      const list = isWire ? wires : cables;
+      list.push({
+        id: `Markers-${i}`,
+        instance: label.at && `${one.assembly}/${label.at}`,
+        connection: target,
+        hint: label.at && label.text.includes(label.at) ? undefined : label.at,
+        cells: [label.text, item || "—", location || "—", part(label.part)],
+      });
     });
+    if (wires.length)
+      groups.push({title: "Wire labels", columns: ["Label text", "Wire", "At", "Label material"], rows: wires});
+    if (cables.length)
+      groups.push({title: "Cable labels", columns: ["Label text", "Cable", "At", "Label material"], rows: cables});
+  }
+  if (groups.length) views.push({title: "Preparation", columns: ["Item", "Material", "Cut length", "Route"], groups});
   return views;
 }
 
@@ -196,6 +259,9 @@ function placement(one: Bench): View {
   if (base.length)
     groups.push({title: "Panel", detail: panel && `Plate ${panel.width} × ${panel.height} mm`, rows: base});
   const hardware = new Map(layout.items?.map(item => [item.id, item]));
+  const terminals = new Map(
+    one.strips?.flatMap(strip => (strip.blocks ?? []).map(block => [block.instance, block] as const)),
+  );
   const component = (path: string): Row => {
     const item = hardware.get(path);
     const place = placed[path];
@@ -203,17 +269,34 @@ function placement(one: Bench): View {
     const offset = item?.offset ?? place?.offset;
     const on = place?.on?.map(name).join(", ");
     const position = on ? `Fit to ${on}` : offset != null ? `${mm(offset)} from left` : xy((place ?? item!).at);
-    const spec = item?.part ?? parts[path]?.part;
+    const spec = material(item?.part ?? parts[path]?.part);
+    const block = terminals.get(path);
+    const purpose = parts[path]?.purpose || block?.purpose;
+    const rotation = place?.rotation ? `${place.rotation}°` : "";
+    const points: Field[] = [];
+    for (const point of block?.points ?? []) {
+      points.push([
+        `Point ${point.point}`,
+        point.wires?.map(w => `${w.conductor} → ${w.to.join(", ")}`).join("\n") || "—",
+      ]);
+      if (point.fitted?.length) points.push(["Fitted", point.fitted.join("\n")]);
+    }
     return {
       instance: path,
       mounting: item ? `item:${path}` : undefined,
-      cells: [
-        name(path),
-        material(spec),
-        position,
-        join(parts[path]?.purpose, place?.rotation ? `Rotate ${place.rotation}°` : ""),
+      fields: [
+        [
+          ["Part", spec],
+          ["Purpose", purpose],
+        ],
+        [
+          ["Position", position],
+          ["Rotation", rotation],
+        ],
+        points,
       ],
-      issue: !material(spec) ? "Part missing" : "",
+      cells: [name(path), spec, position, lines(purpose, rotation && `Rotate ${rotation}`, describe(points))],
+      issue: !spec ? "Part missing" : "",
     };
   };
   const remaining = new Set(Object.keys(placed));
@@ -262,19 +345,21 @@ function placement(one: Bench): View {
 }
 
 function cabinet(one: Bench): View[] {
-  const end = (end?: WireEnd) =>
-    lines(
-      end?.lands?.map(p => lines(`${p.part}:${p.port}`, p.strip && `Strip ${strip(p.strip)}`)).join("\n") ||
-        "Landing missing",
-      finish(end) || "Termination missing",
-    );
+  function end(label: string, value?: WireEnd): Field[] {
+    const lands: Field[] = [];
+    for (const point of value?.lands ?? []) {
+      lands.push([label, `${point.part}:${point.port}`], ["Strip", strip(point.strip)]);
+    }
+    if (!lands.length) lands.push([label, "Landing missing"]);
+    return [...lands, ...termination(value)];
+  }
   const routes = new Map(one.layout?.estimates?.map(route => [route.conductor, route]));
   const wires = one.wires ?? [];
-  const views: View[] = [
+  return [
     placement(one),
     {
       title: "Wiring",
-      columns: ["Wire", "From", "To", "Duct route"],
+      columns: ["Wire", "From", "To"],
       groups: [
         {
           title: "Point to point",
@@ -282,23 +367,23 @@ function cabinet(one: Bench): View[] {
             ? wires.map(row => {
                 const route = routes.get(row.connection);
                 const blocked = !row.from?.lands?.length || !row.to?.lands?.length;
+                const conductor = wire(row, !!route && route.authored == null);
+                const from = end("From", row.from),
+                  to = end("To", row.to);
+                const landings = [row.from, row.to].map(
+                  e => e?.lands?.map(l => `${l.part}:${l.port}`).join(", ") || "—",
+                );
                 return {
                   connection: row.connection,
-                  label: row.conductor,
-                  hint: [row.from, row.to]
-                    .map(e => e?.lands?.map(l => `${l.part}:${l.port}`).join(", ") || "—")
-                    .join(" → "),
+                  landings,
+                  hint: landings.join(" → "),
                   colour: row.colour,
-                  cells: [
-                    lines(wire(row), route && route.authored == null ? "Layout length" : ""),
-                    end(row.from),
-                    end(row.to),
-                    route?.ducts?.join(" → ") || (route?.route?.length ? "Direct" : "No path supplied"),
-                  ],
+                  fields: [conductor, from, to],
+                  cells: [lines(row.conductor, describe(conductor)), describe(from), describe(to)],
                   blocked,
                   issue: join(
                     blocked ? "Landing missing" : "",
-                    !finish(row.from) || !finish(row.to) ? "Termination missing" : "",
+                    !describe(termination(row.from)) || !describe(termination(row.to)) ? "Termination missing" : "",
                     !row.length ? "Length missing" : "",
                   ),
                 };
@@ -308,35 +393,6 @@ function cabinet(one: Bench): View[] {
       ],
     },
   ];
-  if (one.strips?.length)
-    views.push({
-      title: "Terminal strips",
-      reference: true,
-      columns: ["Block", "Part", "Point · wire → destination", "Fitted"],
-      groups: one.strips.map(strip => ({
-        title: strip.strip,
-        detail: `Rail ${strip.rail}`,
-        rows: (strip.blocks ?? []).map(block => {
-          const placed = rows(views[0]).find(r => r.instance === block.instance);
-          return {
-            instance: block.instance,
-            cells: [
-              lines(block.block, block.purpose),
-              placed?.cells[1] || "",
-              lines(
-                ...(block.points ?? []).map(
-                  point =>
-                    `${point.point} · ${point.wires?.map(w => `${w.conductor} → ${w.to.join(", ")}`).join(", ") || "—"}`,
-                ),
-              ),
-              lines(...(block.points ?? []).flatMap(point => point.fitted || [])),
-            ],
-            issue: placed?.issue,
-          };
-        }),
-      })),
-    });
-  return views;
 }
 
 export const rows = (view: View) => view.groups.flatMap(group => group.rows);
@@ -353,8 +409,7 @@ export function instructions(one: Bench) {
       const checks = new Set([...(failed ?? []), ...(hardware ?? []).filter(check => !row.cavity || check !== "fit")]);
       if (checks.size)
         row.issue = join(row.issue, `Failed check · ${[...checks].map(c => c.replaceAll("-", " ")).join(", ")}`);
-      if (view.reference) row.id = rows(views[0]).find(r => r.instance && r.instance === row.instance)?.id;
-      else if (!row.blocked) row.id = `${view.title}-${i}`;
+      if (!row.blocked) row.id ??= `${view.title}-${i}`;
     });
   return views;
 }
