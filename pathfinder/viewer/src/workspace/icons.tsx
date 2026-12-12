@@ -1,6 +1,7 @@
 /* The workspace's marks, drawn on a 20 grid in the viewer's line weight:
  * each workspace view, and the few actions it offers. */
 const PATHS = {
+  project: "M2 4h6l2 2h8v10H2zM2 8h16",
   // A schematic: two parts and the net between them.
   design: "M3 6h4v8H3zM13 6h4v8h-4zM7 8h6M7 12h3v-4",
   // A library: a shelf of types.

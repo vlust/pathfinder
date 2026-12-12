@@ -113,7 +113,9 @@ test('one command makes a project, commits it, and opens its workspace on the de
   assert.equal(git('status','--porcelain'),'');
   const {page,errors}=await open();
   try {
-    assert.equal(await page.locator('.nav-item').count(),3);
+    assert.deepEqual((await page.locator('.topbar nav button').allTextContents()).map(text=>text.trim()),['Design','Library']);
+    assert.equal(await page.locator('.project strong').textContent(),'bench');
+    assert.equal(await page.locator('.session-toggle').getAttribute('aria-expanded'),'false');
     await page.locator('.switcher',{hasText:'purge-bench'}).waitFor();
     await page.waitForFunction(()=>document.querySelector('.switcher .state-mark')?.dataset.state==='ready');
     const view=await frame(page,'design:purge-bench');
@@ -129,6 +131,7 @@ test('one command makes a project, commits it, and opens its workspace on the de
     // The library the project names is explored beside it.
     await page.locator('.nav-item[data-env=library]').click();
     const library=page.frameLocator('iframe[data-frame="library:parts"]');
+    assert.equal(await page.locator('.session-toggle').count(),0);
     await library.locator('#database',{hasText:'out/library.sqlite'}).waitFor();
     assert.equal(await page.getByLabel('Select library').count(),0);
     const top=await page.locator('.topbar').boundingBox();
@@ -203,7 +206,12 @@ test('a saved change shows before it is committed: the file, its lines, the reco
     assert(added.some(one=>one.includes('h2 = Lamp("H2"')),added.join('\n'));
     assert.deepEqual(await page.locator('tr.line mark').allTextContents(),['4','6']);
     // The records the change moved, each field as it was and as it is.
-    await page.locator('.session-toggle').click();
+    const chat=page.locator('.session-toggle');
+    const before=await chat.boundingBox();
+    await chat.click();
+    assert.equal(await chat.getAttribute('aria-expanded'),'true');
+    assert.deepEqual(await chat.boundingBox(),before,'Chat stays above the panel it opens');
+    assert.equal(await page.locator('.file-head').isVisible(),true);
     await page.locator('.records summary').click();
     await page.locator('.record',{hasText:'PR1'}).click();
     await page.locator('iframe[data-frame^="design:"]:visible').waitFor();

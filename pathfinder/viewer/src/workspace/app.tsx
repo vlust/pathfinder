@@ -170,9 +170,10 @@ function Header({setBrowser}: {setBrowser: (mode: BrowserMode) => void}) {
   const session = S.threadsOpen.value && env !== "library";
   return (
     <header class="topbar">
-      <span class="project" title={S.summary.value?.project.path}>
-        {S.summary.value?.project.name ?? "Pathfinder"}
-      </span>
+      <div class="project" title={S.summary.value?.project.path}>
+        <Icon name="project" size={19} />
+        <strong>{S.summary.value?.project.name ?? "Pathfinder"}</strong>
+      </div>
       <button
         class="switcher"
         type="button"
@@ -204,23 +205,6 @@ function Header({setBrowser}: {setBrowser: (mode: BrowserMode) => void}) {
         >
           <Icon name="design" size={16} /> Design
         </button>
-        {current && (
-          <button
-            type="button"
-            class="nav-item session-toggle"
-            aria-pressed={session}
-            onClick={() => {
-              if (session) S.threadsOpen.value = false;
-              else {
-                if (env === "library") S.environment.value = "design";
-                S.compose(current.name);
-              }
-            }}
-          >
-            <Icon name="threads" size={16} /> Chat
-            {S.pending.value.length > 0 && <span class="count">{S.pending.value.length}</span>}
-          </button>
-        )}
         <button
           type="button"
           class="nav-item"
@@ -250,7 +234,25 @@ function Header({setBrowser}: {setBrowser: (mode: BrowserMode) => void}) {
         </select>
       )}
       <span class="spacer" />
-      {current && env !== "library" && !session && <DiffButton />}
+      {current && env !== "library" && (
+        <>
+          {!session && <DiffButton />}
+          <button
+            type="button"
+            class="session-toggle"
+            aria-expanded={session}
+            aria-controls={session ? "design-chat" : undefined}
+            title={session ? "Close chat" : "Open chat"}
+            onClick={() => {
+              if (session) S.threadsOpen.value = false;
+              else S.compose(current.name);
+            }}
+          >
+            <Icon name="threads" size={17} /> Chat
+            {S.pending.value.length > 0 && <span class="count">{S.pending.value.length}</span>}
+          </button>
+        </>
+      )}
       {receipt && receipt.design === current?.name && env !== "library" && (
         <div class="receipt" role="status">
           {receipt.sent ? "Sent to chat" : "Comment saved"}
