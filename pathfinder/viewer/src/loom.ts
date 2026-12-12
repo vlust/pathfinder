@@ -11,7 +11,7 @@
  * read back out of the drawing.
  */
 import {positions} from "./loom-positions.ts";
-import type {Context} from "./context.ts";
+import type {PhysicalContext} from "./context.ts";
 import type {Offered} from "./layout.ts";
 import * as PF from "./model.ts";
 import * as PFUI from "./ui.ts";
@@ -368,7 +368,7 @@ function externalRings(idx: PF.Index, scope: string) {
 
 // Called by the Layout dispatch with the capability it already resolved, so
 // the sheet never has to decide whether it is the right drawing for a scope.
-function render(ctx: Context, ticket: number, capability: Offered<"loom" | "component">) {
+function render(ctx: PhysicalContext, ticket: number, capability: Offered<"loom" | "component">) {
   const canvas = PFUI.$("canvas"),
     merged = capability.idx,
     scope = ctx.scope;
@@ -392,7 +392,9 @@ function render(ctx: Context, ticket: number, capability: Offered<"loom" | "comp
   const harness = merged.harnesses.get(scope);
   const rings = harness ? externalRings(merged, scope) : undefined;
   const arrangement =
-    provider === "loom" && harness && loom.points.length ? positions(ctx, merged, harness, loom.points) : null;
+    provider === "loom" && harness && loom.points.length && ctx.redraw
+      ? positions({redraw: ctx.redraw}, merged, harness, loom.points)
+      : null;
   const bounds = arrangement?.bounds ?? loom.bounds;
   // A routed loom draws its parts as small side views, so the authored
   // arrangement is drawn as it is. Cards with faces need the room `sized` finds.

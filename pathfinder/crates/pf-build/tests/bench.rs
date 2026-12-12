@@ -23,6 +23,9 @@ fn a_harness_prints_its_cut_list_its_termination_tables_its_labels_and_its_bill(
     let harness = assembly(&bench, "plant/VEHICLE/W-VEH-1");
     assert_eq!(harness["kind"], "harness");
     assert_eq!(harness["sheet"], "vehicle/harness.star");
+    let lead = &harness["leads"]["plant/VEHICLE/W-VEH-1/connection:W29#b"];
+    assert_eq!(lead["parts"][0]["stud"], "M5");
+    assert!(!harness["drawing"].to_string().contains("/net:"));
     // One table per connector, its cavities in the connector's order.
     let tables = harness["terminations"].as_array().unwrap();
     assert_eq!(tables.len(), 13);
@@ -153,4 +156,54 @@ fn a_cabinet_prints_its_wire_list_its_terminal_strips_and_its_bill() {
         .find(|s| s["strip"] == "X2")
         .unwrap();
     assert!(!(x2["blocks"][0]["points"].as_array().unwrap().iter()).any(|p| p["point"] == "bridge"));
+}
+
+#[test]
+fn work_survives_without_a_formboard_and_edits_invalidate_only_the_changed_assembly() {
+    let root =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../examples/harnessing/plant.star");
+    let mut built = pf_build::load(&root, Default::default(), &[]).unwrap();
+    let first = pf_build::render_live_html(&built, None).unwrap();
+    let work = |html: &str| -> Value {
+        let (_, payload) = html.split_once(r#"id="work">"#).unwrap();
+        serde_json::from_str(payload.split_once("</script>").unwrap().0).unwrap()
+    };
+    let before = work(&first.manufacturing);
+    let scheme = assembly(&before["bench"], "plant/SCHEME-CABLE");
+    assert_eq!(scheme["has_layout"], false);
+    assert_eq!(scheme["cutlist"].as_array().unwrap().len(), 1);
+    let rows = &scheme["other"][0]["rows"];
+    assert_eq!(rows[1]["cavity"], "2");
+    assert_eq!(rows[11]["cavity"], "12");
+    assert_eq!(rows[11]["conductor"], "W1/12");
+    assert!(scheme.get("bill").is_none());
+    assert!(!first.manufacturing.contains("id=\"design\""));
+    assert!(!first.manufacturing.contains("/net:"));
+    assert!(!first.manufacturing.contains("id=\"sources\""));
+
+    let link = "plant/DATA-LINK";
+    let name = "</script><b>__PF_WORK_JSON__</b>";
+    let instance = built
+        .design
+        .instances
+        .iter_mut()
+        .find(|i| i.path == link)
+        .unwrap();
+    instance.aspects.get_mut("assembly").unwrap()["name"] = name.into();
+    let second = pf_build::render_live_html(&built, None).unwrap();
+    let after = work(&second.manufacturing);
+    let changed = assembly(&after["bench"], link);
+    assert_eq!(changed["name"], name);
+    assert_ne!(
+        changed["revision"],
+        assembly(&before["bench"], link)["revision"]
+    );
+    assert_eq!(assembly(&after["bench"], "plant/SCHEME-CABLE"), scheme);
+    assert_eq!(
+        changed["revision"],
+        assembly(
+            &serde_json::from_str::<Value>(&second.bench).unwrap()["bench"],
+            link
+        )["revision"]
+    );
 }

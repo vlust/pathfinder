@@ -321,6 +321,7 @@ if (location.protocol === "http:" || location.protocol === "https:") {
       let next = S.build.value.design;
       let sources: S.Sources | null = null;
       let raw: string | undefined;
+      let bench: PFPrint.Tables | null = null;
       if (reload) {
         if (before) next = await readJSON("design.json");
         else {
@@ -341,8 +342,10 @@ if (location.protocol === "http:" || location.protocol === "https:") {
           ![next.instances, next.ports, next.nets].every(Array.isArray)
         )
           throw new Error("Invalid design graph");
-        if (before?.graph) sources = await readJSON("sources.json");
-        else sources = await readJSON("sources.json").catch(() => null);
+        if (before?.graph) {
+          sources = await readJSON("sources.json");
+          bench = await readJSON("bench.json").catch(() => null);
+        } else sources = await readJSON("sources.json").catch(() => null);
       }
 
       let previous = S.build.value.previous;
@@ -352,6 +355,7 @@ if (location.protocol === "http:" || location.protocol === "https:") {
         Actions.setFreshness({state: "building"});
         return;
       }
+      if (reload && before?.graph) PFPrint.replaceTables(bench);
       Actions.loadBuild(next, sources, previous);
       Canvas.forgetGone(path => S.indexes.value.merged.instances.has(path));
       graph = revision;

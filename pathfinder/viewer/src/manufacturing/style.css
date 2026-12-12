@@ -1,0 +1,627 @@
+body {
+  background: var(--paper);
+  font-size: 14px;
+}
+main,
+.job,
+.visual,
+.queue {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+}
+main {
+  overflow: auto;
+}
+.masthead,
+header,
+.runbar,
+.session,
+form,
+label,
+nav,
+.tools,
+.stepbar,
+.actions,
+.caption {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.masthead,
+header,
+.runbar,
+.tools,
+.actions {
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.masthead {
+  background: var(--sheet);
+  font: 600 13px var(--mono);
+  letter-spacing: 0.03em;
+}
+.subtitle,
+small,
+.session {
+  color: var(--dim);
+}
+h1,
+h2,
+h3,
+p,
+label {
+  margin: 0;
+}
+h1 {
+  font: 600 16px var(--mono);
+}
+header {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+nav {
+  gap: 0;
+}
+button {
+  border: 0;
+  min-height: 32px;
+  white-space: nowrap;
+}
+nav button {
+  height: 42px;
+}
+.zoom button {
+  font-size: 14px;
+}
+.zoom [aria-pressed] {
+  font-size: 11px;
+}
+.zoom [aria-pressed="true"] {
+  background: var(--active-bg);
+  color: var(--run);
+}
+
+#theme,
+.meter,
+.push,
+h3 span {
+  margin-left: auto;
+}
+
+button:disabled,
+button:disabled:hover {
+  cursor: default;
+  color: var(--dim);
+  background: var(--surface);
+}
+nav button[aria-current] {
+  box-shadow: inset 0 -3px var(--run);
+  color: var(--run);
+  background: var(--active-bg);
+}
+button.primary,
+button[type="submit"]:enabled,
+.actions button:first-child:enabled {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+button.primary:disabled {
+  background: var(--selection);
+  color: var(--dim);
+}
+button.primary:enabled:hover,
+button[type="submit"]:enabled:hover {
+  background: var(--run-fill);
+  color: var(--on-fill);
+}
+input,
+select {
+  width: auto;
+  max-width: 100%;
+  font-size: 12px;
+  background: var(--paper);
+  border-color: var(--line);
+}
+input[type="checkbox"] {
+  width: 19px;
+  height: 19px;
+  cursor: pointer;
+  margin: 0;
+}
+input[type="checkbox"]:disabled {
+  cursor: default;
+}
+label {
+  gap: 8px;
+  white-space: nowrap;
+}
+.session {
+  font-size: 13px;
+  flex-wrap: wrap;
+}
+.session b {
+  color: var(--ink);
+}
+.meter {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font: 500 12px var(--mono);
+}
+progress {
+  height: 6px;
+  width: 110px;
+  accent-color: var(--run);
+}
+.warning {
+  color: var(--warn);
+}
+strong.warning {
+  display: block;
+  font: 600 13px var(--sans);
+}
+.workbench {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(430px, 38vw, 610px);
+  flex: 1;
+  min-height: 0;
+}
+.drawing {
+  background: radial-gradient(var(--grid) 0.75px, transparent 1px) center / 20px 20px;
+}
+.sheet,
+.face {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.sheet {
+  flex: 1.55;
+}
+.sheet,
+.face {
+  min-width: 0;
+}
+.face {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 0;
+  background: var(--sheet);
+  border-top: 1px solid var(--rule);
+}
+.drawing:has(.face):has(.sheet:not([hidden])) {
+  flex-direction: row;
+}
+.drawing .sheet:not([hidden]) ~ .face {
+  border-left: 1px solid var(--line);
+  border-top: 0;
+}
+.caption {
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+.caption select {
+  min-width: 0;
+}
+@media (min-width: 761px) and (max-width: 1100px), (min-height: 1000px) and (max-width: 1450px) {
+  .drawing:has(.face):has(.sheet:not([hidden])) {
+    flex-direction: column;
+  }
+  .drawing .sheet:not([hidden]) ~ .face {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+}
+
+#canvas,
+#face {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+#canvas text,
+#face text {
+  stroke: none;
+  paint-order: normal;
+}
+#canvas .panel-part:is(.selected, .highlight),
+#canvas .selected :is(.panel-duct, .panel-rail, .panel-item),
+#canvas .loom-target.selected {
+  stroke: var(--run);
+  stroke-width: 3px;
+  vector-effect: non-scaling-stroke;
+  fill: var(--run-fill);
+  fill-opacity: 0.28;
+}
+#canvas .panel-wire-end {
+  fill: var(--run-fill);
+  stroke: #111;
+}
+.zoom {
+  position: absolute;
+  display: flex;
+  top: 8px;
+  right: 10px;
+  background: var(--paper);
+}
+.caption {
+  font: 500 13px var(--mono);
+  cursor: default;
+}
+#face {
+  flex: 1;
+  min-height: 0;
+}
+#face .pin-region.done {
+  fill: var(--ok-bg);
+}
+#face .pin-region.highlight {
+  fill: var(--run-fill);
+  stroke: black;
+  stroke-width: 2;
+}
+#face .pin-region.highlight + .region-label {
+  fill: #111;
+  opacity: 1;
+  font-weight: 700;
+}
+.pins {
+  padding: 10px;
+  overflow: auto;
+}
+.pins [aria-pressed="true"] {
+  background: var(--run-fill);
+  color: black;
+}
+.missing {
+  padding: 16px;
+  background: var(--paper);
+  color: var(--warn);
+}
+.task {
+  border-top: 1px solid var(--line);
+  padding: 10px 16px 16px;
+  max-height: 42%;
+  overflow: auto;
+}
+.stepbar {
+  gap: 5px;
+  margin-bottom: 12px;
+}
+.stepbar b {
+  font: 600 16px var(--mono);
+  overflow-wrap: anywhere;
+}
+.details {
+  display: flex;
+  gap: 14px;
+  justify-content: space-between;
+  font-size: 14px;
+}
+.details > div,
+td {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+:where(.details) small,
+.checklist td:not(.check):not(:nth-child(2)):not(:empty):before {
+  display: block;
+  font: 500 10px var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--dim);
+  margin-bottom: 3px;
+}
+.swatch {
+  display: inline-flex;
+  width: 18px;
+  height: 12px;
+  margin-right: 6px;
+  border: 1px solid var(--line);
+  vertical-align: middle;
+}
+.swatch i {
+  flex: 1;
+}
+.queue {
+  border-left: 1px solid var(--line);
+}
+.tools {
+  padding: 10px 14px;
+  background: var(--sheet);
+}
+.checklist {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.checklist p {
+  margin: 10px 14px;
+  color: var(--dim);
+  font-size: 13px;
+}
+h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font: 600 15px var(--mono);
+}
+h3 small {
+  font: 500 13px var(--sans);
+}
+h3 span {
+  white-space: nowrap;
+  font-size: 12px;
+}
+.checklist h3 {
+  position: sticky;
+  top: 0;
+  padding: 9px 14px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  z-index: 1;
+}
+table {
+  border-collapse: collapse;
+  table-layout: fixed;
+  width: 100%;
+  text-align: left;
+}
+.checklist thead {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.checklist tbody,
+.checklist table {
+  display: block;
+}
+.checklist tr {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1.35;
+}
+.checklist td {
+  padding: 0;
+}
+.checklist td.check {
+  grid-row: 1 / span 2;
+}
+.checklist td:nth-child(2) {
+  font: 600 14px / 1.35 var(--mono);
+}
+.checklist td:not(.check):not(:nth-child(2)):not(:empty):before {
+  content: attr(data-label);
+}
+.checklist tr.checked {
+  color: var(--dim);
+}
+.checklist tr:hover {
+  background: var(--hover);
+}
+.checklist tr[aria-current] {
+  background: var(--active-bg);
+  box-shadow: inset 3px 0 var(--run);
+  color: var(--ink);
+}
+.checklist table[data-view="Wiring"] td:nth-child(5) {
+  grid-column: 3;
+  grid-row: 1;
+}
+.checklist table[data-view="Wiring"] td:nth-child(3) {
+  grid-column: 2;
+  grid-row: 2;
+}
+.checklist table[data-view="Connectors"] td:nth-child(2) {
+  font-size: 18px;
+}
+.static {
+  height: auto;
+}
+#record {
+  padding: 24px;
+  width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
+}
+#record p {
+  margin: 5px 0;
+}
+#record h1 {
+  font-size: 22px;
+}
+#record h2 {
+  font-size: 20px;
+  margin-top: 24px;
+}
+#record h3 {
+  margin-top: 16px;
+}
+#record th,
+#record td {
+  border-bottom: 1px solid var(--line);
+  padding: 8px;
+  vertical-align: top;
+}
+#record .check {
+  width: 13%;
+}
+#record small {
+  display: block;
+}
+#record tr:not(.checked) td.check {
+  color: var(--warn);
+  font-weight: bold;
+}
+@media (max-width: 950px) {
+  .workbench {
+    grid-template-columns: minmax(0, 1fr) 390px;
+  }
+  .details {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .stepbar {
+    flex-wrap: wrap;
+  }
+  .meter progress {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .masthead,
+  header,
+  .runbar,
+  .tools,
+  .stepbar,
+  .session {
+    gap: 5px;
+    padding: 4px 8px;
+  }
+  .masthead label {
+    max-width: 75%;
+  }
+  select,
+  input {
+    min-width: 0;
+  }
+  .session span {
+    display: none;
+  }
+  .job {
+    min-height: 620px;
+  }
+  .workbench {
+    grid-template-columns: 1fr;
+    grid-template-rows: 52% 48%;
+  }
+  .visual {
+    border-bottom: 1px solid var(--line);
+  }
+
+  .face,
+  .sheet {
+    min-width: 0;
+    flex: 1;
+  }
+  .caption {
+    max-width: 100%;
+    font-size: 11px;
+    gap: 3px;
+  }
+  .task {
+    padding: 4px 6px;
+  }
+  .task .details {
+    display: none;
+  }
+  .stepbar {
+    margin: 0;
+  }
+  .stepbar b {
+    font-size: 13px;
+  }
+  button {
+    font-size: 10px;
+    padding: 0 6px;
+  }
+  nav button {
+    height: 34px;
+  }
+  #record {
+    padding: 10px;
+  }
+  #record table,
+  #record tr,
+  #record td,
+  #record tbody {
+    display: block;
+  }
+  #record thead {
+    display: none;
+  }
+  #record td:not(:empty):before {
+    content: attr(data-label) " ";
+    color: var(--dim);
+  }
+  #record td.check {
+    width: auto;
+    font-weight: 600;
+    background: var(--sheet);
+  }
+}
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 12mm;
+  }
+  :root,
+  body,
+  main,
+  #record {
+    display: block;
+    height: auto;
+    overflow: visible;
+    background: white;
+    color: black;
+    --dim: #444;
+    --warn: #7e3700;
+    --line: #aaa;
+  }
+  .interactive {
+    display: none;
+  }
+  #record {
+    padding: 0;
+    max-width: none;
+  }
+  h1,
+  h2,
+  h3,
+  p,
+  thead {
+    break-after: avoid;
+  }
+  tr {
+    break-inside: avoid;
+  }
+  #record th,
+  #record td {
+    font-size: 10pt;
+    padding: 4px;
+    line-height: 1.25;
+  }
+  td.check small {
+    font-size: 8pt;
+  }
+}
+.landings {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.landings span {
+  position: absolute;
+  background: var(--run-fill);
+  color: #111;
+  font: 600 13px var(--mono);
+  padding: 2px 6px;
+}
+#canvas .panel-wire-label {
+  display: none;
+}

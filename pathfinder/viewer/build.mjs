@@ -27,8 +27,18 @@ const shared = {
 const builds = await Promise.all([
   context({
     ...shared,
+    stdin: {
+      contents: '@import "./theme.css";\n@import "./viewer.css";\n@import "./src/manufacturing/style.css";',
+      resolveDir: here,
+      loader: "css",
+    },
+    outfile: `${out}/manufacturing.css`,
+  }),
+  context({
+    ...shared,
     entryPoints: {
       viewer: `${here}/src/app.ts`,
+      manufacturing: `${here}/src/manufacturing/app.tsx`,
       explorer: `${here}/src/explorer.ts`,
       workspace: `${here}/src/workspace/app.tsx`,
     },
