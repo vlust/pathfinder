@@ -46,12 +46,14 @@ export interface Order {
   sort?: string;
   descending?: boolean;
   outcome?: string;
+  query?: string;
 }
 /** The domains a reading is in: a list or a set of them. */
 export type Domains = readonly string[] | ReadonlySet<string>;
 
-const rank: Record<Outcome, number> = {fail: 0, insufficient: 1, pass: 2, "not-applicable": 3};
-const unresolved = (finding: Recorded | null) => !!finding && ["fail", "insufficient"].includes(finding.outcome);
+const rank: Record<Outcome, number> = {fail: 0, advisory: 1, insufficient: 2, pass: 3, "not-applicable": 4};
+const unresolved = (finding: Recorded | null) =>
+  !!finding && ["fail", "advisory", "insufficient"].includes(finding.outcome);
 /** The scope's findings and diagnostics in one build. */
 export function snapshot(idx: PF.Index | null | undefined, scope: string): Snapshot {
   const findings = PF.findings(idx, scope);
@@ -112,15 +114,25 @@ export function visible(row: Row, domains: Domains, outcome = "all") {
     active: ReadonlySet<string> = PF.domainSet(domains);
   return (
     (!finding.domains.length || finding.domains.some(d => active.has(d))) &&
-    (outcome === "all" || finding.outcome === outcome)
+    (outcome === "all" ||
+      finding.outcome === outcome ||
+      (outcome === "attention" && (unresolved(finding) || row.change === "resolved" || row.change === "removed")))
   );
 }
 /** The rows the table lists, filtered and in its order. */
 export function ordered(data: Report, domains: Domains = PF.DOMAINS, state: Order = {}): Row[] {
   const key = (row: Row): string | number =>
     state.sort === "check" ? row.finding.check : state.sort === "change" ? row.change : rank[row.finding.outcome];
+  const query = state.query?.trim().toLowerCase();
   return data.rows
     .filter(row => visible(row, domains, state.outcome))
+    .filter(
+      ({finding: f}) =>
+        !query ||
+        [category(f.check), ruleTitle(f.check), f.check, f.message, ...f.coverage, ...f.subjects.map(s => s.id)].some(
+          v => v.toLowerCase().includes(query),
+        ),
+    )
     .sort((a, b) => {
       const x = key(a),
         y = key(b),
@@ -198,4 +210,54 @@ export function recordCard(
   const sources = [...new Set(info.coverage.map(path => PF.sourceOf(idx, path)).filter(Boolean))];
   if (sources.length) item.appendChild(el("span", sources.join(", "), "finding-source"));
   return item;
+}
+
+// Categories organise the report. Only checks with an explicit shared
+// cause are presented as one problem. Repeated rules are batches for review.
+export function category(check: string) {
+  if (check.startsWith("power-") || ["voltage-drop", "supply-input"].includes(check)) return "Electrical";
+  if (check === "chosen") return "Component selection";
+  if (/earth|bond|protective|^pe-/.test(check)) return "Earthing";
+  if (/^board-/.test(check)) return "Board";
+  if (/panel|rack|rail|enclosure|clearance|gland|layout|mount/.test(check)) return "Mechanical & layout";
+  if (/wire|wiring|conductor|fit|termination|length|route|harness|formboard/.test(check)) return "Wiring & termination";
+  if (/open|connected|isolated|mating|pinout|signal|channel|network|class/.test(check)) return "Connectivity";
+  return "Other checks";
+}
+
+const names: Record<string, string> = {
+  chosen: "Parts to select",
+  fit: "Conductor fit",
+  termination: "Wire terminations",
+  "power-bank": "Combined outputs",
+  "power-bus": "Rail bus capacity",
+  "power-bus-spacing": "Passive terminal spacing",
+  "power-contact": "Contact current",
+  "power-fuse": "Fuse loading",
+  "power-fuse-limit": "Upstream fuse rating",
+  "power-output": "Output current",
+  "power-source": "Supply current",
+  "power-path": "Supply path",
+  "voltage-drop": "Voltage drop",
+  "supply-input": "Supply connection",
+};
+export const ruleTitle = (rule: string) => names[rule] || rule.replaceAll("-", " ").replace(/^./, c => c.toUpperCase());
+
+export function groups(rows: Row[]) {
+  const sections = new Map<string, Map<string, Row[]>>();
+  for (const row of rows) {
+    const {check, cause, outcome} = row.finding;
+    const name = category(check);
+    const batches = sections.get(name) ?? new Map<string, Row[]>();
+    sections.set(name, batches);
+    const key = JSON.stringify([cause || check, outcome]);
+    const batch = batches.get(key) ?? [];
+    batch.push(row);
+    batches.set(key, batch);
+  }
+  return [...sections].map(([name, batches]) => ({
+    name,
+    count: [...batches.values()].reduce((sum, list) => sum + list.length, 0),
+    batches: [...batches].map(([key, list]) => ({key, list})),
+  }));
 }

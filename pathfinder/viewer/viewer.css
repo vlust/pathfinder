@@ -33,7 +33,8 @@ pf-split.workspace > pf-split-pane > * { flex:1; min-width:0; }
 .bottom-bar .count[data-count="0"]:hover { opacity:1; }
 .bottom-bar .count:not([data-count="0"]) { color:var(--ink-strong); }
 .count.fail:not([data-count="0"]) .outcome-mark { color:var(--fault); }
-.count.insufficient:not([data-count="0"]) .outcome-mark { color:var(--warn); }
+.count.insufficient:not([data-count="0"]) .outcome-mark { color:var(--electrical); }
+.count.advisory .outcome-mark { color:var(--warn); }
 #comments-open:not([data-count="0"]) .status-mark { color:var(--warn); }
 #finding-counts { gap:0; align-items:stretch; }
 .outcome-mark,.status-mark { flex:none; width:13px; height:13px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
@@ -1130,7 +1131,7 @@ g[data-section]:hover .route-fill { stroke:var(--loom-shell); }
 .finding { padding:12px 20px; margin:0; border-bottom:1px solid var(--line); }
 .finding-outcome { display:inline-flex; align-items:center; height:18px; padding:0 7px; font:600 9.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--ink); box-shadow:inset 0 0 0 1px var(--control-line); }
 .finding.fail .finding-outcome { color:var(--on-fill); background:var(--fault-fill); box-shadow:none; }
-.finding.insufficient .finding-outcome { color:var(--on-fill); background:var(--warn-fill); box-shadow:none; }
+.finding.insufficient .finding-outcome { color:var(--on-fill); background:var(--electrical); box-shadow:none; }
 .finding.pass .finding-outcome { color:var(--on-fill); background:var(--ok-fill); box-shadow:none; }
 .finding-message { display:block; margin:6px 0 2px; color:var(--ink); }
 .finding-where { display:flex; flex-wrap:wrap; gap:.1rem .7rem; margin:.2rem 0 0; }
@@ -1278,26 +1279,18 @@ hr { border:0; border-top:1px solid var(--line); margin:1.3rem 0; }
   .workspace { grid-template-columns:minmax(300px,1fr) var(--sidebar-width,280px); }
   #sidebar-pane { flex-basis:var(--sidebar-width,280px) !important; }
 }
-.validation-summary { border:1px solid var(--line); border-left-width:4px; margin:12px 20px; padding:.85rem 1rem; }
-.validation-summary[data-verdict=fail] { border-left-color:var(--fault-fill); }
-.validation-summary[data-verdict=insufficient] { border-left-color:var(--warn-fill); }
-.validation-summary[data-verdict=pass] { border-left-color:var(--ok-fill); }
-.validation-summary[data-verdict=not-applicable] { border-left-color:var(--control-line); }
-.validation-summary p { margin:.2rem 0; }
-.validation-counts { display:flex; flex-wrap:wrap; gap:.35rem; align-items:center; }
 /* Outcomes are annunciator plates: a status fill with black ink, or an
    outline where nothing needs a look. */
-.validation-count,.validation-outcome { display:inline-flex; align-items:center; height:20px; padding:0 8px; font:600 10px var(--mono); letter-spacing:.06em; text-transform:uppercase; white-space:nowrap; color:var(--ink); box-shadow:inset 0 0 0 1px var(--control-line); }
-:is(.validation-count,.validation-outcome).fail { color:var(--on-fill); background:var(--fault-fill); box-shadow:none; }
-:is(.validation-count,.validation-outcome).insufficient { color:var(--on-fill); background:var(--warn-fill); box-shadow:none; }
-:is(.validation-count,.validation-outcome).pass { color:var(--on-fill); background:var(--ok-fill); box-shadow:none; }
+.validation-outcome { display:inline-flex; align-items:center; height:20px; padding:0 8px; font:600 10px var(--mono); letter-spacing:.06em; text-transform:uppercase; white-space:nowrap; color:var(--ink); box-shadow:inset 0 0 0 1px var(--control-line); }
+.validation-outcome.fail { color:var(--on-fill); background:var(--fault-fill); box-shadow:none; }
+.validation-outcome.insufficient { color:var(--on-fill); background:var(--electrical); box-shadow:none; }
+.validation-outcome.pass { color:var(--on-fill); background:var(--ok-fill); box-shadow:none; }
 .validation-hidden, .finding-stale { border-left:2px solid currentColor; padding-left:.6rem; }
 .finding-subject-line { display:flex; flex-wrap:wrap; gap:.4rem; margin:.4rem 0; overflow-wrap:anywhere; }
 .finding-subject > rect, .pin-region.finding-subject { stroke-dasharray:4 3; stroke-width:3px; }
 .validation-table td { max-width:38rem; overflow-wrap:anywhere; }
 .validation-table tbody tr[data-outcome] td:first-child { box-shadow:inset 4px 0 var(--line); }
 .validation-table tbody tr[data-outcome=fail] td:first-child { box-shadow:inset 4px 0 var(--fault-fill); }
-.validation-table tbody tr[data-outcome=insufficient] td:first-child { box-shadow:inset 4px 0 var(--warn-fill); }
 .validation-table tbody tr[data-outcome=pass] td:first-child { box-shadow:inset 4px 0 var(--ok-fill); }
 .validation-detail-row td { padding:0 20px 14px 22px; box-shadow:inset 4px 0 var(--control-line); }
 .validation-expansion { max-width:76rem; padding:.45rem .8rem; border:1px solid var(--line); background:var(--paper); }
@@ -1355,3 +1348,49 @@ hr { border:0; border-top:1px solid var(--line); margin:1.3rem 0; }
 .cross-label { text-anchor:middle; dominant-baseline:central; font-family:var(--sans); font-weight:550; pointer-events:none; }
 .cross-title { fill:var(--ink); font:550 13px var(--sans); }
 .cross-note { fill:var(--muted); font:12px var(--sans); }
+
+/* Review is scoped to the current assembly. Totals stay visible as the
+   search and outcome selector narrow the working list. */
+#report:has(> .review-counts) { container:review / inline-size; }
+.review-counts { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); padding:0 12px; border-bottom:1px solid var(--line); }
+.review-counts button { display:flex; gap:9px; align-items:center; justify-content:flex-start; border:0; border-radius:0; height:60px; padding:0 12px; color:var(--muted); font:500 12px var(--sans); background:transparent; }
+.review-counts button strong { font:500 20px var(--mono); color:var(--ink-strong); }
+.review-counts button:hover,.review-counts button[aria-pressed=true] { background:var(--hover); }
+.review-counts button[aria-pressed=true] { box-shadow:inset 0 -2px var(--status); }
+.review-counts .outcome-mark { height:16px; width:16px; color:var(--status); }
+:is(.review-counts button,.review-state).fail { --status:var(--fault); }
+:is(.review-counts button,.review-state).insufficient { --status:var(--electrical); }
+:is(.review-counts button,.review-state).advisory { --status:var(--warn); }
+:is(.review-counts button,.review-state).pass { --status:var(--ok); }
+.review-controls { padding-block:12px; }
+.review-controls input { flex:1 1 190px; min-width:0; height:30px; background:var(--surface); color:var(--ink); border:1px solid var(--line); padding:0 10px; font-size:12px; }
+.review-total { color:var(--muted); font:11px var(--mono); padding:0 6px; }
+.validation-table tbody :is(.review-section,.review-batch) td { padding:0; max-width:none; }
+:is(.review-section,.review-batch) button { display:flex; gap:10px; align-items:center; text-align:left; justify-content:flex-start; width:100%; height:auto; min-height:36px; border:none; padding:8px 20px; background:var(--surface); font-size:12px; font-weight:600; color:var(--ink-strong); }
+:is(.review-section,.review-batch) button span:first-child { color:var(--muted); width:10px; }
+:is(.review-section,.review-batch) button span:last-child { color:var(--muted); font:11px var(--mono); margin-left:auto; }
+.review-batch button { background:transparent; font:500 12px var(--sans); text-transform:none; letter-spacing:normal; padding-left:38px; min-height:42px; }
+:is(.review-section,.review-batch) button:hover { background:var(--hover); }
+.review-state { color:var(--status, var(--muted)); font:11px var(--mono); }
+.validation-table tr[data-outcome] td { vertical-align:middle; }
+.validation-table tr[data-outcome] td:first-child { min-width:140px; width:21%; }
+.validation-table tr[data-outcome] td:nth-child(2) { width:14%; }
+.validation-table .link { text-align:left; font-size:12px; font-weight:600; }
+.validation-table .link small { display:block; font:10px var(--mono); color:var(--dim); margin-top:3px; }
+.validation-table tr[data-outcome] .finding-message { margin:4px 0 0; font:12px/1.5 var(--sans); color:var(--muted); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.finding-objects { font-weight:600; color:var(--ink-strong); }
+.finding-objects span { color:var(--dim); font-weight:400; }
+.validation-table tbody tr[data-outcome=advisory] td:first-child { box-shadow:inset 4px 0 var(--warn-fill); }
+.validation-table tbody tr[data-outcome=insufficient] td:first-child { box-shadow:inset 4px 0 var(--electrical); }
+.finding.advisory .finding-outcome,.validation-outcome.advisory { background:var(--warn-fill); color:var(--on-fill); box-shadow:none; }
+.report-empty button { margin-left:12px; }
+@container review (max-width:640px) {
+  .review-counts { grid-template-columns:1fr 1fr; }
+  .review-counts button { height:42px; }
+  .review-total { display:none; }
+  .review-controls { padding:8px 12px; }
+  .validation-table :is(td,th) { padding:6px; }
+  .validation-table tr[data-outcome] td:first-child { min-width:110px; }
+  .validation-table tr[data-outcome] td:nth-child(2) { min-width:75px; }
+  .validation-table .validation-outcome { padding:0 4px; font-size:9px; }
+}

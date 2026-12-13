@@ -219,23 +219,33 @@ function FindingCounts() {
       {(
         [
           ["fail", verdict.fail, "failed", "failed"],
+          ["advisory", verdict.advisory, "advisories", "advisories"],
           ["insufficient", verdict.insufficient, "insufficient", "with insufficient information"],
         ] as const
-      ).map(([outcome, n, word, said]) => (
-        <button
-          key={outcome}
-          id={`count-${outcome}`}
-          class={`count ${outcome}`}
-          type="button"
-          data-count={String(n)}
-          aria-label={`${n} ${word}`}
-          title={`${n} ${said} in ${scope}: show them in Validation`}
-          onClick={() => Actions.setView("validation")}
-        >
-          <Picture name={outcome} class="outcome-mark" />
-          <span>{String(n)}</span>
-        </button>
-      ))}
+      )
+        .filter(([outcome, n]) => outcome !== "advisory" || n > 0)
+        .map(([outcome, n, word, said]) => (
+          <button
+            key={outcome}
+            id={`count-${outcome}`}
+            class={`count ${outcome}`}
+            type="button"
+            data-count={String(n)}
+            aria-label={`${n} ${word}`}
+            title={`${n} ${said} in ${scope}: show them in Validation`}
+            onClick={() => {
+              Actions.updateReport(
+                {outcome, top: 0, expanded: null, query: "", toggled: new Set<string>()},
+                scope,
+                "validation",
+              );
+              Actions.setView("validation");
+            }}
+          >
+            <Picture name={outcome} class="outcome-mark" />
+            <span>{String(n)}</span>
+          </button>
+        ))}
     </span>
   );
 }

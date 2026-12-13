@@ -412,6 +412,7 @@ test('Validation filters by outcome, exports displayed rows, and scopes cross-bo
   await enter(page,'plant');await enter(page,'plant/B');
   assert.equal(await cross().count(),1);
   await enter(page,'plant');await enter(page,'plant/UNUSED');
+  await page.getByLabel('Outcome',{exact:true}).selectOption('all');await ready(page);
   assert.deepEqual([...new Set(await page.locator('[data-finding-row]').evaluateAll(rows=>rows.map(row=>row.dataset.outcome)))],['not-applicable']);
   assert.deepEqual(errors,[]);await page.close();
 });
@@ -478,6 +479,7 @@ test('a failed build is named in the bottom bar, and recovery refreshes Validati
   try {
     await page.goto(`http://127.0.0.1:${server.address().port}/`);await ready(page);await view(page,'validation');
     await page.waitForFunction(()=>document.getElementById('freshness').dataset.state==='ready');
+    await page.getByLabel('Outcome',{exact:true}).selectOption('all');await ready(page);
     await page.locator('#report button[data-sort="check"]').click();await ready(page);
     state={version:1,state:'failed',revision:'2',error:'plant.star:12: invalid source <img src=x>'};
     await page.waitForFunction(()=>document.getElementById('freshness').dataset.state==='failed');
