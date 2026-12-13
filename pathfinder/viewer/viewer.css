@@ -55,6 +55,17 @@ pf-split.workspace > pf-split-pane > * { flex:1; min-width:0; }
 @keyframes pf-spin { to { transform:rotate(360deg); } }
 @media (prefers-reduced-motion:reduce) { #freshness .status-mark { animation:none !important; } }
 #freshness[data-state=failed] { color:var(--fault); }
+.pf-about > button { display:flex; align-items:center; gap:6px; padding:0 8px; border:0; color:var(--dim); font:inherit; letter-spacing:0; text-transform:none; }
+.pf-about > button:hover { color:var(--ink-strong); background:var(--hover); }
+@media (max-width:720px) { .pf-about > button span { display:none; } }
+.pf-about dialog { width:min(340px,90vw); padding:20px; color:var(--ink); background:var(--paper); border:1px solid var(--line); font:var(--w-text) 14px/1.5 var(--sans); }
+.pf-about dialog::backdrop { background:#0008; }
+.pf-about form,.pf-about nav { display:flex; align-items:center; justify-content:space-between; }
+.pf-about h2 { margin:0; font:700 20px var(--sans); letter-spacing:-.025em; }
+.pf-about p { margin:12px 0; color:var(--muted); }
+.pf-about nav { margin-top:18px; padding-top:14px; border-top:1px solid var(--line); font:500 12px var(--mono); }
+.pf-about a { color:var(--ink); text-underline-offset:3px; }
+.pf-about a:hover { color:var(--run); }
 /* The trace table floats above the drawing. */
 #trace { position:fixed; left:auto; right:calc(var(--sidebar-width,360px) + 16px); bottom:40px; top:auto; margin:0; width:min(560px,60vw); max-height:60vh; overflow:auto;
   padding:0; color:var(--ink); background:var(--paper); border:1px solid var(--line); }

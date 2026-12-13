@@ -124,6 +124,10 @@ goldens under `pathfinder/tests/conformance/` after an intended change.
 
 ## Credits
 
+Pathfinder was created by [Viktor Lust](https://github.com/vlust).
+The [engineering vision](docs/vision.md) explains why one design should
+connect the work of engineers, software developers and the workshop.
+
 Circuit boards are built on the work of [Diode](https://diode.computer).
 Pathfinder writes a board's sheet as a package in
 [Zener](https://docs.pcb.new), Diode's Starlark language for schematics; their

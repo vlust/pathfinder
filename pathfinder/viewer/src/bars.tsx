@@ -2,6 +2,7 @@
  * scope is drawn as, and the bottom bar below, which says what state the
  * reader is in. Both read the state and set it only through actions.
  */
+import {useRef} from "preact/hooks";
 import {ThemeButton} from "./theme.tsx";
 import * as Workspace from "./workspace/viewer.ts";
 import * as Actions from "./actions.ts";
@@ -303,8 +304,48 @@ function Freshness() {
   );
 }
 
-// The bottom bar is state, left to right: what is followed, the findings in
-// this scope, the comments still open, how fresh the build is, and the theme.
+function AboutPathfinder() {
+  const dialog = useRef<HTMLDialogElement>(null);
+  return (
+    <div class="pf-about">
+      <button
+        type="button"
+        aria-label="About Pathfinder"
+        aria-haspopup="dialog"
+        title="About Pathfinder"
+        onClick={() => dialog.current?.showModal()}
+      >
+        <svg viewBox="8 8 48 52" width="14" height="14" aria-hidden="true">
+          <circle cx="37" cy="26" r="13" fill="none" stroke="currentColor" stroke-width="9" />
+          <circle cx="18" cy="50" r="6.5" fill="currentColor" />
+        </svg>
+        <span>Pathfinder</span>
+      </button>
+      <dialog ref={dialog} aria-labelledby="pf-about-title" onKeyDown={event => event.stopPropagation()}>
+        <form method="dialog">
+          <h2 id="pf-about-title">Pathfinder</h2>
+          <button type="submit">Close</button>
+        </form>
+        <p>Code-first engineering for electrical and fluidic systems.</p>
+        <p>
+          Created by{" "}
+          <a href="https://github.com/vlust" target="_blank" rel="noreferrer">
+            Viktor Lust
+          </a>
+        </p>
+        <nav aria-label="Pathfinder links">
+          <a href="https://vlust.github.io/pathfinder/" target="_blank" rel="noreferrer">
+            Project website
+          </a>
+          <a href="https://github.com/vlust/pathfinder" target="_blank" rel="noreferrer">
+            Source on GitHub
+          </a>
+        </nav>
+      </dialog>
+    </div>
+  );
+}
+
 export function BottomBar() {
   return (
     <>
@@ -312,6 +353,7 @@ export function BottomBar() {
       <FindingCounts />
       <CommentsCount />
       <Freshness />
+      <AboutPathfinder />
       {!Workspace.host() && <ThemeButton />}
     </>
   );
