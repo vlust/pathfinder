@@ -18,7 +18,7 @@ is across their run, as the catalogue gives it.
   cabinet layout names: the NS 35 rail, the CD wiring duct, the CLIPFIX end
   bracket and the D-ST end cover. Sourced 2026-11-14.
 """
-load("@pf/power.star", "Power", "Consumer", "DcSource", "FuseHolder", "PowerContact")
+load("@pf/power.star", "Power", "Consumer", "DcSource", "FuseHolder", "Cartridge", "PowerContact")
 load("@pf/components.star", "ComponentType", "Pin", "part_of")
 load("@pf/representations.star", "connector_faces", "terminal_face")
 load("@pf/specs.star", "Form", "Landing", "Mating", "UNLIMITED", "face_id")
@@ -201,10 +201,10 @@ _HESI_POINT = Landing(
     ],
     source = _HESI)
 PT_4_HESI = ComponentType("phoenix.PT_4_HESI_5X20", parent = FUSE_TERMINAL_BLOCK,
-    aspects = Power(FuseHolder("1", "2")),
+    aspects = Power(FuseHolder("1", "2")), fittings = {"cartridge": Cartridge},
     pins = {"p1": "1", "p2": "2"},
     part = Part(manufacturer = "Phoenix Contact", mpn = "3211861",
-        designation = "PT 4-HESI (5X20)", series = "PT", colour = "black", fuse = "G / 5 x 20",
+        designation = "PT 4-HESI (5X20)", series = "PT", colour = "black", fuse = "5 x 20 mm", rated_current = A(6.3),
         width = mm(6.2), height = mm(55.9), depth = mm(63.4)),
     datasheet = _HESI,
     landing = {"p1": _HESI_POINT, "p2": _HESI_POINT},
@@ -218,8 +218,8 @@ PT_4_HESI = ComponentType("phoenix.PT_4_HESI_5X20", parent = FUSE_TERMINAL_BLOCK
                  "stated outline; the page states no positions")],
     doc = """Fuse terminal block for a 5 x 20 mm glass or ceramic fuse, push-in, 4 mm², black.
 
-    Its two points are joined through the fuse, as shipped with one fitted, so
-    a node runs through it and two nodes meet at it. The block is rated
+    Select the fuse separately with cartridge. Its two sides remain distinct
+    electrical nodes. The block is rated
     500 V and 6.3 A; what the circuit behind it is protected for is the fuse
     that goes in, which this type does not name. 6.2 mm wide, 55.9 mm tall and
     63.4 mm deep.
@@ -307,8 +307,9 @@ _QUINT_SIGNAL = Landing(
     strip = (mm(8), mm(8)),
     forms = [Form(Bare, stranding = "solid"), Form(FERRULES, stranding = "fine", gauge = [(mm2(0.2), mm2(1.5))])],
     source = _QUINT)
+_QUINT_OUTPUT = DC(voltage = V(24), current = A(5))
 QUINT4_PS_1AC_24DC_5 = ComponentType("phoenix.QUINT4_PS_1AC_24DC_5", parent = POWER_SUPPLY,
-    aspects = Power(DcSource("+", "-", A(5))),
+    aspects = Power(DcSource("+", "-", _QUINT_OUTPUT)),
     pins = {"L": Pin("L", doc = "input line, 100 to 240 V AC"), "N": Pin("N", doc = "input neutral"),
             "PE": Pin("PE", doc = "protective earth"),
             "p": Pin("+", doc = "output +, 24 V DC, adjustable 24 to 29.5 V"), "n": Pin("-", doc = "output -"),
@@ -316,7 +317,7 @@ QUINT4_PS_1AC_24DC_5 = ComponentType("phoenix.QUINT4_PS_1AC_24DC_5", parent = PO
             "ok14": Pin("14", optional = True, doc = "floating signal relay, reports the output")},
     part = Part(manufacturer = "Phoenix Contact", mpn = "2904600",
         designation = "QUINT4-PS/1AC/24DC/5", series = "QUINT POWER",
-        output = [DC(voltage = V(24), current = A(5))], width = mm(36), height = mm(130), depth = mm(125)),
+        output = [_QUINT_OUTPUT], width = mm(36), height = mm(130), depth = mm(125)),
     datasheet = _QUINT,
     landing = {"L": _QUINT_POWER, "N": _QUINT_POWER, "PE": _QUINT_POWER,
                "p": _QUINT_POWER, "n": _QUINT_POWER, "ok13": _QUINT_SIGNAL, "ok14": _QUINT_SIGNAL},
@@ -437,11 +438,12 @@ def _pht22_point(url, twin):
         source = url)
 
 _BUTTON = _page("button-pht22-fr-gn-pt10-1108217")
+_BUTTON_CONTACT = DC(category = "DC-13", voltage = V(24), current = A(5))
 PHT22_FR_GN_PT10 = ComponentType("phoenix.PHT22_FR_GN_PT10", parent = PUSH_BUTTON,
     pins = {"a": "13", "b": "14"},
-    aspects = Power(PowerContact("13", "14", A(5))),
+    aspects = Power(PowerContact("13", "14", _BUTTON_CONTACT)),
     part = Part(manufacturer = "Phoenix Contact", mpn = "1108217",
-        designation = "PHT22-FR-GN/PT10", colour = "green", contacts = "1 NO",
+        designation = "PHT22-FR-GN/PT10", colour = "green", contacts = "1 NO", utilisation = [_BUTTON_CONTACT],
         width = mm(30), height = mm(46), depth = mm(47.9), hole = mm(22.3), front = mm(30), datasheet = _BUTTON),
     datasheet = _BUTTON,
     landing = {"a": _pht22_point(_BUTTON, mm2(2.5)), "b": _pht22_point(_BUTTON, mm2(2.5))},
@@ -455,11 +457,12 @@ PHT22_FR_GN_PT10 = ComponentType("phoenix.PHT22_FR_GN_PT10", parent = PUSH_BUTTO
     """)
 
 _LAMP = _page("led-light-pht22-pl-gn-1109037")
+_LAMP_SUPPLY = Rating(current = mA(25), limit = "at most")
 PHT22_PL_GN = ComponentType("phoenix.PHT22_PL_GN", parent = INDICATOR_LIGHT,
-    aspects = Power(Consumer("X1", "X2", mA(25))),
+    aspects = Power(Consumer("X1", "X2", _LAMP_SUPPLY)),
     pins = {"a": "X1", "b": "X2"},
     part = Part(manufacturer = "Phoenix Contact", mpn = "1109037",
-        designation = "PHT22-PL-GN", colour = "green", supply = [Rating(current = mA(25), limit = "at most")],
+        designation = "PHT22-PL-GN", colour = "green", supply = [_LAMP_SUPPLY],
         width = mm(30), height = mm(30), depth = mm(47.9), hole = mm(22.3), front = mm(30), datasheet = _LAMP),
     datasheet = _LAMP,
     landing = {"a": _pht22_point(_LAMP, mm2(1.5)), "b": _pht22_point(_LAMP, mm2(1.5))},
