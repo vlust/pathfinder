@@ -18,6 +18,7 @@ is across their run, as the catalogue gives it.
   cabinet layout names: the NS 35 rail, the CD wiring duct, the CLIPFIX end
   bracket and the D-ST end cover. Sourced 2026-11-14.
 """
+load("@pf/power.star", "Power", "Consumer", "DcSource", "FuseHolder", "PowerContact")
 load("@pf/components.star", "ComponentType", "Pin", "part_of")
 load("@pf/representations.star", "connector_faces", "terminal_face")
 load("@pf/specs.star", "Form", "Landing", "Mating", "UNLIMITED", "face_id")
@@ -200,6 +201,7 @@ _HESI_POINT = Landing(
     ],
     source = _HESI)
 PT_4_HESI = ComponentType("phoenix.PT_4_HESI_5X20", parent = FUSE_TERMINAL_BLOCK,
+    aspects = Power(FuseHolder("1", "2")),
     pins = {"p1": "1", "p2": "2"},
     part = Part(manufacturer = "Phoenix Contact", mpn = "3211861",
         designation = "PT 4-HESI (5X20)", series = "PT", colour = "black", fuse = "G / 5 x 20",
@@ -306,6 +308,7 @@ _QUINT_SIGNAL = Landing(
     forms = [Form(Bare, stranding = "solid"), Form(FERRULES, stranding = "fine", gauge = [(mm2(0.2), mm2(1.5))])],
     source = _QUINT)
 QUINT4_PS_1AC_24DC_5 = ComponentType("phoenix.QUINT4_PS_1AC_24DC_5", parent = POWER_SUPPLY,
+    aspects = Power(DcSource("+", "-", A(5))),
     pins = {"L": Pin("L", doc = "input line, 100 to 240 V AC"), "N": Pin("N", doc = "input neutral"),
             "PE": Pin("PE", doc = "protective earth"),
             "p": Pin("+", doc = "output +, 24 V DC, adjustable 24 to 29.5 V"), "n": Pin("-", doc = "output -"),
@@ -436,6 +439,7 @@ def _pht22_point(url, twin):
 _BUTTON = _page("button-pht22-fr-gn-pt10-1108217")
 PHT22_FR_GN_PT10 = ComponentType("phoenix.PHT22_FR_GN_PT10", parent = PUSH_BUTTON,
     pins = {"a": "13", "b": "14"},
+    aspects = Power(PowerContact("13", "14", A(5))),
     part = Part(manufacturer = "Phoenix Contact", mpn = "1108217",
         designation = "PHT22-FR-GN/PT10", colour = "green", contacts = "1 NO",
         width = mm(30), height = mm(46), depth = mm(47.9), hole = mm(22.3), front = mm(30), datasheet = _BUTTON),
@@ -452,6 +456,7 @@ PHT22_FR_GN_PT10 = ComponentType("phoenix.PHT22_FR_GN_PT10", parent = PUSH_BUTTO
 
 _LAMP = _page("led-light-pht22-pl-gn-1109037")
 PHT22_PL_GN = ComponentType("phoenix.PHT22_PL_GN", parent = INDICATOR_LIGHT,
+    aspects = Power(Consumer("X1", "X2", mA(25))),
     pins = {"a": "X1", "b": "X2"},
     part = Part(manufacturer = "Phoenix Contact", mpn = "1109037",
         designation = "PHT22-PL-GN", colour = "green", supply = [Rating(current = mA(25), limit = "at most")],

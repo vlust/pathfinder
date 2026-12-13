@@ -721,11 +721,33 @@ fn measure_cabinets(
     design.clear_derived(pf_cabinet::TOOL);
     let stated = conductors(design).map_err(BuildError::Aspect)?;
     let mut arrangements = vec![];
+    let mut rows = vec![];
     let mut findings = vec![];
     for cabinet in taken(design, AssemblyCrate::Cabinet) {
         let Some(((layout, parts), file)) = layout_of(design, layouts, cabinet)? else {
             continue;
         };
+        // Preserve physical adjacency for backplane supplies. Arrangement
+        // drops gaps and accessories can separate two blocks on one rail.
+        for rail in layout.rails.values() {
+            for run in rail
+                .holds
+                .split(|h| !matches!(h, pf_cabinet::Held::Instance(_)))
+            {
+                if !run.is_empty() {
+                    rows.push(
+                        run.iter()
+                            .filter_map(|h| match h {
+                                pf_cabinet::Held::Instance(name) => {
+                                    Some(format!("{}/{name}", cabinet.path))
+                                }
+                                _ => None,
+                            })
+                            .collect(),
+                    );
+                }
+            }
+        }
         let (arranged, found) =
             pf_cabinet::arrange(design, &stated, &cabinet.path, &layout, &parts)
                 .map_err(|error| BuildError::Layout(file.clone(), error))?;
@@ -735,6 +757,7 @@ fn measure_cabinets(
         arrangements.push(arranged);
         findings.extend(found);
     }
+    findings.extend(pf_power::check(design, &rows).map_err(BuildError::Aspect)?);
     pf_cabinet::annotate(design, &arrangements);
     Ok((arrangements, findings))
 }

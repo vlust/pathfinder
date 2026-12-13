@@ -1,12 +1,13 @@
 //! The checks that need nothing but the design: whether stated subjects are
-//! one node, whether they are kept apart, and whether a stated length
-//! is within a limit; and, in [`mating`] and [`fit`], whether mated housings
+//! one node, whether they are kept apart, and whether a length or two-core
+//! DC voltage drop is within a limit; and, in [`mating`] and [`fit`], whether mated housings
 //! are a pair as products and whether each port takes the conductor in it.
 //!
 //! A sheet states a requirement with `require(check, at = [...], ...)` and
 //! the kernel stores it unread. This crate is one engine that reads some of
 //! them. It also checks, unasked, that every net inside an assembly is
-//! built ([`open`]), and that the design is earthed as its sheets say
+//! built ([`open`]), that supply inputs are connected ([`supplies`]),
+//! and that the design is earthed as its sheets say
 //! ([`earthing`]). It is optional: without it every requirement is reported as not
 //! verified, and a design builds all the same.
 
@@ -23,7 +24,7 @@ use serde_json::Value;
 
 /// The requirements this crate verifies, wherever they are stated. A build
 /// asks for them, so nothing is reported twice.
-pub const IMPLEMENTED: [&str; 3] = ["connected", "isolated", "max-length"];
+pub const IMPLEMENTED: [&str; 4] = ["connected", "isolated", "max-length", "voltage-drop"];
 
 /// Check the actual input pins, before following any internal bridges.
 /// A plug on a downstream outlet can reach the same node while the inlet
@@ -169,6 +170,81 @@ fn max_length(index: &Index<'_>, requirement: &Requirement) -> (Outcome, String)
     }
 }
 
+/// Steady DC, a dedicated pair of equal conductors. The resistance is
+/// per core per km at the design temperature. Gauge alone cannot give it.
+/// The limit applies only to this cable, excluding upstream and contact drop.
+fn voltage_drop(index: &Index<'_>, requirement: &Requirement) -> (Outcome, String) {
+    let [path] = requirement.at.as_slice() else {
+        return (
+            Outcome::Insufficient,
+            "voltage-drop needs one two-core DC cable".into(),
+        );
+    };
+    let cores: Vec<_> = index
+        .design()
+        .connections
+        .iter()
+        .filter(|c| c.cable.as_ref() == Some(path) && c.by == "conductor")
+        .collect();
+    if cores.len() != 2
+        || cores[0].net == cores[1].net
+        || cores
+            .iter()
+            .any(|c| matches!(c.a, pf_ir::End::Free) || matches!(c.b, pf_ir::End::Free))
+    {
+        return (
+            Outcome::Insufficient,
+            format!("{path} needs a connected DC supply and return pair"),
+        );
+    }
+    let quantity = |key: &str, base: &str, milli: &str| {
+        let q = requirement.params.get(key)?;
+        let value = q.get("value")?.as_f64()?;
+        match q.get("unit")?.as_str()? {
+            unit if unit == base => Some(value),
+            unit if unit == milli => Some(value / 1000.0),
+            _ => None,
+        }
+    };
+    let length = index
+        .instance(path)
+        .and_then(|i| millimetres(i.attributes.get("length")))
+        .filter(|x| *x > 0.0);
+    let volts = quantity("voltage", "V", "mV").filter(|x| *x > 0.0);
+    let amps = quantity("current", "A", "mA").filter(|x| *x > 0.0);
+    let resistance = quantity("resistance_per_km", "Ω", "mΩ").filter(|x| *x > 0.0);
+    let limit = requirement
+        .params
+        .get("max_percent")
+        .and_then(Value::as_f64)
+        .filter(|x| (0.0..=100.0).contains(x));
+    let (Some(mm), Some(v), Some(i), Some(r), Some(max)) = (length, volts, amps, resistance, limit)
+    else {
+        let missing: Vec<_> = [
+            (length, "length in mm"),
+            (volts, "voltage in V"),
+            (amps, "current in A"),
+            (resistance, "resistance_per_km in ohms per core"),
+            (limit, "max_percent"),
+        ]
+        .into_iter()
+        .filter_map(|(value, name)| value.is_none().then_some(name))
+        .collect();
+        return (
+            Outcome::Insufficient,
+            format!("{path} voltage-drop needs {}", missing.join(", ")),
+        );
+    };
+    let drop = 2.0 * mm / 1_000_000.0 * r * i;
+    let percent = 100.0 * drop / v;
+    let outcome = if percent <= max + 1e-10 {
+        Outcome::Pass
+    } else {
+        Outcome::Fail
+    };
+    (outcome, format!("{path} DC pair drops {drop:.4} V ({percent:.3}% of {v} V, limit {max}%) at {i} A, {mm} mm each way, {r} Ω/km per core"))
+}
+
 /// Verify every stated requirement this engine implements, against the
 /// design and the nodes derived from it. One finding per requirement, under
 /// the id an unverified one would have had.
@@ -187,6 +263,7 @@ pub fn requirements(design: &Design, nodes: &[Node]) -> Result<Vec<Finding>, Asp
             let (outcome, message) = match requirement.check.as_str() {
                 check @ ("connected" | "isolated") => joined(check, requirement, &node_of),
                 "max-length" => max_length(&index, requirement),
+                "voltage-drop" => voltage_drop(&index, requirement),
                 _ => continue,
             };
             findings.push(Finding::new(
