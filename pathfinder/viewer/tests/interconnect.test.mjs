@@ -241,6 +241,8 @@ test('a net is found by name, shows its class, ports and connections, and is lin
   // A finding of the open check links to its net.
   const panel=await open('panel-unwired');
   await view(panel.page,'validation');
+  const violations=panel.page.locator('.review-batch button').filter({hasText:'Net continuity'});
+  assert.equal(await violations.getAttribute('aria-expanded'),'true','confirmed violations start open');
   const row=panel.page.locator('#report tr').filter({hasText:'mains.L is not built in CAB-EX'});
   await row.locator('button.link').first().click();await ready(panel.page);
   const subject=panel.page.locator('#report [data-finding-kind="nets"][data-finding-subject="plant/net:mains.L"]');

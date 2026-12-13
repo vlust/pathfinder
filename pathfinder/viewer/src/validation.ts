@@ -227,6 +227,7 @@ export function category(check: string) {
 
 const names: Record<string, string> = {
   chosen: "Parts to select",
+  open: "Net continuity",
   fit: "Conductor fit",
   termination: "Wire terminations",
   "power-bank": "Combined outputs",
