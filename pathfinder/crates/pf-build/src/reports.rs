@@ -60,7 +60,10 @@ pub fn verdict(built: &Built) -> String {
         "checked {}: {} instances, 0 errors\n{}",
         built.design.root,
         built.design.instances.len(),
-        checks(built, &[Outcome::Fail, Outcome::Insufficient])
+        checks(
+            built,
+            &[Outcome::Fail, Outcome::Advisory, Outcome::Insufficient]
+        )
     )
 }
 
@@ -75,6 +78,8 @@ fn checks(built: &Built, listed: &[Outcome]) -> String {
         "checks failed"
     } else if unresolved > 0 {
         "not validated: some checks could not conclude"
+    } else if count(Outcome::Advisory) > 0 {
+        "review advisories"
     } else if count(Outcome::Pass) == 0 {
         "no engineering checks applied"
     } else {
@@ -86,6 +91,9 @@ fn checks(built: &Built, listed: &[Outcome]) -> String {
         count(Outcome::Pass),
         count(Outcome::NotApplicable),
     );
+    if count(Outcome::Advisory) > 0 {
+        text.push_str(&format!("  {} advisories\n", count(Outcome::Advisory)));
+    }
     for finding in findings.iter().filter(|f| listed.contains(&f.outcome)) {
         let subjects = match &finding.subjects[..] {
             many @ [_, _, _, _, ..] => {
@@ -859,7 +867,10 @@ pub fn check_library(
                     false
                 }
                 Ok(built) => {
-                    let found = checks(&built, &[Outcome::Fail, Outcome::Insufficient]);
+                    let found = checks(
+                        &built,
+                        &[Outcome::Fail, Outcome::Advisory, Outcome::Insufficient],
+                    );
                     text += &format!("{label}: {found}");
                     !built
                         .derived

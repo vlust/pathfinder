@@ -114,7 +114,7 @@ PowerStudy()
 fn policy_tightens_one_budget_and_an_empty_holder_has_no_rating() {
     let design = sheet(r#"PowerStudy(reserve = {"output": percent(10)})"#);
     let f = pf_power::check(&design, &[]).unwrap();
-    assert!(result(&f, "power-output:plant/K2:a", Outcome::Fail)
+    assert!(result(&f, "power-output:plant/K2:a", Outcome::Advisory)
         .message
         .contains("450 mA"));
     result(&f, "power-contact:plant/K1:b", Outcome::Pass);
@@ -179,7 +179,7 @@ fn parallel_and_cyclic_feeds_are_not_assigned_an_arbitrary_split() {
 fn rail_order_temperature_and_input_conversion_are_independent_of_field_loads() {
     // Six serial terminals at 170 mA typical each. Their bus draws 1020 mA.
     // The coupler's upstream input is 70 + 1020 / 4 = 325 mA.
-    for (ambient, outcome) in [(55, Outcome::Insufficient), (56, Outcome::Fail)] {
+    for (ambient, outcome) in [(55, Outcome::Insufficient), (56, Outcome::Advisory)] {
         let design = pf_eval::evaluate_source(
             "plant.star",
             &format!(
@@ -341,4 +341,55 @@ PowerStudy()
         .unwrap_err()
         .to_string()
         .contains("does not fit"));
+}
+
+#[test]
+fn current_paths_and_ratings_are_independent_of_policy() {
+    let study = |policy| pf_power::analyse(&sheet(policy), &[]).unwrap();
+    let normal = study("PowerStudy()");
+    let reserved = study(r#"PowerStudy(reserve = {"output": percent(20)})"#);
+    assert_eq!(normal.readings, reserved.readings);
+    let at = |pin: &str| normal.readings.iter().find(|r| r.at == pin).unwrap();
+    let lamp = at("plant/H1:p");
+    assert_eq!(lamp.current_ma, Some(500.0));
+    assert_eq!(
+        lamp.upstream,
+        ["plant/K2:a", "plant/K1:b", "plant/F1:2", "plant/G1:p"]
+    );
+    assert_eq!(at("plant/K2:a").rating_ma, Some(500.0));
+    assert_eq!(at("plant/F1:2").rating_ma, None);
+    result(&normal.findings, "power-output:plant/K2:a", Outcome::Pass);
+    result(
+        &reserved.findings,
+        "power-output:plant/K2:a",
+        Outcome::Advisory,
+    );
+}
+
+#[test]
+fn an_unresolved_return_cannot_establish_an_overload() {
+    let study = pf_power::analyse(
+        &sheet(
+            r#"
+r = Net("floating")
+h2 = Lamp("H2", p = a, n = r)
+PowerStudy()
+"#,
+        ),
+        &[],
+    )
+    .unwrap();
+    let output = result(
+        &study.findings,
+        "power-output:plant/K2:a",
+        Outcome::Insufficient,
+    );
+    assert_eq!(output.subjects[0], "plant/K2:a");
+    let channel = study
+        .readings
+        .iter()
+        .find(|r| r.at == "plant/K2:a")
+        .unwrap();
+    assert_eq!(channel.current_ma, Some(1000.0));
+    assert_eq!(channel.unresolved_ma, 500.0);
 }
