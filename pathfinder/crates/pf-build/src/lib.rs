@@ -193,6 +193,10 @@ pub struct Derived {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<_>")]
     pub scenes: Vec<pf_scene::Scene>,
+    /// DC current readings before project reserves and validation policy.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
+    pub power: Vec<pf_power::PowerReading>,
     /// What every check engine present concluded. With none present, that is
     /// each stated requirement, reported as not verified.
     pub findings: Vec<Finding>,
@@ -505,7 +509,11 @@ pub fn build_for(
     findings.extend(inputs(&mut design, &layouts, &mut diagnostics));
     findings.extend(flow::findings(&design, &layouts.flows));
     findings.extend(made_models(&design, &layouts.behind));
-    let (arrangements, measured) = measure_cabinets(&mut design, &layouts, &mut diagnostics)?;
+    let mut rows = vec![];
+    let (arrangements, measured) =
+        measure_cabinets(&mut design, &layouts, &mut diagnostics, &mut rows)?;
+    let power = pf_power::analyse(&design, &rows).map_err(BuildError::Aspect)?;
+    findings.extend(power.findings);
     findings.extend(measured);
     let (racks, measured) = measure_racks(&mut design, &mut diagnostics)?;
     findings.extend(measured);
@@ -596,6 +604,7 @@ pub fn build_for(
         systems,
         boards,
         scenes,
+        power: power.readings,
         findings: checked,
         diagnostics,
     };
@@ -717,11 +726,11 @@ fn measure_cabinets(
     design: &mut Design,
     layouts: &Layouts,
     diagnostics: &mut Vec<Diagnostic>,
+    rows: &mut Vec<Vec<String>>,
 ) -> Result<(Vec<Arrangement>, Vec<Finding>), BuildError> {
     design.clear_derived(pf_cabinet::TOOL);
     let stated = conductors(design).map_err(BuildError::Aspect)?;
     let mut arrangements = vec![];
-    let mut rows = vec![];
     let mut findings = vec![];
     for cabinet in taken(design, AssemblyCrate::Cabinet) {
         let Some(((layout, parts), file)) = layout_of(design, layouts, cabinet)? else {
@@ -757,7 +766,6 @@ fn measure_cabinets(
         arrangements.push(arranged);
         findings.extend(found);
     }
-    findings.extend(pf_power::check(design, &rows).map_err(BuildError::Aspect)?);
     pf_cabinet::annotate(design, &arrangements);
     Ok((arrangements, findings))
 }

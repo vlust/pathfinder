@@ -64,6 +64,7 @@ struct Findings {
 enum OutcomeArg {
     Pass,
     Fail,
+    Advisory,
     Insufficient,
     NotApplicable,
 }
@@ -72,6 +73,7 @@ impl OutcomeArg {
     fn outcome(self) -> pf_build::Outcome {
         match self {
             OutcomeArg::Pass => pf_build::Outcome::Pass,
+            OutcomeArg::Advisory => pf_build::Outcome::Advisory,
             OutcomeArg::Fail => pf_build::Outcome::Fail,
             OutcomeArg::Insufficient => pf_build::Outcome::Insufficient,
             OutcomeArg::NotApplicable => pf_build::Outcome::NotApplicable,

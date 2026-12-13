@@ -144,6 +144,7 @@ type Facts<'a> = BTreeMap<&'a str, Vec<Fact>>;
 struct Demand {
     upstream: Vec<String>,
     stated: f64,
+    unresolved: f64,
     estimated: f64,
     issues: BTreeSet<String>,
     subjects: BTreeSet<String>,
@@ -163,6 +164,7 @@ impl Demand {
 
     fn merge(&mut self, other: &Self) {
         self.stated += other.stated;
+        self.unresolved += other.unresolved;
         self.estimated += other.estimated;
         self.issues.extend(other.issues.iter().cloned());
         self.subjects.extend(other.subjects.iter().cloned());
@@ -173,6 +175,7 @@ struct Report<'a> {
     index: Index<'a>,
     study: Study,
     findings: Vec<Finding>,
+    readings: Vec<PowerReading>,
 }
 
 fn ma(value: f64) -> String {
@@ -180,69 +183,129 @@ fn ma(value: f64) -> String {
     format!("{} mA", n.trim_end_matches('0').trim_end_matches('.'))
 }
 
+/// A physical quantity at a pin or rail, independent of policy. The
+/// current is a subtotal when inputs are missing. None means no known draw.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, ts_rs::TS)]
+pub struct PowerReading {
+    pub at: String,
+    pub kind: String,
+    pub current_ma: Option<f64>,
+    pub estimated_ma: f64,
+    // Stated demand whose feed or return could not be established.
+    pub unresolved_ma: f64,
+    pub rating_ma: Option<f64>,
+    pub upstream: Vec<String>,
+    pub subjects: Vec<String>,
+    pub issues: Vec<String>,
+    pub detail: String,
+}
+
+#[derive(Default)]
+pub struct Analysis {
+    pub readings: Vec<PowerReading>,
+    pub findings: Vec<Finding>,
+}
+
 impl Report<'_> {
-    fn budget(
+    fn record(
         &mut self,
         kind: &str,
         id: &str,
-        limit: Option<f64>,
+        rating_ma: Option<f64>,
         mut demand: Demand,
         detail: &str,
     ) {
-        let reserve = self.study.reserve.get(kind).copied().unwrap_or_default();
         let total = demand.stated + demand.estimated;
-        let load = match (total, demand.issues.is_empty()) {
-            (0.0, false) => "unknown".to_owned(),
-            (_, false) => format!("{} subtotal", ma(total)),
-            _ => ma(total),
+        // Keep the measured pin first, before other points along its path.
+        demand.subjects.remove(id);
+        self.readings.push(PowerReading {
+            at: id.into(),
+            kind: kind.into(),
+            rating_ma,
+            current_ma: (total > 0.0 || demand.issues.is_empty()).then_some(total),
+            estimated_ma: demand.estimated,
+            unresolved_ma: demand.unresolved,
+            upstream: demand.upstream,
+            subjects: std::iter::once(id.to_owned())
+                .chain(demand.subjects)
+                .collect(),
+            issues: demand.issues.into_iter().collect(),
+            detail: detail.into(),
+        });
+    }
+}
+
+impl PowerReading {
+    /// Compare a previously calculated load against a manufacturer rating
+    /// and then a project margin. Only stated loads can prove a violation.
+    fn verdict(&self, index: &Index, study: &Study) -> Option<Finding> {
+        let kind = self.kind.as_str();
+        if matches!(kind, "consumer" | "bus-load") {
+            return None;
+        }
+        let id = &self.at;
+        let reserve = study.reserve.get(kind).copied().unwrap_or_default();
+        let load = match self.current_ma {
+            None => "unknown".to_owned(),
+            Some(value) if !self.issues.is_empty() => format!("{} subtotal", ma(value)),
+            Some(value) => ma(value),
         };
         let mut message = format!("{id} {kind} load {load}");
-        if demand.estimated > 0.0 {
-            message.push_str(&format!(" (includes {} estimated)", ma(demand.estimated)));
+        if self.estimated_ma > 0.0 {
+            message.push_str(&format!(" (includes {} estimated)", ma(self.estimated_ma)));
         }
-        let exceeded = if let Some(rating) = limit {
+        let mut outcome = Outcome::Insufficient;
+        if let Some(rating) = self.rating_ma {
             let available = rating * (1.0 - reserve / 100.0);
             message.push_str(&format!(" / {}", ma(available)));
             if reserve > 0.0 {
                 message.push_str(&format!(" ({reserve}% reserve on {})", ma(rating)));
             }
-            if total > available + 1e-9 && demand.stated <= available + 1e-9 {
-                message.push_str(", estimated demand exceeds planning budget");
+            if let Some(total) = self.current_ma {
+                if total - self.estimated_ma - self.unresolved_ma > rating + 1e-9 {
+                    outcome = Outcome::Fail;
+                } else if total - self.unresolved_ma > available + 1e-9 {
+                    outcome = Outcome::Advisory;
+                    message.push_str(if total - self.unresolved_ma > rating + 1e-9 {
+                        ", estimated demand exceeds rating"
+                    } else {
+                        ", below requested reserve"
+                    });
+                } else if self.issues.is_empty() && self.estimated_ma == 0.0 {
+                    outcome = Outcome::Pass;
+                }
             }
-            total > available + 1e-9
-        } else {
-            false
-        };
-        if !detail.is_empty() {
-            message.push_str(&format!(", {detail}"));
         }
-        if !demand.upstream.is_empty() {
-            message.push_str(&format!(", fed by {}", demand.upstream.join(" ← ")));
+        if !self.detail.is_empty() {
+            message.push_str(&format!(", {}", self.detail));
         }
-        for issue in &demand.issues {
+        if !self.upstream.is_empty() {
+            message.push_str(&format!(", fed by {}", self.upstream.join(" ← ")));
+        }
+        for issue in &self.issues {
             message.push_str(&format!(", {issue}"));
         }
-        let outcome = if exceeded {
-            Outcome::Fail
-        } else if limit.is_none() || !demand.issues.is_empty() || demand.estimated > 0.0 {
-            Outcome::Insufficient
-        } else {
-            Outcome::Pass
-        };
-        demand.subjects.insert(id.into());
-        self.findings.push(Finding::new(
-            &self.index,
+        let mut finding = Finding::new(
+            index,
             &format!("power-{kind}"),
             id,
             outcome,
-            demand.subjects.into_iter().collect(),
+            self.subjects.clone(),
             message,
-        ));
+        );
+        if kind == "fuse" && self.rating_ma.is_none() {
+            finding.cause = Some(format!("cartridge:{id}"));
+        }
+        Some(finding)
     }
 }
 
-/// Check the declared budgets without consulting vendor names or layer-specific layout data.
 pub fn check(design: &Design, rows: &[Vec<String>]) -> Result<Vec<Finding>, AspectError> {
+    Ok(analyse(design, rows)?.findings)
+}
+
+/// Check the declared budgets without consulting vendor names or layer-specific layout data.
+pub fn analyse(design: &Design, rows: &[Vec<String>]) -> Result<Analysis, AspectError> {
     let mut study = None;
     for part in &design.instances {
         if let Some(policy) = read::<Study>(part, "pf.power-study")? {
@@ -274,12 +337,13 @@ pub fn check(design: &Design, rows: &[Vec<String>]) -> Result<Vec<Finding>, Aspe
                 "RequireFuse needs PowerStudy on the project root",
             ));
         }
-        return Ok(vec![]);
+        return Ok(Analysis::default());
     };
     let mut report = Report {
         index: design.index(),
         study,
         findings: vec![],
+        readings: vec![],
     };
     let mut facts = Facts::new();
     let mut links = BTreeMap::new();
@@ -293,6 +357,12 @@ pub fn check(design: &Design, rows: &[Vec<String>]) -> Result<Vec<Finding>, Aspe
     }
     let buses = rail::loads(&facts, rows, &mut report);
     trace::check(design, &facts, links, buses, &mut report)?;
+    report.findings.extend(
+        report
+            .readings
+            .iter()
+            .filter_map(|r| r.verdict(&report.index, &report.study)),
+    );
     if report.findings.is_empty() {
         report.findings.push(Finding::new(
             &report.index,
@@ -303,5 +373,8 @@ pub fn check(design: &Design, rows: &[Vec<String>]) -> Result<Vec<Finding>, Aspe
             "no declared DC supplies or loads",
         ));
     }
-    Ok(report.findings)
+    Ok(Analysis {
+        readings: report.readings,
+        findings: report.findings,
+    })
 }

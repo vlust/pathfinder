@@ -17,6 +17,8 @@ use crate::{aspect, AspectError};
 pub enum Outcome {
     Pass,
     Fail,
+    /// A planning concern, without evidence of a hard violation.
+    Advisory,
     Insufficient,
     NotApplicable,
 }
@@ -31,6 +33,10 @@ pub struct Finding {
     /// Instance paths, port ids and net ids a reader can select.
     pub subjects: Vec<String>,
     pub message: String,
+    /// Stable common cause for checks resolved by the same change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub cause: Option<String>,
     /// The instances and connections the finding is about, resolved from
     /// its subjects.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -86,6 +92,7 @@ impl Finding {
             outcome,
             subjects,
             message: message.into(),
+            cause: None,
             coverage: coverage.into_iter().collect(),
             domains: domains.into_iter().collect(),
             used: None,

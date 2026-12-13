@@ -1567,6 +1567,7 @@ dependencies = [
  "pf-aspects",
  "pf-ir",
  "serde",
+ "ts-rs",
 ]
 
 [[package]]

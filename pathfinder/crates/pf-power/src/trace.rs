@@ -350,7 +350,7 @@ pub(super) fn check(
         }
     }
     check_fuses(design, &nodes, &net, c.limits, report)?;
-    for load in &c.loads {
+    for load in &mut c.loads {
         let node = net.at[load.pin.as_str()];
         if c.optional.contains(&load.pin) && nodes[node].ports.len() == 1 {
             continue;
@@ -365,6 +365,22 @@ pub(super) fn check(
                 format!("{} has no declared DC feed", load.pin),
             ));
         }
+        let mut input = Demand::default();
+        if let Some([driver]) = net.drivers.get(&node).map(Vec::as_slice) {
+            input.upstream.push(driver.out.clone());
+            if let (Some(ground), Some(ret)) = (net.supply(driver, &mut input), &load.ret) {
+                net.check_return(ret, ground, &mut input);
+            }
+        } else {
+            input.issues.insert("no unique upstream supply".into());
+        }
+        // Preserve the connected subtotal, but only a confirmed path can
+        // contribute to the minimum load used to prove an overload.
+        if !input.issues.is_empty() {
+            load.demand.unresolved = load.demand.stated;
+        }
+        input.merge(&load.demand);
+        report.record("consumer", &load.pin, None, input, "");
         net.loads.entry(node).or_default().push(load);
     }
     let mut channels = BTreeMap::new();
@@ -381,13 +397,14 @@ pub(super) fn check(
         if driver.kind == "output" {
             channels.insert(&driver.out, draw.clone());
         }
-        report.budget(driver.kind, &driver.out, driver.limit, draw, &driver.detail);
+        report.record(driver.kind, &driver.out, driver.limit, draw, &driver.detail);
     }
     for bank in &c.banks {
         let mut draw = Demand::default();
         for out in &bank.outputs {
             if let Some(load) = channels.get(out) {
-                draw.merge(load)
+                draw.upstream.clone_from(&load.upstream);
+                draw.merge(load);
             }
         }
         if draw.subjects.is_empty() {
@@ -403,7 +420,7 @@ pub(super) fn check(
                 draw.issues.insert("no rating at study ambient".into());
             }
         }
-        report.budget("bank", &bank.feed, limit, draw, &detail);
+        report.record("bank", &bank.feed, limit, draw, &detail);
     }
     Ok(())
 }
@@ -451,6 +468,7 @@ fn check_fuses(
             })
             .ok_or_else(|| AspectError::new(&at, "fuse limit needs a terminal or conductor"))?;
         let mut subjects = vec![at.clone()];
+        let mut cause = None;
         let mut seen = BTreeSet::new();
         let (outcome, reason) = loop {
             let Some([driver]) = net.drivers.get(&node).map(Vec::as_slice) else {
@@ -463,6 +481,7 @@ fn check_fuses(
             match driver.kind {
                 "fuse" => {
                     let Some(rating) = driver.limit else {
+                        cause = Some(format!("cartridge:{}", driver.out));
                         break (
                             Outcome::Insufficient,
                             format!("{} has no stated cartridge", driver.out),
@@ -493,7 +512,7 @@ fn check_fuses(
                 }
             }
         };
-        report.findings.push(Finding::new(
+        let mut finding = Finding::new(
             &report.index,
             "power-fuse-limit",
             &at,
@@ -503,7 +522,9 @@ fn check_fuses(
                 "{at} requires a nominal fuse rating of at most {}, {reason}",
                 ma(maximum)
             ),
-        ));
+        );
+        finding.cause = cause;
+        report.findings.push(finding);
     }
     Ok(())
 }

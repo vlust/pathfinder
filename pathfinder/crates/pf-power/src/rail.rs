@@ -64,6 +64,10 @@ pub(super) fn loads(
                         }
                         supplied.insert(next.as_str());
                         draw.add(next, *ma, *typical);
+                        let mut member = Demand::default();
+                        member.upstream.push(path.into());
+                        member.add(next, *ma, *typical);
+                        report.record("bus-load", next, None, member, bus);
                     }
                     Some(_) => {
                         ended = true;
@@ -90,7 +94,7 @@ pub(super) fn loads(
                 (Some(t), Some(_)) => format!("{bus} at {t} °C"),
                 _ => format!("{bus} needs a rated ambient"),
             };
-            report.budget("bus", path, limit, draw.clone(), &detail);
+            report.record("bus", path, limit, draw.clone(), &detail);
             draw.stated = idle + draw.stated * ratio;
             draw.estimated *= ratio;
             inputs.insert(format!("{path}:{pin}"), draw);
