@@ -76,7 +76,7 @@ fn connected_and_isolated_are_read_off_the_nodes() {
         {"check": "isolated", "at": ["plant/net:n1", "plant/net:n4"]},
         {"check": "isolated", "at": ["plant/net:n4", "plant/X1:1", "plant/net:n3"]},
         {"check": "connected", "at": ["plant/W1", "plant/net:n1"]},
-        {"check": "voltage-drop", "at": ["plant/W1"]},
+        {"check": "future-check", "at": ["plant/W1"]},
     ]));
     // A terminal and a wire carry one node from n1 to n3, and a net or
     // a port names it equally.
@@ -109,7 +109,7 @@ fn connected_and_isolated_are_read_off_the_nodes() {
     // is left to be reported as not verified.
     assert_eq!(found[4].1, Outcome::Insufficient);
     assert_eq!(found.len(), 5);
-    assert!(!IMPLEMENTED.contains(&"voltage-drop"));
+    assert!(!IMPLEMENTED.contains(&"future-check"));
 }
 
 #[test]

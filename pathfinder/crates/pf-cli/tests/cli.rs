@@ -2721,7 +2721,7 @@ fn the_library_explorer_starts_a_session_to_add_a_part() {
 
 #[test]
 fn check_reports_what_it_could_not_conclude_and_never_calls_it_validated() {
-    // A requirement nobody checks is never a pass.
+    // Missing load and resistance data prevent a voltage-drop verdict.
     let source = example("cabinet-io/plant.star");
     let output = cli(&["check"], &source);
     assert!(output.status.success(), "an unchecked design still builds");
@@ -2735,7 +2735,9 @@ fn check_reports_what_it_could_not_conclude_and_never_calls_it_validated() {
         "{text}"
     );
     assert!(
-        text.contains("plant states \"voltage-drop\", and no check engine present implements it"),
+        text.contains(
+            "plant/W103 voltage-drop needs current in A, resistance_per_km in ohms per core"
+        ),
         "{text}"
     );
     assert!(!text.contains("all applicable checks passed"), "{text}");
@@ -2775,8 +2777,7 @@ fn check_reports_what_it_could_not_conclude_and_never_calls_it_validated() {
     // The three stated requirements come first, the schematic's before its
     // layout sheet's; what the cabinet's layout concluded follows them.
     // The limit on cable length and the isolation of two nodes are
-    // verified from the design. Nothing here computes a voltage drop, so
-    // that one stays open: a requirement nobody checks is never a pass.
+    // verified. The DC pair has no stated resistance or load current.
     let rows = &rows.as_array().unwrap()[..3];
     let stated: Vec<_> = rows
         .iter()
@@ -2882,6 +2883,30 @@ fn findings_are_counted_by_check_and_outcome_before_those_asked_for() {
 fn the_pilot_routes_its_circuits_across_assemblies_and_earths_each_screen_its_own_way() {
     let source = example("methalox/plant.star");
     let before = built(&source, &[]);
+    let power = |id: &str| before.derived.findings.iter().find(|f| f.id == id).unwrap();
+    let fuse = power("power-fuse:plant/STATION/CAB-1/F1:2");
+    assert_eq!(fuse.outcome, pf_build::Outcome::Insufficient);
+    assert!(fuse.message.contains("missing fuse cartridge"));
+    assert!(fuse
+        .message
+        .contains("unknown draw at plant/STATION/SKID-1/H1"));
+    assert!(fuse.message.contains("4266.333 mA subtotal"));
+    let ceiling = power("power-fuse-limit:plant/STATION/CAB-1/K1:Up +24 V");
+    assert_eq!(ceiling.outcome, pf_build::Outcome::Insufficient);
+    assert!(ceiling.message.contains("10000 mA"));
+    assert!(ceiling.message.contains("F1:2 has no stated cartridge"));
+    let channel = power("power-output:plant/STATION/CAB-1/K3:1");
+    assert_eq!(channel.outcome, pf_build::Outcome::Pass);
+    assert!(channel.message.contains("25 mA / 500 mA"));
+    assert!(channel
+        .message
+        .contains("K1:+24 V ← plant/STATION/CAB-1/F1:2"));
+    let contacts = power("power-contact:plant/STATION/CAB-1/K1:+24 V");
+    assert!(contacts.message.contains("82 mA"));
+    assert!(contacts.coverage.iter().all(|i| !i.contains("FV-30")));
+    let bus = power("power-bus:plant/STATION/CAB-1/K1");
+    assert_eq!(bus.outcome, pf_build::Outcome::Insufficient);
+    assert!(bus.message.contains("500 mA estimated"));
     // The box's input takes both supplies after F1, two returns and FE.
     for (pin, terminal) in [
         (1, "G1:-"),
