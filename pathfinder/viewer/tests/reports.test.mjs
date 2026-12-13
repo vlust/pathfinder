@@ -679,3 +679,30 @@ test('a port whose net is not built shows the net by name, and its To is the net
   assert.deepEqual(rows.map(row=>row.port),['plant/CAB-EX/X0.L:1','plant/CAB-EX/X0.L:2','plant/CAB-EX/X0.L:bridge']);
   assert.deepEqual(errors,[]);await page.close();
 });
+
+test('Power follows upstream feeds and Validation groups missing cartridge data',async()=>{
+  const {page,errors}=await open('methalox');
+  await pick(page,'plant/STATION/CAB-1/K1');
+  await page.locator('#tab-bar [data-tab="Power"]').click();
+  const panel=page.locator('#tab-panel');
+  const bus=panel.locator('[data-power-kind="bus"]');
+  assert.match(await bus.innerText(),/500 mA \/ 2 A/);
+  assert.match(await bus.innerText(),/25%/);
+  assert.match(await bus.innerText(),/Estimated/);
+  assert.match(await panel.locator('[data-power-kind="contact"]').first().innerText(),/82 mA \/ 10 A/);
+  await view(page,'validation');
+  await page.screenshot({path:join(root,'out/viewer-validation-power.png')});
+  assert.equal(await page.getByLabel('Outcome',{exact:true}).inputValue(),'attention');
+  const missing=page.locator('.review-batch button').filter({hasText:'Select a fuse cartridge'});
+  assert.match(await missing.textContent(),/2 checks/);
+  const contacts=page.locator('[data-finding-row]').filter({hasText:'power-contact'});
+  assert.match(await contacts.first().locator('.finding-objects').textContent(),/K1:\+24 V/);
+  await missing.click();await ready(page);
+  assert.equal(await missing.getAttribute('aria-expanded'),'true');
+  await page.getByLabel('Search checks').fill('cartridge');await ready(page);
+  assert.equal(await missing.count(),1);
+  assert.equal(await page.locator('[data-finding-row][data-outcome="pass"]').count(),0);
+  await panel.locator('[data-power-subject="plant/STATION/CAB-1/F1:2"]').first().click();await ready(page);
+  assert.equal(await selectedPath(page),'plant/STATION/CAB-1/F1');
+  assert.deepEqual(errors,[]);await page.close();
+});
