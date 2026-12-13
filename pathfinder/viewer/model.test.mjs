@@ -1280,6 +1280,28 @@ test('Validation filters never narrow full-scope verdicts, retain neutral checks
   }
   assert.equal(PFValidation.ordered(data,['electrical']).length,4);
 });
+test('Validation keeps planning advice separate and groups only the same missing cartridge',()=>{
+  const graph=validationFixture(), base={subjects:['opaque-port'],outcome:'insufficient',message:'Missing cartridge'};
+  graph.derived.findings=[
+    {...base,id:'a',check:'power-fuse',cause:'cartridge:F1'},
+    {...base,id:'b',check:'power-fuse-limit',cause:'cartridge:F1'},
+    {...base,id:'c',check:'power-fuse',cause:'cartridge:F2'},
+    {...base,id:'d',check:'power-output',outcome:'advisory',message:'Reserve exceeded'},
+    {...base,id:'e',check:'power-output',outcome:'pass',message:'Within rating'},
+  ];
+  const data=PFValidation.report(PF.index(graph),null,'p');
+  assert.equal(data.current.verdict.state,'advisory');
+  assert.equal(data.current.verdict.fail,0);
+  const attention=PFValidation.ordered(data,PF.DOMAINS,{outcome:'attention'});
+  assert.deepEqual(attention.map(row=>row.id),['d','a','b','c']);
+  assert.deepEqual(PFValidation.groups(attention)[0].batches.map(batch=>batch.list.map(row=>row.id)),[['d'],['a','b'],['c']]);
+  assert.deepEqual(PFValidation.ordered(data,PF.DOMAINS,{query:'RESERVE'}).map(row=>row.id),['d']);
+  const fixed=structuredClone(graph);
+  fixed.derived.findings[3].outcome='pass';
+  const review=PFValidation.report(PF.index(fixed),PF.index(graph),'p');
+  assert.equal(review.rows.find(row=>row.id==='d').change,'resolved');
+});
+
 test('Validation comparisons distinguish resolved, removed, changed and new without unioning verdicts',()=>{
   const before=validationFixture(), after=structuredClone(before), found=after.derived;
   found.findings=found.findings.filter(f=>!['assembly','unknown'].includes(f.id));
