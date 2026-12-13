@@ -368,6 +368,24 @@ test('the Pinout table names the conductor at each port, and the conductor its c
   assert.deepEqual(errors,[]);await page.close();
 });
 
+test('About credits the tool offline and closing it leaves the followed circuit intact',async()=>{
+  const {page,errors}=await open('one');
+  await follow(page,'plant/CAB-1/A_RTD:1');
+  const requests=[];page.on('request',r=>requests.push(r.url()));
+  const button=page.getByRole('button',{name:'About Pathfinder'});
+  const about=page.getByRole('dialog',{name:'Pathfinder'});
+  await button.click();
+  assert.equal(await about.getByRole('link',{name:'Viktor Lust'}).getAttribute('href'),'https://github.com/vlust');
+  await page.keyboard.press('Escape');
+  await about.waitFor({state:'hidden'});
+  assert(await button.evaluate(el=>el===document.activeElement));
+  assert(await page.locator('#followed').isVisible());
+  await button.click();
+  await about.getByRole('button',{name:'Close'}).click();
+  await about.waitFor({state:'hidden'});
+  assert.deepEqual(requests,[]);assert.deepEqual(errors,[]);await page.close();
+});
+
 test('offline assembly navigation, highlighting, and search',async()=>{
   const {page,errors}=await open('one');
   const requests=[];page.on('request',r=>requests.push(r.url()));
