@@ -537,12 +537,16 @@ test('Validation lists the scope findings, and a finding names the things it is 
   await view(page,'validation');
   assert.equal(await page.locator('[data-region="sidebar"]').isVisible(),true,'the sidebar keeps its place');
   assert.deepEqual(await page.locator('[data-finding-row]').filter({hasText:'voltage-drop'}).locator('.validation-outcome').allTextContents(),
-    ['Insufficient information']);
+    ['Incomplete']);
   const text=await page.locator('#report').innerText();
   assert.match(text,/plant\/W103 voltage-drop needs current in A, resistance_per_km in ohms per core/);
-  assert.match(text,/every subject is at most 5000 mm/);
-  assert.match(text,/no two subjects are connected/);
-  assert.match(text,/plant\/connection:W101\.1#a lands on plant\/TT-101:1 and nothing says how it is finished/);
+  assert(!text.includes('every subject is at most 5000 mm'));
+  await page.getByLabel('Outcome',{exact:true}).selectOption('all');await ready(page);
+  const all=await page.locator('#report').innerText();
+  assert.match(all,/every subject is at most 5000 mm/);
+  assert.match(all,/no two subjects are connected/);
+  await page.locator('.review-batch button').filter({hasText:'Wire terminations'}).first().click();await ready(page);
+  assert.match(await page.locator('#report').innerText(),/plant\/connection:W101\.1#a lands on plant\/TT-101:1 and nothing says how it is finished/);
   // A finding expands in the report; the things it is about select there.
   await page.locator('[data-finding-row]').filter({hasText:'voltage-drop'}).locator('button').click();await ready(page);
   assert.equal(await page.locator('.validation-detail-row').count(),1);
@@ -551,6 +555,8 @@ test('Validation lists the scope findings, and a finding names the things it is 
   assert.equal(await page.locator('#canvas').getAttribute('data-view'),'validation','selecting never changes the view');
   // Inside the cabinet nothing was stated, and its wires were derived.
   await enter(page,'plant/CAB-IO');
+  await page.locator('.review-counts .pass').click();await ready(page);
+  await page.locator('.review-batch button').filter({hasText:'Conductor fit'}).click();await ready(page);
   const inside=await page.locator('#report').innerText();
   assert.match(inside,/pin 2: the terminated conductor is within the pin's accepted size and insulation diameter/);
   assert.match(inside,/\d+ parts, \d+ rails? and \d+ ducts? fit .* without overlapping/);

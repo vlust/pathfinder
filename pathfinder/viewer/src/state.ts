@@ -178,6 +178,8 @@ export const reports = new Map<string, ReportState>();
 export const reportsChanged = signal(0);
 
 export interface ValidationState {
+  query: string;
+  toggled: Set<string>;
   sort: string;
   outcome: string;
   descending: boolean;
@@ -220,7 +222,17 @@ export type ReportState = ValidationState | SourceState | BomState;
 export const reportKey = (path: string, name: View) => JSON.stringify([path, name]);
 export function freshReport(name: View): ReportState {
   return name === "validation"
-    ? {sort: "outcome", outcome: "all", descending: false, expanded: null, retained: null, top: 0, left: 0}
+    ? {
+        sort: "outcome",
+        outcome: "attention",
+        query: "",
+        toggled: new Set<string>(),
+        descending: false,
+        expanded: null,
+        retained: null,
+        top: 0,
+        left: 0,
+      }
     : name === "source"
       ? {top: 0, left: 0, lines: null, reveal: false, file: null, back: [], composing: null}
       : {sort: "part", descending: false, filter: "", expandedRows: new Set(), top: 0, left: 0};
