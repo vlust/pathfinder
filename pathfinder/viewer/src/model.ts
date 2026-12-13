@@ -1449,6 +1449,7 @@ function verdict(list: readonly {outcome: Outcome}[]): Verdict {
   const counts = {
     pass: count("pass"),
     fail: count("fail"),
+    advisory: count("advisory"),
     insufficient: count("insufficient"),
     "not-applicable": count("not-applicable"),
   };
@@ -1456,13 +1457,15 @@ function verdict(list: readonly {outcome: Outcome}[]): Verdict {
     ...counts,
     state: counts.fail
       ? "fail"
-      : counts.insufficient
-        ? "insufficient"
-        : counts.pass
-          ? "pass"
-          : counts["not-applicable"]
-            ? "not-applicable"
-            : "none",
+      : counts.advisory
+        ? "advisory"
+        : counts.insufficient
+          ? "insufficient"
+          : counts.pass
+            ? "pass"
+            : counts["not-applicable"]
+              ? "not-applicable"
+              : "none",
   };
 }
 // What changed between two builds, record by record. An instance whose

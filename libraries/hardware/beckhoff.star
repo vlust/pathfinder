@@ -17,6 +17,8 @@ the eight conductors and screen inside the cord, which is why no pinout is
 stated for the coupler's RJ45 sockets. The E-bus that carries the terminals'
 own communication is internal to the block and is not a connection at all.
 """
+load("@pf/ratings.star", "DC")
+load("@pf/power.star", "Power", "Consumer", "FuseLimit", "Outputs", "PowerContact", "RailEnd", "RailLoad", "RailSupply", "ReturnPath")
 load("@pf/components.star", "Channel", "ComponentType", "Jack", "Pin")
 load("@pf/network.star", "FAST_ETHERNET", "M8_A", "RJ45")
 load("@hardware/interfaces.star", "DigitalIn24V", "DigitalOut24V", "Loop420", "Rtd2Wire")
@@ -62,7 +64,8 @@ _POINT = Landing(
     source = "https://infosys.beckhoff.com/content/1033/el1xxx/1033_el1xxx.html")
 
 def _terminal(mpn, parent, values, points, doc, datasheet, contacts = True,
-              nets = [], housing = _HOUSING, order = _READING_ORDER, does = {}, channels = {}):
+              nets = [], housing = _HOUSING, order = _READING_ORDER, does = {}, channels = {},
+              bus = None, passive = False, power = []):
     """One EtherCAT Terminal: its own points, plus the contacts it draws on.
 
     `points` maps a parameter to the terminal point it lands on, which is
@@ -75,10 +78,11 @@ def _terminal(mpn, parent, values, points, doc, datasheet, contacts = True,
     ports = {parameter: Pin(point, doc = does[parameter]) if parameter in does else point
              for parameter, point in points.items()}
     return ComponentType("beckhoff." + mpn, parent = parent,
+        aspects = Power(RailLoad("E-bus", bus, typical = True, passive = passive), *power),
         pins = ports | channels | (_power_contacts() if contacts else {}),
         # The width is the housing's, which is what the terminal takes of
         # the rail.
-        part = Part(**(values | {"manufacturer": "Beckhoff", "mpn": mpn,
+        part = Part(**(values | ({"ebus_current": bus} if bus != None else {}) | {"manufacturer": "Beckhoff", "mpn": mpn,
             "width": mm(housing[0]), "height": mm(housing[1]), "depth": mm(_DEPTH)})),
         datasheet = datasheet, nets = nets, doc = doc,
         construction = _POWER_CONTACTS if contacts else [],
@@ -107,6 +111,12 @@ def _terminal(mpn, parent, values, points, doc, datasheet, contacts = True,
 # a numbered terminal point table for them, so the markings here are those
 # names rather than invented numbers.
 EK1100 = ComponentType("beckhoff.EK1100", parent = BUS_COUPLER,
+    # https://infosys.beckhoff.com/content/1033/ek110x_ek15xx/7636174091.html
+    # Fuse ceiling and passive terminal placement, sections 4.13 and 4.14:
+    # https://download.beckhoff.com/download/document/io/ethercat-terminals/ek110x_ek15xx_en.pdf#page=74
+    aspects = Power(PowerContact("Up +24 V", "+24 V", A(10)), FuseLimit("Up +24 V", A(10)),
+        RailSupply("E-bus", "Us +24 V", "Us 0 V", idle = mA(70), ratio = 0.25, max_passive = 2,
+            limits = [(degC(-25), degC(55), A(2)), (degC(55), degC(60), A(1))])),
     pins = {
         "us_p": Pin("Us +24 V", doc = "supply of the coupler and the E-bus, +24 V"),
         "us_n": Pin("Us 0 V", doc = "supply of the coupler and the E-bus, 0 V"),
@@ -146,6 +156,9 @@ EK1100 = ComponentType("beckhoff.EK1100", parent = BUS_COUPLER,
 EL1008 = _terminal("EL1008", IO_MODULE, {"signal": "digital", "direction": "input"},
     {"in1": "1", "in2": "5", "in3": "2", "in4": "6",
      "in5": "3", "in6": "7", "in7": "4", "in8": "8"},
+    # https://infosys.beckhoff.com/content/1033/el10xx_el11xx/1623207563.html
+    bus = mA(90), power = [Consumer("+24 V", "0 V", mA(2), typical = True)] +
+        [Consumer(pin, "0 V", mA(3), typical = True, optional = True) for pin in _READING_ORDER],
     does = {"in%d" % n: "input %d, 24 V DC" % n for n in range(1, 9)},
     # Each input reads a contact fed from the +24 V power contact.
     channels = {"ch%d" % n: Channel(DigitalIn24V, feed = "+24 V", sig = point,
@@ -167,9 +180,12 @@ EL1008 = _terminal("EL1008", IO_MODULE, {"signal": "digital", "direction": "inpu
 # Source: https://infosys.beckhoff.com/content/1033/el20xx_el2124/1636470795.html
 #   point: 1=Output 1  2=Output 3  3=Output 5  4=Output 7
 #          5=Output 2  6=Output 4  7=Output 6  8=Output 8
-EL2008 = _terminal("EL2008", IO_MODULE, {"signal": "digital", "direction": "output"},
+_EL2008_OUT = DC(current = mA(500), per = "channel")
+EL2008 = _terminal("EL2008", IO_MODULE, {"signal": "digital", "direction": "output", "output_current": [_EL2008_OUT]},
     {"out1": "1", "out2": "5", "out3": "2", "out4": "6",
      "out5": "3", "out6": "7", "out7": "4", "out8": "8"},
+    bus = mA(110), power = [Consumer("+24 V", "0 V", mA(15), typical = True),
+        Outputs("+24 V", "0 V", _READING_ORDER, each = _EL2008_OUT)],
     does = {"out%d" % n: "output %d, 24 V DC, 0.5 A" % n for n in range(1, 9)},
     # Each output's load returns to the 0 V power contact.
     channels = {"ch%d" % n: Channel(DigitalOut24V, out = point, ret = "0 V",
@@ -194,6 +210,7 @@ EL2008 = _terminal("EL2008", IO_MODULE, {"signal": "digital", "direction": "outp
 EL3054 = _terminal("EL3054", IO_MODULE, {"signal": "analog", "direction": "input"},
     {"in1": "1", "in2": "5", "in3": "3", "in4": "7",
      "supply1": "2", "supply2": "4", "supply3": "6", "supply4": "8"},
+    bus = mA(130), power = [ReturnPath(pin, "0 V") for pin in ["1", "5", "3", "7"]],
     does = {"in%d" % n: "input %d, 4 to 20 mA, at most 40 mA" % n for n in range(1, 5)} |
            {"supply%d" % n: "+24 V supply beside input %d, at most 1 A" % n for n in range(1, 5)},
     # Each loop is supplied from its supply point and returns into its input.
@@ -224,6 +241,7 @@ EL3054 = _terminal("EL3054", IO_MODULE, {"signal": "analog", "direction": "input
 EL3204 = _terminal("EL3204", IO_MODULE, {"signal": "rtd", "direction": "input"},
     {"ch1_p": "1", "ch1_n": "2", "ch2_p": "5", "ch2_n": "6",
      "ch3_p": "3", "ch3_n": "4", "ch4_p": "7", "ch4_n": "8"},
+    bus = mA(190),
     does = {"ch%d_%s" % (n, s): "%sR%d, RTD channel %d" % ("+" if s == "p" else "-", n, n)
             for n in range(1, 5) for s in ["p", "n"]},
     channels = {"ch%d" % n: Channel(Rtd2Wire, p = p, n = m, doc = "RTD channel %d, two-wire" % n)
@@ -249,6 +267,7 @@ EL3204 = _terminal("EL3204", IO_MODULE, {"signal": "rtd", "direction": "input"},
 EL9187 = _terminal("EL9187", SYSTEM_TERMINAL, {},
     {"p1": "1", "p2": "5", "p3": "2", "p4": "6",
      "p5": "3", "p6": "7", "p7": "4", "p8": "8"},
+    passive = True,
     does = {"p%d" % n: "0 V, on the 0 V power contact" for n in range(1, 9)},
     datasheet = "https://www.beckhoff.com/en-en/products/i-o/ethercat-terminals/el9xxx-system/el9187.html",
     nets = [{"name": "0v", "ports": ["0 V", "1", "2", "3", "4", "5", "6", "7", "8"]}],
@@ -269,6 +288,7 @@ EL9187 = _terminal("EL9187", SYSTEM_TERMINAL, {},
 # that reach into the last terminal; the STEP model in the same download
 # group has the same extents.
 EL9011 = ComponentType("beckhoff.EL9011", parent = SYSTEM_TERMINAL,
+    aspects = Power(RailEnd("E-bus")),
     part = Part(manufacturer = "Beckhoff", mpn = "EL9011",
         width = mm(5), height = mm(100), depth = mm(33.6)),
     datasheet = "https://www.beckhoff.com/en-us/products/i-o/ethercat-terminals/el-ed9xxx-system/el9011.html",
@@ -288,6 +308,8 @@ EL9011 = ComponentType("beckhoff.EL9011", parent = SYSTEM_TERMINAL,
 # sheet puts TxD+ and RxD+ on one net, TxD- and RxD- on another.
 EL6021 = _terminal("EL6021", IO_MODULE, {"signal": "serial", "direction": "input/output"},
     {"tx_p": "1", "tx_n": "5", "rx_p": "2", "rx_n": "6", "gnd": "3", "gnd2": "7", "shield": "4", "shield2": "8"},
+    # https://infosys.beckhoff.com/content/1033/el600x_el602x/1718426763.html
+    bus = mA(170),
     does = {"tx_p": "TxD+, transmit +; RS485: joined to RxD+ by the wiring",
             "tx_n": "TxD-, transmit -; RS485: joined to RxD- by the wiring",
             "rx_p": "RxD+, receive +", "rx_n": "RxD-, receive -",
@@ -305,9 +327,11 @@ EL6021 = _terminal("EL6021", IO_MODULE, {"signal": "serial", "direction": "input
 
 # --- EtherCAT Box ------------------------------------------------------------------
 load("@pf/drawing.star", "representation", "symbol")
-load("@pf/representations.star", "circular_contacts")
+load("@pf/representations.star", "circular_contacts", "circular_face")
+load("@pf/harness.star", "CableType", "Conductor")
+load("@pf/terminations.star", "Crimp")
 load("@pf/specs.star", "Mating", "face_id")
-load("@pf/symbols.star", "face_glyph")
+load("@pf/symbols.star", "circular_connector", "face_glyph")
 load("@hardware/m12.star", "m12_contacts", "m12_face", "m12_key")
 
 _EP2028 = "https://www.beckhoff.com/en-us/products/i-o/ethercat-box/epxxxx-industrial-housing/ep2xxx-digital-output/ep2028-0032.html"
@@ -334,7 +358,7 @@ _SEVEN_EIGHTHS = "7/8\"-16UN 5-pin"
 # plug's mirror image, as Beckhoff draws it.
 _SEVEN_EIGHTHS_PLUG = {"1": (-4.0, 2.4), "2": (-3.85, -2.2), "3": (0.0, -4.5), "4": (3.85, -2.2), "5": (4.0, 2.4)}
 
-def _seven_eighths_face(prefix, parameter, gender):
+def _seven_eighths_face(prefix, parameter, gender, role = "receptacle"):
     """A box's 7/8" power connector: pins 1 to 5, its mating record and
     where its contacts stand. Beckhoff calls the male one a plug and the
     female one a socket; on the box both are receptacles, and a cordset end
@@ -343,8 +367,8 @@ def _seven_eighths_face(prefix, parameter, gender):
     return {
         "pins": {parameter + c: prefix + c for c in cavities},
         "mating": Mating(face = [prefix + c for c in cavities], family = _SEVEN_EIGHTHS,
-            role = "receptacle", cavities = cavities,
-            mates_with = [face_id(_SEVEN_EIGHTHS, "plug")],
+            role = role, cavities = cavities,
+            mates_with = [face_id(_SEVEN_EIGHTHS, "plug" if role == "receptacle" else "receptacle")],
             correspondence = {c: c for c in cavities}, gender = gender,
             arrangement = "7/8\" 5-pin", source = _EP_SUPPLY),
         "contacts": [(c, -_SEVEN_EIGHTHS_PLUG[c][0] if gender == "female" else _SEVEN_EIGHTHS_PLUG[c][0],
@@ -492,7 +516,8 @@ def _ep2028_0032():
               "4": "+24 V US, control voltage", "5": "+24 V UP, peripheral voltage"}
     for (name, gender), way in zip(power, ["supply in", "supply passed on"]):
         face = _seven_eighths_face(name + ".", name.lower(), gender)
-        pins = pins | {parameter: Pin(marking, doc = way + ", " + supply[marking.split(".")[-1]])
+        pins = pins | {parameter: Pin(marking, supply = name if name == "X60" else None,
+                                      doc = way + ", " + supply[marking.split(".")[-1]])
                        for parameter, marking in face["pins"].items()}
         faces.append(face["mating"])
     fed = [name + "." for name, _ in power]
@@ -510,7 +535,15 @@ def _ep2028_0032():
         a, b = sockets[n], sockets[n + 1]
         nets.append({"name": "%s-%s.out" % (a, b), "ports": [a + ".2", b + ".4"]})
         nets.append({"name": "%s-%s.out" % (b, a), "ports": [b + ".2", a + ".4"]})
+    us = DC(current = mA(130), typical = True, per = "US")
+    up = DC(current = mA(20), typical = True, per = "UP")
+    channel = DC(current = A(2.8), per = "channel")
+    bank = DC(current = A(16), per = "bank", ambient = degC(40))
     return ComponentType("beckhoff.EP2028-0032", parent = IO_MODULE,
+        # https://infosys.beckhoff.com/content/1033/ep20xx_ep28xx/1143493387.html
+        aspects = Power(Consumer("X60.4", "X60.2", us),
+            Consumer("X60.5", "X60.1", up),
+            Outputs("X60.5", "X60.1", [s + ".4" for s in sockets], each = channel, total = bank, at = bank["ambient"])),
         pins = pins | channels,
         jacks = jacks,
         nets = nets,
@@ -518,6 +551,7 @@ def _ep2028_0032():
         representations = [_front(sockets, ethercat, power)],
         symbol = _symbol(sockets, ethercat, power),
         part = Part(signal = "digital", direction = "output", manufacturer = "Beckhoff", mpn = "EP2028-0032",
+            supply = [us, up], output_current = [channel, bank],
             width = mm(60), height = mm(150), depth = mm(26.5), protection = "IP65/66/67", datasheet = _EP2028),
         datasheet = _EP2028,
         doc = """EtherCAT Box, eight digital outputs, 24 V DC, 2.8 A each, 16 A in all, one per M12 socket.
@@ -536,4 +570,26 @@ def _ep2028_0032():
 
 """EP2028-0032: EtherCAT Box, 8 digital outputs at 2.8 A on M12 sockets."""
 EP2028_0032 = _ep2028_0032()
+
+# Beckhoff's wiring diagram numbers the cores by contact. The socket is
+# moulded onto the cord and has no separate bill line.
+_ZK2030 = "https://download.beckhoff.com/download/document/io/accessories/zk2030-1200-0xxx_en.pdf"
+_CORES = {"1": "BK", "2": "BU", "3": "GY", "4": "BN", "5": "WH"}
+_SOCKET = _seven_eighths_face("face.", "face", "female", role = "plug")
+ZK2030_1200_SOCKET = ComponentType("beckhoff.ZK2030_1200_SOCKET",
+    pins = _SOCKET["pins"] | {"back" + c: "back." + c for c in _CORES},
+    nets = [{"name": c, "ports": ["face." + c, "back." + c]} for c in _CORES],
+    mating = _SOCKET["mating"],
+    landing = {"back" + c: Landing(gauge = [mm2(1.5)], contact = Crimp(), source = _ZK2030) for c in _CORES},
+    representations = [circular_face("beckhoff.ZK2030.face", _SOCKET["contacts"], "female", 26,
+        key = (0, 1), source = _ZK2030 + ", contact positions mirrored from the box inlet")],
+    symbol = circular_connector("beckhoff.ZK2030", list(_CORES), [([(x, y) for c, x, y in _SOCKET["contacts"]], "female", (0, 1))]),
+    doc = """The five-pin 7/8" socket of a ZK2030-1200 power cable.""")
+
+ZK2030_1200_0150 = CableType("beckhoff.ZK2030_1200_0150",
+    conductors = {c: Conductor(colour, mm2(1.5), stranding = "fine") for c, colour in _CORES.items()},
+    jacket = "PUR", diameter = mm(7.8), moulded = True,
+    part = Part(manufacturer = "Beckhoff", mpn = "ZK2030-1200-0150", length = mm(15000)),
+    datasheet = _ZK2030,
+    doc = """15 m power cable with a straight five-pin 7/8" socket and an open end.""")
 

@@ -193,6 +193,10 @@ pub struct Derived {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<_>")]
     pub scenes: Vec<pf_scene::Scene>,
+    /// DC current readings before project reserves and validation policy.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
+    pub power: Vec<pf_power::PowerReading>,
     /// What every check engine present concluded. With none present, that is
     /// each stated requirement, reported as not verified.
     pub findings: Vec<Finding>,
@@ -505,7 +509,11 @@ pub fn build_for(
     findings.extend(inputs(&mut design, &layouts, &mut diagnostics));
     findings.extend(flow::findings(&design, &layouts.flows));
     findings.extend(made_models(&design, &layouts.behind));
-    let (arrangements, measured) = measure_cabinets(&mut design, &layouts, &mut diagnostics)?;
+    let mut rows = vec![];
+    let (arrangements, measured) =
+        measure_cabinets(&mut design, &layouts, &mut diagnostics, &mut rows)?;
+    let power = pf_power::analyse(&design, &rows).map_err(BuildError::Aspect)?;
+    findings.extend(power.findings);
     findings.extend(measured);
     let (racks, measured) = measure_racks(&mut design, &mut diagnostics)?;
     findings.extend(measured);
@@ -534,6 +542,7 @@ pub fn build_for(
     checked.extend(pf_checks::pinout(&design, &conductors).map_err(BuildError::Aspect)?);
     // Every net inside an assembly is built, or the gap is a finding.
     checked.extend(pf_checks::open(&design, &conductors).map_err(BuildError::Aspect)?);
+    checked.extend(pf_checks::supplies(&design));
     // Bonds open and are made once, rails state their potential, and every
     // exposed conductive part reaches protective earth.
     checked.extend(pf_checks::earthing(&design, &nodes).map_err(BuildError::Aspect)?);
@@ -595,6 +604,7 @@ pub fn build_for(
         systems,
         boards,
         scenes,
+        power: power.readings,
         findings: checked,
         diagnostics,
     };
@@ -716,6 +726,7 @@ fn measure_cabinets(
     design: &mut Design,
     layouts: &Layouts,
     diagnostics: &mut Vec<Diagnostic>,
+    rows: &mut Vec<Vec<String>>,
 ) -> Result<(Vec<Arrangement>, Vec<Finding>), BuildError> {
     design.clear_derived(pf_cabinet::TOOL);
     let stated = conductors(design).map_err(BuildError::Aspect)?;
@@ -725,6 +736,27 @@ fn measure_cabinets(
         let Some(((layout, parts), file)) = layout_of(design, layouts, cabinet)? else {
             continue;
         };
+        // Preserve physical adjacency for backplane supplies. Arrangement
+        // drops gaps and accessories can separate two blocks on one rail.
+        for rail in layout.rails.values() {
+            for run in rail
+                .holds
+                .split(|h| !matches!(h, pf_cabinet::Held::Instance(_)))
+            {
+                if !run.is_empty() {
+                    rows.push(
+                        run.iter()
+                            .filter_map(|h| match h {
+                                pf_cabinet::Held::Instance(name) => {
+                                    Some(format!("{}/{name}", cabinet.path))
+                                }
+                                _ => None,
+                            })
+                            .collect(),
+                    );
+                }
+            }
+        }
         let (arranged, found) =
             pf_cabinet::arrange(design, &stated, &cabinet.path, &layout, &parts)
                 .map_err(|error| BuildError::Layout(file.clone(), error))?;

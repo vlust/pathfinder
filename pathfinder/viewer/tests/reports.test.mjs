@@ -72,12 +72,12 @@ test('a measured cabinet is drawn to scale, its parts side by side and never on 
   }
   // The strip keeps the order the Panel lists it in, on one row, and each
   // block is drawn at its datasheet width.
-  const rail=placed.filter(one=>/\/X[123]\.\w+$/.test(one.id)).sort((a,b)=>a.x-b.x);
-  assert.equal(rail.length,15);
+  const rail=placed.filter(one=>/\/X[1234]\.\w+$/.test(one.id)).sort((a,b)=>a.x-b.x);
+  assert.equal(rail.length,21);
   const middle=one=>one.y+one.height/2;
   assert(rail.every(one=>Math.abs(middle(one)-middle(rail[0]))<0.01),'one rail is one row');
   assert.deepEqual(rail.map(one=>one.id.split('/').pop()),
-    ['X1.1','X1.2','X1.3','X1.4','X2.1','X2.2','X2.3','X2.4','X2.5','X2.6','X3.P1','X3.P2','X3.P3','X3.M1','X3.M2']);
+    ['X1.1','X1.2','X1.3','X1.4','X2.1','X2.2','X2.3','X2.4','X2.5','X2.6','X3.P1','X3.P2','X3.P3','X3.P4','X3.M1','X3.M2','X3.M3','X4.1','X4.2','X4.3','X4.4']);
   const width=id=>placed.find(one=>one.id===id).width;
   assert(Math.abs(width('plant/STATION/CAB-1/K2')/width('plant/STATION/CAB-1/X1.1')-12/5.2)<0.001,'drawn to one scale');
   assert.equal(await page.locator('#canvas g[data-placed="plant/STATION/CAB-1/X3.BP1"].fitted').count(),1);
@@ -412,6 +412,7 @@ test('Validation filters by outcome, exports displayed rows, and scopes cross-bo
   await enter(page,'plant');await enter(page,'plant/B');
   assert.equal(await cross().count(),1);
   await enter(page,'plant');await enter(page,'plant/UNUSED');
+  await page.getByLabel('Outcome',{exact:true}).selectOption('all');await ready(page);
   assert.deepEqual([...new Set(await page.locator('[data-finding-row]').evaluateAll(rows=>rows.map(row=>row.dataset.outcome)))],['not-applicable']);
   assert.deepEqual(errors,[]);await page.close();
 });
@@ -478,6 +479,7 @@ test('a failed build is named in the bottom bar, and recovery refreshes Validati
   try {
     await page.goto(`http://127.0.0.1:${server.address().port}/`);await ready(page);await view(page,'validation');
     await page.waitForFunction(()=>document.getElementById('freshness').dataset.state==='ready');
+    await page.getByLabel('Outcome',{exact:true}).selectOption('all');await ready(page);
     await page.locator('#report button[data-sort="check"]').click();await ready(page);
     state={version:1,state:'failed',revision:'2',error:'plant.star:12: invalid source <img src=x>'};
     await page.waitForFunction(()=>document.getElementById('freshness').dataset.state==='failed');
@@ -675,5 +677,32 @@ test('a port whose net is not built shows the net by name, and its To is the net
   assert(!rows.some(row=>row.connection),'nothing is built on the strip');
   // Rows follow the type's port order, one per port.
   assert.deepEqual(rows.map(row=>row.port),['plant/CAB-EX/X0.L:1','plant/CAB-EX/X0.L:2','plant/CAB-EX/X0.L:bridge']);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('Power follows upstream feeds and Validation groups missing cartridge data',async()=>{
+  const {page,errors}=await open('methalox');
+  await pick(page,'plant/STATION/CAB-1/K1');
+  await page.locator('#tab-bar [data-tab="Power"]').click();
+  const panel=page.locator('#tab-panel');
+  const bus=panel.locator('[data-power-kind="bus"]');
+  assert.match(await bus.innerText(),/500 mA \/ 2 A/);
+  assert.match(await bus.innerText(),/25%/);
+  assert.match(await bus.innerText(),/Estimated/);
+  assert.match(await panel.locator('[data-power-kind="contact"]').first().innerText(),/82 mA \/ 10 A/);
+  await view(page,'validation');
+  await page.screenshot({path:join(root,'out/viewer-validation-power.png')});
+  assert.equal(await page.getByLabel('Outcome',{exact:true}).inputValue(),'attention');
+  const missing=page.locator('.review-batch button').filter({hasText:'Select a fuse cartridge'});
+  assert.match(await missing.textContent(),/2 checks/);
+  const contacts=page.locator('[data-finding-row]').filter({hasText:'power-contact'});
+  assert.match(await contacts.first().locator('.finding-objects').textContent(),/K1:\+24 V/);
+  await missing.click();await ready(page);
+  assert.equal(await missing.getAttribute('aria-expanded'),'true');
+  await page.getByLabel('Search checks').fill('cartridge');await ready(page);
+  assert.equal(await missing.count(),1);
+  assert.equal(await page.locator('[data-finding-row][data-outcome="pass"]').count(),0);
+  await panel.locator('[data-power-subject="plant/STATION/CAB-1/F1:2"]').first().click();await ready(page);
+  assert.equal(await selectedPath(page),'plant/STATION/CAB-1/F1');
   assert.deepEqual(errors,[]);await page.close();
 });

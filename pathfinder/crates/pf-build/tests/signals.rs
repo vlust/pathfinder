@@ -565,7 +565,7 @@ fn the_pilot_reads_every_signal_on_its_channel_and_each_pin_on_the_way() {
         ),
         ("STATION/SKID-1/JB-1/X1.1:1", "STATION/SKID-1/PT-301#loop p"),
         (
-            "STATION/CAB-1/connection:W16",
+            "STATION/CAB-1/connection:W20",
             "STATION/SKID-1/PT-301#loop p",
         ),
         ("STATION/CAB-1/K4:2", "STATION/SKID-1/PT-301#loop p"),

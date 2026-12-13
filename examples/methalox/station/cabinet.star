@@ -6,11 +6,11 @@ umbilical, a Beckhoff EtherCAT block, and the two terminal strips the wall
 connectors are wired from. On the door, the start button and the
 lamp; on the bottom wall, two HEAVYCON bulkhead connectors, X10 to the
 skid's junction box and X11 to the umbilical, the EtherCAT feedthrough X12
-to the skid's box, and the gland the mains cable enters by.
+to the skid's box, and glands for the mains and skid power cables.
 
-    Rail 1  X0.L X0.N X0.PE | G1 | G2 | F1
+    Rail 1  X0.L X0.N X0.PE X0.FE | G1 | G2 | F1
     Rail 2  K1 K2 K3 K4 K5 K6
-    Rail 3  X1.1 … X1.4 | X2.1 … X2.6 | X3.P1 X3.P2 X3.P3 X3.M1 X3.M2
+    Rail 3  X1.1 … X1.4 | X2.1 … X2.6 | X3.P1 … X3.P4 X3.M1 … X3.M3 | X4.1 … X4.4
 
 The wires are derived from the nets by the project's wiring policy; the
 charge current's are stated, since they are larger than the policy's. Both,
@@ -24,7 +24,7 @@ load("@hardware/phoenix.star", "PT_2_5", "PT_2_5_BU", "PT_2_5_PE", "PT_4_HESI", 
 load("@hardware/heavycon.star", "Heavycon", "HC_STA_B10_BWD", "HC_B10_I_UT_F")
 load("@hardware/interfaces.star", "Loop420")
 load("//lib/ethernet.star", "IE_M12_ADAP_S")
-load("//lib/interfaces.star", "Ac230", "Dc0", "Dc24", "SkidAtCabinet", "Umbilical", "UmbilicalAtStation")
+load("//lib/interfaces.star", "Ac230", "Dc0", "Dc24", "SkidAtCabinet", "SkidPower", "Umbilical", "UmbilicalAtStation")
 
 mains = io(Ac230)
 # The skid's two pressure loops, on the wall connector to the junction box.
@@ -32,6 +32,7 @@ field = io(SkidAtCabinet)
 umbilical = io(UmbilicalAtStation)
 # EtherCAT on to the skid's box, at the wall feedthrough's M12.
 ethercat = io(Link)
+power = io(SkidPower)
 
 Presentation(kind = "control cabinet", lens = ELECTRICAL)
 
@@ -64,6 +65,7 @@ lamp = Net("LAMP")
 x0_l = PT_2_5("X0.L", p = mains.L, purpose = "mains L")
 x0_n = PT_2_5_BU("X0.N", p = mains.N, purpose = "mains N")
 x0_pe = PT_2_5_PE("X0.PE", p = mains.PE, purpose = "protective earth")
+x0_fe = PT_2_5_PE("X0.FE", p2 = power.fe, purpose = "skid functional earth via the bonded rail")
 g1 = QUINT4_PS_1AC_24DC_5("G1", L = mains.L, N = mains.N, PE = mains.PE, p = psu_p, n = zero_v,
     purpose = "24 V DC control supply")
 g2 = QUINT4_CHARGER_1AC_24DC_10("G2", L = mains.L, N = mains.N, PE = mains.PE, bat_p = charge_p, bat_n = charge_n,
@@ -99,11 +101,21 @@ x2_6 = PT_2_5("X2.6", p1 = present_sig, p2 = umb.present_sig, purpose = "present
 x3_p1 = PT_2_5("X3.P1", p = fused, purpose = "+24 V distribution")
 x3_p2 = PT_2_5("X3.P2", p = fused, purpose = "+24 V distribution")
 x3_p3 = PT_2_5("X3.P3", p = fused, purpose = "+24 V distribution")
+x3_p4 = PT_2_5("X3.P4", p = fused, purpose = "+24 V distribution")
 x3_m1 = PT_2_5_BU("X3.M1", p = zero_v, purpose = "0 V distribution")
 x3_m2 = PT_2_5_BU("X3.M2", p = zero_v, purpose = "0 V distribution")
+x3_m3 = PT_2_5_BU("X3.M3", p = zero_v, purpose = "0 V distribution")
 x3_bp1 = FBS_2_5("X3.BP1", p1 = x3_p1.bridge, p2 = x3_p2.bridge)
 x3_bp2 = FBS_2_5("X3.BP2", p1 = x3_p2.bridge, p2 = x3_p3.bridge)
+x3_bp3 = FBS_2_5("X3.BP3", p1 = x3_p3.bridge, p2 = x3_p4.bridge)
 x3_bm = FBS_2_5("X3.BM", p1 = x3_m1.bridge, p2 = x3_m2.bridge)
+x3_bm2 = FBS_2_5("X3.BM2", p1 = x3_m2.bridge, p2 = x3_m3.bridge)
+
+# X4 feeds both circuits from F1. Each has its own return to the cabinet.
+x4_1 = PT_2_5_BU("X4.1", p1 = zero_v, p2 = power.gndp, purpose = "skid output return")
+x4_2 = PT_2_5_BU("X4.2", p1 = zero_v, p2 = power.gnds, purpose = "skid control return")
+x4_3 = PT_2_5("X4.3", p1 = fused, p2 = power.us, purpose = "skid control supply")
+x4_4 = PT_2_5("X4.4", p1 = fused, p2 = power.up, purpose = "skid output supply")
 
 # --- Door: start button and lamp --------------------------------------------------------
 s1 = PHT22_FR_GN_PT10("S1", a = fused, b = start, purpose = "start fuelling")
@@ -133,7 +145,8 @@ Function("Mains entry", x0_l, x0_n, x0_pe,
     doc = """The mains cable enters by the gland on the bottom wall and lands
     on X0. Both supplies take L, N and PE from X0; the PE block bonds the
     rail.""")
-Function("24 V supply", g1, f1, x3_p1, x3_p2, x3_p3, x3_m1, x3_m2, x3_bp1, x3_bp2, x3_bm,
+Function("24 V supply", g1, f1, x3_p1, x3_p2, x3_p3, x3_p4, x3_m1, x3_m2, x3_m3,
+    x3_bp1, x3_bp2, x3_bp3, x3_bm, x3_bm2,
     doc = """G1 makes 24 V DC from the mains. F1 fuses all of it for the
     control circuit, and X3 hands out +24 V and 0 V on two bridged groups.""")
 Function("Vehicle charging", g2, x2_1, x2_2,
@@ -143,6 +156,8 @@ Function("Vehicle charging", g2, x2_1, x2_2,
 Function("Umbilical", x11, x2_3, x2_4, x2_5, x2_6, k5,
     doc = """X11 is the umbilical's wall connector. The RS-485 pair runs to
     K5, the present loop is fed from +24 V and read back on K2.""")
+Function("Skid power", x4_1, x4_2, x4_3, x4_4, x0_fe,
+    doc = "W304 supplies the skid EtherCAT box from X4. Its functional earth lands on X0.FE.")
 Function("Skid loops", x10, x1_1, x1_2, x1_3, x1_4, k4,
     doc = """X10 brings the skid's two 4-20 mA loops, PT-301 and PT-302, in
     from the junction box. X1 lands them, and K4 supplies and reads both.""")

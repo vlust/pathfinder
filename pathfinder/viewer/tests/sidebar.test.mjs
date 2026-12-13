@@ -118,7 +118,8 @@ test('every selection shows its zones, a module no view, and its tabs always in 
     shown=await sidebar(page);
     assert.equal(shown.selection,kind,path);
     assert.deepEqual(shown.zones,kind==='module'?MODULE:ZONES,path);
-    assert.deepEqual(shown.tabs,PART_TABS,path);
+    const powered=['plant/STATION/CAB-1/K1','plant/STATION/CAB-1/K2'].includes(path);
+    assert.deepEqual(shown.tabs,powered?['Pinout','Channels','Power','About','Findings']:PART_TABS,path);
     assert.equal(shown.labels[0],label,path);
     // Channels is dimmed, in its place, where there are none.
     assert.equal(shown.dimmed.includes('Channels'),!channels,path);
@@ -227,8 +228,8 @@ test('a module lists its io and no pin of anything inside it',async()=>{
   const rows=await page.locator('#tab-panel table.connections tbody tr[data-io]').evaluateAll(rows=>rows.map(row=>row.dataset.io));
   // One row per io field, in the order the sheet declares them.
   assert.deepEqual(rows.slice(0,5),['mains.L','mains.N','mains.PE','field.pin1','field.pin2']);
-  assert.deepEqual(rows.slice(-2),['umbilical.pin5','umbilical.pin6']);
-  assert.equal(rows.length,13);
+  assert.deepEqual(rows.slice(-7),['umbilical.pin5','umbilical.pin6','power.gndp','power.gnds','power.fe','power.us','power.up']);
+  assert.equal(rows.length,18);
   await domain(page,'network');
   assert.deepEqual(await page.locator('#tab-panel [data-io]').evaluateAll(rows=>rows.map(row=>row.dataset.io)),['ethercat']);
   await domain(page,'electrical');
@@ -391,7 +392,7 @@ test('what is at a pin is a mark: a wire, a mate, a pipe, a net with nothing bui
   // the terminal it lands on.
   await pick(page,'plant/STATION/CAB-1/K4');
   let row=await pinRow(page,'plant/STATION/CAB-1/K4:2');
-  assert.deepEqual([row.via,row.name,row.to,row.net,row.off],['wire','W16 RD','X1.1.1','PT-301.p',false]);
+  assert.deepEqual([row.via,row.name,row.to,row.net,row.off],['wire','W20 RD','X1.1.1','PT-301.p',false]);
   assert.equal(await page.locator('#tab-panel tr[data-port-id="plant/STATION/CAB-1/K4:2"] .via-mark path').getAttribute('stroke'),'var(--wire-RD,#d52b28)');
   // A net that says the pin goes somewhere, and nothing built on it: a
   // dashed line in the warning colour, to the net's other pins.
@@ -442,8 +443,11 @@ test('a pin\'s signal is a chip with its field, and its node\'s other signals a 
   // A free channel's supply point carries nothing, on a node with two.
   row=await pinRow(page,'plant/STATION/CAB-1/K4:6');
   assert.deepEqual([row.signal,row.more],[[],'+2']);
-  // A pin on a node with no signal shows nothing.
+  // The shared return reaches both skid supply returns.
   row=await pinRow(page,'plant/STATION/CAB-1/K4:0 V');
+  assert.deepEqual([row.signal,row.more],[[],'+2']);
+  // A pin on a node with no signal shows nothing.
+  row=await pinRow(page,'plant/STATION/CAB-1/K4:3');
   assert.deepEqual([row.signal,row.more],[[],null]);
   // The count opens in place into chips, under the row, and nothing else.
   await page.locator('#tab-panel tr[data-port-id="plant/STATION/CAB-1/K4:2"] .more').click();
@@ -706,7 +710,7 @@ test('About puts the sheet\'s words, the values and the part in three blocks, th
   await pick(page,'plant/STATION/CAB-1');
   blocks=await aboutBlocks(page);
   assert.deepEqual(blocks.map(one=>one.title),['In this project','Attributes','The sheet']);
-  assert.deepEqual(blocks[0].values.map(([key])=>key),['parts','conductors']);
+  assert.deepEqual(blocks[0].values.map(([key])=>key),['parts','cables','conductors']);
   // No block explains itself in a sentence: an empty one is a dash.
   for (const one of blocks.filter(block=>block.empty)) assert.equal(one.words.replace(one.title,'').trim(),'',one.title);
   assert.deepEqual(errors,[]);await page.close();

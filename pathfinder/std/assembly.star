@@ -362,7 +362,7 @@ def require(check, at, **params):
     and its parameters.
 
     The crate that owns the subject verifies it: `pf-checks` for `connected`,
-    `isolated` and `max-length`, `pf-cabinet` for a cabinet's `panel`. A check
+    `isolated`, `max-length` and `voltage-drop`, `pf-cabinet` for a cabinet's `panel`. A check
     nobody verifies is reported insufficient rather than passed.
 
     Args:
@@ -376,6 +376,9 @@ def require(check, at, **params):
     ```python
     require("isolated", at = [supply.p, supply.n])
     require("max-length", at = [w1], limit = mm(500))
+    # Dedicated DC pair, equal cores, resistance at the design temperature.
+    require("voltage-drop", at = w2, max_percent = 3, voltage = V(24),
+            current = mA(500), resistance_per_km = ohm(40))
     ```
     """
     if type(check) != "string" or not check.strip():

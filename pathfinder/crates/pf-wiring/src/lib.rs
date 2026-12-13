@@ -197,8 +197,12 @@ pub fn lock_of(design: &Design, module: &str) -> Lock {
     let mut terminations: Vec<LockedTermination> = (found.into_iter())
         .filter(|t| t.module == module && matches!(t.origin.as_str(), "derived" | "input"))
         .filter_map(|t| {
+            // The sheet above can land a field cable outside this module.
+            // That port belongs to the surrounding design and cannot be
+            // replayed as a path relative to this sheet.
+            let at = t.at.as_deref().filter(|at| pf_ir::within(at, module))?;
             Some(LockedTermination {
-                at: relative(t.at.as_deref()?),
+                at: relative(at),
                 ends: t.ends.iter().map(|e| relative(e)).collect(),
                 form: t.form,
                 parts: t.parts,
