@@ -118,7 +118,8 @@ test('every selection shows its zones, a module no view, and its tabs always in 
     shown=await sidebar(page);
     assert.equal(shown.selection,kind,path);
     assert.deepEqual(shown.zones,kind==='module'?MODULE:ZONES,path);
-    assert.deepEqual(shown.tabs,PART_TABS,path);
+    const powered=['plant/STATION/CAB-1/K1','plant/STATION/CAB-1/K2'].includes(path);
+    assert.deepEqual(shown.tabs,powered?['Pinout','Channels','Power','About','Findings']:PART_TABS,path);
     assert.equal(shown.labels[0],label,path);
     // Channels is dimmed, in its place, where there are none.
     assert.equal(shown.dimmed.includes('Channels'),!channels,path);
