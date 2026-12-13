@@ -25,6 +25,72 @@ use serde_json::Value;
 /// asks for them, so nothing is reported twice.
 pub const IMPLEMENTED: [&str; 3] = ["connected", "isolated", "max-length"];
 
+/// Check the actual input pins, before following any internal bridges.
+/// A plug on a downstream outlet can reach the same node while the inlet
+/// is empty. A connection here says nothing about the source's capacity.
+pub fn supplies(design: &Design) -> Vec<Finding> {
+    let index = design.index();
+    let mut inputs: BTreeMap<(&str, &str), Vec<&pf_ir::Port>> = BTreeMap::new();
+    for port in &design.ports {
+        let Some(ty) = index
+            .instance(&port.instance)
+            .and_then(|i| i.ty.as_ref())
+            .and_then(|name| design.types.get(name))
+        else {
+            continue;
+        };
+        if let Some(input) = ty["ports"][&port.name]["supply"].as_str() {
+            inputs
+                .entry((&port.instance, input))
+                .or_default()
+                .push(port);
+        }
+    }
+    if inputs.is_empty() {
+        return vec![];
+    }
+    // Two pins on the same part do not constitute an external connection.
+    let mut owners: HashMap<&str, BTreeSet<&str>> = HashMap::new();
+    for port in &design.ports {
+        owners.entry(&port.net).or_default().insert(&port.instance);
+    }
+    inputs
+        .into_iter()
+        .map(|((part, input), pins)| {
+            let missing: Vec<_> = pins
+                .iter()
+                .filter(|p| owners[p.net.as_str()].len() == 1)
+                .collect();
+            let (outcome, subjects, message) = if missing.is_empty() {
+                (
+                    Outcome::Pass,
+                    pins.iter().map(|p| p.id.clone()).collect(),
+                    format!("{part} supply input {input} has external connections on all pins"),
+                )
+            } else {
+                let names = missing
+                    .iter()
+                    .map(|p| p.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                (
+                    Outcome::Fail,
+                    missing.iter().map(|p| p.id.clone()).collect(),
+                    format!("{part} supply input {input} has unconnected pins: {names}"),
+                )
+            };
+            Finding::new(
+                &index,
+                "supply-input",
+                format!("{part}:{input}"),
+                outcome,
+                subjects,
+                message,
+            )
+        })
+        .collect()
+}
+
 fn millimetres(value: Option<&Value>) -> Option<f64> {
     let value = value?;
     (value.get("unit")?.as_str()? == "mm").then(|| value.get("value")?.as_f64())?

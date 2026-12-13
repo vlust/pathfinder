@@ -218,6 +218,11 @@ fn the_pilot_derives_each_systems_bodies_parts_and_where_every_run_lands() {
     assert_eq!(field.from.as_deref(), Some("plant/STATION/CAB-1"));
     assert!(lands(field).contains("plant/STATION/CAB-1 plant/STATION/CAB-1/X10"));
     assert!(lands(field).contains("plant/STATION/SKID-1 plant/STATION/SKID-1/JB-1/X1.1:1"));
+    let power = run(station, "plant/STATION/CAB-1/W304");
+    assert_eq!(power.kind, RunKind::Cable);
+    assert_eq!(power.connections.len(), 5);
+    assert!(lands(power).contains("plant/STATION/CAB-1 plant/STATION/CAB-1/X4.1:2"));
+    assert!(lands(power).contains("plant/STATION/SKID-1 plant/STATION/SKID-1/W304.S:back.1"));
     assert!(!(built.derived.findings.iter()).any(|f| f.check == pf_system::CHECK));
 }
 

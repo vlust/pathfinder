@@ -139,7 +139,7 @@ fn a_cabinet_prints_its_wire_list_its_terminal_strips_and_its_bill() {
     let strips: Vec<&str> = (cabinet["strips"].as_array().unwrap().iter())
         .map(|s| s["strip"].as_str().unwrap())
         .collect();
-    assert_eq!(strips, ["X0", "F1", "X1", "X2", "X3"]);
+    assert_eq!(strips, ["X0", "F1", "X1", "X2", "X3", "X4"]);
     let x3 = (cabinet["strips"].as_array().unwrap().iter())
         .find(|s| s["strip"] == "X3")
         .unwrap();

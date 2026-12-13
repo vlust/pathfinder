@@ -417,7 +417,7 @@ def _place(domain, physical, required, optional, doc):
         fail("a %s cannot be both required and optional" % port)
     return {"physical": physical, "domain": domain, "required": required, "optional": optional, "doc": doc}
 
-def Pin(physical, required = False, optional = False, doc = "", earths = None):
+def Pin(physical, required = False, optional = False, doc = "", earths = None, supply = None):
     """An electrical port of a type, in its `pins` group, where a marking alone
     does not say enough: it must or may be left open, it has a doc, or it
     earths metal a person can touch.
@@ -442,6 +442,10 @@ def Pin(physical, required = False, optional = False, doc = "", earths = None):
         `"heatsink"`. Every such pin of a design has to reach protective
         earth, a node of class `pe`, and the `exposed` check lists each one
         that does not.
+      supply: the name of a required supply input, such as "X60". The
+        supply-input check looks for an external connection at each pin
+        of this input, including its returns. Leave this off pass-through
+        outputs. This checks connectivity only.
 
     Examples:
 
@@ -458,6 +462,10 @@ def Pin(physical, required = False, optional = False, doc = "", earths = None):
         if type(physical) == "list":
             fail("a pin that earths %s is one earth point, a marking, not a list" % earths)
         place["earths"] = earths.strip()
+    if supply != None:
+        if type(supply) != "string" or not supply.strip() or optional or type(physical) == "list":
+            fail("supply names a required input on a single pin, e.g. Pin('X60.1', supply = 'X60')")
+        place["supply"] = supply.strip()
     return place
 
 def Port(physical, required = False, optional = False, doc = ""):
@@ -1965,6 +1973,7 @@ def ComponentType(type_name, parent = None, kind = None, pins = {}, ports = {}, 
                      ({"optional": True} if field["optional"] else {}) |
                      ({"doc": field["doc"]} if field["doc"] else {}) |
                      ({"earths": field["earths"]} if "earths" in field else {}) |
+                     ({"supply": field["supply"]} if "supply" in field else {}) |
                      ({"jack": field["jack"]} if "jack" in field else {})
                  for physical, field in declared.items()},
         # The ports in the order the type declares them, which the map above,
