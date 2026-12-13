@@ -444,7 +444,7 @@ test('a function frames its parts with its doc, and no line crosses a frame',asy
     return {frames,lines,flags};
   });
   assert.deepEqual(drawn.frames.map(frame=>frame.name),
-    ['Mains entry','24 V supply','Vehicle charging','Umbilical','Skid loops','Controller','Operator door']);
+    ['Mains entry','24 V supply','Vehicle charging','Umbilical','Skid power','Skid loops','Controller','Operator door']);
   assert.match(drawn.frames[1].doc,/^G1 makes 24 V DC from the mains/);
   assert(drawn.lines.length);
   assert.deepEqual(drawn.lines.filter(line=>line.frames.length!==1).map(line=>line.id),[],'every line stays in one frame');
