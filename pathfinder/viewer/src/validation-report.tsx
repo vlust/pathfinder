@@ -245,7 +245,8 @@ function ValidationReport({
                     ? `${host ? `${localName(host)} · ` : ""}Select a fuse cartridge`
                     : ruleTitle(finding.check);
                   const grouped = !!cartridge || list.length >= 3;
-                  const expanded = !grouped || state.toggled.has(key);
+                  // Keep confirmed violations visible until the reader folds them.
+                  const expanded = !grouped || (finding.outcome === "fail") !== state.toggled.has(key);
                   return (
                     <Fragment key={key}>
                       {grouped && (

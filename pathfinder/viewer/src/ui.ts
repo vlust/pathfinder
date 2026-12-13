@@ -60,8 +60,8 @@ const ICONS = {
 // The pictures a control can be.
 export type IconName = keyof typeof ICONS;
 // What a check found, as a mark beside its word, so an outcome reads at a
-// glance without its colour: a cross failed, a warning wants information,
-// a tick passed, a bar did not apply.
+// glance without its colour. A triangle signals advice and an information
+// mark identifies incomplete evidence.
 const MARKS = {
   fail: "M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11ZM6 6l4 4M10 6l-4 4",
   insufficient: "M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11ZM8 7.5v3.75M8 5v.5",
