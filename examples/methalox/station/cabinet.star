@@ -141,7 +141,7 @@ x12 = IE_M12_ADAP_S("X12", inside = ecat_out, outside = ethercat, purpose = "Eth
 # --- What the parts do together -------------------------------------------------
 # One frame per job on the schematic; a wire that leaves a frame is broken
 # there, and its two ends name each other.
-Function("Mains entry", x0_l, x0_n, x0_pe, x0_fe,
+Function("Mains entry", x0_l, x0_n, x0_pe,
     doc = """The mains cable enters by the gland on the bottom wall and lands
     on X0. Both supplies take L, N and PE from X0; the PE block bonds the
     rail.""")
@@ -156,7 +156,8 @@ Function("Vehicle charging", g2, x2_1, x2_2,
 Function("Umbilical", x11, x2_3, x2_4, x2_5, x2_6, k5,
     doc = """X11 is the umbilical's wall connector. The RS-485 pair runs to
     K5, the present loop is fed from +24 V and read back on K2.""")
-Function("Skid power", x4_1, x4_2, x4_3, x4_4, doc = "W304 supplies the EtherCAT box on the skid.")
+Function("Skid power", x4_1, x4_2, x4_3, x4_4, x0_fe,
+    doc = "W304 supplies the skid EtherCAT box from X4. Its functional earth lands on X0.FE.")
 Function("Skid loops", x10, x1_1, x1_2, x1_3, x1_4, k4,
     doc = """X10 brings the skid's two 4-20 mA loops, PT-301 and PT-302, in
     from the junction box. X1 lands them, and K4 supplies and reads both.""")
