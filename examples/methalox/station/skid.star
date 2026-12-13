@@ -13,19 +13,18 @@ M12 plug moulded onto 5 m of cable whose free end lands in the valve's
 terminal box, and the status tower on a cordset moulded at both ends. The
 box's type states its M8 EtherCAT jacks X40 and X41 and its 7/8" power
 connectors X60 and X61. EtherCAT comes in on X40, from the cabinet's wall;
-the power connectors are not drawn, because the library has no cordset
-for them.
+W304 feeds X60 from CAB-1. X61 is spare.
 
 The lines, the cordsets and that the skid is one are skid.layout.star.
 """
-load("@hardware/beckhoff.star", "EP2028_0032")
+load("@hardware/beckhoff.star", "EP2028_0032", "ZK2030_1200_SOCKET")
 load("@hardware/buschjost.star", "A9128_0804_4242_F")
 load("@hardware/druck.star", "UNIK5000F_PTX_G")
 load("@hardware/phoenix.star", "PSD_S_50_CE_M12_5P", "SAC_3P_50_PUR_M12FS_SOCKET", "SAC_3P_M12MS_50_PUR_PLUG",
      "SAC_5P_M12MS_15_PUR_M12FS")
 load("@hardware/process.star", "Tee")
 load("@hardware/interfaces.star", "DigitalOut24V", "Loop420")
-load("//lib/interfaces.star", "Fill")
+load("//lib/interfaces.star", "Fill", "SkidPower")
 load("//lib/parts.star", "Ch4Supply", "LoxSupply")
 
 JunctionBox = Module("junction.star")
@@ -35,6 +34,7 @@ field2 = io(Loop420)
 fill = io(Fill)
 # EtherCAT in, from the cabinet.
 ethercat = io(Link)
+power = io(SkidPower)
 
 Presentation(kind = "fuelling skid")
 
@@ -100,7 +100,12 @@ w312_s = SAC_3P_50_PUR_M12FS_SOCKET("W312.S", face1 = pt302.p, face3 = pt302.n,
 # --- EtherCAT box ----------------------------------------------------------------------
 # Output 1 on socket X01 drives FV-301, output 2 on X02 FV-302; X03 feeds the
 # status tower, pin for pin.
+x60 = SkidPower("X60")
+w304_s = ZK2030_1200_SOCKET("W304.S", face1 = x60.gndp, face2 = x60.gnds, face3 = x60.fe,
+    face4 = x60.us, face5 = x60.up, back1 = power.gndp, back2 = power.gnds, back3 = power.fe,
+    back4 = power.us, back5 = power.up, purpose = "W304’s power socket on X60")
 a1 = EP2028_0032("A1", x40 = ethercat, out1 = fv301_box, out2 = fv302_box, x011 = x01_up, x021 = x02_up,
+    x601 = x60.gndp, x602 = x60.gnds, x603 = x60.fe, x604 = x60.us, x605 = x60.up,
     x031 = tower_box_1, x032 = tower_box_2, x033 = tower_box_3, x034 = tower_box_4, x035 = tower_box_5,
     purpose = "valves and status tower")
 # Pin 1 of each plug, the box's +24 V, is cut back at the valve, so its

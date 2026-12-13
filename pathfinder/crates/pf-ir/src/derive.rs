@@ -39,13 +39,22 @@ impl Design {
     pub fn derive(&self) -> Result<Derived, IrError> {
         self.validate()?;
         Ok(Derived {
-            nodes: self.join(),
+            nodes: self.join(|_, _| true),
             boundaries: self.reach(),
         })
     }
 
     pub fn nodes(&self) -> Result<Vec<Node>, IrError> {
-        self.validate().map(|()| self.join())
+        self.validate().map(|()| self.join(|_, _| true))
+    }
+
+    /// Derive a view with selected port-to-internal-net joins opened.
+    /// The external net of each port and all module boundaries stay intact.
+    pub fn nodes_through(
+        &self,
+        joined: impl Fn(&crate::Net, &str) -> bool,
+    ) -> Result<Vec<Node>, IrError> {
+        self.validate().map(|()| self.join(joined))
     }
 
     pub fn boundaries(&self) -> Result<Vec<Boundary>, IrError> {
@@ -56,7 +65,7 @@ impl Design {
     /// to the net of its own component that names it, and a module's net
     /// that names io fields joins the nets those fields name, so a node
     /// includes isolated nets and is named by its smallest module-owned net.
-    fn join(&self) -> Vec<Node> {
+    fn join(&self, joined: impl Fn(&crate::Net, &str) -> bool) -> Vec<Node> {
         let mut nets: Vec<_> = self.nets.iter().collect();
         nets.sort_by(|a, b| a.id.cmp(&b.id));
         let at: BTreeMap<&str, usize> = nets
@@ -73,7 +82,9 @@ impl Design {
         let index = self.index();
         for (i, net) in nets.iter().enumerate() {
             for port in &net.ports {
-                sets.join(i, sits[port.as_str()]);
+                if joined(net, port) {
+                    sets.join(i, sits[port.as_str()]);
+                }
             }
             let fields = index.instance(&net.owner).map(|owner| &owner.io);
             for field in &net.io {

@@ -3,7 +3,7 @@
  * The identity shows the name and any details the selection supplies.
  * The space it leaves goes to the tabs. They appear in the same
  * order for every part and module: Pinout (IO for a module), Channels,
- * About, Findings; a tab with nothing in it is dimmed and keeps its place.
+ * Power (where calculated), About, Findings; a tab with nothing in it is dimmed and keeps its place.
  * And at the foot the view, Layout and 3D, at the height the reader gave it:
  * a part with nothing to draw shows the empty frame. What a selection lacks
  * is said by dimming and emptiness, never by a sentence.
@@ -49,6 +49,7 @@ import type {
 import {drawPhysical} from "./inspector.ts";
 import * as PF from "./model.ts";
 import * as PFPanel from "./panel.ts";
+import {powerTab} from "./power.tsx";
 import {Fullscreen, Icon} from "./pictures.tsx";
 import * as PFScene from "./scene.ts";
 import * as PFSource from "./source.tsx";
@@ -1134,12 +1135,20 @@ function SidebarTabs() {
 function TabPanel({tab}: {tab: Tab}) {
   return tab.fill?.() ?? null;
 }
-// A part's and a module's four tabs. Channels is the channels the part
+// A part's and a module's tabs. Channels is the channels the part
 // states, or those of everything in the module, counted.
 const NO_CHANNELS: Tab = {id: "Channels", name: "Channels"};
-const partTabs = (first: Tab["fill"], about: Tab, findings: Tab, io = false, channels: Tab = NO_CHANNELS): Tab[] => [
+const partTabs = (
+  first: Tab["fill"],
+  about: Tab,
+  findings: Tab,
+  io = false,
+  channels: Tab = NO_CHANNELS,
+  power?: Tab,
+): Tab[] => [
   {id: FIRST, name: "Pinout", label: io ? "IO" : "Pinout", fill: first},
   channels,
+  ...(power ? [power] : []),
   about,
   findings,
 ];
@@ -1920,6 +1929,7 @@ function component(idx: PF.Index, record: Instance): Shown {
       findingsTab(path),
       false,
       channelsTab(idx, record),
+      powerTab(idx, path),
     ),
   };
 }
@@ -2204,7 +2214,9 @@ function section(idx: PF.Index, harness: string, id: string): Shown {
   );
   for (const route of idx.harnesses.get(harness)?.routes || [])
     if (route.segments.some(key => ids.includes(key))) checks.add(`route-length:${route.carrier}`);
-  const issues = idx.findings.filter(f => (f.outcome === "fail" || f.outcome === "insufficient") && checks.has(f.id));
+  const issues = idx.findings.filter(
+    f => (f.outcome === "fail" || f.outcome === "insufficient" || f.outcome === "advisory") && checks.has(f.id),
+  );
   const to = pigtail ? `${ids.length} open leads` : segment ? end(segment.to) : "";
   return {
     key: `section:${harness}:${id}`,

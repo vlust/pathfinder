@@ -391,6 +391,11 @@ fn a_cable_that_leaves_the_cabinet_says_so_once_and_its_far_ends_are_not_the_cab
             .map(|c| c.b.lands.clone())
             .unwrap_or_else(|| panic!("{conductors:?}"))
     };
+    assert!(!built
+        .derived
+        .findings
+        .iter()
+        .any(|f| f.check == "conductor-length" && f.id.contains("plant/CAB/connection:W2.")));
     assert_eq!(lands("plant/CAB/connection:W2.1"), ["plant/M1:1"]);
     assert_eq!(lands("plant/CAB/connection:W2.2"), ["plant/M1:2"]);
     // Landed, they are the plant's to finish, and checked there as any end.

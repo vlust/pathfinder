@@ -30,6 +30,9 @@ Bus28 = net(Net, netclass = "dc28v")
 """The vehicle's bus return."""
 Bus0 = net(Net, netclass = "dc0v-vehicle")
 
+"""The five cores from CAB-1 to the skid's power socket, in pin order."""
+SkidPower = interface(gndp = Dc0, gnds = Dc0, fe = Pe, us = Dc24, up = Dc24)
+
 """Single-phase mains."""
 Ac230 = interface(L = AcL, N = AcN, PE = Pe)
 

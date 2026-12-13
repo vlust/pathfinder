@@ -417,7 +417,7 @@ def _place(domain, physical, required, optional, doc):
         fail("a %s cannot be both required and optional" % port)
     return {"physical": physical, "domain": domain, "required": required, "optional": optional, "doc": doc}
 
-def Pin(physical, required = False, optional = False, doc = "", earths = None):
+def Pin(physical, required = False, optional = False, doc = "", earths = None, supply = None):
     """An electrical port of a type, in its `pins` group, where a marking alone
     does not say enough: it must or may be left open, it has a doc, or it
     earths metal a person can touch.
@@ -442,6 +442,10 @@ def Pin(physical, required = False, optional = False, doc = "", earths = None):
         `"heatsink"`. Every such pin of a design has to reach protective
         earth, a node of class `pe`, and the `exposed` check lists each one
         that does not.
+      supply: the name of a required supply input, such as "X60". The
+        supply-input check looks for an external connection at each pin
+        of this input, including its returns. Leave this off pass-through
+        outputs. This checks connectivity only.
 
     Examples:
 
@@ -458,6 +462,10 @@ def Pin(physical, required = False, optional = False, doc = "", earths = None):
         if type(physical) == "list":
             fail("a pin that earths %s is one earth point, a marking, not a list" % earths)
         place["earths"] = earths.strip()
+    if supply != None:
+        if type(supply) != "string" or not supply.strip() or optional or type(physical) == "list":
+            fail("supply names a required input on a single pin, e.g. Pin('X60.1', supply = 'X60')")
+        place["supply"] = supply.strip()
     return place
 
 def Port(physical, required = False, optional = False, doc = ""):
@@ -1650,7 +1658,7 @@ def ComponentType(type_name, parent = None, kind = None, pins = {}, ports = {}, 
                   representations = [], mating = None, model = None, draw = None,
                   aspects = {}, construction = [], foot = None, opens = [],
                   landing = {}, accessories = {}, footprint = None, solid = None, mount = None, shown = [],
-                  fitted = []):
+                  fitted = [], fittings = {}):
     """Define a component type: a library record and the constructor that makes
     one component of it.
 
@@ -1773,6 +1781,8 @@ def ComponentType(type_name, parent = None, kind = None, pins = {}, ports = {}, 
       mount: what carries it, the `mount` aspect every instance carries:
         `OnRail(...)`, a rail across it at a line, or `OnWall()`, a
         plate or a wall behind it.
+      fittings: optional named parts. Each function takes the selected type and
+        the host part and returns the checked Fitted record.
       fitted: parts every component of the type has fitted to it,
         `Fitted(...)`: a printed holder its maker's model leaves out.
       shown: the attributes a drawing writes beside a part, in order, as
@@ -1965,6 +1975,7 @@ def ComponentType(type_name, parent = None, kind = None, pins = {}, ports = {}, 
                      ({"optional": True} if field["optional"] else {}) |
                      ({"doc": field["doc"]} if field["doc"] else {}) |
                      ({"earths": field["earths"]} if "earths" in field else {}) |
+                     ({"supply": field["supply"]} if "supply" in field else {}) |
                      ({"jack": field["jack"]} if "jack" in field else {})
                  for physical, field in declared.items()},
         # The ports in the order the type declares them, which the map above,
@@ -2076,6 +2087,9 @@ def ComponentType(type_name, parent = None, kind = None, pins = {}, ports = {}, 
     if type(fitted) != "list" or not all([type(f) == "dict" and "part" in f and "role" in f for f in fitted]):
         fail(type_name + ": fitted is a list of Fitted(...)")
     fitted_to_every = list(fitted)
+    for slot, make in fittings.items():
+        if not _identifier(slot) or slot in _RESERVED or slot in parameters or slot in several or slot in circuits or slot in attributes or type(make) != "function":
+            fail(type_name + ": invalid fitting parameter " + str(slot))
     # Every instance's part: the words from the root down, and the values
     # the type fixes.
     base_part = ({"kind": kinds[-1], "kinds": list(kinds)} | stated_part) if kinds else None
@@ -2110,8 +2124,9 @@ def ComponentType(type_name, parent = None, kind = None, pins = {}, ports = {}, 
                     # What a call takes, as `pf library show` lists it: each
                     # parameter, whether a call must give it.
                     "takes": [[key, field.get("required", False)] for key, field in
-                              (parameters | several | circuits | stated_by_instance()).items()]} | \
+                              (parameters | several | circuits | stated_by_instance() | {slot: {} for slot in fittings}).items()]} | \
                    ({"made_by": made} if made else {})
+        selected = {slot: values.pop(slot) for slot in fittings if slot in values}
         # A place no parameter reaches is given by its marking, in its
         # domain's group: `pins = {"Up +24 V": supply}`.
         by_marking = {}
@@ -2238,6 +2253,12 @@ def ComponentType(type_name, parent = None, kind = None, pins = {}, ports = {}, 
         if type(fitted) != "list" or not all([type(f) == "dict" and "part" in f and "role" in f for f in fitted]):
             fail(type_name + ": fitted is a list of {\"role\": ..., \"part\": ...}")
         fitted = fitted_to_every + fitted
+        for slot, link in selected.items():
+            if link != None:
+                fitted.append(fittings[slot](link, view))
+        for slot in fittings:
+            if len([item for item in fitted if item["role"] == slot]) > 1:
+                fail(type_name + ": more than one " + slot)
         if fitted:
             stated["pf.parts"] = fitted
         return Component(name, ports = connected,

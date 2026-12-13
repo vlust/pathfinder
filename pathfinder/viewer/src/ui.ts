@@ -60,11 +60,12 @@ const ICONS = {
 // The pictures a control can be.
 export type IconName = keyof typeof ICONS;
 // What a check found, as a mark beside its word, so an outcome reads at a
-// glance without its colour: a cross failed, a warning wants information,
-// a tick passed, a bar did not apply.
+// glance without its colour. A triangle signals advice and an information
+// mark identifies incomplete evidence.
 const MARKS = {
   fail: "M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11ZM6 6l4 4M10 6l-4 4",
-  insufficient: "M8 2.5 13.75 13H2.25ZM8 6.5v3M8 11v.5",
+  insufficient: "M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11ZM8 7.5v3.75M8 5v.5",
+  advisory: "M8 2.5 13.75 13H2.25ZM8 6.5v3M8 11v.5",
   pass: "M3.5 8.5l3 3 6-6.5",
   "not-applicable": "M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11ZM5.5 8h5",
 };
@@ -333,9 +334,10 @@ function framed(frame: HTMLElement, changed: () => void = () => {}): Framing {
   };
 }
 const OUTCOMES: Readonly<Record<string, string>> = {
-  pass: "Pass",
-  fail: "Fail",
-  insufficient: "Insufficient information",
+  pass: "Verified",
+  fail: "Violation",
+  advisory: "Advisory",
+  insufficient: "Incomplete",
   "not-applicable": "Not applicable",
 };
 const STATES: Readonly<Record<string, string>> = {added: "+", removed: "−", changed: "~"};

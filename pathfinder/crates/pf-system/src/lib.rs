@@ -533,12 +533,34 @@ pub fn derive(
         runs.push(built);
     }
 
+    // A body can own a field cable (and the gland it passes). When the
+    // system lands its leads on another body, show the whole cable here,
+    // including spare cores. Keep internal cables and harnesses separate.
+    let field: BTreeSet<&str> = conductors
+        .iter()
+        .filter_map(|c| {
+            let cable = c.cable.as_deref()?;
+            if !bodies.iter().any(|body| body.path == c.owner) {
+                return None;
+            }
+            c.ends()
+                .into_iter()
+                .any(|end| {
+                    matches!(end.at, pf_ir::End::Io(_))
+                        && end
+                            .lands
+                            .iter()
+                            .any(|port| place(port).is_some_and(|on| on != c.owner))
+                })
+                .then_some(cable)
+        })
+        .collect();
     // A cable here, and a conductor or a pipe of the system's own in none.
     let mut loose: BTreeMap<String, Vec<&Conductor>> = BTreeMap::new();
     for conductor in conductors {
         let cable = conductor.cable.as_deref();
         let here = match cable {
-            Some(path) => children.iter().any(|c| c.path == path),
+            Some(path) => field.contains(path) || children.iter().any(|c| c.path == path),
             None => conductor.owner == system,
         };
         if here {

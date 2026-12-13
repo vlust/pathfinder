@@ -11,6 +11,7 @@ pf-harness.workspace = true
 pf-cabinet.workspace = true
 pf-system.workspace = true
 pf-checks.workspace = true
+pf-power.workspace = true
 pf-wiring.workspace = true
 pf-board.workspace = true
 pf-scene.workspace = true

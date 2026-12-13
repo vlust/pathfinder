@@ -9,11 +9,9 @@ W102 = TwoCore05("W102", length = mm(3600), a1 = pt.p, a2 = pt.n, b1 = cab.loop_
 W103 = TwoCore05("W103", length = mm(2800), a1 = fv.A1, a2 = fv.A2, b1 = cab.valve_out.p1, b2 = cab.valve_ret.p1)
 W104 = TwoCore05("W104", length = mm(2900), a1 = zs.a, a2 = zs.b, b1 = cab.switch_feed.p1, b2 = cab.switch_sig.p1)
 
-# Stated constraints are checks. The engine verifies what it implements and
-# reports the rest as unverified, never as passed: nothing here computes a
-# voltage drop yet, so that requirement stays open in Validation.
+# The generic coil and cable leave current and resistance_per_km open.
 require("max-length", at = [W101, W102, W103, W104], limit = mm(5000))
-require("voltage-drop", at = W103, max_percent = 3)
+require("voltage-drop", at = W103, max_percent = 3, voltage = V(24))
 
 Frame("FRAME")
 System(name = "IO-STAND")

@@ -1058,7 +1058,13 @@ pub fn arrange(
             // the `open` check says is free, runs nowhere: the conductor's
             // length is its own, as stated, and not this layout's to
             // estimate. Where the sheet above lands it, it is estimated there.
-            if conductor.a.lands.is_empty() || conductor.b.lands.is_empty() {
+            // A parent sheet may already have landed the exposed lead on
+            // another assembly. Its route still leaves this panel.
+            if conductor.ends().iter().any(|end| {
+                end.lands.is_empty()
+                    || (matches!(end.at, pf_ir::End::Io(_))
+                        && end.lands.iter().all(|pin| !pf_ir::within(pin, path)))
+            }) {
                 continue;
             }
             let (ends_a, ends_b) = (end(&conductor.a), end(&conductor.b));

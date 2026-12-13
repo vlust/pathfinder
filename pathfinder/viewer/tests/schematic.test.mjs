@@ -444,7 +444,7 @@ test('a function frames its parts with its doc, and no line crosses a frame',asy
     return {frames,lines,flags};
   });
   assert.deepEqual(drawn.frames.map(frame=>frame.name),
-    ['Mains entry','24 V supply','Vehicle charging','Umbilical','Skid loops','Controller','Operator door']);
+    ['Mains entry','24 V supply','Vehicle charging','Umbilical','Skid power','Skid loops','Controller','Operator door']);
   assert.match(drawn.frames[1].doc,/^G1 makes 24 V DC from the mains/);
   assert(drawn.lines.length);
   assert.deepEqual(drawn.lines.filter(line=>line.frames.length!==1).map(line=>line.id),[],'every line stays in one frame');
@@ -526,9 +526,8 @@ test('a shared cable shows its datasheet, length, pairs and shield construction'
 
 test('Validation lists the scope findings, and a finding names the things it is about',async()=>{
   // This one reads a build as `pf build` wrote it. The sheet states three
-  // requirements. Two are verified from the design; nothing computes a
-  // voltage drop, so the third is open: a requirement nobody verified is
-  // never shown as met. Beside them is what the cabinet's layout concluded,
+  // requirements. The third needs load current and cable resistance.
+  // Beside them is what the cabinet's layout concluded,
   // what the generic field devices' pins state (nothing), the eight
   // field-cable ends there, which nothing says how to finish, and the ten
   // generics placed whose part is not chosen yet.
@@ -537,13 +536,17 @@ test('Validation lists the scope findings, and a finding names the things it is 
   assert.equal(await page.locator('#count-insufficient').getAttribute('aria-label'),'27 insufficient');
   await view(page,'validation');
   assert.equal(await page.locator('[data-region="sidebar"]').isVisible(),true,'the sidebar keeps its place');
-  assert.deepEqual(await page.locator('[data-finding-row]').filter({hasText:'no check engine'}).locator('.validation-outcome').allTextContents(),
-    ['Insufficient information']);
+  assert.deepEqual(await page.locator('[data-finding-row]').filter({hasText:'voltage-drop'}).locator('.validation-outcome').allTextContents(),
+    ['Incomplete']);
   const text=await page.locator('#report').innerText();
-  assert.match(text,/plant states "voltage-drop", and no check engine present implements it/);
-  assert.match(text,/every subject is at most 5000 mm/);
-  assert.match(text,/no two subjects are connected/);
-  assert.match(text,/plant\/connection:W101\.1#a lands on plant\/TT-101:1 and nothing says how it is finished/);
+  assert.match(text,/plant\/W103 voltage-drop needs current in A, resistance_per_km in ohms per core/);
+  assert(!text.includes('every subject is at most 5000 mm'));
+  await page.getByLabel('Outcome',{exact:true}).selectOption('all');await ready(page);
+  const all=await page.locator('#report').innerText();
+  assert.match(all,/every subject is at most 5000 mm/);
+  assert.match(all,/no two subjects are connected/);
+  await page.locator('.review-batch button').filter({hasText:'Wire terminations'}).first().click();await ready(page);
+  assert.match(await page.locator('#report').innerText(),/plant\/connection:W101\.1#a lands on plant\/TT-101:1 and nothing says how it is finished/);
   // A finding expands in the report; the things it is about select there.
   await page.locator('[data-finding-row]').filter({hasText:'voltage-drop'}).locator('button').click();await ready(page);
   assert.equal(await page.locator('.validation-detail-row').count(),1);
@@ -552,6 +555,8 @@ test('Validation lists the scope findings, and a finding names the things it is 
   assert.equal(await page.locator('#canvas').getAttribute('data-view'),'validation','selecting never changes the view');
   // Inside the cabinet nothing was stated, and its wires were derived.
   await enter(page,'plant/CAB-IO');
+  await page.locator('.review-counts .pass').click();await ready(page);
+  await page.locator('.review-batch button').filter({hasText:'Conductor fit'}).click();await ready(page);
   const inside=await page.locator('#report').innerText();
   assert.match(inside,/pin 2: the terminated conductor is within the pin's accepted size and insulation diameter/);
   assert.match(inside,/\d+ parts, \d+ rails? and \d+ ducts? fit .* without overlapping/);

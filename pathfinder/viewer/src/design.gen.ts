@@ -571,6 +571,10 @@ boards?: Array<BoardLayout>,
  */
 scenes?: Array<Scene>, 
 /**
+ * DC current readings before project reserves and validation policy.
+ */
+power?: Array<PowerReading>, 
+/**
  * What every check engine present concluded. With none present, that is
  * each stated requirement, reported as not verified.
  */
@@ -726,6 +730,10 @@ export type Finding = { id: string, check: string, outcome: Outcome,
  * Instance paths, port ids and net ids a reader can select.
  */
 subjects: Array<string>, message: string, 
+/**
+ * Stable common cause for checks resolved by the same change.
+ */
+cause?: string, 
 /**
  * The instances and connections the finding is about, resolved from
  * its subjects.
@@ -1528,7 +1536,7 @@ plug?: string, };
  * What a check concluded. "Insufficient" is a first-class answer: a rule that
  * could not be applied has not been passed, and must never be counted as one.
  */
-export type Outcome = "pass" | "fail" | "insufficient" | "not-applicable";
+export type Outcome = "pass" | "fail" | "advisory" | "insufficient" | "not-applicable";
 
 /**
  * A pad: where it is, its copper, its hole and the port it is.
@@ -1637,6 +1645,12 @@ export type PlateFrame = { origin: [number, number, number], right: [number, num
  * exactly one net owned by an ancestor module.
  */
 export type Port = { id: string, instance: string, name: string, domain: string, net: string, };
+
+/**
+ * A physical quantity at a pin or rail, independent of policy. The
+ * current is a subtotal when inputs are missing. None means no known draw.
+ */
+export type PowerReading = { at: string, kind: string, current_ma: number | null, estimated_ma: number, unresolved_ma: number, rating_ma: number | null, upstream: Array<string>, subjects: Array<string>, issues: Array<string>, detail: string, };
 
 /**
  * The `presentation` aspect: how a viewer names and draws an instance. Every

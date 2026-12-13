@@ -1472,6 +1472,7 @@ dependencies = [
  "pf-eval",
  "pf-harness",
  "pf-ir",
+ "pf-power",
  "pf-scene",
  "pf-system",
  "pf-wiring",
@@ -1556,6 +1557,16 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "ts-rs",
+]
+
+[[package]]
+name = "pf-power"
+version = "0.1.0"
+dependencies = [
+ "pf-aspects",
+ "pf-ir",
+ "serde",
  "ts-rs",
 ]
 

@@ -13,6 +13,7 @@ What the datasheet does not state, and so is not here: any rating below
 for the wetted parts. A model number needs the pressure range, which the
 examples do not choose; the part records the options that are chosen.
 """
+load("@pf/power.star", "Power", "Consumer")
 load("@pf/components.star", "ComponentType", "Signal")
 load("@pf/symbols.star", "LoopSource", "Transmitter")
 load("@hardware/interfaces.star", "Loop420")
@@ -46,6 +47,8 @@ _FACE_G = m12_face("A", 4, "male", "receptacle")
 """UNIK5000F PTX, connector G, electronics 2: a 4 to 20 mA two-wire
 transmitter with an M12 x 1 4-pin male connector."""
 UNIK5000F_PTX_G = ComponentType("druck.UNIK5000F-PTX-G-2", parent = SENSOR,
+    # Top of the normal signal range, excluding fault signalling.
+    aspects = Power(Consumer("face.1", "face.3", mA(20), typical = True)),
     pins = _FACE_G["pins"] | {"loop": Signal(Loop420, p = "face.1", n = "face.3",
         doc = "the 4 to 20 mA loop: pin 1 +ve supply, pin 3 -ve supply")},
     ports = ["process"],
