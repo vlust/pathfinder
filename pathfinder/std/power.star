@@ -7,7 +7,15 @@ The analysis follows schematic connectivity. It cannot certify protection,
 fault clearing, inrush, thermal limits or the installed wiring.
 """
 
+load("@pf/components.star", "Fitted", "part_of")
+
 def _ma(value):
+    # A caller selects the applicable record. Never take the first
+    # condition of a rating list or infer a maximum from typical data.
+    if type(value) == "dict":
+        if value.get("type") == "AC" or value.get("current") == None:
+            fail("expected a DC current rating")
+        value = value["current"]
     if value == None:
         return None
     current = mA.of(value)
@@ -42,7 +50,8 @@ def Consumer(pin, ret, current = None, typical = False, optional = False):
     Args:
       pin: positive input marking.
       ret: return marking.
-      current: design draw, or None if unknown.
+      current: a current, selected DC rating or None if unknown. A power rating
+        must include the operating voltage and yields an estimate.
       typical: the draw is a planning estimate.
       optional: ignore an unwired input.
 
@@ -52,6 +61,14 @@ def Consumer(pin, ret, current = None, typical = False, optional = False):
     Consumer("X1", "X2", mA(25))
     ```
     """
+    if type(current) == "dict":
+        if current.get("type") == "AC":
+            fail("Consumer requires a DC rating")
+        if "current" not in current and "power" in current and "voltage" in current:
+            current = A(W.of(current["power"]) / V.of(current["voltage"]))
+            typical = True
+        else:
+            typical = typical or current.get("typical", False) or current.get("value") == "typical"
     return {"kind": "consumer", "pin": pin, "ret": ret, "ma": _ma(current), "typical": typical, "optional": optional}
 
 def DcSource(pin, ret, limit):
@@ -71,7 +88,7 @@ def DcSource(pin, ret, limit):
     return {"kind": "source", "pin": pin, "ret": ret, "limit": _limit(limit)}
 
 def FuseHolder(feed, out):
-    """A series path. State the installed link with Cartridge on the sheet.
+    """A series path. Fit a catalogue link with the cartridge argument.
 
     Args:
       feed: supply side marking.
@@ -85,23 +102,27 @@ def FuseHolder(feed, out):
     """
     return {"kind": "fuse", "feed": feed, "out": out}
 
-def Cartridge(holder, part, current):
-    """Identify a fitted cartridge and its nominal rating for load checks only.
+def Cartridge(link, holder):
+    """Fit one fuse to a holder. Its catalogue entry supplies the BOM and rating.
 
     Args:
-      holder: the placed fuse terminal.
-      part: cartridge part number for the finding.
-      current: cartridge nominal current.
+      link: catalogue fuse type.
+      holder: the host part record, including the size it accepts.
 
     Examples:
 
     ```python
-    Cartridge(f1, "example-link", A(1))
+    # In a holder's ComponentType declaration
+    fittings = {"cartridge": Cartridge}
+    f1 = PT_4_HESI("F1", cartridge = SPT_5X20_T4A)
     ```
     """
-    if type(holder) != "component" or type(part) != "string" or not part.strip():
-        fail("Cartridge needs a fuse holder and the cartridge part number")
-    aspect("pf.cartridges", {"holder": holder, "part": part, "limit": _limit(current)}, append = True)
+    part = part_of(link, "cartridge")
+    if "fuse" not in part["kinds"] or not part.get("mpn") or not part.get("rated_current"):
+        fail("cartridge needs a catalogue fuse with a rated current")
+    if not part.get("size") or part["size"] != holder.get("fuse"):
+        fail("cartridge %s does not fit %s" % (part["mpn"], holder.get("fuse")))
+    return Fitted(part, role = "cartridge")
 
 def FuseLimit(pin, maximum):
     """Require a fuse upstream of a positive feed, with a stated nominal ceiling.

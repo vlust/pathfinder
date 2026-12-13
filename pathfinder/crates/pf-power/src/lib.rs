@@ -17,12 +17,54 @@ struct Study {
     reserve: BTreeMap<String, f64>,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Cartridge {
-    holder: String,
     part: String,
     limit: f64,
+}
+
+// Read the exact same purchased item as the bill. Other fitted accessories
+// on a holder have no effect on the protective device rating.
+fn cartridge(holder: &Instance) -> Result<Option<Cartridge>, AspectError> {
+    let bad = || AspectError::new(&holder.path, "expected one compatible rated fuse cartridge");
+    let mut link = None;
+    for item in holder
+        .aspects
+        .get("pf.parts")
+        .and_then(|v| v.as_array())
+        .into_iter()
+        .flatten()
+    {
+        if item["role"] != "cartridge" {
+            continue;
+        }
+        let part = &item["part"];
+        let size = holder.aspects.get("part").and_then(|p| p["fuse"].as_str());
+        if link.is_some()
+            || part["kind"] != "fuse"
+            || size.is_none()
+            || part["size"].as_str() != size
+        {
+            return Err(bad());
+        }
+        let current =
+            pf_aspects::Quantity::deserialize(&part["rated_current"]).map_err(|_| bad())?;
+        let limit = current.value
+            * match current.unit.as_str() {
+                "µA" => 0.001,
+                "mA" => 1.0,
+                "A" => 1000.0,
+                "kA" => 1e6,
+                _ => return Err(bad()),
+            };
+        if !limit.is_finite() || limit <= 0.0 {
+            return Err(bad());
+        }
+        link = Some(Cartridge {
+            part: part["mpn"].as_str().ok_or_else(bad)?.to_owned(),
+            limit,
+        });
+    }
+    Ok(link)
 }
 
 #[derive(Deserialize)]
@@ -245,13 +287,8 @@ pub fn check(design: &Design, rows: &[Vec<String>]) -> Result<Vec<Finding>, Aspe
         if let Some(list) = read::<Vec<Fact>>(part, "pf.power")? {
             facts.insert(part.path.as_str(), list);
         }
-        for link in read::<Vec<Cartridge>>(part, "pf.cartridges")?.unwrap_or_default() {
-            if links.insert(link.holder.clone(), link).is_some() {
-                return Err(AspectError::new(
-                    &part.path,
-                    "multiple cartridges for one fuse holder",
-                ));
-            }
+        if let Some(link) = cartridge(part)? {
+            links.insert(part.path.clone(), link);
         }
     }
     let buses = rail::loads(&facts, rows, &mut report);

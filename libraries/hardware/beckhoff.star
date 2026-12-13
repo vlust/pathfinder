@@ -17,6 +17,7 @@ the eight conductors and screen inside the cord, which is why no pinout is
 stated for the coupler's RJ45 sockets. The E-bus that carries the terminals'
 own communication is internal to the block and is not a connection at all.
 """
+load("@pf/ratings.star", "DC")
 load("@pf/power.star", "Power", "Consumer", "FuseLimit", "Outputs", "PowerContact", "RailEnd", "RailLoad", "RailSupply", "ReturnPath")
 load("@pf/components.star", "Channel", "ComponentType", "Jack", "Pin")
 load("@pf/network.star", "FAST_ETHERNET", "M8_A", "RJ45")
@@ -81,7 +82,7 @@ def _terminal(mpn, parent, values, points, doc, datasheet, contacts = True,
         pins = ports | channels | (_power_contacts() if contacts else {}),
         # The width is the housing's, which is what the terminal takes of
         # the rail.
-        part = Part(**(values | {"manufacturer": "Beckhoff", "mpn": mpn,
+        part = Part(**(values | ({"ebus_current": bus} if bus != None else {}) | {"manufacturer": "Beckhoff", "mpn": mpn,
             "width": mm(housing[0]), "height": mm(housing[1]), "depth": mm(_DEPTH)})),
         datasheet = datasheet, nets = nets, doc = doc,
         construction = _POWER_CONTACTS if contacts else [],
@@ -179,11 +180,12 @@ EL1008 = _terminal("EL1008", IO_MODULE, {"signal": "digital", "direction": "inpu
 # Source: https://infosys.beckhoff.com/content/1033/el20xx_el2124/1636470795.html
 #   point: 1=Output 1  2=Output 3  3=Output 5  4=Output 7
 #          5=Output 2  6=Output 4  7=Output 6  8=Output 8
-EL2008 = _terminal("EL2008", IO_MODULE, {"signal": "digital", "direction": "output"},
+_EL2008_OUT = DC(current = mA(500), per = "channel")
+EL2008 = _terminal("EL2008", IO_MODULE, {"signal": "digital", "direction": "output", "output_current": [_EL2008_OUT]},
     {"out1": "1", "out2": "5", "out3": "2", "out4": "6",
      "out5": "3", "out6": "7", "out7": "4", "out8": "8"},
     bus = mA(110), power = [Consumer("+24 V", "0 V", mA(15), typical = True),
-        Outputs("+24 V", "0 V", _READING_ORDER, each = mA(500))],
+        Outputs("+24 V", "0 V", _READING_ORDER, each = _EL2008_OUT)],
     does = {"out%d" % n: "output %d, 24 V DC, 0.5 A" % n for n in range(1, 9)},
     # Each output's load returns to the 0 V power contact.
     channels = {"ch%d" % n: Channel(DigitalOut24V, out = point, ret = "0 V",
@@ -533,11 +535,15 @@ def _ep2028_0032():
         a, b = sockets[n], sockets[n + 1]
         nets.append({"name": "%s-%s.out" % (a, b), "ports": [a + ".2", b + ".4"]})
         nets.append({"name": "%s-%s.out" % (b, a), "ports": [b + ".2", a + ".4"]})
+    us = DC(current = mA(130), typical = True, per = "US")
+    up = DC(current = mA(20), typical = True, per = "UP")
+    channel = DC(current = A(2.8), per = "channel")
+    bank = DC(current = A(16), per = "bank", ambient = degC(40))
     return ComponentType("beckhoff.EP2028-0032", parent = IO_MODULE,
         # https://infosys.beckhoff.com/content/1033/ep20xx_ep28xx/1143493387.html
-        aspects = Power(Consumer("X60.4", "X60.2", mA(130), typical = True),
-            Consumer("X60.5", "X60.1", mA(20), typical = True),
-            Outputs("X60.5", "X60.1", [s + ".4" for s in sockets], each = A(2.8), total = A(16), at = degC(40))),
+        aspects = Power(Consumer("X60.4", "X60.2", us),
+            Consumer("X60.5", "X60.1", up),
+            Outputs("X60.5", "X60.1", [s + ".4" for s in sockets], each = channel, total = bank, at = bank["ambient"])),
         pins = pins | channels,
         jacks = jacks,
         nets = nets,
@@ -545,6 +551,7 @@ def _ep2028_0032():
         representations = [_front(sockets, ethercat, power)],
         symbol = _symbol(sockets, ethercat, power),
         part = Part(signal = "digital", direction = "output", manufacturer = "Beckhoff", mpn = "EP2028-0032",
+            supply = [us, up], output_current = [channel, bank],
             width = mm(60), height = mm(150), depth = mm(26.5), protection = "IP65/66/67", datasheet = _EP2028),
         datasheet = _EP2028,
         doc = """EtherCAT Box, eight digital outputs, 24 V DC, 2.8 A each, 16 A in all, one per M12 socket.

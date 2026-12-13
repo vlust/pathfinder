@@ -503,7 +503,7 @@ IO_MODULE = ComponentType("pf.IOModule", parent = AUTOMATION, kind = "io-module"
         "direction": _a(str, "input or output", allowed = ["input", "output", "input/output"], required = True),
         "channels": _a(int, "how many channels it has", required = True),
         "logic": _a(str, "a safety module's logic"),
-        "output_current": _a(str, "what each output drives"),
+        "output_current": _a(Ratings, "current limits per channel or group, with operating conditions"),
     })
 
 """A system terminal: a bus's power feed, a potential distribution, an end."""
