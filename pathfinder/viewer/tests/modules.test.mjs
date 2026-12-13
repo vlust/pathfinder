@@ -397,10 +397,10 @@ test('a cabinet\'s layout shows each face of its enclosure beside the plate, wit
   await view(page,'layout');
   assert.equal(await page.locator('#canvas').getAttribute('data-faces'),'bottom door');
   // The door holds the start button and the lamp; the bottom the two wall
-  // connectors, the EtherCAT feedthrough and a gland, which opens its part.
+  // connectors, the EtherCAT feedthrough and two cable glands.
   const on=face=>page.locator(`#canvas g[data-face="${face}"] [data-on-face]`).evaluateAll(rects=>rects.map(r=>r.dataset.onFace));
   assert.deepEqual(await on('door'),['plant/STATION/CAB-1/S1','plant/STATION/CAB-1/H1']);
-  assert.deepEqual(await on('bottom'),['plant/STATION/CAB-1/X10','plant/STATION/CAB-1/X11','plant/STATION/CAB-1/X12','bottom:1.4']);
+  assert.deepEqual(await on('bottom'),['plant/STATION/CAB-1/X10','plant/STATION/CAB-1/X11','plant/STATION/CAB-1/X12','bottom:1.4','bottom:1.5']);
   await page.locator('#canvas [data-on-face="plant/STATION/CAB-1/S1"]').click();await ready(page);
   assert.equal(await page.locator('#inspector').getAttribute('data-selection'),'component');
   assert.deepEqual(errors,[]);await page.close();
@@ -422,7 +422,7 @@ test('a splice on the board shows the ends entering each side, and each part say
 test('printing an assembly gives whole A3 pages with a title block: the pilot harness and cabinet',async()=>{
   // Each is printed from its own tab: a browser fires beforeprint once a tab.
   for (const [id,count,sheet,first] of [['plant/VEHICLE/W-VEH-1',8,'vehicle/harness.star','Harness layout'],
-    ['plant/STATION/CAB-1',7,'station/cabinet.star','Mounting plate']]) {
+    ['plant/STATION/CAB-1',8,'station/cabinet.star','Mounting plate']]) {
     const {page,errors}=await open('methalox');
     await enter(page,id);
     const pdf=(await page.pdf({preferCSSPageSize:true})).toString('latin1');

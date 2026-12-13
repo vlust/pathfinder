@@ -156,12 +156,12 @@ test('a part on a face lights up when the wire to it is followed, though the wir
   await enter(page,'plant/STATION');await enter(page,'plant/STATION/CAB-1');await view(page,'layout');
   const lamp=page.locator('#canvas [data-on-face="plant/STATION/CAB-1/H1"]');
   assert.equal(await lamp.evaluate(rect=>rect.classList.contains('highlight')),false);
-  // W11 runs from K3 to the door lamp: it has no route on the plate. The
+  // W15 runs from K3 to the door lamp: it has no route on the plate. The
   // wire's name is beside its mark from 430 px.
   await widen(page,480);
   await page.locator('.pin-region[data-port-id="plant/STATION/CAB-1/K3:1"]').first().dispatchEvent('click');await ready(page);
-  await page.locator('#tab-panel button[data-connection="plant/STATION/CAB-1/connection:W11"]').first().click();await ready(page);
-  assert.equal((await state(page)).followed,'plant/STATION/CAB-1/connection:W11');
+  await page.locator('#tab-panel button[data-connection="plant/STATION/CAB-1/connection:W15"]').first().click();await ready(page);
+  assert.equal((await state(page)).followed,'plant/STATION/CAB-1/connection:W15');
   assert.equal(await lamp.evaluate(rect=>rect.classList.contains('highlight')),true,'the lamp it lands on');
   assert.equal(await page.locator('#canvas g[data-face="door"]').evaluate(g=>g.classList.contains('on-trace')),true,'its face stands forward');
   const button=page.locator('#canvas [data-on-face="plant/STATION/CAB-1/S1"]');

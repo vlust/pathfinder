@@ -2882,6 +2882,29 @@ fn findings_are_counted_by_check_and_outcome_before_those_asked_for() {
 fn the_pilot_routes_its_circuits_across_assemblies_and_earths_each_screen_its_own_way() {
     let source = example("methalox/plant.star");
     let before = built(&source, &[]);
+    // The box's input takes both supplies after F1, two returns and FE.
+    for (pin, terminal) in [
+        (1, "G1:-"),
+        (2, "G1:-"),
+        (3, "X0.PE:1"),
+        (4, "F1:2"),
+        (5, "F1:2"),
+    ] {
+        assert!(
+            connected(
+                &before,
+                &format!("plant/STATION/SKID-1/A1:X60.{pin}"),
+                &format!("plant/STATION/CAB-1/{terminal}")
+            ),
+            "X60.{pin} must reach {terminal}"
+        );
+    }
+    assert!(before
+        .derived
+        .findings
+        .iter()
+        .any(|f| f.id == "supply-input:plant/STATION/SKID-1/A1:X60"
+            && f.outcome == pf_build::Outcome::Pass));
     // Each tank device reaches its pin of the flight computer's header
     // through its own plug, the harness and the avionics box's receptacle,
     // and on the board the part that reads or drives it.
@@ -2956,7 +2979,7 @@ fn the_pilot_routes_its_circuits_across_assemblies_and_earths_each_screen_its_ow
     ));
     // Every port of a plug's mating face has a `mate` connection to the
     // connector it plugs into.
-    assert_eq!(before.derived.mates.len(), 21);
+    assert_eq!(before.derived.mates.len(), 22);
     for (plug, socket, cavities) in [
         (
             "plant/STATION/W-FLD-1/X1",

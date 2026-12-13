@@ -305,9 +305,11 @@ EL6021 = _terminal("EL6021", IO_MODULE, {"signal": "serial", "direction": "input
 
 # --- EtherCAT Box ------------------------------------------------------------------
 load("@pf/drawing.star", "representation", "symbol")
-load("@pf/representations.star", "circular_contacts")
+load("@pf/representations.star", "circular_contacts", "circular_face")
+load("@pf/harness.star", "CableType", "Conductor")
+load("@pf/terminations.star", "Crimp")
 load("@pf/specs.star", "Mating", "face_id")
-load("@pf/symbols.star", "face_glyph")
+load("@pf/symbols.star", "circular_connector", "face_glyph")
 load("@hardware/m12.star", "m12_contacts", "m12_face", "m12_key")
 
 _EP2028 = "https://www.beckhoff.com/en-us/products/i-o/ethercat-box/epxxxx-industrial-housing/ep2xxx-digital-output/ep2028-0032.html"
@@ -334,7 +336,7 @@ _SEVEN_EIGHTHS = "7/8\"-16UN 5-pin"
 # plug's mirror image, as Beckhoff draws it.
 _SEVEN_EIGHTHS_PLUG = {"1": (-4.0, 2.4), "2": (-3.85, -2.2), "3": (0.0, -4.5), "4": (3.85, -2.2), "5": (4.0, 2.4)}
 
-def _seven_eighths_face(prefix, parameter, gender):
+def _seven_eighths_face(prefix, parameter, gender, role = "receptacle"):
     """A box's 7/8" power connector: pins 1 to 5, its mating record and
     where its contacts stand. Beckhoff calls the male one a plug and the
     female one a socket; on the box both are receptacles, and a cordset end
@@ -343,8 +345,8 @@ def _seven_eighths_face(prefix, parameter, gender):
     return {
         "pins": {parameter + c: prefix + c for c in cavities},
         "mating": Mating(face = [prefix + c for c in cavities], family = _SEVEN_EIGHTHS,
-            role = "receptacle", cavities = cavities,
-            mates_with = [face_id(_SEVEN_EIGHTHS, "plug")],
+            role = role, cavities = cavities,
+            mates_with = [face_id(_SEVEN_EIGHTHS, "plug" if role == "receptacle" else "receptacle")],
             correspondence = {c: c for c in cavities}, gender = gender,
             arrangement = "7/8\" 5-pin", source = _EP_SUPPLY),
         "contacts": [(c, -_SEVEN_EIGHTHS_PLUG[c][0] if gender == "female" else _SEVEN_EIGHTHS_PLUG[c][0],
@@ -492,7 +494,8 @@ def _ep2028_0032():
               "4": "+24 V US, control voltage", "5": "+24 V UP, peripheral voltage"}
     for (name, gender), way in zip(power, ["supply in", "supply passed on"]):
         face = _seven_eighths_face(name + ".", name.lower(), gender)
-        pins = pins | {parameter: Pin(marking, doc = way + ", " + supply[marking.split(".")[-1]])
+        pins = pins | {parameter: Pin(marking, supply = name if name == "X60" else None,
+                                      doc = way + ", " + supply[marking.split(".")[-1]])
                        for parameter, marking in face["pins"].items()}
         faces.append(face["mating"])
     fed = [name + "." for name, _ in power]
@@ -536,4 +539,26 @@ def _ep2028_0032():
 
 """EP2028-0032: EtherCAT Box, 8 digital outputs at 2.8 A on M12 sockets."""
 EP2028_0032 = _ep2028_0032()
+
+# Beckhoff's wiring diagram numbers the cores by contact. The socket is
+# moulded onto the cord and has no separate bill line.
+_ZK2030 = "https://download.beckhoff.com/download/document/io/accessories/zk2030-1200-0xxx_en.pdf"
+_CORES = {"1": "BK", "2": "BU", "3": "GY", "4": "BN", "5": "WH"}
+_SOCKET = _seven_eighths_face("face.", "face", "female", role = "plug")
+ZK2030_1200_SOCKET = ComponentType("beckhoff.ZK2030_1200_SOCKET",
+    pins = _SOCKET["pins"] | {"back" + c: "back." + c for c in _CORES},
+    nets = [{"name": c, "ports": ["face." + c, "back." + c]} for c in _CORES],
+    mating = _SOCKET["mating"],
+    landing = {"back" + c: Landing(gauge = [mm2(1.5)], contact = Crimp(), source = _ZK2030) for c in _CORES},
+    representations = [circular_face("beckhoff.ZK2030.face", _SOCKET["contacts"], "female", 26,
+        key = (0, 1), source = _ZK2030 + ", contact positions mirrored from the box inlet")],
+    symbol = circular_connector("beckhoff.ZK2030", list(_CORES), [([(x, y) for c, x, y in _SOCKET["contacts"]], "female", (0, 1))]),
+    doc = """The five-pin 7/8" socket of a ZK2030-1200 power cable.""")
+
+ZK2030_1200_0150 = CableType("beckhoff.ZK2030_1200_0150",
+    conductors = {c: Conductor(colour, mm2(1.5), stranding = "fine") for c, colour in _CORES.items()},
+    jacket = "PUR", diameter = mm(7.8), moulded = True,
+    part = Part(manufacturer = "Beckhoff", mpn = "ZK2030-1200-0150", length = mm(15000)),
+    datasheet = _ZK2030,
+    doc = """15 m power cable with a straight five-pin 7/8" socket and an open end.""")
 

@@ -72,12 +72,12 @@ test('a measured cabinet is drawn to scale, its parts side by side and never on 
   }
   // The strip keeps the order the Panel lists it in, on one row, and each
   // block is drawn at its datasheet width.
-  const rail=placed.filter(one=>/\/X[123]\.\w+$/.test(one.id)).sort((a,b)=>a.x-b.x);
-  assert.equal(rail.length,15);
+  const rail=placed.filter(one=>/\/X[1234]\.\w+$/.test(one.id)).sort((a,b)=>a.x-b.x);
+  assert.equal(rail.length,21);
   const middle=one=>one.y+one.height/2;
   assert(rail.every(one=>Math.abs(middle(one)-middle(rail[0]))<0.01),'one rail is one row');
   assert.deepEqual(rail.map(one=>one.id.split('/').pop()),
-    ['X1.1','X1.2','X1.3','X1.4','X2.1','X2.2','X2.3','X2.4','X2.5','X2.6','X3.P1','X3.P2','X3.P3','X3.M1','X3.M2']);
+    ['X1.1','X1.2','X1.3','X1.4','X2.1','X2.2','X2.3','X2.4','X2.5','X2.6','X3.P1','X3.P2','X3.P3','X3.P4','X3.M1','X3.M2','X3.M3','X4.1','X4.2','X4.3','X4.4']);
   const width=id=>placed.find(one=>one.id===id).width;
   assert(Math.abs(width('plant/STATION/CAB-1/K2')/width('plant/STATION/CAB-1/X1.1')-12/5.2)<0.001,'drawn to one scale');
   assert.equal(await page.locator('#canvas g[data-placed="plant/STATION/CAB-1/X3.BP1"].fitted').count(),1);

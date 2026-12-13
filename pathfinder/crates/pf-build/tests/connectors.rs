@@ -516,3 +516,42 @@ fn explicit_runs_and_service_loops_are_independent_of_the_diagram_and_cover() {
     assert_eq!(rebuilt.derived.harnesses, built.derived.harnesses);
     assert_eq!(pf_build::cutlist(&rebuilt), cuts);
 }
+
+#[test]
+fn the_box_needs_its_supply_on_the_input_even_when_the_output_is_bridged() {
+    let check = |pins: &str| {
+        let design = sheet(&format!(
+            r#"
+load("@hardware/beckhoff.star", "EP2028_0032", "ZK2030_1200_SOCKET")
+a = Net()
+b = Net()
+c = Net()
+d = Net()
+e = Net()
+ZK2030_1200_SOCKET("W.S", face1 = a, face2 = b, face3 = c, face4 = d, face5 = e)
+EP2028_0032("A1", {pins})
+"#
+        ));
+        let built = pf_build::derive(design, vec![]).unwrap();
+        let mut findings = built
+            .derived
+            .findings
+            .into_iter()
+            .filter(|f| f.check == "supply-input");
+        let finding = findings.next().unwrap();
+        assert_eq!(finding.id, "supply-input:plant/A1:X60");
+        assert!(findings.next().is_none());
+        finding
+    };
+    let outlet = check("x611 = a, x612 = b, x613 = c, x614 = d, x615 = e");
+    assert_eq!(outlet.outcome, Outcome::Fail);
+    assert_eq!(outlet.subjects.len(), 5);
+    assert!(outlet.message.contains("A1 supply input X60"));
+    let partial = check("x601 = a, x602 = b, x603 = c, x604 = d, x605 = NotConnected()");
+    assert_eq!(partial.outcome, Outcome::Fail);
+    assert_eq!(partial.subjects, ["plant/A1:X60.5"]);
+    assert_eq!(
+        check("x601 = a, x602 = b, x603 = c, x604 = d, x605 = e").outcome,
+        Outcome::Pass
+    );
+}
