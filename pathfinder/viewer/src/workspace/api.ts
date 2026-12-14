@@ -49,7 +49,7 @@ export async function poll() {
  * has gone from the manifest. */
 function settle(summary: S.Summary) {
   if (!summary.designs.some(one => one.name === S.design.value)) S.design.value = summary.designs[0]?.name ?? null;
-  if (!summary.libraries.some(one => one.name === S.library.value))
+  if (!summary.loadingLibraries && !summary.libraries.some(one => one.name === S.library.value))
     S.library.value = summary.libraries[0]?.name ?? null;
 }
 

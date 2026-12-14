@@ -381,9 +381,11 @@ fn current<T>(
         [key],
         |r| r.get(0),
     )?;
-    if !serde_json::from_str::<pf_eval::cache::Reads>(&deps)?.hold() {
+    let reads = serde_json::from_str::<pf_eval::cache::Reads>(&deps)?;
+    if !reads.hold() {
         return Ok(None);
     }
+    reads.include();
     read(&tx).map(Some)
 }
 
@@ -624,11 +626,28 @@ pub struct Compiled {
     pub pictures: std::collections::BTreeMap<String, Vec<String>>,
 }
 
+/// Open the explorer's catalogue, reusing a compilation only if the
+/// compiler, source files and catalogue directory listings still match.
+pub fn explorer(root: &Path) -> Result<Compiled, Box<dyn Error>> {
+    let path = path(root);
+    if std::env::var("PF_CACHE").as_deref() != Ok("off") {
+        if let Ok(Some(library)) = current(&path, &compiler(root)?, &|tx| read_root(tx, root)) {
+            return Ok(library);
+        }
+    }
+    compile(root)?;
+    read_library(&path, root)
+}
+
 /// Read a compiled catalogue for display, including files with no types.
 /// Evaluation-only exports (names and choices) are already reflected in usage.
 pub fn read_library(path: &Path, root: &Path) -> Result<Compiled, Box<dyn Error>> {
     let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let tx = db.unchecked_transaction()?;
+    read_root(&tx, root)
+}
+
+fn read_root(tx: &rusqlite::Transaction, root: &Path) -> Result<Compiled, Box<dyn Error>> {
     let name: String = tx
         .query_row(
             "SELECT name FROM libraries WHERE root = ?1 ORDER BY rowid LIMIT 1",
@@ -642,7 +661,7 @@ pub fn read_library(path: &Path, root: &Path) -> Result<Compiled, Box<dyn Error>
                 root.display()
             )
         })?;
-    read_named(&tx, root, name)
+    read_named(tx, root, name)
 }
 
 fn definition(row: &rusqlite::Row) -> Result<Defined, Box<dyn Error>> {

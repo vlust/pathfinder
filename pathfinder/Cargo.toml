@@ -44,3 +44,22 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 # The TypeScript types of what the build writes, for the viewer: see
 # `crates/pf-cli/src/types.rs`.
 ts-rs = { version = "11", features = ["serde-json-impl", "no-serde-warnings"] }
+
+# A fresh workspace tessellates its designs' STEP models. Keep the geometry
+# code fast even when running the CLI from a development build.
+[profile.dev.package.step]
+opt-level = 2
+[profile.dev.package.triangulate]
+opt-level = 2
+[profile.dev.package.cdt]
+opt-level = 2
+[profile.dev.package.nurbs]
+opt-level = 2
+[profile.dev.package.pf-scene]
+opt-level = 2
+
+# A cold catalogue evaluates every part family and its variants.
+[profile.dev.package.starlark]
+opt-level = 2
+[profile.dev.package.starlark_syntax]
+opt-level = 2

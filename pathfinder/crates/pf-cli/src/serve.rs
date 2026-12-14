@@ -23,7 +23,7 @@ pub struct Local {
     pub editor: Option<Editor>,
     /// A library whose `datasheets/` is served read-only, under the same
     /// path: the library explorer's links to the copies it keeps.
-    pub library: Option<PathBuf>,
+    pub library: Option<Arc<crate::explore::Explorer>>,
     /// The library explorer's requests: parts to add or repair, each given
     /// to a session.
     pub requests: Option<requests::Store>,
@@ -235,7 +235,7 @@ fn answer(mut stream: TcpStream, site: &dyn Site) -> std::io::Result<()> {
                     .library
                     .as_deref()
                     .ok_or_else(|| Refused::new(404, "No library"))?;
-                let file = crate::pictures::attach(library, body(&request)?)?;
+                let file = crate::pictures::attach(&library.root, body(&request)?)?;
                 json(serde_json::json!({"file":file}))
             } else if comments {
                 let store = (local.comments.as_ref())
@@ -264,7 +264,7 @@ fn answer(mut stream: TcpStream, site: &dyn Site) -> std::io::Result<()> {
         path.strip_prefix("/pictures/"),
     ) {
         let names = rest.split('/').map(decode).collect::<Option<Vec<_>>>();
-        return match names.and_then(|names| crate::pictures::read(library, &names)) {
+        return match names.and_then(|names| crate::pictures::read(&library.root, &names)) {
             Some((mime, bytes)) => respond(&mut stream, 200, mime, &bytes, head),
             None => respond(&mut stream, 404, "text/plain; charset=utf-8", b"", head),
         };
@@ -273,7 +273,7 @@ fn answer(mut stream: TcpStream, site: &dyn Site) -> std::io::Result<()> {
         local.and_then(|local| local.library.as_deref()),
         path.strip_prefix("/datasheets/"),
     ) {
-        return match datasheet(library, rest) {
+        return match datasheet(&library.root, rest) {
             Some(body) => respond(&mut stream, 200, content_type(rest), &body, head),
             None => respond(&mut stream, 404, "text/plain; charset=utf-8", b"", head),
         };
@@ -282,7 +282,11 @@ fn answer(mut stream: TcpStream, site: &dyn Site) -> std::io::Result<()> {
         "" | "/" => "index.html",
         path => path.trim_start_matches('/'),
     };
-    match read(root, name) {
+    let body = match local.and_then(|local| local.library.as_ref()) {
+        Some(explorer) if name.starts_with("solid-") => explorer.drawing(name),
+        _ => read(root, name),
+    };
+    match body {
         Some(body) => respond(&mut stream, 200, content_type(name), &body, head),
         None => respond(&mut stream, 404, "text/plain; charset=utf-8", b"", head),
     }

@@ -1619,6 +1619,11 @@ offset?: number,
  */
 width?: number, height?: number, 
 /**
+ * Distance from the mounting face to the back of a fitted part, in mm.
+ * Without a measured seat, its hosts locate it only in the panel view.
+ */
+stand_off?: number, 
+/**
  * The placed parts it is fitted into, for a part the layout does not
  * place because it has no place of its own: a bridge, a jumper bar.
  */

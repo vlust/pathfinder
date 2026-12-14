@@ -703,6 +703,7 @@ button.icon.source-add:hover { color:var(--on-fill); background:var(--run-fill);
 .socket-label { fill:var(--ink-2); font:10px var(--mono); pointer-events:none; }
 /* A cable's row: the conductor runs through it, its id on the line; a
    twisted pair crosses between its two rows. */
+.cable-row { pointer-events:none; }
 .cable-row-label { fill:var(--ink-2); }
 .cable-twist { fill:none; stroke:var(--ink-2); stroke-width:max(1px,var(--hairline)); pointer-events:none; }
 .edge.screen-row { stroke:var(--wire-unknown); }
@@ -964,12 +965,11 @@ g[data-section]:hover .route-fill { stroke:var(--loom-shell); }
  * against the cable in their hand is the one on the sheet. During a
  * comparison the change colours still win, with a little weight so the
  * trace is not lost among them. */
-#canvas[data-following] > g:not(.on-trace):not(defs) { opacity:var(--faded); transition:opacity .18s; }
+#canvas[data-following] > g:not(.on-trace,.picked-part):not(defs) { opacity:var(--faded); transition:opacity .18s; }
 #canvas[data-following] > g:not(.on-trace) .edge-hit,
 #canvas[data-following] > g:not(.on-trace) .carrier-hit { cursor:pointer; }
 /* THE BOARD. Copper is drawn in its layer's ink: the front warm, the
-   back cool, the inner layers in two quiet tints of their own. None is
-   white, which is selection, or lime, which is the trace. A pour is a
+   back cool, the inner layers in two quiet tints of their own. A pour is a
    wash of its layer's ink, so tracks and pads read over it, and the
    side turned away shows through, stepped back. Lines that are a
    drawing's and not the board's are hairlines at every zoom. */
@@ -1096,11 +1096,20 @@ g[data-section]:hover .route-fill { stroke:var(--loom-shell); }
 .socket-band.highlight { fill:var(--active-bg); }
 .socket-bar.highlight { fill:var(--run); }
 .socket-label.highlight { fill:var(--ink-strong); font-weight:700; }
-/* Selection is its own mark and a neutral one: it says which object the
-   panel is describing and nothing about what that object is connected to.
-   Hardware on the node keeps the trace ink over it, because being
-   traced outranks being read. A connection is the exception that proves
-   the rule — choosing one follows it, so it is already the node. */
+/* Keep the selected part visible independently of traces, comparison and
+   user marks. The last layer never takes a click meant for a pin below it. */
+:root { --picked:var(--run); }
+#inspector[data-selection]:not([data-selection=none]) .identity-name {
+  background:color-mix(in srgb,var(--picked) 10%,var(--paper)); box-shadow:inset 4px 0 var(--picked);
+}
+#inspector[data-selection]:not([data-selection=none]) .identity-title { color:var(--picked); }
+#canvas > .picked-part { pointer-events:none; opacity:1; }
+.picked-part > rect { vector-effect:non-scaling-stroke; }
+.pick-casing { stroke:var(--paper); stroke-width:5px; fill:none; }
+.pick-frame { stroke:var(--picked); stroke-width:3px; fill:var(--picked); fill-opacity:.12; }
+.pick-tag { transform:scale(calc(1 / var(--sheet-zoom))); }
+.pick-tag path { fill:var(--run-fill); stroke:var(--paper); stroke-width:1px; }
+.pick-tag text { fill:var(--on-fill); font:650 12px var(--mono); }
 .box.selected { stroke:var(--ink-strong); stroke-width:max(1.6px,calc(1.6 * var(--hairline))); }
 .edge.selected { stroke-width:max(2.6px,calc(2.2 * var(--hairline))); }
 .added { color:var(--added); } .removed { color:var(--removed); } .changed { color:var(--changed); }

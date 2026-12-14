@@ -627,7 +627,7 @@ function viewport(
     const matrix = viewProjection(view, width / height, radius);
     const ground = cssColour("--paper"),
       followed = cssColour("--run", [0.85, 0.95, 0.29]);
-    const selectedInk = cssColour("--ink-strong", [1, 1, 1]),
+    const selectedInk = cssColour("--picked", [1, 1, 1]),
       hoverInk = cssColour("--ink", [0.93, 0.93, 0.93]);
     const edgeInk = cssColour("--frame", [0.6, 0.6, 0.6]);
     const {right, up, forward} = camera(view);
@@ -978,7 +978,7 @@ export interface SceneContext {
   };
   readonly selected: Selection;
   readonly highlight: {readonly nets: Iterable<string>};
-  finish(ticket: number, data?: Record<string, string>): void;
+  finish(ticket: number, data?: Record<string, string>, refresh?: () => void): void;
   pick(kind: "instances", id: string): void;
   clearSelection(): void;
   followNet(net: string): void;
@@ -1053,7 +1053,7 @@ function render(ctx: SceneContext, ticket: number) {
   controls(ctx, scene);
   // A frame now, so what was chosen elsewhere is seen at once.
   view.draw();
-  ctx.finish(ticket, {view: "scene", provider: "scene", items: String(scene.items.length)});
+  ctx.finish(ticket, {view: "scene", provider: "scene", items: String(scene.items.length)}, view.request);
 }
 
 // Fit, the three named views, and the scene's notes, tucked into a corner.

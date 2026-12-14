@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use pf_aspects::{aspect, Assembly, AssemblyKind};
 use pf_cabinet::{Layout, LayoutError};
-use pf_eval::Diagnostic;
+use pf_eval::{cache, Diagnostic};
 use pf_harness::{Formboard, FormboardError};
 use pf_ir::Design;
 use serde::{Deserialize, Serialize};
@@ -275,7 +275,7 @@ pub fn layouts(evaluated: &pf_eval::Evaluation) -> Result<Layouts, BuildError> {
         let (sheet, path) = evaluated.sheets.get_key_value(instance.ty.as_ref()?)?;
         let name = beside(&path.file_name()?.to_string_lossy(), suffix);
         let file = path.with_file_name(name);
-        file.is_file().then(|| (sheet.clone(), file))
+        cache::is_file(&file).then(|| (sheet.clone(), file))
     };
     for module in (design.instances.iter()).filter(|i| i.kind == pf_ir::InstanceKind::Module) {
         let kind = kind_of(module);
@@ -296,7 +296,7 @@ pub fn layouts(evaluated: &pf_eval::Evaluation) -> Result<Layouts, BuildError> {
             return Err(BuildError::Misplaced(file.display().to_string(), what));
         }
     }
-    let read = |file: &std::path::Path| std::fs::read_to_string(file).map_err(|e| e.to_string());
+    let read = |file: &std::path::Path| cache::read_to_string(file).map_err(|e| e.to_string());
     for harness in taken(design, AssemblyCrate::Harness) {
         let Some((sheet, file)) = beside(harness, pf_harness::FILE_SUFFIX) else {
             continue;
@@ -338,7 +338,7 @@ pub fn layouts(evaluated: &pf_eval::Evaluation) -> Result<Layouts, BuildError> {
         };
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let file = path.with_file_name(pf_board::layout_file(&name));
-        if !file.is_file() || layouts.boards.contains_key(sheet) {
+        if !cache::is_file(&file) || layouts.boards.contains_key(sheet) {
             continue;
         }
         let text = read(&file).map_err(|error| {
@@ -541,25 +541,31 @@ pub(crate) fn views(
     let seen: Vec<_> = stated
         .par_iter()
         .map(|(solid, by, _)| {
-            let path = roots
-                .resolve(&solid.file, origin)
-                .map_err(|error| format!("{by} names a solid that is not found: {error}"))?;
-            Ok(see(solid, &path, models).map_err(|error| {
-                format!("{by}'s solid is not drawn, and what states it is drawn as a box: {error}")
-            }))
+            cache::recording(|| {
+                let path = roots
+                    .resolve(&solid.file, origin)
+                    .map_err(|error| format!("{by} names a solid that is not found: {error}"))?;
+                let view = see(solid, &path, models).map_err(|error| {
+                    format!(
+                        "{by}'s solid is not drawn, and what states it is drawn as a box: {error}"
+                    )
+                });
+                Ok(view)
+            })
         })
         .collect();
     let mut views: BTreeMap<String, Vec<SolidView>> = BTreeMap::new();
     let mut read = BTreeMap::new();
     let mut unread = vec![];
     let mut behind = vec![];
-    for ((solid, by, made), seen) in stated.into_iter().zip(seen) {
+    for ((solid, by, made), (seen, reads)) in stated.into_iter().zip(seen) {
+        reads.include();
         // A made part's model has to be as new as its source. Two files
         // a checkout writes together are a moment apart, not older.
         if let Some(source) = &made {
             let modified = |label: &str| {
                 let path = roots.resolve(label, origin).ok()?;
-                std::fs::metadata(path).ok()?.modified().ok()
+                cache::modified(&path)
             };
             if let (Some(model), Some(made_from)) = (modified(&solid.file), modified(source)) {
                 if made_from
@@ -610,14 +616,13 @@ fn see(
     path: &std::path::Path,
     model: bool,
 ) -> Result<(pf_scene::FrontView, Option<pf_scene::Model>), String> {
-    use pf_eval::cache::{self, Key};
+    use pf_eval::cache::Key;
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
     type Held<T> = OnceLock<Mutex<HashMap<String, T>>>;
     static VIEWS: Held<Result<pf_scene::FrontView, String>> = OnceLock::new();
     static MODELS: Held<Result<pf_scene::Model, String>> = OnceLock::new();
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    let digest = cache::digest(&bytes);
+    let (bytes, digest) = cache::read_hashed(path).map_err(|e| e.to_string())?;
     let placing: Vec<u8> = (solid.placing().iter())
         .flat_map(|v| v.to_le_bytes())
         .collect();

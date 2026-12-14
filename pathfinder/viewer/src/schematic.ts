@@ -121,7 +121,6 @@ export interface DrawnBox extends PF.Box {
   width?: number;
   height?: number;
   captionLines?: string[];
-  highlightCount?: number;
   connector?: ConnectorDrawing | null;
 }
 /** One contact of a connector, one row of its symbol: the pin it is, the
@@ -1146,12 +1145,33 @@ async function arrange(
   }
   return {layout, boxes, edges, sockets};
 }
+// SVG paints in document order. Keep the original order within each
+// layer, moving only lines that rise above their neighbours or return.
+function wireOrder(lines: Element[], end: ChildNode) {
+  const raised = new Set<Element>();
+  return () => {
+    let next: ChildNode = end;
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const line = lines[i];
+      if (!line.classList.contains("on-trace")) continue;
+      if (line.nextSibling !== next) next.before(line);
+      raised.add(line);
+      next = line;
+    }
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const line = lines[i];
+      if (line.classList.contains("on-trace")) continue;
+      if (raised.delete(line)) next.before(line);
+      next = line;
+    }
+  };
+}
+
 async function render(ctx: SheetContext, ticket: number) {
   // One domain's sheet, laid out from that domain's parts and lines only:
   // what the projection holds is what is arranged and what is drawn.
   const merged = ctx.merged,
-    domain = ctx.domain,
-    active = new Set([domain]);
+    domain = ctx.domain;
   const shows = (socket: PF.Socket | undefined) => socket!.domain === domain;
   const projection = ctx.projection();
   renderDomainState(ctx);
@@ -1162,22 +1182,20 @@ async function render(ctx: SheetContext, ticket: number) {
     const {layout, boxes, edges, sockets} = await arrange(merged, projection, ctx.scope);
     performance.measure("pf:arrange", {start: started, detail: {scope: ctx.scope, domain}});
     if (ctx.stale(ticket)) return;
-    for (const box of boxes) {
-      const boundaryNets = box.boundary ? new Set(box.sockets.flatMap(s => s.nets)) : null;
-      // A box on the followed node is recoloured, never resized or
-      // relabelled: a highlight must not move the drawing it is read against.
-      box.highlightCount = box.instance
-        ? [...ctx.highlight.ports].filter(id => {
-            const port = (ctx.highlight.snapshot === "previous" ? ctx.old : ctx.current)?.ports.get(id);
-            return (
-              port &&
-              PF.within(port.instance, box.instance!.path) &&
-              active.has(port.domain) &&
-              (!boundaryNets || boundaryNets.has(port.net))
-            );
-          }).length
-        : 0;
-    }
+    // Geometry and lettering are fixed for the life of this sheet. Keep
+    // references to its ink so a new pick changes only classes and order.
+    const updates: (() => void)[] = [];
+    let selected: SheetContext["selected"], highlight: Highlight;
+    let tracedParts: Set<string>;
+    const boundaryNets = new Set<string>();
+    const picked = (path?: string) => selected.kind === "instances" && selected.id === path;
+    const lit = (socket: PF.Socket) => socket.nets.some(net => highlight.nets.has(net));
+    const onNets = (nets: string[], ...items: Element[]) => {
+      updates.push(() => {
+        const on = nets.some(net => highlight.nets.has(net));
+        for (const item of items) item.classList.toggle("highlight", on);
+      });
+    };
     // A sheet is drawn on the page's drawing, or on the canvas the
     // caller hands it: a module's sheet shown beside the tree.
     const canvas = ctx.canvas || PFUI.$("canvas");
@@ -1213,13 +1231,13 @@ async function render(ctx: SheetContext, ticket: number) {
       const path = frame.frame!,
         instance = merged.instances.get(path),
         identity = PF.identity(instance);
-      const chosen = ctx.selected.kind === "instances" && ctx.selected.id === path;
       const group = svg("g", {transform: `translate(${frame.x},${frame.y})`, "data-frame": path, "data-open": path});
       const rect = svg("rect", {
         width: frame.width,
         height: frame.height,
-        class: `frame ${mark("instances", path)} ${chosen ? "selected" : ""}`,
+        class: `frame ${mark("instances", path)}`,
       });
+      updates.push(() => rect.classList.toggle("selected", picked(path)));
       activate(rect, () => ctx.pick("instances", path));
       rect.setAttribute("aria-label", `${path} · ${identity.type}`);
       // The name stands where the control would be on a drawing without one.
@@ -1250,8 +1268,7 @@ async function render(ctx: SheetContext, ticket: number) {
     // A line is on the focus when it builds one of the followed nets or is
     // one, and it is the subject when it, or the net it is, was chosen.
     const carrying = (edge: PF.Edge) =>
-      edge.connections.some(id => ctx.highlight.connections.has(id)) ||
-      edge.nets.some(id => ctx.highlight.nets.has(id));
+      edge.connections.some(id => highlight.connections.has(id)) || edge.nets.some(id => highlight.nets.has(id));
     // Open a whole interface first so the reader can pick which pin to
     // follow. A single line selects its own connection or net.
     const pickEdge = (edge: PF.Edge) => {
@@ -1259,36 +1276,36 @@ async function render(ctx: SheetContext, ticket: number) {
       else if (edge.connections.length) ctx.pick("connections", edge.connections[0]);
       else ctx.pick("nets", edge.nets[0]);
     };
-    const chosen = (edge: PF.Edge) =>
-      (ctx.selected.kind === "connections" && edge.connections.includes(ctx.selected.id)) ||
-      (ctx.selected.kind === "nets" && !edge.connections.length && edge.nets.includes(ctx.selected.id));
-    const onEdgeFocus = (edge: PF.Edge) => carrying(edge) || chosen(edge);
-    const edgeClasses = (edge: PF.Edge) =>
-      `edge ${edge.domain} ${edgeState(edge)} ${carrying(edge) ? "highlight" : ""} ${chosen(edge) ? "selected" : ""}`;
-    // A connection on the focus is drawn after the ones that are not, so it
-    // runs over its neighbours instead of under them. Order is the only way
-    // to say that on a sheet where every wire is the same kind of object.
-    const raised: SVGGElement[] = [];
+    const focusWire = (edge: PF.Edge, ink: Element[]) => {
+      const on = carrying(edge);
+      const chosen =
+        (selected.kind === "connections" && edge.connections.includes(selected.id)) ||
+        (selected.kind === "nets" && !edge.connections.length && edge.nets.includes(selected.id));
+      for (const item of ink) {
+        item.classList.toggle("highlight", on);
+        item.classList.toggle("selected", chosen);
+      }
+      return on || chosen;
+    };
+    const lines: SVGGElement[] = [];
     // Wires of one net that leave one pin share where their name is
     // written: it is written there once.
     const written = new Set<string>();
     for (const route of routes) {
       const edge = edgeMap.get(route.id)!,
         state = edgeState(edge);
-      const onFocus = onEdgeFocus(edge);
       const group = svg("g", {
         "data-edge-id": edge.id,
         "data-connections": edge.connections.join(" "),
         "data-nets": edge.nets.join(" "),
         ...(route.bridge ? {"data-bridge": route.bridge} : {}),
-        class: onFocus ? "on-trace" : "",
       });
       const hint = edge.fold ? `Expand ${edge.label} · ${edge.nets.length} nets` : edge.label;
       const ink = svg("g");
       group.appendChild(ink);
       {
         const d = crossing.paths.get(route)!,
-          classes = edgeClasses(edge) + (edge.fold ? " interface-link" : "");
+          classes = `edge ${edge.domain} ${state}${edge.fold ? " interface-link" : ""}`;
         if (edge.domain === "electrical") paintWire(ink, d, classes, PF.edgeColour(merged, edge, ctx.scope));
         else ink.append(svg("path", {d, class: classes}));
         const hit = svg("path", {
@@ -1332,50 +1349,61 @@ async function render(ctx: SheetContext, ticket: number) {
           ),
         ),
       );
-      if (onFocus) raised.push(group);
-      else canvas.appendChild(group);
+      const strokes = [...ink.querySelectorAll(".edge")];
+      updates.push(() => group.classList.toggle("on-trace", focusWire(edge, strokes)));
+      lines.push(group);
+      canvas.appendChild(group);
     }
-    for (const group of raised) canvas.appendChild(group);
     // Junctions belong to the wires they sit on, so they stand back or
     // stand forward with them rather than as one layer of their own.
     const marks = svg("g", {class: "crossing-marks"});
     const raisedMarks = svg("g", {class: "crossing-marks on-trace"});
-    const layerFor = (edge: PF.Edge) => (onEdgeFocus(edge) ? raisedMarks : marks);
+    updates.push(wireOrder(lines, marks));
     for (const junction of crossing.junctions) {
       const colour = junction.edge.domain === "electrical" ? PF.edgeColour(merged, junction.edge, ctx.scope) : null;
       const dot = svg("circle", {
         cx: junction.x,
         cy: junction.y,
         r: 4,
-        class: `junction-dot ${edgeClasses(junction.edge)}`,
+        class: `junction-dot edge ${junction.edge.domain} ${edgeState(junction.edge)}`,
         ...(colour?.inks && !edgeState(junction.edge) ? {style: `fill:${colour.inks[0]}`} : {}),
       });
       dot.appendChild(svg("title", {}, "Connected junction"));
       dot.addEventListener("click", () => pickEdge(junction.edge));
-      layerFor(junction.edge).appendChild(dot);
+      marks.appendChild(dot);
+      updates.push(() => {
+        const layer = focusWire(junction.edge, [dot]) ? raisedMarks : marks;
+        if (dot.parentNode !== layer) layer.appendChild(dot);
+      });
     }
     canvas.append(marks, raisedMarks);
     const boxMap = new Map(boxes.map(box => [box.id, box]));
     for (const placed of layout.children || []) {
       const box = boxMap.get(placed.id)!,
         path = box.instance?.path;
-      const count = box.highlightCount,
-        symbol = box.symbol?.drawn ? box.symbol.def : null;
-      const selected = ctx.selected;
-      // Hardware is on the focus when one of its own ports is, or when it
-      // is the subject. Everything else on the sheet stands back.
-      const onFocus =
-        !!count ||
-        (selected.kind === "instances" && selected.id === path) ||
-        box.joins.some(join => ctx.highlight.nets.has(join.net)) ||
-        box.sockets.some(socket => socket.nets.some(net => ctx.highlight.nets.has(net)));
+      const symbol = box.symbol?.drawn ? box.symbol.def : null;
       // A module's box, all of it, is entered by a double click.
       const group = svg("g", {
         transform: `translate(${placed.x},${placed.y})`,
         "data-instance": box.id,
         "data-symbol": symbol ? box.symbol!.name : "",
-        class: onFocus ? "on-trace" : "",
         ...(box.instance?.kind === "module" && !box.boundary ? {"data-open": path} : {}),
+      });
+      let shape: SVGElement | null = null,
+        art: SVGElement | null = null;
+      updates.push(() => {
+        const chosen = picked(path);
+        // Each parent tag belongs to one boundary of the scope. A trace
+        // through a different boundary must leave this one dim.
+        const onPort = box.boundary
+          ? box.sockets.some(socket => socket.nets.some(net => boundaryNets.has(net)))
+          : !!path && tracedParts.has(path);
+        const onSocket = box.sockets.some(lit);
+        const on = chosen || onPort || onSocket || box.joins.some(join => highlight.nets.has(join.net));
+        group.classList.toggle("on-trace", on);
+        shape?.classList.toggle("selected", chosen);
+        shape?.classList.toggle("highlight", box.junction ? onSocket : onPort && !symbol && !box.connector);
+        art?.classList.toggle("highlight", onPort && box.sockets.length <= 2);
       });
       // An interruption point: the line ends at a flag that points on, the
       // net's name in it; where it goes on is said on hover. It is the
@@ -1388,12 +1416,11 @@ async function render(ctx: SheetContext, ticket: number) {
             east = p.x + 3 > placed.width / 2,
             w = placed.width,
             tip = 9;
-          const active = socket.nets.some(net => ctx.highlight.nets.has(net));
           const flag = east
             ? `M${w},${y - 8} H${tip} L0,${y} L${tip},${y + 8} H${w} Z`
             : `M0,${y - 8} H${w - tip} L${w},${y} L${w - tip},${y + 8} H0 Z`;
           const point = svg("g", {
-            class: `interruption ${socket.domain} ${stateOf("nets", socket.nets)} ${active ? "highlight" : ""}`,
+            class: `interruption ${socket.domain} ${stateOf("nets", socket.nets)}`,
             "data-interruption": box.net,
             "aria-label": `${socket.name} · continues in ${goesOn(box)}`,
           });
@@ -1410,6 +1437,7 @@ async function render(ctx: SheetContext, ticket: number) {
               `${socket.name}\nContinues in ${goesOn(box)}\n${socket.nets.map(ctx.netLabel).join("\n")}`,
             ),
           );
+          onNets(socket.nets, point);
           activate(point, () => ctx.pick("nets", box.net!));
           group.appendChild(point);
         }
@@ -1424,9 +1452,8 @@ async function render(ctx: SheetContext, ticket: number) {
             y = p.y + 3,
             east = p.parentSide ? p.parentSide === "WEST" : x > placed.width / 2,
             sign = east ? -1 : 1;
-          const active = socket.nets.some(net => ctx.highlight.nets.has(net));
           const tag = svg("g", {
-            class: `parent-net ${socket.domain} ${stateOf("nets", socket.nets)} ${active ? "highlight" : ""}`,
+            class: `parent-net ${socket.domain} ${stateOf("nets", socket.nets)}`,
             "data-parent-net": socket.id,
             "aria-label": `${socket.name} · connection to parent drawing`,
           });
@@ -1448,6 +1475,7 @@ async function render(ctx: SheetContext, ticket: number) {
               `${socket.name}\nContinues in the parent drawing\n${socket.nets.map(ctx.netLabel).join("\n")}`,
             ),
           );
+          onNets(socket.nets, tag);
           group.appendChild(tag);
         }
         canvas.appendChild(group);
@@ -1460,7 +1488,7 @@ async function render(ctx: SheetContext, ticket: number) {
             width: placed.width,
             height: frameHeight,
             rx: 0,
-            class: `box ${symbol || box.connector ? "symbol-frame" : box.instance?.aspects?.assembly ? "assembly" : ""} ${box.boundary ? "boundary" : ""} ${mark("instances", path!)} ${count && !symbol && !box.connector ? "highlight" : ""} ${selected.kind === "instances" && selected.id === path ? "selected" : ""}`,
+            class: `box ${symbol || box.connector ? "symbol-frame" : box.instance?.aspects?.assembly ? "assembly" : ""} ${box.boundary ? "boundary" : ""} ${mark("instances", path!)}`,
           });
       if (rect && path) {
         activate(rect, () => ctx.pick("instances", path));
@@ -1469,7 +1497,7 @@ async function render(ctx: SheetContext, ticket: number) {
           `${path} · ${box.boundary ? `${box.field} connections to parent` : box.identity!.type}`,
         );
       }
-      if (rect) group.appendChild(rect);
+      if (rect) shape = group.appendChild(rect);
       // Any module can be drawn open in place. Its control goes on last,
       // over the head band a highlight fills.
       const opener =
@@ -1482,27 +1510,31 @@ async function render(ctx: SheetContext, ticket: number) {
       // internal connection begins.
       const labelOf = (socket: PF.Socket) => short(socket.label || socket.name, 28);
       const routes = internalRoutes(box, placed, id => 18 + labelOf(sockets.get(id)!).length * 6);
-      const attention = ({net}: Join) => (mark("nets", net) ? 1 : 0) + (ctx.highlight.nets.has(net) ? 2 : 0);
-      // A join inside a part is drawn in the part's ink. A connector's
-      // joins are its contacts, which its rows already are.
-      const colour: PF.WireColour | null = null;
+      const joins: SVGGElement[] = [];
+      const changed = ({net}: Join) => Number(!!mark("nets", net));
       for (const {id, net, a, b} of [...box.joins]
         .filter(join => shows(join.a) && !box.connector)
-        .sort((x, y) => attention(x) - attention(y))) {
+        .sort((x, y) => changed(x) - changed(y))) {
         const d = routes.get(id)!;
         const wire = svg("path", {
           d,
-          class: `edge internal-connection ${a.domain} ${mark("nets", net)} ${ctx.highlight.nets.has(net) ? "highlight" : ""}`,
+          class: `edge internal-connection ${a.domain} ${mark("nets", net)}`,
           "data-net-id": net,
           "data-join": id,
         });
         const hit = svg("path", {d, class: "edge-hit", "aria-label": `${box.identity!.type} · ${a.name} to ${b.name}`});
         activate(hit, () => ctx.pick("instances", path!));
-        if (colour && a.domain === "electrical") {
-          paintWire(group, d, wire.getAttribute("class")!, colour, {"data-net-id": net, "data-join": id});
-          group.appendChild(hit);
-        } else group.append(wire, hit);
+        const join = svg("g");
+        join.append(wire, hit);
+        group.appendChild(join);
+        joins.push(join);
+        updates.push(() => {
+          const on = highlight.nets.has(net);
+          wire.classList.toggle("highlight", on);
+          join.classList.toggle("on-trace", on);
+        });
       }
+      if (joins.length > 1) updates.push(wireOrder(joins, group.appendChild(document.createComment("joins"))));
       // A drawing with no card is named above it, centred.
       const captionAbove = () => {
         const label = placed.labels?.find(l => l.id === "caption");
@@ -1523,7 +1555,7 @@ async function render(ctx: SheetContext, ticket: number) {
         });
       };
       if (symbol) {
-        paint(symbol, group, `${mark("instances", path!)} ${count && box.sockets.length <= 2 ? "highlight" : ""}`);
+        art = paint(symbol, group, mark("instances", path!));
         captionAbove();
         group.appendChild(
           svg(
@@ -1577,7 +1609,6 @@ async function render(ctx: SheetContext, ticket: number) {
             ),
           );
       if (box.junction) {
-        const active = box.sockets.some(socket => socket.nets.some(n => ctx.highlight.nets.has(n)));
         const state = stateOf(
           "nets",
           box.sockets.flatMap(s => s.nets),
@@ -1586,7 +1617,7 @@ async function render(ctx: SheetContext, ticket: number) {
           cx: placed.width / 2,
           cy: placed.height / 2,
           r: 4,
-          class: `junction-dot ${box.sockets[0]?.domain || ""} ${state} ${active ? "highlight" : ""} ${box.instance && selected.kind === "instances" && selected.id === path ? "selected" : ""}`,
+          class: `junction-dot ${box.sockets[0]?.domain || ""} ${state}`,
         });
         // A part drawn as a junction is still a part: its dot selects it.
         if (box.instance) {
@@ -1596,7 +1627,7 @@ async function render(ctx: SheetContext, ticket: number) {
             svg("title", {}, `${localName(path!)}${box.identity?.type ? ` · ${box.identity.type}` : ""}`),
           );
         }
-        group.appendChild(dot);
+        shape = group.appendChild(dot);
       }
       if (box.cable || box.connector) {
         if (box.cable) drawCable(box, placed, group);
@@ -1607,8 +1638,7 @@ async function render(ctx: SheetContext, ticket: number) {
       }
       for (const p of placed.ports || []) {
         if (!shows(sockets.get(p.id))) continue;
-        const socket = sockets.get(p.id)!,
-          active = socket.nets.some(n => ctx.highlight.nets.has(n));
+        const socket = sockets.get(p.id)!;
         const [x, y] = [p.x + 3, p.y + 3],
           east = x > placed.width / 2;
         const text = socket.label || socket.name;
@@ -1624,21 +1654,23 @@ async function render(ctx: SheetContext, ticket: number) {
         // A port on the followed node lights its half of the row on
         // the active ground, with a lime bar on the card's edge, as a table
         // row on it does. Neither takes a click.
+        const ink: Element[] = [];
+        const addInk = (element: SVGElement) => ink.push(group.appendChild(element));
         // The plate lies under the pin's label, from the card's edge, the
         // same on every card.
         if (!symbol && !box.junction)
-          group.appendChild(
+          addInk(
             svg("rect", {
               x: east ? placed.width - reach : 0,
               y: y - 12,
               width: reach,
               height: 24,
-              class: `socket-band ${active ? "highlight" : ""}`,
+              class: "socket-band",
             }),
           );
         const row = svg("rect", {
           ...region,
-          class: `socket ${symbol || box.junction ? "anchor" : "row"} ${socket.domain} ${stateOf("ports", socket.ports) || stateOf("nets", socket.nets)} ${active ? "highlight" : ""}`,
+          class: `socket ${symbol || box.junction ? "anchor" : "row"} ${socket.domain} ${stateOf("ports", socket.ports) || stateOf("nets", socket.nets)}`,
           "data-port-id": socket.ports[0] || "",
           "aria-label": socket.ports[0] || `${box.id} ${socket.name}`,
         });
@@ -1652,13 +1684,13 @@ async function render(ctx: SheetContext, ticket: number) {
         row.appendChild(svg("title", {}, `${text}\n${socket.nets.map(ctx.netLabel).join("\n")}`));
         group.appendChild(row);
         if (!symbol && !box.junction)
-          group.appendChild(
+          addInk(
             svg("rect", {
               x: east ? placed.width - 4 : 0,
               y: y - 12,
               width: 4,
               height: 24,
-              class: `socket-bar ${active ? "highlight" : ""}`,
+              class: "socket-bar",
             }),
           );
         if (disclosure && ctx.toggleInterface) {
@@ -1713,18 +1745,19 @@ async function render(ctx: SheetContext, ticket: number) {
           if (symbol.labels !== false && (!socket.ports.length || !socket.ports.every(marked)))
             group.appendChild(svg("text", {...label, class: "socket-label anchor-label"}, short(contactLabel, 28)));
         } else if (!box.junction)
-          group.appendChild(
+          addInk(
             svg(
               "text",
               {
                 x: east ? placed.width - inset : inset,
                 y: p.y + 7,
                 "text-anchor": east ? "end" : "start",
-                class: `socket-label ${active ? "highlight" : ""}`,
+                class: "socket-label",
               },
               labelOf(socket),
             ),
           );
+        onNets(socket.nets, row, ...ink);
       }
       // The lines of a junction meet on its dot, where its ports are too:
       // the dot, which selects the part, stays on top of them.
@@ -1746,28 +1779,31 @@ async function render(ctx: SheetContext, ticket: number) {
       const rowsOf = box
         .rows!.map(row => ({...row, y: at.get(`${row.name}#a`) ?? at.get(`${row.name}#b`)}))
         .filter((row): row is PF.CableRow & {y: number} => row.y !== undefined);
+      // Paint the hover background below the wire, number and pair crossing.
+      const hits = svg("g");
+      group.appendChild(hits);
       for (const [n, row] of rowsOf.entries()) {
-        const one = merged.conductors.get(row.id),
-          chosenRow = ctx.selected.kind === "connections" && ctx.selected.id === row.id;
-        const followed = ctx.highlight.connections.has(row.id);
+        const one = merged.conductors.get(row.id);
+        const ink = svg("g");
+        group.appendChild(ink);
         const gap = row.name.length * 3.5 + 8,
           paired = row.pair && rowsOf[n + 1]?.pair === row.pair,
           partner = row.pair && rowsOf[n - 1]?.pair === row.pair;
-        const classes = `edge cable-row ${row.screen ? "screen-row" : ""} ${mark("connections", row.id)} ${followed ? "highlight" : ""} ${chosenRow ? "selected" : ""}`;
+        const classes = `edge cable-row ${row.screen ? "screen-row" : ""} ${mark("connections", row.id)}`;
         const look = PF.edgeColour(merged, {connections: [row.id]});
         const right = paired || partner ? centre + gap + twist : centre + gap;
         for (const d of [`M 0 ${row.y} H ${centre - gap}`, `M ${right} ${row.y} H ${placed.width}`]) {
-          if (row.screen) group.appendChild(svg("path", {d, class: classes, "stroke-dasharray": "5 4"}));
-          else paintWire(group, d, classes, look);
+          if (row.screen) ink.appendChild(svg("path", {d, class: classes, "stroke-dasharray": "5 4"}));
+          else paintWire(ink, d, classes, look);
         }
-        group.appendChild(
+        const label = group.appendChild(
           svg(
             "text",
             {
               x: centre,
               y: row.y + 4,
               "text-anchor": "middle",
-              class: `socket-label cable-row-label ${followed ? "highlight" : ""}`,
+              class: "socket-label cable-row-label",
             },
             row.name,
           ),
@@ -1780,7 +1816,7 @@ async function render(ctx: SheetContext, ticket: number) {
           group.appendChild(
             svg("path", {
               d: `M ${x0} ${row.y} C ${x0 + twist / 2} ${row.y}, ${x0 + twist / 2} ${y2}, ${x1} ${y2} M ${x0} ${y2} C ${x0 + twist / 2} ${y2}, ${x0 + twist / 2} ${row.y}, ${x1} ${row.y}`,
-              class: `cable-twist`,
+              class: "cable-twist",
               "data-pair": String(row.pair),
             }),
           );
@@ -1790,7 +1826,7 @@ async function render(ctx: SheetContext, ticket: number) {
           y: row.y - 12,
           width: placed.width,
           height: 24,
-          class: `socket row cable-row-hit ${followed ? "highlight" : ""}`,
+          class: "socket row cable-row-hit",
           "data-conductor": row.id,
           "aria-label": `${localName(box.cable!)} ${row.name}`,
         });
@@ -1806,7 +1842,18 @@ async function render(ctx: SheetContext, ticket: number) {
             ),
           ),
         );
-        group.appendChild(hit);
+        hits.appendChild(hit);
+        const strokes = [...ink.querySelectorAll(".edge")];
+        updates.push(() => {
+          const on = highlight.connections.has(row.id);
+          const chosen = selected.kind === "connections" && selected.id === row.id;
+          hit.classList.toggle("highlight", on);
+          label.classList.toggle("highlight", on);
+          for (const stroke of strokes) {
+            stroke.classList.toggle("highlight", on);
+            stroke.classList.toggle("selected", chosen);
+          }
+        });
       }
     }
     // A connector's rows: each contact read from the side its wire comes
@@ -1833,9 +1880,8 @@ async function render(ctx: SheetContext, ticket: number) {
         const y = at.get(face.id)!.y;
         const fromEast = back ? east(back) : !east(face);
         const x = (along: number) => round(fromEast ? w - along : along);
-        const active = [face, back].some(socket => socket?.nets.some(net => ctx.highlight.nets.has(net)));
         const row = svg("g", {
-          class: `contact ${active ? "highlight" : ""}`,
+          class: "contact",
           "data-contact": pin,
           "data-gender": gender || "unstated",
           "data-wire-side": fromEast ? "EAST" : "WEST",
@@ -1850,16 +1896,13 @@ async function render(ctx: SheetContext, ticket: number) {
         for (const [socket, from, to] of halves) {
           const left = Math.min(x(from), x(to)),
             width = Math.abs(x(to) - x(from));
-          const lit = socket.nets.some(net => ctx.highlight.nets.has(net));
-          row.appendChild(
-            svg("rect", {x: left, y: y - 12, width, height: 24, class: `socket-band ${lit ? "highlight" : ""}`}),
-          );
+          const band = row.appendChild(svg("rect", {x: left, y: y - 12, width, height: 24, class: "socket-band"}));
           const hit = svg("rect", {
             x: left,
             y: y - 12,
             width,
             height: 24,
-            class: `socket row ${socket.domain} ${stateOf("ports", socket.ports) || stateOf("nets", socket.nets)} ${lit ? "highlight" : ""}`,
+            class: `socket row ${socket.domain} ${stateOf("ports", socket.ports) || stateOf("nets", socket.nets)}`,
             "data-port-id": socket.ports[0] || "",
             "aria-label": socket.ports[0] || `${box.id} ${socket.name}`,
           });
@@ -1867,9 +1910,10 @@ async function render(ctx: SheetContext, ticket: number) {
             socket.nets.length === 1 ? ctx.select("instances", path, socket.nets[0]) : ctx.pick("instances", path),
           );
           hit.appendChild(svg("title", {}, `${label} · ${socket.name}\n${socket.nets.map(ctx.netLabel).join("\n")}`));
+          onNets(socket.nets, band, hit);
           row.appendChild(hit);
         }
-        const art = svg("g", {class: `symbol contact-art ${mark("instances", path)} ${active ? "highlight" : ""}`});
+        const art = svg("g", {class: `symbol contact-art ${mark("instances", path)}`});
         art.appendChild(svg("path", {d: `M${x(start)},${y} H${x(reach)}`, class: "contact-stub"}));
         // A contact's mark at an edge of its row, open toward that edge:
         // `inward` the way back from it, +1 from the row's start, -1 from
@@ -1897,23 +1941,35 @@ async function render(ctx: SheetContext, ticket: number) {
         };
         contact(gender, w, -1);
         if (adapter) contact(other, 0, 1);
-        row.append(
-          art,
-          svg(
-            "text",
-            {
-              x: adapter ? round(w / 2) : x(stub - 2),
-              y: y - 4,
-              "text-anchor": adapter ? "middle" : fromEast ? "start" : "end",
-              class: `contact-number contact-label ${active ? "highlight" : ""}`,
-            },
-            label,
-          ),
+        const number = svg(
+          "text",
+          {
+            x: adapter ? round(w / 2) : x(stub - 2),
+            y: y - 4,
+            "text-anchor": adapter ? "middle" : fromEast ? "start" : "end",
+            class: "contact-number contact-label",
+          },
+          label,
         );
+        row.append(art, number);
+        onNets(back ? [...face.nets, ...back.nets] : face.nets, row, art, number);
         group.appendChild(row);
       }
     }
-    ctx.finish(ticket, {view: "schematic"});
+    const refresh = () => {
+      selected = ctx.selected;
+      highlight = ctx.highlight;
+      const idx = highlight.snapshot === "previous" ? ctx.old : ctx.current;
+      tracedParts = PF.tracedParts(idx, highlight.ports, ctx.domains);
+      boundaryNets.clear();
+      for (const id of highlight.ports) {
+        const port = idx?.ports.get(id);
+        if (port?.domain === domain && PF.within(port.instance, ctx.scope)) boundaryNets.add(port.net);
+      }
+      for (const update of updates) update();
+    };
+    refresh();
+    ctx.finish(ticket, {view: "schematic"}, refresh);
   } catch (error) {
     if (!ctx.stale(ticket)) console.error(error);
   }

@@ -693,7 +693,10 @@ impl Boxes {
                 None,
             );
         }
-        for (path, placed) in arranged.placed.iter().filter(|(_, p)| p.on.is_empty()) {
+        for (path, placed) in &arranged.placed {
+            if !placed.on.is_empty() && placed.stand_off.is_none() {
+                continue;
+            }
             let (w, h) = (
                 placed.width.unwrap_or(NOMINAL),
                 placed.height.unwrap_or(NOMINAL),
@@ -702,7 +705,7 @@ impl Boxes {
                 RAIL_DEPTH
             } else {
                 0.0
-            };
+            } + placed.stand_off.unwrap_or_default();
             let frame = PartFrame {
                 origin: at([placed.at[0] - w / 2.0, placed.at[1] + h / 2.0], base),
                 right: frame.right,

@@ -340,6 +340,7 @@ fn kept(
         .and_then(|bytes| serde_json::from_slice::<Kept>(&bytes).ok())
         .filter(|kept| kept.reads.hold())
     {
+        kept.reads.include();
         let mut libraries = kept.libraries;
         for ((library, root), exports) in libraries.iter_mut().zip(kept.roots).zip(kept.exports) {
             library.root = root;

@@ -92,8 +92,8 @@ function render(ctx: PhysicalContext, ticket: number, capability: Offered<"panel
     merged = capability.idx,
     scope = ctx.scope;
   const arranged = capability.arranged;
-  const traced = ctx.highlight.snapshot === "previous" ? ctx.old : ctx.current;
-  const sameSnapshot = traced === merged;
+  const updates: (() => void)[] = [];
+  let tracedParts: Set<string>;
   const focusedPort = canvas.contains(document.activeElement)
     ? document.activeElement!.getAttribute("data-port-id")
     : null;
@@ -192,13 +192,7 @@ function render(ctx: PhysicalContext, ticket: number, capability: Offered<"panel
   };
   // The wires on the followed node, each the way the build routed it on
   // the plate, and the ducts they run in, which stand forward with them.
-  const wires = sameSnapshot
-    ? (arranged.estimates || []).filter(
-        (one): one is Estimate & {route: [number, number][]} =>
-          (one.route?.length ?? 0) > 1 && ctx.highlight.connections.has(one.conductor),
-      )
-    : [];
-  const ductsOnTrace = new Set(wires.flatMap(one => one.ducts || []));
+  const ductsOnTrace = new Set<string>();
   // A solid's front view as the build projected it, in its part's frame
   // with y up, drawn with the frame's origin at `origin` on the sheet: its
   // silhouette filled, so what is behind it is hidden, faintly in the
@@ -354,8 +348,9 @@ function render(ctx: PhysicalContext, ticket: number, capability: Offered<"panel
     }
     const group = svg("g", {
       "data-unit": unit.id,
-      class: `rack-unit-group ${chosen("mounting", `unit:${unit.id}`) ? "selected" : ""}`,
+      class: "rack-unit-group",
     });
+    updates.push(() => group.classList.toggle("selected", chosen("mounting", `unit:${unit.id}`)));
     const rect = svg("rect", {...box, class: "rack-unit"});
     const label = unit.label || unit.id;
     group.append(
@@ -383,10 +378,10 @@ function render(ctx: PhysicalContext, ticket: number, capability: Offered<"panel
     const box = horizontal ? [x0, y0 - half, x1 - x0, duct.width] : [x0 - half, y0, duct.width, y1 - y0];
     const group = svg("g", {
       "data-duct": id,
-      class:
-        `panel-duct-group ${chosen("mounting", `duct:${id}`) ? "selected" : ""} ` +
-        `${ductsOnTrace.has(id) ? "on-trace" : ""}`,
+      class: "panel-duct-group",
     });
+    updates.push(() => group.classList.toggle("selected", chosen("mounting", `duct:${id}`)));
+    updates.push(() => group.classList.toggle("on-trace", ductsOnTrace.has(id)));
     const seen = seenOf(fieldsOf(duct.part || null).solid);
     const rect = svg("rect", {
       x: X(box[0]),
@@ -452,8 +447,9 @@ function render(ctx: PhysicalContext, ticket: number, capability: Offered<"panel
     const fails = overfull.has(`rail-fill:${arranged.assembly}#${id}`);
     const group = svg("g", {
       "data-rail": id,
-      class: `panel-rail-group ${chosen("mounting", `rail:${id}`) ? "selected" : ""}`,
+      class: "panel-rail-group",
     });
+    updates.push(() => group.classList.toggle("selected", chosen("mounting", `rail:${id}`)));
     if (fails) group.setAttribute("data-outcome", "fail");
     const seen = seenOf(fieldsOf(rail.part || null).solid);
     const rect = svg("rect", {
@@ -570,8 +566,9 @@ function render(ctx: PhysicalContext, ticket: number, capability: Offered<"panel
     const id = `item:${item.id}`;
     const group = svg("g", {
       "data-item": item.id,
-      class: `panel-item-group ${chosen("mounting", id) ? "selected" : ""}`,
+      class: "panel-item-group",
     });
+    updates.push(() => group.classList.toggle("selected", chosen("mounting", id)));
     const seen = item.width && item.height ? seenOf(fieldsOf(item.part).solid) : null;
     const rect = svg("rect", {...box, class: `panel-item ${tint(item.part)} ${seen ? "modelled" : ""}`});
     activate(rect, mounting(id, item.id, {kind: "item", ...item}));
@@ -599,13 +596,6 @@ function render(ctx: PhysicalContext, ticket: number, capability: Offered<"panel
       ? {x: X(one.at[0] - one.width! / 2), y: Y(one.at[1]) - 6, width: one.width! * SCALE, height: 12}
       : bodyRect(one.at, one.width, one.height, one.rotation);
     if (!fitted && one.width && !one.height) unsized.push(named(path));
-    const followed =
-      sameSnapshot &&
-      [...ctx.highlight.ports].some(id => {
-        const port = traced?.ports.get(id);
-        return port && shown.has(port.domain) && PF.within(port.instance, path);
-      });
-    const selected = ctx.selects(path);
     // A part whose type has a solid is drawn as its maker's model seen
     // from the front, in the part's frame: its origin the body's bottom
     // left corner, y up.
@@ -614,7 +604,7 @@ function render(ctx: PhysicalContext, ticket: number, capability: Offered<"panel
     const group = svg("g", {
       "data-placed": path,
       ...(instance?.kind === "module" ? {"data-open": path} : {}),
-      class: `panel-body ${fitted ? "fitted" : ""} ${followed || selected ? "on-trace" : ""}`,
+      class: `panel-body ${fitted ? "fitted" : ""}`,
     });
     const rect = svg("rect", {
       ...box,
@@ -622,7 +612,14 @@ function render(ctx: PhysicalContext, ticket: number, capability: Offered<"panel
       class:
         `box panel-part ${tint(part)} ${fitted ? "bridge" : ""} ${(one.width && one.height) || fitted ? "" : "unsized"} ` +
         `${outline ? "modelled" : ""} ` +
-        `${ctx.mark("instances", path)} ${followed ? "highlight" : ""} ${selected ? "selected" : ""}`,
+        `${ctx.mark("instances", path)}`,
+    });
+    updates.push(() => {
+      const selected = ctx.selects(path),
+        followed = tracedParts.has(path);
+      group.classList.toggle("on-trace", followed || selected);
+      rect.classList.toggle("highlight", followed);
+      rect.classList.toggle("selected", selected);
     });
     activate(rect, () => ctx.pick("instances", path));
     rect.setAttribute("aria-label", `${path} · ${identity.type}`);
@@ -703,63 +700,86 @@ function render(ctx: PhysicalContext, ticket: number, capability: Offered<"panel
   // from the terminal it lands on, into the duct, along it and out to the
   // other end, bending on the radius a wire takes. Its designator and the
   // length it covers sit on its longest run.
-  const labelled: {x: number; y: number}[] = [];
-  for (const one of wires) {
-    const id = one.conductor,
-      points = one.route.map(([x, y]) => ({x: X(x), y: Y(y)}));
-    const d = PFUI.roundedPath(points, 3 * SCALE);
-    const group = svg("g", {"data-wire": id, class: "panel-wire-group on-trace"});
-    group.appendChild(svg("path", {d, class: "panel-wire-casing"}));
-    PFSchematic.paintWire(
-      group,
-      d,
-      `edge panel-wire highlight ${chosen("connections", id) ? "selected" : ""}`,
-      PF.edgeColour(merged, {connections: [id]}),
+  const drawnWires: SVGGElement[] = [];
+  let drawnConnections: ReadonlySet<string> | undefined;
+  const wireStart = document.createComment("panel wires");
+  canvas.appendChild(wireStart);
+  function drawWires(connections: ReadonlySet<string>) {
+    if (connections === drawnConnections) {
+      for (const wire of drawnWires)
+        for (const stroke of wire.querySelectorAll(".panel-wire"))
+          stroke.classList.toggle("selected", chosen("connections", wire.dataset.wire!));
+      return;
+    }
+    drawnConnections = connections;
+    for (const wire of drawnWires) wire.remove();
+    drawnWires.length = 0;
+    ductsOnTrace.clear();
+    const wires = (arranged.estimates || []).filter(
+      (one): one is Estimate & {route: [number, number][]} =>
+        (one.route?.length ?? 0) > 1 && connections.has(one.conductor),
     );
-    for (const end of [points[0], points.at(-1)!])
-      group.appendChild(svg("circle", {cx: end.x, cy: end.y, r: 1.4 * SCALE, class: "panel-wire-end"}));
-    const longest = points
-      .slice(1)
-      .map((p, n) => [points[n], p])
-      .sort(([a, b], [c, e]) => Math.hypot(e.x - c.x, e.y - c.y) - Math.hypot(b.x - a.x, b.y - a.y))[0];
-    // Wires running together share their longest run, so each label takes
-    // the first place along it that no other label has taken.
-    const along = (t: number) => ({
-      x: longest[0].x + (longest[1].x - longest[0].x) * t,
-      y: longest[0].y + (longest[1].y - longest[0].y) * t,
-    });
-    const mid =
-      [0.5, 0.3, 0.7, 0.2, 0.8, 0.4, 0.6]
-        .map(along)
-        .find(at => labelled.every(other => Math.hypot(other.x - at.x, other.y - at.y) > 80)) || along(0.5);
-    labelled.push(mid);
-    const name = PF.connectionName(merged, id);
-    const upright = Math.abs(longest[1].y - longest[0].y) > Math.abs(longest[1].x - longest[0].x);
-    group.appendChild(
-      svg(
-        "text",
-        {
-          x: mid.x,
-          y: mid.y - 8,
-          "text-anchor": "middle",
-          class: "panel-wire-label",
-          ...(upright ? {transform: `rotate(-90 ${mid.x} ${mid.y})`} : {}),
-        },
-        `${name} · ${mmText(one.length)}`,
-      ),
-    );
-    const hit = svg("path", {d, class: "edge-hit", "aria-label": `${name}, ${mmText(one.length)}`});
-    activate(hit, () => ctx.pick("connections", id));
-    group.appendChild(hit);
-    group.appendChild(
-      svg(
-        "title",
-        {},
-        `${name}\n${named(one.from)} to ${named(one.to)}, ${mmText(one.length)}` +
-          (one.ducts?.length ? `\nin duct ${one.ducts.join(", ")}` : "\nalong the rail"),
-      ),
-    );
-    canvas.appendChild(group);
+    for (const one of wires) for (const id of one.ducts || []) ductsOnTrace.add(id);
+    const labelled: {x: number; y: number}[] = [];
+    for (const one of wires) {
+      const id = one.conductor,
+        points = one.route.map(([x, y]) => ({x: X(x), y: Y(y)}));
+      const d = PFUI.roundedPath(points, 3 * SCALE);
+      const group = svg("g", {"data-wire": id, class: "panel-wire-group on-trace"});
+      group.appendChild(svg("path", {d, class: "panel-wire-casing"}));
+      PFSchematic.paintWire(
+        group,
+        d,
+        `edge panel-wire highlight ${chosen("connections", id) ? "selected" : ""}`,
+        PF.edgeColour(merged, {connections: [id]}),
+      );
+      for (const end of [points[0], points.at(-1)!])
+        group.appendChild(svg("circle", {cx: end.x, cy: end.y, r: 1.4 * SCALE, class: "panel-wire-end"}));
+      const longest = points
+        .slice(1)
+        .map((p, n) => [points[n], p])
+        .sort(([a, b], [c, e]) => Math.hypot(e.x - c.x, e.y - c.y) - Math.hypot(b.x - a.x, b.y - a.y))[0];
+      // Wires running together share their longest run, so each label takes
+      // the first place along it that no other label has taken.
+      const along = (t: number) => ({
+        x: longest[0].x + (longest[1].x - longest[0].x) * t,
+        y: longest[0].y + (longest[1].y - longest[0].y) * t,
+      });
+      const mid =
+        [0.5, 0.3, 0.7, 0.2, 0.8, 0.4, 0.6]
+          .map(along)
+          .find(at => labelled.every(other => Math.hypot(other.x - at.x, other.y - at.y) > 80)) || along(0.5);
+      labelled.push(mid);
+      const name = PF.connectionName(merged, id);
+      const upright = Math.abs(longest[1].y - longest[0].y) > Math.abs(longest[1].x - longest[0].x);
+      group.appendChild(
+        svg(
+          "text",
+          {
+            x: mid.x,
+            y: mid.y - 8,
+            "text-anchor": "middle",
+            class: "panel-wire-label",
+            ...(upright ? {transform: `rotate(-90 ${mid.x} ${mid.y})`} : {}),
+          },
+          `${name} · ${mmText(one.length)}`,
+        ),
+      );
+      const hit = svg("path", {d, class: "edge-hit", "aria-label": `${name}, ${mmText(one.length)}`});
+      activate(hit, () => ctx.pick("connections", id));
+      group.appendChild(hit);
+      group.appendChild(
+        svg(
+          "title",
+          {},
+          `${name}\n${named(one.from)} to ${named(one.to)}, ${mmText(one.length)}` +
+            (one.ducts?.length ? `\nin duct ${one.ducts.join(", ")}` : "\nalong the rail"),
+        ),
+      );
+      drawnWires.push(group);
+    }
+
+    wireStart.after(...drawnWires);
   }
 
   // Each face: its outline and size, and what is on it, a part selectable
@@ -767,12 +787,6 @@ function render(ctx: PhysicalContext, ticket: number, capability: Offered<"panel
   // the followed node or wire stands forward with the face it is on, and
   // the rest of the face stands back: a wire to the door is not drawn on
   // the plate, but where it goes is still shown.
-  const onTrace = (path: string) =>
-    sameSnapshot &&
-    [...ctx.highlight.ports].some(id => {
-      const port = traced?.ports.get(id);
-      return port && shown.has(port.domain) && PF.within(port.instance, path);
-    });
   const FACE_NAMES: Record<string, string> = {
     door: "Door",
     back: "Back wall",
@@ -783,10 +797,14 @@ function render(ctx: PhysicalContext, ticket: number, capability: Offered<"panel
   };
   for (const [name, face] of faces) {
     const [ox, oy] = faceAt.get(name)!;
-    const lit = new Set(
-      face.items.filter(item => !item.part && merged.instances.has(item.id) && onTrace(item.id)).map(item => item.id),
-    );
-    const group = svg("g", {"data-face": name, class: `panel-face ${lit.size ? "on-trace" : ""}`});
+    const group = svg("g", {"data-face": name, class: "panel-face"});
+    const lit = new Set<string>();
+    updates.push(() => {
+      lit.clear();
+      for (const item of face.items)
+        if (!item.part && merged.instances.has(item.id) && tracedParts.has(item.id)) lit.add(item.id);
+      group.classList.toggle("on-trace", lit.size > 0);
+    });
     group.append(
       svg("rect", {
         x: X(ox),
@@ -817,13 +835,17 @@ function render(ctx: PhysicalContext, ticket: number, capability: Offered<"panel
         "data-on-face": item.id,
         class:
           `box panel-part ${tint(item.part || (instance ? PF.aspects(instance).part : undefined))} ${item.nominal ? "unsized" : ""} ` +
-          (instance ? `${ctx.mark("instances", item.id)} ${ctx.selects(item.id) ? "selected" : ""}` : "") +
-          (lit.has(item.id) ? " highlight" : ""),
+          (instance ? ctx.mark("instances", item.id) : ""),
       });
       if (instance) activate(rect, () => ctx.pick("instances", item.id));
       else activate(rect, mounting(item.id, label, {kind: "item", id: item.id, part: item.part}));
       rect.setAttribute("aria-label", `${label} on the ${name}`);
-      const held = svg("g", {class: lit.size && !lit.has(item.id) ? "off-trace" : ""});
+      const held = svg("g");
+      updates.push(() => {
+        rect.classList.toggle("selected", !!instance && ctx.selects(item.id));
+        rect.classList.toggle("highlight", lit.has(item.id));
+        held.classList.toggle("off-trace", lit.size > 0 && !lit.has(item.id));
+      });
       group.appendChild(held);
       held.append(
         rect,
@@ -868,19 +890,33 @@ function render(ctx: PhysicalContext, ticket: number, capability: Offered<"panel
     canvas.appendChild(group);
   }
 
-  ctx.finish(ticket, {
-    view: "layout",
-    provider: "panel",
-    availability: capability.availability,
-    placed: String(placed.length),
-    rails: String(rails.length),
-    ducts: String(ducts.length),
-    wires: String(wires.length),
-    faces: faces.map(([name]) => name).join(" "),
-    sheets: sheets.map(sheet => sheet.id).join(" "),
-    units: String(units.filter(unit => unit.kind === "unit").length),
-    unplaced: String(unplaced.length),
-  });
+  const pins = [...canvas.querySelectorAll<SVGElement>(".pin-region[data-port-id]")];
+  const refresh = () => {
+    const trace = ctx.highlight;
+    const sameSnapshot = (trace.snapshot === "previous" ? ctx.old : ctx.current) === merged;
+    tracedParts = PF.tracedParts(sameSnapshot ? merged : null, trace.ports, shown);
+    for (const pin of pins) pin.classList.toggle("highlight", sameSnapshot && trace.ports.has(pin.dataset.portId!));
+    drawWires(sameSnapshot ? trace.connections : new Set());
+    canvas.dataset.wires = String(drawnWires.length);
+    for (const update of updates) update();
+  };
+  refresh();
+  ctx.finish(
+    ticket,
+    {
+      view: "layout",
+      provider: "panel",
+      availability: capability.availability,
+      placed: String(placed.length),
+      rails: String(rails.length),
+      ducts: String(ducts.length),
+      faces: faces.map(([name]) => name).join(" "),
+      sheets: sheets.map(sheet => sheet.id).join(" "),
+      units: String(units.filter(unit => unit.kind === "unit").length),
+      unplaced: String(unplaced.length),
+    },
+    refresh,
+  );
   if (focusedPort)
     canvas
       .querySelector<SVGElement>(`.pin-region[data-port-id="${CSS.escape(focusedPort)}"]`)

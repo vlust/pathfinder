@@ -170,6 +170,8 @@ enum Seen {
     /// A file read, by the digest of its bytes, or none where it could not
     /// be read.
     Bytes(Option<String>),
+    /// The relative age of a generated model and its source is a build input.
+    Modified(Option<std::time::SystemTime>),
     /// What a path is: `file`, `dir`, or `none`.
     Is(String),
     /// A module path can still exist after a symlink points elsewhere.
@@ -196,6 +198,15 @@ impl Reads {
         })
     }
 
+    /// Carry a cache hit or a worker's dependencies into the caller's recording.
+    pub fn include(&self) {
+        RECORDING.with_borrow_mut(|open| {
+            for reads in open {
+                reads.0.extend(self.0.clone());
+            }
+        });
+    }
+
     pub fn len(&self) -> usize {
         self.0.len()
     }
@@ -208,6 +219,9 @@ impl Reads {
 /// Look at `path` again the way `seen` looked at it.
 fn look(path: &Path, seen: &Seen) -> Seen {
     match seen {
+        Seen::Modified(_) => {
+            Seen::Modified(std::fs::metadata(path).and_then(|m| m.modified()).ok())
+        }
         Seen::Bytes(_) => Seen::Bytes(std::fs::read(path).ok().map(|b| digest(&b))),
         Seen::Is(_) => Seen::Is(kind(path).to_owned()),
         Seen::Resolved(_) => Seen::Resolved(path.canonicalize().ok()),
@@ -246,6 +260,7 @@ fn note(path: &Path, seen: Seen) {
         }
         let tag = match seen {
             Seen::Bytes(_) => "bytes",
+            Seen::Modified(_) => "modified",
             Seen::Is(_) => "is",
             Seen::Resolved(_) => "resolved",
             Seen::Listing(_) => "listing",
@@ -275,11 +290,28 @@ pub(crate) fn resolve(path: &Path) -> io::Result<PathBuf> {
     resolved
 }
 
+/// Record a timestamp only when the build itself compares file ages.
+pub fn modified(path: &Path) -> Option<std::time::SystemTime> {
+    let time = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+    note(path, Seen::Modified(time));
+    time
+}
+
 /// Read a file's bytes, noted where a recording is open.
 pub fn read(path: impl AsRef<Path>) -> io::Result<Vec<u8>> {
-    let path = path.as_ref();
-    let read = std::fs::read(path);
-    note(path, Seen::Bytes(read.as_ref().ok().map(|b| digest(b))));
+    read_hashed(path.as_ref()).map(|(bytes, _)| bytes)
+}
+
+/// A model's own cache and the enclosing build use the same content digest.
+pub fn read_hashed(path: &Path) -> io::Result<(Vec<u8>, String)> {
+    let read = std::fs::read(path).map(|bytes| {
+        let hash = digest(&bytes);
+        (bytes, hash)
+    });
+    note(
+        path,
+        Seen::Bytes(read.as_ref().ok().map(|(_, hash)| hash.clone())),
+    );
     read
 }
 

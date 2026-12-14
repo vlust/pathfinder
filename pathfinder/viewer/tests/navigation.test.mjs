@@ -23,6 +23,69 @@ test('a rotated part that states no size is drawn at the nominal size and can be
   assert.deepEqual(errors,[]);await page.close();
 });
 
+test('a selected component is named and outlined above both drawings at every zoom',async()=>{
+  const {page,errors}=await open('methalox');
+  const scope='plant/STATION/CAB-1',part=scope+'/F1';
+  await enter(page,scope);
+  const stage=page.locator('#components'),frame=page.locator('#canvas .pick-frame');
+  const locate=page.getByRole('button',{name:'Locate F1 on drawing'});
+  const check=async selector=>{
+    assert.equal(await selectedPath(page),part);
+    assert.equal(await page.locator('#identity .identity-title').textContent(),'F1');
+    assert.equal(await page.locator('#canvas .pick-tag text').textContent(),'F1');
+    const ink=await page.locator('#identity .identity-title').evaluate(node=>getComputedStyle(node).color);
+    assert.deepEqual(await frame.evaluate(node=>{
+      const style=getComputedStyle(node);
+      return [style.stroke,style.vectorEffect,style.pointerEvents,node.parentElement===node.ownerSVGElement.lastElementChild];
+    }),[ink,'non-scaling-stroke','none',true]);
+    const bounds=el=>el.evaluate(node=>node.getBoundingClientRect().toJSON());
+    const drawn=await bounds(page.locator(selector)),outline=await bounds(frame);
+    for(const key of ['x','y','width','height']) assert(Math.abs(drawn[key]-outline[key])<1,JSON.stringify({drawn,outline}));
+    assert(await locate.isVisible());
+  };
+  // Leave the layout zoomed into the opposite corner.
+  await view(page,'layout');
+  for(let n=0;n<6;n++) await page.locator('#zoom-in').click();
+  const away=()=>stage.evaluate(node=>node.scrollTo(node.scrollWidth,node.scrollHeight));
+  await away();
+  await view(page,'schematic');
+  const symbol=`#canvas [data-instance="${part}"] rect.box`;
+  await page.locator(symbol).click();await ready(page);
+  await check(symbol);
+  await view(page,'layout');
+  const body=`#canvas [data-placed="${part}"] rect.panel-part`;
+  await check(body);
+  const visible=()=>frame.evaluate(node=>{
+    const v=document.getElementById('components').getBoundingClientRect(),b=node.getBoundingClientRect();
+    return b.left>=v.left && b.right<=v.right && b.top>=v.top && b.bottom<=v.bottom;
+  });
+  assert(await visible(),'switching drawings reveals the component');
+  await away();assert(!await visible());
+  await locate.click();assert(await visible(),'locate brings the part back after panning');
+  const height=async()=>Math.round((await page.locator('#canvas .pick-tag').boundingBox()).height);
+  const before=await height();
+  await theme(page,'light');await page.locator('#fit').click();
+  await check(body);assert.equal(await height(),before);
+  await view(page,'bom');assert(!await locate.isVisible());
+  await view(page,'layout');
+  await stage.dispatchEvent('click',{button:0});await ready(page);
+  assert.equal(await frame.count(),0);assert(!await locate.isVisible());
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('Locate opens a hidden component’s own schematic only when requested',async()=>{
+  const {page,errors}=await open('methalox');
+  const scope='plant/STATION/CAB-1',part=scope+'/F1';
+  await pick(page,part);
+  assert.equal((await state(page)).scope,'plant');
+  assert.equal(await page.locator('#canvas .picked-part').count(),0);
+  await page.getByRole('button',{name:`Locate F1 in ${scope} schematic`}).click();await ready(page);
+  assert.equal((await state(page)).scope,scope);
+  assert.equal(await selectedPath(page),part);
+  assert.equal(await page.locator('#canvas .pick-tag text').textContent(),'F1');
+  assert.deepEqual(errors,[]);await page.close();
+});
+
 test('a removed cabinet keeps its previous layout',async()=>{
   const {page,errors}=await open('removed-placements');
   await enter(page,'plant/CAB-1');await view(page,'layout');
@@ -111,6 +174,7 @@ test('a followed net shows each of its wires on the panel, and a picked wire is 
   const {estimates}=graph.derived.arrangements.find(one=>one.assembly==='plant/CAB-IO');
   const {page,errors}=await open('cabinet-io');
   await enter(page,'plant/CAB-IO');await view(page,'layout');
+  const plate=await page.locator('#canvas [data-placed]').first().elementHandle();
   // At rest no wire is drawn: the plate is the parts as mounted.
   assert.equal(await page.locator('#canvas g[data-wire]').count(),0);
   await page.locator('.pin-region[data-port-id="plant/CAB-IO/X1.L:1"]').dispatchEvent('click');await ready(page);
@@ -134,6 +198,7 @@ test('a followed net shows each of its wires on the panel, and a picked wire is 
   // A click on it selects the wire, and follows that wire alone: the rest
   // of the net goes back, and W1 is what the bottom bar names.
   await w1.locator('.edge-hit').dispatchEvent('click');await ready(page);
+  assert(await plate.evaluate(part=>part.isConnected),'following a net then a wire keeps the mounted parts');
   const w1id='plant/CAB-IO/connection:W1';
   assert.equal((await state(page)).selected,`connections:${w1id}`);
   assert.equal((await state(page)).followed,w1id);
@@ -318,6 +383,33 @@ test('explicit stand traces the named temperature circuit across assemblies',asy
   assert.equal(await page.locator('#canvas').getAttribute('data-highlighted'),'10');
   assert.deepEqual(errors,[]);
   await page.close();
+});
+
+test('picking, tracing and marking reuse the sheet and restore the original wire order',async()=>{
+  const {page,errors}=await open('methalox');
+  await enter(page,'plant/STATION/CAB-1');
+  const shape=page.locator('#canvas [data-instance="plant/STATION/CAB-1/K4"] > .box');
+  const before=await shape.elementHandle();
+  const wires=()=>page.locator('#canvas > [data-edge-id]').evaluateAll(lines=>lines.map(line=>line.dataset.edgeId));
+  const order=await wires();
+  await page.evaluate(()=>performance.clearMeasures('pf:arrange'));
+  await shape.focus();
+  await page.keyboard.press('Enter');await ready(page);
+  assert(await before.evaluate(box=>document.activeElement===box && box.classList.contains('selected')));
+  await page.evaluate(()=>document.querySelector('pf-drawing').api.mark(['plant/STATION/CAB-1/K4']));
+  assert(await before.evaluate(box=>box.parentElement.hasAttribute('data-marked')));
+  await page.locator('#tab-panel tr[data-net] td:first-child').first().click();await ready(page);
+  assert(await page.locator('#canvas > [data-edge-id].on-trace').count()>0);
+  await pick(page,'plant/STATION/CAB-1/K3');
+  assert.equal(await page.locator('#canvas > .picked-part').count(),1);
+  assert(await before.evaluate(box=>box.isConnected && !box.classList.contains('selected')));
+  await page.keyboard.press('Escape');
+  await page.evaluate(()=>document.querySelector('pf-drawing').api.clearMarks());
+  await page.locator('#canvas').dispatchEvent('click');await ready(page);
+  assert.equal(await page.locator('#canvas :is(.highlight,.selected,.picked-part,[data-marked])').count(),0);
+  assert.deepEqual(await wires(),order);
+  assert.equal(await page.evaluate(()=>performance.getEntriesByName('pf:arrange').length),0);
+  assert.deepEqual(errors,[]);await page.close();
 });
 
 // Selecting and following are two mechanics, and only following lights the
