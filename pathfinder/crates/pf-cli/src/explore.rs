@@ -36,6 +36,7 @@ use std::{
 };
 
 use pf_build::database;
+use pf_eval::cache;
 use pf_eval::catalogue::{Kind, Library};
 use serde_json::{json, Value};
 
@@ -109,12 +110,14 @@ pub(crate) struct Explorer {
     drawings: RwLock<BTreeMap<String, Arc<Drawing>>>,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Drawing {
     path: PathBuf,
     name: String,
     aspects: Value,
     scene: String,
     front: String,
+    #[serde(skip)]
     rendering: Mutex<()>,
 }
 
@@ -130,7 +133,76 @@ impl Explorer {
     pub fn prepare(&self, version: u64) -> Result<Option<String>, Box<dyn Error>> {
         fs::create_dir_all(&self.output)?;
         fs::write(self.output.join("index.html"), pf_build::render_explorer())?;
-        self.publish(version, true)
+        let Some(key) = self.key() else {
+            return self.publish(version, true);
+        };
+        if let Some(name) = self.restore(&key, version) {
+            return Ok(Some(name));
+        }
+        let (result, reads) = cache::recording(|| self.publish(version, true));
+        let Some(name) = result? else { return Ok(None) };
+        self.save(&key, &name, reads);
+        Ok(Some(name))
+    }
+
+    fn save(&self, key: &cache::Key, name: &str, reads: cache::Reads) -> Option<()> {
+        let (complete, outputs) = cache::recording(|| {
+            cache::read(database::path(&self.root)).ok()?;
+            cache::read(self.output.join("library.json")).ok()?;
+            cache::read(self.output.join("sources.json")).ok()?;
+            Some(())
+        });
+        complete?;
+        let status: Value =
+            serde_json::from_slice(&fs::read(self.output.join("library-status.json")).ok()?)
+                .ok()?;
+        let drawings = self.drawings.read().unwrap();
+        let unique: Vec<_> = drawings
+            .iter()
+            .filter(|(file, drawing)| **file == drawing.scene)
+            .map(|(_, drawing)| drawing.as_ref())
+            .collect();
+        let bytes = serde_json::to_vec(&(reads, outputs, name, status, unique)).ok()?;
+        cache::put("explorer", key, &bytes);
+        Some(())
+    }
+
+    // Include the watcher's snapshot for new datasheets, pictures and models.
+    // The recorded reads also cover dependencies outside the library.
+    fn key(&self) -> Option<cache::Key> {
+        Some(cache::Key::new(&[
+            self.root.as_os_str().as_encoded_bytes(),
+            self.output.as_os_str().as_encoded_bytes(),
+            pf_eval::standard_root()
+                .ok()?
+                .as_os_str()
+                .as_encoded_bytes(),
+            &serde_json::to_vec(&scan(&self.root, &self.output)).ok()?,
+        ]))
+    }
+
+    fn restore(&self, key: &cache::Key, version: u64) -> Option<String> {
+        let bytes = cache::get("explorer", key)?;
+        let (reads, outputs, name, mut status, saved): (
+            cache::Reads,
+            cache::Reads,
+            String,
+            Value,
+            Vec<Drawing>,
+        ) = serde_json::from_slice(&bytes).ok()?;
+        if !reads.hold() || !outputs.hold() {
+            return None;
+        }
+        let mut drawings = BTreeMap::new();
+        for drawing in saved {
+            let drawing = Arc::new(drawing);
+            drawings.insert(drawing.scene.clone(), drawing.clone());
+            drawings.insert(drawing.front.clone(), drawing);
+        }
+        *self.drawings.write().unwrap() = drawings;
+        status["version"] = version.into();
+        write(&self.output.join("library-status.json"), &status).ok()?;
+        Some(name)
     }
 
     pub fn drawing(&self, file: &str) -> Option<Vec<u8>> {
@@ -370,10 +442,11 @@ fn footprints(
     let mut found = serde_json::Map::new();
     for label in named(library, "footprint") {
         let path = root.join(&label[library.name.len() + 1..]);
+        cache::modified(&path);
         let read = fs::metadata(&path)
             .map_err(|e| e.to_string())
             .and_then(|meta| {
-                let text = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+                let text = cache::read_to_string(&path).map_err(|e| e.to_string())?;
                 let layout =
                     pf_board::layout::footprint(label, &text).map_err(|e| e.to_string())?;
                 Ok((layout, meta))
@@ -400,6 +473,7 @@ fn footprints(
                 &json!({"layout": layout, "scene": scene}),
             )?;
         }
+        cache::is_file(output.join(&file));
         found.insert(label.into(), json!({"file": file, "solid": solid}));
         kept.insert(file);
     }
@@ -427,6 +501,7 @@ fn solids(root: &Path, library: &Library, drawings: &mut BTreeMap<String, Arc<Dr
                 continue;
             };
             let path = root.join(inside);
+            cache::modified(&path);
             let meta = match fs::metadata(&path) {
                 Ok(meta) => meta,
                 Err(error) => {

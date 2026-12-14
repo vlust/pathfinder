@@ -688,6 +688,130 @@ fn request(address: &str, target: &str) -> (String, Vec<u8>) {
 }
 
 #[test]
+fn develop_reopens_only_intact_pages_whose_inputs_still_match() {
+    let dir = Output::new();
+    let project = dir.0.join("project");
+    let parts = dir.0.join("parts");
+    let cache = dir.0.join("cache");
+    fs::create_dir_all(project.join("one")).unwrap();
+    fs::create_dir_all(project.join("two")).unwrap();
+    fs::create_dir_all(&parts).unwrap();
+    fs::write(
+        project.join("pathfinder.json"),
+        r#"{"designs":{"one":"one/one.star","two":"two/two.star"},"libraries":{"parts":"../parts"}}"#,
+    )
+    .unwrap();
+    fs::write(
+        parts.join("pathfinder.json"),
+        r#"{"libraries":{"parts":"."}}"#,
+    )
+    .unwrap();
+    fs::write(parts.join("one.star"), "value = 1\n").unwrap();
+    fs::write(project.join("one/one.star"), "Component('first')\n").unwrap();
+    fs::write(project.join("two/two.star"), "Component('other')\n").unwrap();
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .current_dir(&dir.0)
+            .args([
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    git(&["init", "-q"]);
+    git(&["add", "project", "parts"]);
+    git(&["commit", "-qm", "Initial designs"]);
+    let restart = || {
+        let errors = dir.0.join("log");
+        let _server = Watcher(
+            Command::new(env!("CARGO_BIN_EXE_pf"))
+                .arg("develop")
+                .arg(&project)
+                .args(["--serve", "127.0.0.1:0", "--no-browser"])
+                .env("PF_CACHE", &cache)
+                .stderr(fs::File::create(&errors).unwrap())
+                .spawn()
+                .unwrap(),
+        );
+        wait_until(|| {
+            fs::read_to_string(&errors)
+                .unwrap()
+                .contains("serving http://")
+        });
+        let log = fs::read_to_string(&errors).unwrap();
+        let address = log
+            .split_once("serving http://")
+            .unwrap()
+            .1
+            .split('/')
+            .next()
+            .unwrap();
+        wait_until(|| {
+            let state: Value =
+                serde_json::from_slice(&request(address, "/workspace/state").1).unwrap();
+            let designs = state["designs"].as_array().unwrap();
+            assert!(state["trouble"].is_null(), "{state}");
+            assert!(designs.iter().all(|d| d["state"] != "failed"), "{state}");
+            designs.len() == 2
+                && designs
+                    .iter()
+                    .all(|d| d["state"] == "ready" && d["changes"].is_object())
+        });
+    };
+    restart();
+    let output = fs::read_dir(cache.join("workspaces"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let first = output.join("design-one/design.json");
+    let other = output.join("design-two/design.json");
+    let comparison = output.join("design-one/changes.json");
+    let catalogue = output.join("library-parts/library.json");
+    let modified = |file: &Path| fs::metadata(file).unwrap().modified().unwrap();
+    for file in [&first, &other, &catalogue, &comparison] {
+        fs::File::open(file)
+            .unwrap()
+            .set_modified(UNIX_EPOCH)
+            .unwrap();
+    }
+    restart();
+    for file in [&first, &other, &catalogue, &comparison] {
+        assert_eq!(modified(file), UNIX_EPOCH, "rewrote {}", file.display());
+    }
+
+    // Repair an interrupted publish even when evaluation comes from the cache.
+    fs::write(&first, "{").unwrap();
+    restart();
+    assert!(fs::read_to_string(&first).unwrap().contains("first"));
+    assert_eq!(modified(&other), UNIX_EPOCH);
+
+    // An edit of the same length while stopped, and a new catalogue entry.
+    fs::write(project.join("one/one.star"), "Component('third')\n").unwrap();
+    fs::write(parts.join("extra.star"), "value = 2\n").unwrap();
+    restart();
+    assert!(fs::read_to_string(&first).unwrap().contains("third"));
+    let changes: Value = serde_json::from_slice(&fs::read(&comparison).unwrap()).unwrap();
+    assert!(!changes["records"].as_array().unwrap().is_empty());
+    assert!(fs::read_to_string(&catalogue)
+        .unwrap()
+        .contains("extra.star"));
+    assert_eq!(modified(&other), UNIX_EPOCH);
+}
+
+#[test]
 fn watch_serves_the_viewer_and_republishes_the_graph_it_rebuilds() {
     let project = Output::new();
     fs::create_dir_all(&project.0).unwrap();

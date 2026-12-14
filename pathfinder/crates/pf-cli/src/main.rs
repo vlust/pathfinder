@@ -159,15 +159,9 @@ impl Opening {
     fn options(self, project: PathBuf) -> workspace::Options {
         // A workspace is where threads are started from: where T3 Code is
         // installed it starts them in the project unless told otherwise.
-        let t3 = self.t3.or_else(|| {
-            std::process::Command::new("t3")
-                .arg("--version")
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .status()
-                .is_ok_and(|status| status.success())
-                .then_some(sessions::T3::Here)
-        });
+        let t3 = self
+            .t3
+            .or_else(|| sessions::t3_installed().then_some(sessions::T3::Here));
         workspace::Options {
             project,
             serve: self.serve,
