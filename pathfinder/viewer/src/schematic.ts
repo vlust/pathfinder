@@ -1746,6 +1746,9 @@ async function render(ctx: SheetContext, ticket: number) {
       const rowsOf = box
         .rows!.map(row => ({...row, y: at.get(`${row.name}#a`) ?? at.get(`${row.name}#b`)}))
         .filter((row): row is PF.CableRow & {y: number} => row.y !== undefined);
+      // Paint the hover background below the wire, number and pair crossing.
+      const hits = svg("g");
+      group.appendChild(hits);
       for (const [n, row] of rowsOf.entries()) {
         const one = merged.conductors.get(row.id),
           chosenRow = ctx.selected.kind === "connections" && ctx.selected.id === row.id;
@@ -1806,7 +1809,7 @@ async function render(ctx: SheetContext, ticket: number) {
             ),
           ),
         );
-        group.appendChild(hit);
+        hits.appendChild(hit);
       }
     }
     // A connector's rows: each contact read from the side its wire comes

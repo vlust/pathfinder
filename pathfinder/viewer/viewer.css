@@ -703,6 +703,7 @@ button.icon.source-add:hover { color:var(--on-fill); background:var(--run-fill);
 .socket-label { fill:var(--ink-2); font:10px var(--mono); pointer-events:none; }
 /* A cable's row: the conductor runs through it, its id on the line; a
    twisted pair crosses between its two rows. */
+.cable-row { pointer-events:none; }
 .cable-row-label { fill:var(--ink-2); }
 .cable-twist { fill:none; stroke:var(--ink-2); stroke-width:max(1px,var(--hairline)); pointer-events:none; }
 .edge.screen-row { stroke:var(--wire-unknown); }
