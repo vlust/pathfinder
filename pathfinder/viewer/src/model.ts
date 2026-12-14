@@ -1090,7 +1090,7 @@ function signalMembers(idx: Index, id: string) {
     ].filter(Boolean),
   );
   for (const net of touched) {
-    const on = idx.design.ports.filter(port => port.net === net);
+    const on = portsByNet(idx).get(net) || [];
     if (on.length && on.every(port => ports.has(port.id))) nets.add(net);
   }
   return {ports, connections, nets};
@@ -1099,6 +1099,19 @@ function signalMembers(idx: Index, id: string) {
 // own among them, in the build's order.
 const channelsIn = (idx: Index, path: string): Channel[] =>
   [...(idx.channels?.values() || [])].filter(one => within(one.instance, path));
+// Collect the parts a trace reaches once, instead of scanning all
+// highlighted ports for every box on a drawing.
+function tracedParts(idx: Index | null, ports: ReadonlySet<string>, domains: ReadonlySet<string>) {
+  const paths = new Set<string>();
+  if (idx)
+    for (const id of ports) {
+      const port = idx.ports.get(id);
+      if (!port || !domains.has(port.domain)) continue;
+      for (let at: string | null | undefined = port.instance; at && !paths.has(at); at = idx.instances.get(at)?.parent)
+        paths.add(at);
+    }
+  return paths;
+}
 // The nodes being followed, by id: the node of every net the shell
 // highlights. A board's copper and a scene's solids name nodes, so this is
 // how they are lit with the trace the schematic draws.
@@ -1367,7 +1380,7 @@ function views(idx: Index, path: string): (ViewDef | MissingView)[] {
 // net, the pins it joins.
 const portsOn = (idx: Index, net: string): string[] => [
   ...new Set([
-    ...idx.design.ports.filter(p => p.net === net).map(p => p.id),
+    ...(portsByNet(idx).get(net) || []).map(p => p.id),
     ...(idx.joins.has(net) ? idx.nets.get(net)!.ports || [] : []),
   ]),
 ];
@@ -2872,6 +2885,8 @@ export {
   anchorSide,
   views,
   portsOn,
+  portsByNet,
+  tracedParts,
   ioNets,
   subject,
   findingInfo,

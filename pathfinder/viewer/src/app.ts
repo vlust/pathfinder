@@ -6,7 +6,7 @@
  * bar, the sidebar), and keeps the build fresh. Everything shown is drawn
  * from the state (state.ts), which only actions (actions.ts) change.
  */
-import {effect} from "@preact/signals";
+import {batch, effect} from "@preact/signals";
 import * as Actions from "./actions.ts";
 import * as Agent from "./agent.ts";
 import * as Browser from "./browser.tsx";
@@ -224,20 +224,22 @@ const viewer: Workspace.Viewer = {
     const {merged} = S.indexes.value;
     const owner = S.owner(merged, kind as PF.Kind, id);
     const scope = kind === "instances" ? merged.instances.get(id)?.parent : owner;
-    if (scope && scope !== S.scope.value && merged.instances.has(scope)) Actions.enter(scope);
-    if (!REPORTS_SHOWN.has(S.view.value)) Actions.setView("schematic");
-    // A thing drawn in one domain only is shown in that domain's schematic.
-    const domains: readonly (string | undefined)[] =
-      kind === "instances"
-        ? PF.instanceDomains(merged, id)
-        : kind === "nets"
-          ? [merged.nets.get(id)?.domain]
-          : kind === "ports"
-            ? [merged.ports.get(id)?.domain]
-            : [];
-    const drawn = domains.filter((one): one is S.Domain => one !== undefined);
-    if (drawn.length && !drawn.includes(S.shownDomain.value)) Actions.setDomain(drawn[0]);
-    Controls.selectThing(kind as S.SelectionKind, id, kind === "nets" ? id : null, true);
+    batch(() => {
+      if (scope && scope !== S.scope.value && merged.instances.has(scope)) Actions.enter(scope);
+      if (!REPORTS_SHOWN.has(S.view.value)) Actions.setView("schematic");
+      // A thing drawn in one domain only is shown in that domain's schematic.
+      const domains: readonly (string | undefined)[] =
+        kind === "instances"
+          ? PF.instanceDomains(merged, id)
+          : kind === "nets"
+            ? [merged.nets.get(id)?.domain]
+            : kind === "ports"
+              ? [merged.ports.get(id)?.domain]
+              : [];
+      const drawn = domains.filter((one): one is S.Domain => one !== undefined);
+      if (drawn.length && !drawn.includes(S.shownDomain.value)) Actions.setDomain(drawn[0]);
+      Controls.selectThing(kind as S.SelectionKind, id, kind === "nets" ? id : null, true);
+    });
   },
   reveal: on => PFComments.reveal(on),
   enter: path => Actions.enter(path),

@@ -1345,7 +1345,7 @@ const valueList = (rows: Fact[]) => (
 
 // --- The tables ------------------------------------------------------------------
 const portsOnNet = (idx: PF.Index, net: string | undefined) =>
-  idx.design.ports.filter(port => port.net === net).map(port => port.id);
+  net === undefined ? [] : (PF.portsByNet(idx).get(net) || []).map(port => port.id);
 // What a pin does, as its type states it. It is the type's and stays
 // with the part: no other table carries it.
 const portDoc = (idx: PF.Index, port: Port) =>
@@ -1817,8 +1817,8 @@ function channelsTab(idx: PF.Index, record: Instance): Tab {
   // What an io of the module carries: the first port inside on its net
   // that carries anything.
   const ioCarries = (net: string | undefined) =>
-    idx.design.ports
-      .filter(port => port.net === net && PF.within(port.instance, path))
+    (net === undefined ? [] : PF.portsByNet(idx).get(net) || [])
+      .filter(port => PF.within(port.instance, path))
       .map(port => PF.carriedBy(idx, port.id))
       .find(present)?.signal.id || null;
   // A channel's pins as the selection is reached at them: a part's own

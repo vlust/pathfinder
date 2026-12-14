@@ -3,7 +3,7 @@
  * table, a port's name selecting its part. The drawing is shown first;
  * which one is shown after that is the reader's, and kept as the theme is.
  */
-import {effect} from "@preact/signals";
+import {batch, effect} from "@preact/signals";
 import {render} from "preact";
 import * as Actions from "./actions.ts";
 import {followedLabel} from "./bars.tsx";
@@ -18,6 +18,7 @@ import {$, framed} from "./ui.ts";
 
 let framing: ReturnType<typeof framed>;
 let traceTicket = 0;
+let sheet: {trace: S.Trace; refresh: () => void} | undefined;
 function traceModule() {
   const selected = S.selected.value;
   if (selected.kind !== "instances") return null;
@@ -29,9 +30,11 @@ function openFromTrace() {
   const target = traceModule(),
     selected = S.selected.value;
   if (!target || target === S.scope.value || selected.kind !== "instances") return;
-  Actions.enter(target);
-  // A part stays selected in its module; a module opened is the sheet.
-  if (selected.id !== target) ctx.select("instances", selected.id);
+  batch(() => {
+    Actions.enter(target);
+    // A part stays selected in its module; a module opened is the sheet.
+    if (selected.id !== target) ctx.select("instances", selected.id);
+  });
 }
 // The trace's head: what it is of, drawing or table, and what can be done
 // with what is selected on it. Drawing and Table are the tabs of the
@@ -87,6 +90,7 @@ function renderTrace() {
     trace = S.followed.value,
     shows = S.traceShows.value;
   if (!trace || !S.traceOpen.value) {
+    sheet = undefined;
     dialog.open = false;
     return;
   }
@@ -94,6 +98,7 @@ function renderTrace() {
   traceTabs().value = shows;
   dialog.open = true;
   if (shows === "table") render(<TraceTable ids={[...trace.ports]} />, $("trace-table"));
+  else if (sheet?.trace === trace) sheet.refresh();
   else drawTrace(trace);
 }
 // The trace as a drawing: only the hardware on it, each part with only
@@ -104,6 +109,7 @@ function renderTrace() {
 // back, since everything in it is on the trace. The same trace redrawn
 // keeps its framing; another opens whole.
 async function drawTrace(trace: S.Trace) {
+  sheet = undefined;
   const ticket = ++traceTicket,
     {merged: idx, current, old} = S.indexes.value,
     canvas = $("trace-canvas");
@@ -126,7 +132,9 @@ async function drawTrace(trace: S.Trace) {
       scope: projection.scope,
       domain: projection.domain,
       domains: new Set([projection.domain]),
-      selected: S.selected.value,
+      get selected() {
+        return S.selected.value;
+      },
       highlight: quiet,
       mark: ctx.mark,
       stateOf: ctx.stateOf,
@@ -140,7 +148,8 @@ async function drawTrace(trace: S.Trace) {
       setLayout(size: {width: number; height: number}) {
         framing.show(key, [0, 0, size.width, size.height]);
       },
-      finish() {
+      finish(_ticket, _data, refresh) {
+        if (refresh) sheet = {trace, refresh};
         canvas.setAttribute("aria-label", `Trace of ${followedLabel()}`);
         canvas.dataset.render = String(ticket);
       },
@@ -169,10 +178,10 @@ export function start() {
   });
   framing = framed($("trace-drawing"));
   render(<TraceHead />, $("trace").querySelector<HTMLElement>(".trace-head")!);
-  // The trace is drawn from the same state as the sheet, so whatever
-  // redraws one redraws the other while it is open.
+  // The trace has its own projection. Navigating the main sheet never
+  // moves it, and a pick only changes which part of it is selected.
   effect(() => {
-    void [S.indexes.value, S.selected.value, S.scope.value, S.opened.value, S.shownDomain.value];
+    void S.selected.value;
     renderTrace();
   });
   // Escape, Close or an agent asks; the state answers.

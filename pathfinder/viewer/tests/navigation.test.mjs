@@ -174,6 +174,7 @@ test('a followed net shows each of its wires on the panel, and a picked wire is 
   const {estimates}=graph.derived.arrangements.find(one=>one.assembly==='plant/CAB-IO');
   const {page,errors}=await open('cabinet-io');
   await enter(page,'plant/CAB-IO');await view(page,'layout');
+  const plate=await page.locator('#canvas [data-placed]').first().elementHandle();
   // At rest no wire is drawn: the plate is the parts as mounted.
   assert.equal(await page.locator('#canvas g[data-wire]').count(),0);
   await page.locator('.pin-region[data-port-id="plant/CAB-IO/X1.L:1"]').dispatchEvent('click');await ready(page);
@@ -197,6 +198,7 @@ test('a followed net shows each of its wires on the panel, and a picked wire is 
   // A click on it selects the wire, and follows that wire alone: the rest
   // of the net goes back, and W1 is what the bottom bar names.
   await w1.locator('.edge-hit').dispatchEvent('click');await ready(page);
+  assert(await plate.evaluate(part=>part.isConnected),'following a net then a wire keeps the mounted parts');
   const w1id='plant/CAB-IO/connection:W1';
   assert.equal((await state(page)).selected,`connections:${w1id}`);
   assert.equal((await state(page)).followed,w1id);
@@ -381,6 +383,33 @@ test('explicit stand traces the named temperature circuit across assemblies',asy
   assert.equal(await page.locator('#canvas').getAttribute('data-highlighted'),'10');
   assert.deepEqual(errors,[]);
   await page.close();
+});
+
+test('picking, tracing and marking reuse the sheet and restore the original wire order',async()=>{
+  const {page,errors}=await open('methalox');
+  await enter(page,'plant/STATION/CAB-1');
+  const shape=page.locator('#canvas [data-instance="plant/STATION/CAB-1/K4"] > .box');
+  const before=await shape.elementHandle();
+  const wires=()=>page.locator('#canvas > [data-edge-id]').evaluateAll(lines=>lines.map(line=>line.dataset.edgeId));
+  const order=await wires();
+  await page.evaluate(()=>performance.clearMeasures('pf:arrange'));
+  await shape.focus();
+  await page.keyboard.press('Enter');await ready(page);
+  assert(await before.evaluate(box=>document.activeElement===box && box.classList.contains('selected')));
+  await page.evaluate(()=>document.querySelector('pf-drawing').api.mark(['plant/STATION/CAB-1/K4']));
+  assert(await before.evaluate(box=>box.parentElement.hasAttribute('data-marked')));
+  await page.locator('#tab-panel tr[data-net] td:first-child').first().click();await ready(page);
+  assert(await page.locator('#canvas > [data-edge-id].on-trace').count()>0);
+  await pick(page,'plant/STATION/CAB-1/K3');
+  assert.equal(await page.locator('#canvas > .picked-part').count(),1);
+  assert(await before.evaluate(box=>box.isConnected && !box.classList.contains('selected')));
+  await page.keyboard.press('Escape');
+  await page.evaluate(()=>document.querySelector('pf-drawing').api.clearMarks());
+  await page.locator('#canvas').dispatchEvent('click');await ready(page);
+  assert.equal(await page.locator('#canvas :is(.highlight,.selected,.picked-part,[data-marked])').count(),0);
+  assert.deepEqual(await wires(),order);
+  assert.equal(await page.evaluate(()=>performance.getEntriesByName('pf:arrange').length),0);
+  assert.deepEqual(errors,[]);await page.close();
 });
 
 // Selecting and following are two mechanics, and only following lights the

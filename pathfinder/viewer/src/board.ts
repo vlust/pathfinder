@@ -391,7 +391,7 @@ export interface BoardContext {
   selects?(path: string): boolean;
   readonly highlight: {readonly nets: Iterable<string>; readonly ports: ReadonlySet<string>};
   setLayout(size: {width: number; height: number}): void;
-  finish(ticket: number, data?: Record<string, string | undefined>): void;
+  finish(ticket: number, data?: Record<string, string | undefined>, refresh?: () => void): void;
   redraw(): void;
   pick(kind: "instances", id: string): void;
   clearSelection(): void;
@@ -591,8 +591,8 @@ function holePath(drill: Drill, rotation = 0): string {
 // the shown layers from the farthest to the nearest, the vias and every
 // hole, the parts' own drawings on the side being read, and the edge. The
 // main view draws a whole board with it, and the sidebar a board or one
-// part, so a pad looks the same wherever it is. `lit(node, port)` says
-// what is on the trace; `pad(element, one)` makes a pad more than copper
+// part, so a pad looks the same wherever it is.
+// `pad(element, one)` makes a pad more than copper
 // where it is drawn to be pressed. `lettering` false leaves the silkscreen's
 // text out.
 function paint(
@@ -601,13 +601,11 @@ function paint(
   {
     side,
     shown,
-    lit = () => false,
     pad = null,
     lettering = true,
   }: {
     side: BoardSide;
     shown: ReadonlySet<string>;
-    lit?: (node: string | null, port?: string) => boolean;
     pad?: PadControl | null;
     lettering?: boolean;
   },
@@ -632,7 +630,7 @@ function paint(
       group.appendChild(
         svg("path", {
           d: ring(one.points),
-          class: `fill ${lit(one.node) ? "on-trace" : ""}`,
+          class: "fill",
           "fill-rule": "evenodd",
           ...(one.node ? {"data-node": one.node} : {}),
         }),
@@ -650,7 +648,7 @@ function paint(
         svg("path", {
           d: run.d.join(""),
           "stroke-width": run.width,
-          class: `track ${lit(run.node) ? "on-trace" : ""}`,
+          class: "track",
           ...(run.node ? {"data-node": run.node} : {}),
         }),
       );
@@ -662,7 +660,7 @@ function paint(
       if (on !== layer) continue;
       const element = svg("path", {
         d: padPath(one.pad),
-        class: `pad ${lit(one.node, one.pad.port) ? "on-trace" : ""}`,
+        class: "pad",
         ...(one.pad.port ? {"data-port": one.pad.port} : {}),
         ...(one.node ? {"data-node": one.node} : {}),
       });
@@ -681,7 +679,7 @@ function paint(
         cx: one.via.at[0],
         cy: one.via.at[1],
         r: one.via.diameter / 2,
-        class: `via ${lit(one.node) ? "on-trace" : ""}`,
+        class: "via",
         ...(one.node ? {"data-node": one.node} : {}),
       }),
     );
@@ -784,22 +782,12 @@ function render(ctx: BoardContext, ticket: number, chosen: BoardChoice) {
     : [SCALE, 0, 0, SCALE, (MARGIN - x0) * SCALE, (MARGIN - y0) * SCALE];
   const place = ([x, y]: Point) => [frame[0] * x + frame[4], frame[3] * y + frame[5]];
   const idx = ctx.merged;
-  const traced = PF.followedNodes(idx, ctx.highlight),
-    tracedPorts = ctx.highlight.ports;
-  const marked = selectedParts(board, ctx.selected, idx);
-  board.footprints.forEach((footprint, n) => {
-    if (footprint.instance && ctx.selects?.(footprint.instance)) marked.add(n);
-  });
-  const selectedPort = ctx.selected.kind === "ports" ? ctx.selected.id : null;
-
+  const namesByPart = new Map<number, SVGGElement>();
   const sheet = svg("g", {class: `board-sheet ${back ? "from-back" : ""}`, "data-board": board.assembly});
   const mm = svg("g", {id: "board-mm", transform: `matrix(${frame.join(" ")})`});
   sheet.appendChild(mm);
-  paint(mm, model, {
-    side,
-    shown,
-    lit: (node, port) => !!(node && traced.has(node)) || (port !== undefined && tracedPorts.has(port)),
-  });
+  paint(mm, model, {side, shown});
+  const copper = [...mm.querySelectorAll<SVGElement>("[data-node],[data-port]")];
   // What copper has yet to join: a dashed line between the two pads, in
   // the ink of what needs a look.
   if (shown.has("ratsnest") && board.ratsnest?.length)
@@ -820,16 +808,36 @@ function render(ctx: BoardContext, ticket: number, chosen: BoardChoice) {
     );
   // The selection, in white: each marked part's frame and its pads.
   const marks = svg("g", {class: "board-marks"});
-  for (const part of model.parts) {
-    if (!marked.has(part.index)) continue;
-    const [a, b, c, d] = part.box;
-    marks.appendChild(svg("rect", {x: a, y: b, width: c - a, height: d - b, class: "board-mark"}));
-    marks.appendChild(svg("path", {d: part.footprint.pads.map(padPath).join(""), class: "board-mark pads"}));
-  }
-  if (selectedPort) {
-    const one = model.pads.find(pad => pad.pad.port === selectedPort);
-    if (one) marks.appendChild(svg("path", {d: padPath(one.pad), class: "board-mark port"}));
-  }
+  let litPorts: ReadonlySet<string> | undefined;
+  const refresh = () => {
+    const trace = ctx.highlight;
+    if (trace.ports !== litPorts) {
+      litPorts = trace.ports;
+      const nodes = PF.followedNodes(idx, trace);
+      for (const item of copper) {
+        const {node, port} = item.dataset;
+        item.classList.toggle("on-trace", !!((node && nodes.has(node)) || (port && trace.ports.has(port))));
+      }
+    }
+    const marked = selectedParts(board, ctx.selected, idx);
+    board.footprints.forEach((footprint, n) => {
+      if (footprint.instance && ctx.selects?.(footprint.instance)) marked.add(n);
+    });
+    const selectedPort = ctx.selected.kind === "ports" ? ctx.selected.id : null;
+
+    for (const [index, group] of namesByPart) group.classList.toggle("selected", marked.has(index));
+    marks.replaceChildren();
+    for (const part of model.parts) {
+      if (!marked.has(part.index)) continue;
+      const [a, b, c, d] = part.box;
+      marks.appendChild(svg("rect", {x: a, y: b, width: c - a, height: d - b, class: "board-mark"}));
+      marks.appendChild(svg("path", {d: part.footprint.pads.map(padPath).join(""), class: "board-mark pads"}));
+    }
+    if (selectedPort) {
+      const one = model.pads.find(pad => pad.pad.port === selectedPort);
+      if (one) marks.appendChild(svg("path", {d: padPath(one.pad), class: "board-mark port"}));
+    }
+  };
   mm.appendChild(marks);
   mm.appendChild(svg("g", {class: "board-hover", id: "board-hover"}));
 
@@ -851,7 +859,7 @@ function render(ctx: BoardContext, ticket: number, chosen: BoardChoice) {
       const size = Math.max(0.3, Math.min(1.5, across * 0.42, (along * 1.1) / (0.6 * part.name.length)));
       const [x, y] = place([(a + c) / 2, (b + d) / 2]);
       const group = svg("g", {
-        class: `board-part ${part.side === side ? "near" : "far"} ${marked.has(part.index) ? "selected" : ""}`,
+        class: `board-part ${part.side === side ? "near" : "far"}`,
         "data-instance": instance,
         tabindex: "0",
         role: "button",
@@ -875,6 +883,7 @@ function render(ctx: BoardContext, ticket: number, chosen: BoardChoice) {
         event.preventDefault();
         ctx.pick("instances", instance);
       });
+      namesByPart.set(part.index, group);
       names.appendChild(group);
     }
     sheet.appendChild(names);
@@ -898,17 +907,22 @@ function render(ctx: BoardContext, ticket: number, chosen: BoardChoice) {
       said,
     ),
   );
+  refresh();
   canvas.appendChild(sheet);
 
   drawn = {ctx, model, view, board};
   controls(ctx, board, view);
-  ctx.finish(ticket, {
-    view: "layout",
-    provider: "board",
-    availability: chosen.availability,
-    side,
-    layers: [...shown].join(" "),
-  });
+  ctx.finish(
+    ticket,
+    {
+      view: "layout",
+      provider: "board",
+      availability: chosen.availability,
+      side,
+      layers: [...shown].join(" "),
+    },
+    refresh,
+  );
 }
 
 // Text turned so it reads from the bottom or the right edge of the side

@@ -7,7 +7,7 @@
  * to both. The address names the module open, after a `#`, so a reload
  * (and a link) opens that module again.
  */
-import {effect} from "@preact/signals";
+import {batch, effect} from "@preact/signals";
 import * as Actions from "./actions.ts";
 import * as Controls from "./controls.ts";
 import * as S from "./state.ts";
@@ -51,12 +51,14 @@ function returnTo(place: Place) {
   if (!enterable(place.scope)) return;
   returning = true;
   try {
-    Controls.enterScope(place.scope);
-    if (S.isView(place.view)) Actions.setView(place.view);
-    const one = place.selected;
-    if (one.kind === "none" || !Actions.selectionKept(one)) return;
-    if (one.kind === "section" || one.kind === "mounting") Actions.selectAspect(one);
-    else Controls.selectThing(one.kind, one.id);
+    batch(() => {
+      Controls.enterScope(place.scope);
+      if (S.isView(place.view)) Actions.setView(place.view);
+      const one = place.selected;
+      if (one.kind === "none" || !Actions.selectionKept(one)) return;
+      if (one.kind === "section" || one.kind === "mounting") Actions.selectAspect(one);
+      else Controls.selectThing(one.kind, one.id);
+    });
   } finally {
     returning = false;
   }

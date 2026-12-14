@@ -55,8 +55,10 @@ test('a pad on the board follows its node into the schematic and the 3D view, an
   const {page,errors}=await open('methalox');
   await enter(page,FC);await view(page,'layout');
   const canvas=page.locator('#canvas');
+  const boardLayer=await page.locator('#board-mm').elementHandle();
   const at=await boardPoint(page,`#canvas path.pad[data-port="${FC}/U2:1"]`);
   await page.mouse.click(at.x,at.y);await ready(page);
+  assert(await boardLayer.evaluate(layer=>layer.isConnected),'lighting copper keeps the board in place');
   const net=`${FC}/net:CH4-T-DRDY`;
   assert.equal(await canvas.getAttribute('data-followed'),net);
   assert.equal(await page.locator('#followed-name').textContent(),'CH4-T-DRDY');

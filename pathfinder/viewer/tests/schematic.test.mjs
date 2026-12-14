@@ -234,6 +234,8 @@ test('parent net tags mark the node they carry, and a box is focused by a stroke
   assert.equal(await page.locator('#canvas g[data-instance="@boundary:rtd"] .parent-net.highlight').count(),1);
   assert.equal(await page.locator('#canvas g[data-instance="@boundary:do"] .parent-net.highlight').count(),0,
     'a node reaches the boundaries it belongs to and no others');
+  assert.equal(await page.locator('#canvas g[data-instance="@boundary:do"].on-trace').count(),0,
+    'an unrelated boundary stays dim even though it belongs to the same module');
   await page.locator('#fit').click();
   await page.screenshot({path:join(root,'out/viewer-parent-nets-light.png')});
   // Keyboard focus must not outline a wire's bounding box: that rectangle
