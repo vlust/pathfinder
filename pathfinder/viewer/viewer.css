@@ -1097,8 +1097,7 @@ g[data-section]:hover .route-fill { stroke:var(--loom-shell); }
 .socket-label.highlight { fill:var(--ink-strong); font-weight:700; }
 /* Keep the selected part visible independently of traces, comparison and
    user marks. The last layer never takes a click meant for a pin below it. */
-:root { --picked:#80caff; --on-picked:#071b30; }
-:root[data-theme=light] { --picked:#154ac5; --on-picked:#ffffff; }
+:root { --picked:var(--run); }
 #inspector[data-selection]:not([data-selection=none]) .identity-name {
   background:color-mix(in srgb,var(--picked) 10%,var(--paper)); box-shadow:inset 4px 0 var(--picked);
 }
@@ -1108,8 +1107,8 @@ g[data-section]:hover .route-fill { stroke:var(--loom-shell); }
 .pick-casing { stroke:var(--paper); stroke-width:5px; fill:none; }
 .pick-frame { stroke:var(--picked); stroke-width:3px; fill:var(--picked); fill-opacity:.12; }
 .pick-tag { transform:scale(calc(1 / var(--sheet-zoom))); }
-.pick-tag path { fill:var(--picked); stroke:var(--paper); stroke-width:1px; }
-.pick-tag text { fill:var(--on-picked); font:650 12px var(--mono); }
+.pick-tag path { fill:var(--run-fill); stroke:var(--paper); stroke-width:1px; }
+.pick-tag text { fill:var(--on-fill); font:650 12px var(--mono); }
 .box.selected { stroke:var(--ink-strong); stroke-width:max(1.6px,calc(1.6 * var(--hairline))); }
 .edge.selected { stroke-width:max(2.6px,calc(2.2 * var(--hairline))); }
 .added { color:var(--added); } .removed { color:var(--removed); } .changed { color:var(--changed); }
