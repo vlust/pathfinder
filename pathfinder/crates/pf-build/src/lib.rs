@@ -1051,7 +1051,9 @@ fn evaluate_sheet(
             if !reads.hold() {
                 return None;
             }
-            serde_json::from_slice(&bytes[at + 1..]).ok()
+            let evaluation = serde_json::from_slice(&bytes[at + 1..]).ok()?;
+            reads.include();
+            Some(evaluation)
         };
         if let Some(evaluation) = read() {
             let _hit = span("evaluation reused");
@@ -1113,7 +1115,7 @@ pub fn load_with_libraries(
             #[serde(default)]
             layouts: Layouts,
         }
-        let saved: Saved = serde_json::from_slice(&std::fs::read(root)?)?;
+        let saved: Saved = serde_json::from_slice(&pf_eval::cache::read(root)?)?;
         (saved.design, vec![], saved.layouts)
     } else {
         let options = pf_eval::EvaluateOptions {
@@ -1173,18 +1175,20 @@ pub fn load_with_libraries(
             .iter()
             .filter(|(ty, _)| !ty.starts_with('@'))
         {
-            let text = std::fs::read_to_string(file)?;
+            let text = pf_eval::cache::read_to_string(file)?;
             let sheet = canonical(file);
             sheets.push(file.clone());
             // Its layout sheet, kept by its own label beside it.
-            let layout = match pf_eval::layout::layout_sheet_of(file).filter(|l| l.is_file()) {
+            let layout = match pf_eval::layout::layout_sheet_of(file)
+                .filter(|l| pf_eval::cache::is_file(l))
+            {
                 Some(path) => {
                     let label = roots.label(&canonical(&path));
                     sources.insert(
                         label.clone(),
                         Sheet {
                             file: label.clone(),
-                            text: std::fs::read_to_string(&path)?,
+                            text: pf_eval::cache::read_to_string(&path)?,
                             layout: None,
                             writes: writes(ty, &canonical(&path)),
                             names: vec![],
@@ -1249,7 +1253,7 @@ pub fn load_with_libraries(
         (evaluated.design, diagnostics, layouts)
     };
     for file in inputs {
-        let input = Input::parse(&std::fs::read_to_string(file)?)
+        let input = Input::parse(&pf_eval::cache::read_to_string(file)?)
             .map_err(|error| format!("{}: {error}", file.display()))?;
         let name = file.file_name().unwrap_or_default().to_string_lossy();
         layouts.inputs.insert(name.into_owned(), input);

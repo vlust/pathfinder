@@ -27,6 +27,7 @@
 
 mod git;
 pub mod new;
+mod resume;
 mod site;
 pub(crate) mod threads;
 
@@ -82,28 +83,28 @@ pub(crate) struct Design {
     state: Mutex<DesignState>,
 }
 
-#[derive(Clone, Default, Serialize)]
+#[derive(Clone, Default, Serialize, serde::Deserialize)]
 struct DesignState {
     /// `waiting`, `building`, `ready` or `failed`.
+    #[serde(skip)]
     state: &'static str,
     error: Option<String>,
     /// Revisions of the last successfully published page.
-    #[serde(skip)]
     graph: Option<String>,
-    #[serde(skip)]
     viewer: Option<String>,
     /// How the build differs from the commit compared with, counted.
+    #[serde(skip)]
     changes: Option<Value>,
     /// The findings that fail, and those that lack what they need.
     findings: Option<Value>,
     /// The commit the build is compared with now, once it is built.
+    #[serde(skip)]
     base: Option<String>,
     /// The path of the design's root instance, once it has built.
     instance: Option<String>,
     empty: bool,
     /// The libraries the build read, by name, so a change to one rebuilds
     /// only the designs that use it.
-    #[serde(skip)]
     libraries: BTreeSet<String>,
     #[serde(skip)]
     built: bool,
@@ -238,7 +239,7 @@ fn folder(kind: &str, name: &str) -> String {
 fn comparison_libraries(manifest: &Path, root: &Path) -> BTreeMap<String, PathBuf> {
     use pf_eval::sources::{read, Source, LOCAL_MANIFEST};
     let local = manifest.with_file_name(LOCAL_MANIFEST);
-    if !local.is_file() {
+    if !pf_eval::cache::is_file(&local) {
         return BTreeMap::new();
     }
     let Some(then) = pf_eval::library_manifest(root) else {
@@ -521,6 +522,7 @@ impl Workspace {
         // The current drawings can build while Git prepares the comparison.
         // Bound simultaneous builds: each holds a design's full 3D scenes.
         let designs = self.designs();
+        let viewer = pf_build::viewer_revision();
         let workers = designs.len().min(3);
         let queue = Mutex::new(designs.into_iter());
         thread::scope(|scope| {
@@ -530,7 +532,11 @@ impl Workspace {
                     let Some(design) = queue.lock().unwrap().next() else {
                         break;
                     };
-                    self.build(&design);
+                    if let Some(state) = resume::page(&design, &viewer) {
+                        self.set(&design, state);
+                    } else {
+                        self.build(&design);
+                    }
                 });
             }
         });
@@ -645,22 +651,23 @@ impl Workspace {
         state.state = "building";
         self.set(design, state.clone());
         let output = &design.output;
-        let result = (|| -> Result<pf_build::Built, Box<dyn Error>> {
-            let built = pf_build::load(&design.root, BTreeMap::new(), &[])?;
-            let page = pf_build::render_live_html(&built, None)?;
-            crate::publish_pages(output, &page)?;
-            state.graph = Some(page.graph);
-            state.viewer = Some(page.viewer);
-            publish(
-                &output.join("design.json"),
-                &(serde_json::to_string(&built)? + "\n"),
-            )?;
-            publish(
-                &output.join("sources.json"),
-                &serde_json::to_string(&built.sources)?,
-            )?;
-            Ok(built)
-        })();
+        let (result, reads) =
+            pf_eval::cache::recording(|| -> Result<pf_build::Built, Box<dyn Error>> {
+                let built = pf_build::load(&design.root, BTreeMap::new(), &[])?;
+                let page = pf_build::render_live_html(&built, None)?;
+                crate::publish_pages(output, &page)?;
+                state.graph = Some(page.graph);
+                state.viewer = Some(page.viewer);
+                publish(
+                    &output.join("design.json"),
+                    &(serde_json::to_string(&built)? + "\n"),
+                )?;
+                publish(
+                    &output.join("sources.json"),
+                    &serde_json::to_string(&built.sources)?,
+                )?;
+                Ok(built)
+            });
         match result {
             Ok(built) => {
                 state.libraries = built
@@ -680,8 +687,11 @@ impl Workspace {
                 state.state = "ready";
                 state.error = None;
                 state.built = true;
+                let commit = built.commit.clone();
                 drop(built);
-                if !output.join("index.html").is_file() {
+                if output.join("index.html").is_file() {
+                    resume::save_page(design, reads, &state, commit);
+                } else {
                     state.state = "failed";
                 }
                 state.changes = self.write_changes(design, state.base.as_deref());
@@ -707,6 +717,16 @@ impl Workspace {
     fn compare(&self, design: &Design, base: Option<&git::Base>) {
         let output = &design.output;
         let mut state = design.state.lock().unwrap().clone();
+        if let (Some(base), Some(graph)) = (base, &state.graph) {
+            if state.state == "ready" {
+                if let Some(changes) = resume::comparison(design, graph, &base.commit) {
+                    state.base = Some(base.commit.clone());
+                    state.changes = Some(changes);
+                    self.set(design, state);
+                    return;
+                }
+            }
+        }
         let then = base.and_then(|base| {
             let prefix = self.repo.as_ref().map_or("", |r| r.prefix());
             let root = self
@@ -717,30 +737,32 @@ impl Workspace {
                 .join(&design.relative);
             root.is_file().then_some(root)
         });
-        let written = then.and_then(|root| {
-            let libraries = comparison_libraries(&self.manifest, &root);
-            match pf_build::load_with_libraries(
-                &root,
-                BTreeMap::new(),
-                &[],
-                pf_build::Wanted::Everything,
-                libraries,
-            ) {
-                Ok(built) => {
-                    let json = serde_json::to_string(&built).ok()?;
-                    publish(&output.join("baseline.json"), &(json + "\n")).ok()?;
-                    publish(
-                        &output.join("baseline-sources.json"),
-                        &serde_json::to_string(&built.sources).ok()?,
-                    )
-                    .ok()?;
-                    Some(())
+        let (written, reads) = pf_eval::cache::recording(|| {
+            then.and_then(|root| {
+                let libraries = comparison_libraries(&self.manifest, &root);
+                match pf_build::load_with_libraries(
+                    &root,
+                    BTreeMap::new(),
+                    &[],
+                    pf_build::Wanted::Everything,
+                    libraries,
+                ) {
+                    Ok(built) => {
+                        let json = serde_json::to_string(&built).ok()?;
+                        publish(&output.join("baseline.json"), &(json + "\n")).ok()?;
+                        publish(
+                            &output.join("baseline-sources.json"),
+                            &serde_json::to_string(&built.sources).ok()?,
+                        )
+                        .ok()?;
+                        Some(())
+                    }
+                    Err(error) => {
+                        eprintln!("workspace: {} at the base: {error}", design.name);
+                        None
+                    }
                 }
-                Err(error) => {
-                    eprintln!("workspace: {} at the base: {error}", design.name);
-                    None
-                }
-            }
+            })
         });
         if written.is_none() {
             let _ = fs::remove_file(output.join("baseline.json"));
@@ -749,6 +771,9 @@ impl Workspace {
         state.base = base.map(|b| b.commit.clone());
         let compared = written.and(state.base.clone());
         state.changes = self.write_changes(design, compared.as_deref());
+        if state.state == "ready" {
+            resume::save_comparison(design, reads, &state);
+        }
         self.set(design, state);
         self.bump();
     }
@@ -760,8 +785,10 @@ impl Workspace {
         let read = |name: &str| -> Option<Value> {
             serde_json::from_str(&fs::read_to_string(output.join(name)).ok()?).ok()
         };
-        let (Some(base), Some(now), Some(then)) =
-            (base, read("design.json"), read("baseline.json"))
+        // On the first build the comparison is still pending. Don't parse
+        // either full graph until there is a baseline to compare with.
+        let Some((base, now, then)) =
+            base.and_then(|base| Some((base, read("design.json")?, read("baseline.json")?)))
         else {
             let _ = publish(
                 &output.join("changes.json"),
@@ -778,10 +805,11 @@ impl Workspace {
             "changed": count("changed"),
             "findings": findings.len(),
         });
-        let _ = publish(
+        publish(
             &output.join("changes.json"),
             &json!({"base": base, "records": records, "findings": findings}).to_string(),
-        );
+        )
+        .ok()?;
         Some(counted)
     }
 

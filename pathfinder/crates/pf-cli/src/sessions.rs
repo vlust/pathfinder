@@ -30,6 +30,30 @@ pub enum T3 {
     Worktree,
 }
 
+/// Discover the executable without starting the T3 runtime on the way to
+/// opening a workspace. Starting a thread still reports any launch error.
+#[cfg(unix)]
+pub fn t3_installed() -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::env::var_os("PATH").is_some_and(|path| {
+        std::env::split_paths(&path).any(|dir| {
+            dir.join("t3")
+                .metadata()
+                .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+        })
+    })
+}
+
+#[cfg(not(unix))]
+pub fn t3_installed() -> bool {
+    Command::new("t3")
+        .arg("--version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
 /// How a page's server starts sessions.
 #[derive(Clone, Debug)]
 pub struct Sessions {

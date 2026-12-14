@@ -381,9 +381,11 @@ fn current<T>(
         [key],
         |r| r.get(0),
     )?;
-    if !serde_json::from_str::<pf_eval::cache::Reads>(&deps)?.hold() {
+    let reads = serde_json::from_str::<pf_eval::cache::Reads>(&deps)?;
+    if !reads.hold() {
         return Ok(None);
     }
+    reads.include();
     read(&tx).map(Some)
 }
 
