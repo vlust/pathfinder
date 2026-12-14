@@ -361,7 +361,15 @@ test('in the harness Schematic each cable is one box its conductors pass through
     return first-frame.top;
   },H);
   assert(margin>4,`a margin of ${margin}px above the rows`);
-  await page.locator(`#canvas rect.cable-row-hit[data-conductor="${id('W1','2')}"]`).dispatchEvent('click');await ready(page);
+  const row=page.locator(`#canvas rect.cable-row-hit[data-conductor="${id('W1','2')}"]`);
+  await row.hover();
+  assert(await row.evaluate(hit=>{
+    const cable=hit.closest('[data-instance]');
+    const ink=cable.querySelectorAll('.cable-row-label,.cable-row,.cable-twist');
+    return hit.matches(':hover') && ink.length>0 && [...ink].every(node=>
+      (hit.compareDocumentPosition(node)&Node.DOCUMENT_POSITION_FOLLOWING) && getComputedStyle(node).pointerEvents==='none');
+  }),'the wire and number stay visible above the hovered row and clicks pass through');
+  await row.click();await ready(page);
   assert.equal(await selectedPath(page),`connections:${id('W1','2')}`);
   assert.notEqual((await state(page)).followed,'','the row highlights its node');
   await page.locator(`#canvas g[data-edge-id="edge:${id('W1','1')}#b"] .edge-hit`).dispatchEvent('click');await ready(page);
