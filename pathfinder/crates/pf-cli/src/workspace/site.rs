@@ -254,6 +254,9 @@ impl Workspace {
             .designs()
             .iter()
             .map(|design| {
+                if design.state.lock().unwrap().changes.is_none() {
+                    return (design.name.clone(), Value::Null);
+                }
                 let read = std::fs::read_to_string(design.output.join("changes.json"))
                     .ok()
                     .and_then(|text| serde_json::from_str::<Value>(&text).ok())

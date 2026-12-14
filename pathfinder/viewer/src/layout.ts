@@ -302,8 +302,8 @@ function borrowed(ctx: Context, seen: Seen): Context {
     scope: {get: () => seen.at},
     selects: {value: (path: string) => ctx.selects(path) || PF.within(path, open)},
     finish: {
-      value: (ticket: number, data?: Record<string, string | undefined>) =>
-        ctx.finish(ticket, {...data, borrowed: seen.at}),
+      value: (ticket: number, data?: Record<string, string>, refresh?: () => void) =>
+        ctx.finish(ticket, {...data, borrowed: seen.at}, refresh),
     },
   }) as Context;
 }
@@ -795,14 +795,19 @@ async function interconnections(ctx: Context, ticket: number, chosen: Offered<"i
     }),
   };
   if (ctx.stale(ticket)) return;
-  draw(ctx, plan, laid, system);
+  const refresh = () => draw(ctx, plan, laid);
+  refresh();
   ctx.setLayout({width: Math.max(laid.width || 0, 400), height: Math.max(laid.height || 0, 250)});
-  ctx.finish(ticket, {
-    view: "layout",
-    provider: "interconnections",
-    availability: chosen.availability,
-    runs: String(plan.lines.length),
-  });
+  ctx.finish(
+    ticket,
+    {
+      view: "layout",
+      provider: "interconnections",
+      availability: chosen.availability,
+      runs: String(plan.lines.length),
+    },
+    refresh,
+  );
 }
 
 // What a part or a body is called above its drawing.
@@ -835,7 +840,7 @@ const runChosen = (ctx: Context, run: Run) =>
     ? ctx.selected.kind === "connections" && ctx.selected.id === run.id
     : ctx.selects(run.id);
 
-function draw(ctx: Context, plan: Plan, laid: Laid, _system: System) {
+function draw(ctx: Context, plan: Plan, laid: Laid) {
   const canvas = PFUI.$("canvas"),
     idx = ctx.merged;
   canvas.replaceChildren();

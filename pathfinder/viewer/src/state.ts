@@ -134,6 +134,8 @@ export function owner(merged: PF.Index, kind: PF.Kind, id: string): string | nul
 
 export const scope = signal("");
 export const selected = signal<Selection>(NOTHING);
+/** Which selection the current drawing can locate, once it has rendered. */
+export const drawnPart = signal<string | null>(null);
 export const view = signal<View>("schematic");
 /** The last drawing (not a report) shown: what a link from a report draws in. */
 export const lastDrawing = signal<View>("schematic");

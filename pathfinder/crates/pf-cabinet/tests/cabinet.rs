@@ -667,6 +667,54 @@ fn a_part_mounted_into_placed_parts_is_where_they_are() {
     assert!(!cab.unplaced.contains(&"plant/CAB/BR".to_owned()));
     // It sits in its hosts, so it overlaps nothing.
     assert_eq!(said(&findings, "panel-fit:plant/CAB").0, Outcome::Pass);
+    assert_eq!(bridge.stand_off, None);
+
+    // Seat a two-way jumper on the two slots, without taking any rail
+    // length away from the next terminal. The slots are 3 mm above centre.
+    let mm = |value: f64| json!({"unit": "mm", "value": value});
+    for instance in &mut design.instances {
+        match instance.path.as_str() {
+            "plant/CAB/BR" => {
+                instance.aspects.insert(
+                    "part".into(),
+                    json!({
+                        "kind": "jumper", "ways": 2, "pitch": mm(5.2),
+                        "width": mm(8.6), "height": mm(4.0), "depth": mm(19.0),
+                    }),
+                );
+            }
+            "plant/CAB/X1.1" | "plant/CAB/X1.2" => {
+                instance.aspects.get_mut("part").unwrap()["jumper_slot"] =
+                    json!([mm(33.0), mm(32.5)]);
+            }
+            _ => {}
+        }
+    }
+    let (seated, _) = arranged(&design, &file(&|_| {}).unwrap());
+    let jumper = &seated.placed["plant/CAB/BR"];
+    assert_eq!(jumper.stand_off, Some(13.5));
+    assert_eq!(jumper.at, [bridge.at[0], 197.0]);
+    assert_eq!(
+        seated.placed["plant/CAB/X1.3"],
+        cab.placed["plant/CAB/X1.3"]
+    );
+    let scene = pf_cabinet::scene::cabinet(&design, &seated, &BTreeMap::new());
+    let body = scene
+        .items
+        .iter()
+        .find(|i| i.instance.as_deref() == Some("plant/CAB/BR"))
+        .unwrap();
+    // Front depth includes the 7.5 mm rail. This fixture has no STEP model.
+    assert_eq!(body.transform[13], -40.0);
+    // A block between the hosts breaks the pitch. Never stretch a bar over it.
+    let split = file(&|v| v["rails"]["R2"]["holds"] = json!(["X1.1", "X1.3", "X1.2"])).unwrap();
+    let (apart, _) = arranged(&design, &split);
+    assert_eq!(apart.placed["plant/CAB/BR"].stand_off, None);
+    let scene = pf_cabinet::scene::cabinet(&design, &apart, &BTreeMap::new());
+    assert!(!scene
+        .items
+        .iter()
+        .any(|i| i.instance.as_deref() == Some("plant/CAB/BR")));
 }
 
 #[test]

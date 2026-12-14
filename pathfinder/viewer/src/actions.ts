@@ -230,6 +230,21 @@ export function enter(path: string) {
     if (!offered(view.value, path, true)) view.value = lastDrawing.value = "schematic";
   });
 }
+/** Locate a component outside the current drawing on its own sheet.
+ * Keep the selection and any followed node as the sheet changes. */
+export function locateOnSheet() {
+  const part = selected.value;
+  if (part.kind !== "instances") return;
+  const idx = indexes.value.merged;
+  const parent = idx.instances.get(part.id)?.parent;
+  if (!parent) return;
+  const domains = PF.instanceDomains(idx, part.id);
+  batch(() => {
+    scope.value = parent;
+    view.value = lastDrawing.value = "schematic";
+    if (domains.length && !domains.includes(domain.value)) domain.value = domains[0];
+  });
+}
 /** Change the question, never the answer found: the selection and the
  * followed node stay. */
 export function setView(name: View) {

@@ -184,6 +184,7 @@ export const ctx = {
   followNet: Actions.followNet,
   followSignal: Actions.followSignal,
   enter: Actions.enter,
+  locateOnSheet: Actions.locateOnSheet,
   setView: Actions.setView,
   toggleFrame: Actions.toggleFrame,
   toggleInterface: Actions.toggleInterface,
@@ -191,11 +192,14 @@ export const ctx = {
   updateReport: Actions.updateReport,
   selectFinding: Actions.selectFinding,
   // The shell's hooks, installed when the page starts.
-  finish(_ticket: number, _data?: Record<string, string>) {},
+  // A drawing whose geometry survives a selection or trace change can
+  // supply the small update to run in place of another render.
+  finish(_ticket: number, _data?: Record<string, string>, _refresh?: () => void) {},
   setLayout(_size: {width: number; height: number}) {},
   stale: (_ticket: number) => false,
   redraw() {},
   redetail() {},
+  locate() {},
 };
 export type Context = typeof ctx;
 

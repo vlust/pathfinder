@@ -293,8 +293,13 @@ function Workspace() {
       {S.summary.value?.trouble && <div class="error banner">{S.summary.value.trouble}</div>}
       <main>
         <div class="env-slot" hidden={env !== "library"}>
-          {S.library.value && <LibraryEnvironment />}
-          {!S.library.value && <p class="empty centred">No libraries in this project.</p>}
+          {!S.summary.value || S.summary.value.loadingLibraries ? (
+            <p class="empty centred">Opening libraries…</p>
+          ) : S.library.value ? (
+            <LibraryEnvironment />
+          ) : (
+            <p class="empty centred">No libraries in this project.</p>
+          )}
         </div>
         <section class="env" hidden={env === "library"}>
           {current?.state === "failed" && (

@@ -103,6 +103,7 @@ TERMINAL_BLOCK = ComponentType("pf.TerminalBlock", parent = PART, kind = "termin
     doc = "A rail-mounted block that joins the conductors landed on its clamps.",
     attributes = _ratings("rated_current", "rated_voltage", "impulse_voltage") | {
         "gauge": _a([mm2, awg, Range(mm2), Range(awg)], "the conductor sizes its clamps take"),
+        "jumper_slot": _a(Pair(mm), "jumper centre above the block bottom and seated front from the rail face"),
     })
 
 """A terminal block that passes each conductor through to another."""
