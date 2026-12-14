@@ -8,7 +8,7 @@
  * scope, view and domain, so coming back to a sheet returns to the part
  * of it that was being read.
  */
-import {effect, untracked} from "@preact/signals";
+import {computed, effect, untracked} from "@preact/signals";
 import * as Actions from "./actions.ts";
 import {ctx} from "./context.ts";
 import * as BomReport from "./bom-report.tsx";
@@ -34,6 +34,7 @@ const MIN_ZOOM = 0.1,
 // Fit remains the way to see all of it at once.
 const OPEN_ZOOM = 0.4;
 
+let refresh: (() => void) | undefined;
 let generation = 0,
   zoom = 1,
   shownZoom = 1,
@@ -65,21 +66,14 @@ export function install() {
     lastLayout = size;
     restoreViewport();
   };
-  ctx.finish = (ticket, data) => {
+  ctx.finish = (ticket, data, update) => {
     if (ticket !== generation) return;
-    const selected = S.selected.value,
-      followed = S.followed.value;
+    refresh = update;
     Object.assign($("canvas").dataset, {
       scope: S.scope.value,
       view: S.view.value,
       domains: domainMask(),
-      render: String(ticket),
-      highlighted: String(followed?.ports.size || 0),
-      snapshot: followed?.snapshot || "current",
       designSnapshot: "current",
-      selected:
-        selected.kind === "none" ? "" : selected.kind === "instances" ? selected.id : `${selected.kind}:${selected.id}`,
-      followed: followed?.id || "",
       ...data,
     });
     if (reveal) {
@@ -87,38 +81,68 @@ export function install() {
       reveal = null;
       revealSelection(kept);
     }
-    // One attribute carries the trace to the stylesheet, which is what lets
-    // the sheet stand back as a whole while the node stands forward.
-    if (followed) $("canvas").dataset.following = "true";
-    else delete $("canvas").dataset.following;
-    applyMarks($("canvas"));
-    const path = selected.kind === "instances" && !$("components").hidden ? selected.id : null;
-    const target = path && partShape(path);
-    S.drawnPart.value = path && target && outlinePart(target, path) ? path : null;
+    showFocus();
   };
   wire();
-  // Everything a drawing reads: when one of them changes, it is drawn again.
+  // A pick can arrive together with a change of sheet. In that case draw
+  // just once, with the new focus, and retire the old sheet's updater.
+  const sheet = computed(() => [
+    S.view.value,
+    S.scope.value,
+    S.view.value === "schematic" && S.shownDomain.value,
+    S.view.value === "schematic" && S.opened.value,
+    S.view.value === "schematic" && S.openInterfaces.value,
+    S.indexes.value,
+    S.build.value.sources,
+    isReport() && S.reportsChanged.value,
+    S.view.value === "validation" && S.freshness.value,
+  ]);
+  let previous: unknown[] | undefined;
   effect(() => {
-    void [
-      S.view.value,
-      S.scope.value,
-      S.selected.value,
-      S.followed.value,
-      S.view.value === "schematic" && S.shownDomain.value,
-      S.opened.value,
-      S.openInterfaces.value,
-      S.indexes.value,
-      S.build.value.sources,
-      S.reportsChanged.value,
-      S.marked.value,
-      S.view.value === "validation" && S.freshness.value,
-    ];
-    untracked(draw);
+    const next = sheet.value;
+    void [S.selected.value, S.followed.value];
+    const same = next === previous;
+    previous = next;
+    untracked(() => {
+      if (!same || !refresh) return draw();
+      refresh();
+      showFocus();
+    });
   });
+  effect(() => applyMarks($("canvas")));
+}
+
+// Keep the drawing's public state and the single selection outline in
+// sync on both full renders and in-place updates.
+function showFocus() {
+  const canvas = $("canvas"),
+    selected = S.selected.value,
+    followed = S.followed.value;
+  Object.assign(canvas.dataset, {
+    render: String(generation),
+    highlighted: String(followed?.ports.size || 0),
+    snapshot: followed?.snapshot || "current",
+    selected:
+      selected.kind === "none" ? "" : selected.kind === "instances" ? selected.id : `${selected.kind}:${selected.id}`,
+    followed: followed?.id || "",
+  });
+  if (!!followed !== canvas.hasAttribute("data-following")) {
+    if (followed) canvas.dataset.following = "true";
+    else delete canvas.dataset.following;
+  }
+  // Layouts may add new wires when a trace changes.
+  if (S.marked.value.size) applyMarks(canvas);
+  const path = selected.kind === "instances" && !$("components").hidden ? selected.id : null;
+  const outline = canvas.querySelector(":scope > .picked-part");
+  if (outline && path && path === S.drawnPart.value) return;
+  outline?.remove();
+  const target = path && partShape(path);
+  S.drawnPart.value = path && target && outlinePart(target, path) ? path : null;
 }
 
 /** Draw the view from the state as it is. */
 export async function draw() {
+  refresh = undefined;
   const ticket = ++generation;
   const view = S.view.value,
     scope = S.scope.value,
@@ -315,8 +339,19 @@ function zoomTo(next: number, clientX?: number, clientY?: number, preview = fals
   const x = clientX ?? bounds.left + stage.clientWidth / 2,
     y = clientY ?? bounds.top + stage.clientHeight / 2;
   const before = canvas.getBoundingClientRect();
-  const held = {x: (x - before.left) / shownZoom, y: (y - before.top) / shownZoom};
+  // Read the scroll position and bounds together. A preview scales about
+  // the top left, so its far corner and the scroll needed to hold the
+  // pointer are known before writing any styles.
+  const left = stage.scrollLeft,
+    top = stage.scrollTop;
+  const scale = next / shownZoom;
   if (preview) {
+    // Mark the far corner in the layout so Chromium doesn't clamp the
+    // scroll to the unscaled sheet.
+    Object.assign($("zoom-extent").style, {
+      left: `${before.left + before.width * scale - bounds.left - stage.clientLeft + left - 1}px`,
+      top: `${before.top + before.height * scale - bounds.top - stage.clientTop + top - 1}px`,
+    });
     shownZoom = next;
     canvas.style.willChange = "transform";
     canvas.style.transformOrigin = "0 0";
@@ -327,23 +362,12 @@ function zoomTo(next: number, clientX?: number, clientY?: number, preview = fals
     zoom = next;
     applyZoom();
   }
-  const after = canvas.getBoundingClientRect();
-  // A transform alone does not reliably widen the scroll range in every
-  // Chromium build, so the scaled picture's far corner is marked by an
-  // element in the flow of layout; otherwise the scroll set below is clamped
-  // and the point held drifts once it is near that corner.
-  if (preview)
-    Object.assign($("zoom-extent").style, {
-      left: `${after.right - bounds.left - stage.clientLeft + stage.scrollLeft - 1}px`,
-      top: `${after.bottom - bounds.top - stage.clientTop + stage.scrollTop - 1}px`,
-    });
-  stage.scrollLeft += after.left + held.x * shownZoom - x;
-  stage.scrollTop += after.top + held.y * shownZoom - y;
+  stage.scrollTo(left + (x - before.left) * (scale - 1), top + (y - before.top) * (scale - 1));
 }
 // The picture and the redrawn sheet share their top-left corner, so the
 // redraw lands exactly where the picture was.
 function commitZoom() {
-  if (shownZoom === zoom) return;
+  if (shownZoom === zoom) return applyZoom();
   const stage = $("components"),
     canvas = $("canvas");
   const before = canvas.getBoundingClientRect();
@@ -461,11 +485,9 @@ export function drawForPrint<T>(assembly: string, cut: (canvas: SVGSVGElement) =
 // --- Gestures --------------------------------------------------------------
 // A double click on a module or an assembly, anything drawn with
 // data-open, enters it. The pair of clicks is recognised here rather than
-// taken from the browser: the first click selects, which redraws the
-// sheet, and a browser counts a second click as a double only when it
-// lands on the element the first one pressed, which by then has been
-// replaced. So two releases count as a double click when they come close
-// together in time and place on the same module, in the same drawing. The
+// taken from the browser: the first click can replace the element the
+// reader pressed. Two releases count as a double click when they come
+// close together in time and place on the same module and drawing. The
 // click that follows an entering release is swallowed, so it does not
 // also select something in the drawing just opened.
 const DOUBLE_MS = 500,
@@ -588,8 +610,7 @@ function wire() {
         /* The pointer may already be gone. */
       }
     }
-    stage.scrollLeft = pan.left - dx;
-    stage.scrollTop = pan.top - dy;
+    stage.scrollTo(pan.left - dx, pan.top - dy);
   });
   const endPan = (event?: PointerEvent) => {
     if (!pan || (event && event.pointerId !== pan.id)) return;
