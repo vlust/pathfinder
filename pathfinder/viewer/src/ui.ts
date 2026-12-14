@@ -51,6 +51,7 @@ const ICONS = {
   zoomIn: "M3.5 8h9M8 3.5v9",
   zoomOut: "M3.5 8h9",
   fit: "M9 2h5v5M7 14H2V9",
+  locate: "M8 3a5 5 0 1 1 0 10 5 5 0 1 1 0-10M8 1v4m0 6v4M1 8h4m6 0h4M7.5 8h1",
   fullscreen: "M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4",
   shrink: "M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4",
   enter: "M7 2.5h6.5v11H7M2.5 8h7M7 5.5 9.5 8 7 10.5",

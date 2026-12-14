@@ -184,6 +184,7 @@ export const ctx = {
   followNet: Actions.followNet,
   followSignal: Actions.followSignal,
   enter: Actions.enter,
+  locateOnSheet: Actions.locateOnSheet,
   setView: Actions.setView,
   toggleFrame: Actions.toggleFrame,
   toggleInterface: Actions.toggleInterface,
@@ -196,6 +197,7 @@ export const ctx = {
   stale: (_ticket: number) => false,
   redraw() {},
   redetail() {},
+  locate() {},
 };
 export type Context = typeof ctx;
 

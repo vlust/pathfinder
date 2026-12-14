@@ -57,6 +57,10 @@ const domainMask = () => PF.DOMAINS.filter((d: S.Domain) => S.shownDomains.value
 export function install() {
   ctx.stale = ticket => ticket !== generation;
   ctx.redraw = () => draw();
+  ctx.locate = () => {
+    const frame = $("canvas").querySelector(".pick-frame");
+    if (frame) centreOn(frame);
+  };
   ctx.setLayout = size => {
     lastLayout = size;
     restoreViewport();
@@ -88,6 +92,9 @@ export function install() {
     if (followed) $("canvas").dataset.following = "true";
     else delete $("canvas").dataset.following;
     applyMarks($("canvas"));
+    const path = selected.kind === "instances" && !$("components").hidden ? selected.id : null;
+    const target = path && partShape(path);
+    S.drawnPart.value = path && target && outlinePart(target, path) ? path : null;
   };
   wire();
   // Everything a drawing reads: when one of them changes, it is drawn again.
@@ -126,6 +133,16 @@ export async function draw() {
       at: before?.width ? {x: before.left + before.width / 2, y: before.top + before.height / 2} : null,
     };
   }
+  // Cross-probe at the destination's own zoom. Only pan if the selected
+  // part would be outside the drawing, leaving ordinary picks in place.
+  if (
+    drawn &&
+    (drawn.scope !== scope || drawn.view !== view) &&
+    (view === "layout" || view === "schematic") &&
+    S.selected.value.kind === "instances"
+  ) {
+    reveal = {zoom: shownZoom, at: null};
+  }
   drawn = {scope, view, domain};
   delete $("canvas").dataset.render;
   delete $("canvas").dataset.borrowed;
@@ -160,12 +177,54 @@ export async function draw() {
 // sheet is shown or it is fitted again.
 const settle = () =>
   Object.assign($("canvas").style, {marginLeft: "", marginTop: "", marginRight: "", marginBottom: ""});
+// Match the exact instance. A borrowed layout can also mark every part
+// of the open module as selected, and only one of those is the actual pick.
+function partShape(path: string) {
+  const id = CSS.escape(path);
+  return $("canvas").querySelector<SVGGraphicsElement>(
+    `:is([data-instance="${id}"],[data-placed="${id}"],[data-frame="${id}"],[data-part="${id}"],[data-equipment="${id}"]) > :is(.box,.frame,.junction-dot),
+     .board-part[data-instance="${id}"],[data-on-face="${id}"],[data-unplaced-part="${id}"],
+     [data-place="${id}"] > .boundary-hit,[data-plug="${id}"]`,
+  );
+}
+
+// Draw above the artwork, even on a narrow terminal behind other parts or
+// a traced wire. The frame scales with the part, its ink and tag with the screen.
+function outlinePart(target: SVGGraphicsElement, path: string) {
+  const canvas = $("canvas") as unknown as SVGSVGElement;
+  const matrix = canvas.getScreenCTM();
+  const box = target.getBoundingClientRect();
+  if (!matrix || !box.width || !box.height) return false;
+  const x = (box.left - matrix.e) / matrix.a,
+    y = (box.top - matrix.f) / matrix.d;
+  const width = box.width / matrix.a,
+    height = box.height / matrix.d;
+  const {svg} = PFUI;
+  const layer = svg("g", {class: "picked-part", "aria-hidden": true, transform: `translate(${x} ${y})`});
+  layer.append(svg("rect", {width, height, class: "pick-casing"}), svg("rect", {width, height, class: "pick-frame"}));
+  const name = PFUI.short(PFUI.localName(path), 24);
+  // Symbols have their own caption above the drawing. Keep it readable.
+  const caption = target.parentElement?.querySelector(":scope > .node-title.caption");
+  const above = caption ? (caption.getBoundingClientRect().top - box.top) / matrix.d : 0;
+  const anchor = svg("g", {transform: `translate(${width / 2} ${Math.min(0, above)})`});
+  const tag = svg("g", {class: "pick-tag"});
+  const w = 16 + 7.5 * name.length;
+  tag.append(
+    svg("path", {d: `M${-w / 2},-29h${w}v21H5L0,-2L-5,-8H${-w / 2}Z`}),
+    svg("text", {y: -14, "text-anchor": "middle"}, name),
+  );
+  anchor.append(tag);
+  layer.append(anchor);
+  canvas.append(layer);
+  return true;
+}
+
 /** The selected part or line, where the sheet shown draws it. */
 function drawnSelection(): Element | null | undefined {
   const canvas = $("canvas"),
     selected = S.selected.value;
   return selected.kind === "instances"
-    ? canvas.querySelector(`g[data-instance="${CSS.escape(selected.id)}"]`)
+    ? (canvas.querySelector(`g[data-instance="${CSS.escape(selected.id)}"]`) ?? partShape(selected.id))
     : selected.kind === "connections"
       ? [...canvas.querySelectorAll<SVGGElement>("g[data-connections]")].find(one =>
           one.dataset.connections?.split(" ").includes(selected.id),
@@ -209,6 +268,12 @@ function revealSelection(kept: NonNullable<typeof reveal>) {
   const box = target.getBoundingClientRect(),
     view = stage.getBoundingClientRect();
   if (box.left >= view.left && box.right <= view.right && box.top >= view.top && box.bottom <= view.bottom) return;
+  centreOn(target);
+}
+function centreOn(target: Element) {
+  const stage = $("components"),
+    box = target.getBoundingClientRect(),
+    view = stage.getBoundingClientRect();
   stage.scrollLeft += box.left + box.width / 2 - (view.left + stage.clientWidth / 2);
   stage.scrollTop += box.top + box.height / 2 - (view.top + stage.clientHeight / 2);
 }
@@ -380,6 +445,7 @@ export function drawForPrint<T>(assembly: string, cut: (canvas: SVGSVGElement) =
     scope: {value: assembly},
     view: {value: "layout"},
     selected: {value: S.NOTHING},
+    finish: {value: () => {}},
   });
   $("components").hidden = false;
   try {

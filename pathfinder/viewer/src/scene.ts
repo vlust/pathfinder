@@ -627,7 +627,7 @@ function viewport(
     const matrix = viewProjection(view, width / height, radius);
     const ground = cssColour("--paper"),
       followed = cssColour("--run", [0.85, 0.95, 0.29]);
-    const selectedInk = cssColour("--ink-strong", [1, 1, 1]),
+    const selectedInk = cssColour("--picked", [1, 1, 1]),
       hoverInk = cssColour("--ink", [0.93, 0.93, 0.93]);
     const edgeInk = cssColour("--frame", [0.6, 0.6, 0.6]);
     const {right, up, forward} = camera(view);
