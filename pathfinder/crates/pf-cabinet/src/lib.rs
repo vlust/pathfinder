@@ -1244,7 +1244,7 @@ fn jumper_seat(
     instance: &Instance,
     hosts: &[String],
     placed: &BTreeMap<String, Placed>,
-) -> Option<(f64, f64)> {
+) -> Option<([f64; 2], f64)> {
     let part = instance.aspects.get("part")?;
     if part.get("kind")?.as_str()? != "jumper" || part.get("ways")?.as_u64()? != hosts.len() as u64
     {
@@ -1269,6 +1269,9 @@ fn jumper_seat(
     }
     slots.sort_by(|a, b| a.0.total_cmp(&b.0));
     let &(left, y, base) = slots.first()?;
+    // Different housing widths can put the middle of the slots off
+    // centre relative to the outside edges of the terminal strip.
+    let centre = (left + slots.last()?.0) / 2.0;
     slots
         .iter()
         .enumerate()
@@ -1277,7 +1280,7 @@ fn jumper_seat(
                 && (at - y).abs() < EPSILON
                 && (z - base).abs() < EPSILON
         })
-        .then_some((y, base))
+        .then_some(([centre, y], base))
 }
 
 /// Lay out one plate of the assembly at `path`: its rails packed from the
@@ -1625,7 +1628,7 @@ pub fn plate(
             fitted.push((
                 instance.path.clone(),
                 Placed {
-                    at: [(left + right) / 2.0, seat.map_or(y, |s| s.0)],
+                    at: seat.map_or([(left + right) / 2.0, y], |s| s.0),
                     stand_off: seat.map(|s| s.1),
                     rotation: None,
                     rail,

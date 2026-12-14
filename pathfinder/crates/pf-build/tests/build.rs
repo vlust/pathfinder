@@ -195,6 +195,43 @@ fn project(name: &str, files: &[(&str, &str)]) -> PathBuf {
     root
 }
 
+#[test]
+fn a_jumper_is_centred_on_its_slots_in_rail_order() {
+    let sheet = r#"
+load("@pf/components.star", "ComponentType")
+load("@pf/generics.star", "FEED_THROUGH_TERMINAL_BLOCK", "JUMPER")
+Narrow = ComponentType("t.Narrow", parent = FEED_THROUGH_TERMINAL_BLOCK,
+    pins = ["slot"], construction = ["slot"],
+    part = Part(width = mm(4), height = mm(60), jumper_slot = (mm(33), mm(32))))
+Wide = ComponentType("t.Wide", parent = FEED_THROUGH_TERMINAL_BLOCK,
+    pins = ["slot"], construction = ["slot"],
+    part = Part(width = mm(6), height = mm(60), jumper_slot = (mm(33), mm(32))))
+Bar = ComponentType("t.Bar", parent = JUMPER, pins = ["a", "b"],
+    nets = [["a", "b"]], construction = ["a", "b"],
+    part = Part(ways = 2, pitch = mm(5), width = mm(8), height = mm(4), depth = mm(19)))
+x9 = Narrow("X9")
+x10 = Wide("X10")
+Bar("J", a = x9.slot, b = x10.slot)
+"#;
+    let layout = r#"
+load("@pf/layout.star", "Panel", "Rail", "Row")
+Panel(Rail(Row(x9, x10, ends = None)))
+Cabinet(name = "CAB")
+"#;
+    let root = project(
+        "jumper",
+        &[("cabinet.star", sheet), ("cabinet.layout.star", layout)],
+    );
+    let built = pf_build::load(&root.join("cabinet.star"), Default::default(), &[]).unwrap();
+    let placed = &built.derived.arrangements[0].placed;
+    let left = placed["cabinet/X9"].at;
+    let right = placed["cabinet/X10"].at;
+    let jumper = &placed["cabinet/J"];
+    assert_eq!(jumper.at, [(left[0] + right[0]) / 2.0, left[1] - 3.0]);
+    assert_eq!(jumper.stand_off, Some(13.0));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 /// A motor feeder: a protection switch, a contactor and a motor terminal
 /// with its end cover, wired inside by its own layout sheet.
 const FEEDER: [(&str, &str); 4] = [
