@@ -186,12 +186,22 @@ fn discovery_uses_sqlite_until_a_source_or_export_changes() {
     drop(db);
     if std::env::var("PF_CACHE").as_deref() != Ok("off") {
         assert_eq!(lookup("Pick")[0]["doc"], "Compiled.");
+        let compiled = pf_build::database::explorer(root).unwrap();
+        assert_eq!(
+            compiled.library.files[0].defines[0].doc.as_deref(),
+            Some("Compiled.")
+        );
     }
     fs::write(
         root.join("parts.star"),
         "def Pick(item):\n    \"\"\"Changed.\"\"\"\n    return item\n",
     )
     .unwrap();
+    let changed = pf_build::database::explorer(root).unwrap();
+    assert_eq!(
+        changed.library.files[0].defines[0].doc.as_deref(),
+        Some("Changed.")
+    );
     assert_eq!(lookup("Pick")[0]["doc"], "Changed.");
     fs::write(
         root.join("extra.star"),

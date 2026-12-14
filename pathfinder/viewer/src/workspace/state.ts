@@ -47,6 +47,7 @@ export interface Summary {
   git: {branch: string | null; reference: string; base: Base | null; files: number} | null;
   focus: string | null;
   designs: DesignSummary[];
+  loadingLibraries: boolean;
   libraries: LibrarySummary[];
   sessions: {t3: "here" | "worktree" | null; agent: string};
 }

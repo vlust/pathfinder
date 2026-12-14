@@ -17,7 +17,7 @@
 //!   only when its file changed; `library.json` names each with whether it
 //!   has a model to see;
 //! - `solid-<hash>.json` and `solid-front-<hash>.json`, the model on
-//!   its carrier and its front projection in the same frame;
+//!   its carrier and its front projection, built together on first request;
 //! - `library-status.json`, written last, whose `version` changes whenever
 //!   the others did, and what the library holds as counts.
 //!
@@ -30,6 +30,7 @@ use std::{
     fs,
     hash::{DefaultHasher, Hash, Hasher},
     path::{Path, PathBuf},
+    sync::{Arc, Mutex, RwLock},
     thread,
     time::Duration,
 };
@@ -67,13 +68,16 @@ pub fn serve(
     let mut version = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)?
         .as_millis() as u64;
-    let name = prepare(&root, &output, version)?.unwrap_or_else(|| "the library".to_owned());
+    let explorer = Arc::new(Explorer::new(&root, &output));
+    let name = explorer
+        .prepare(version)?
+        .unwrap_or_else(|| "the library".to_owned());
     // The editor finds a file as a sheet in the library's directory would.
     let editor = Editor::find(editor, &root.join("_"), &output);
     let local = serve::Local {
         comments: None,
         editor,
-        library: Some(root.clone()),
+        library: Some(explorer.clone()),
         requests: Some(requests::Store::new(&root, &name, sessions)),
         relay: None,
     };
@@ -91,21 +95,67 @@ pub fn serve(
         if rebuild || db != last_build {
             previous = now;
             version += 1;
-            publish(&root, &output, version, rebuild)?;
+            explorer.publish(version, rebuild)?;
             last_build = modified();
         }
     }
 }
 
-/// Write the explorer's page and what it first reads into `output`.
-pub(crate) fn prepare(
-    root: &Path,
-    output: &Path,
-    version: u64,
-) -> Result<Option<String>, Box<dyn Error>> {
-    fs::create_dir_all(output)?;
-    fs::write(output.join("index.html"), pf_build::render_explorer())?;
-    publish(root, output, version, true)
+/// The files named by the current catalogue. Only those names can request
+/// a drawing, and the two views of a part share one conversion.
+pub(crate) struct Explorer {
+    pub root: PathBuf,
+    pub output: PathBuf,
+    drawings: RwLock<BTreeMap<String, Arc<Drawing>>>,
+}
+
+struct Drawing {
+    path: PathBuf,
+    name: String,
+    aspects: Value,
+    scene: String,
+    front: String,
+    rendering: Mutex<()>,
+}
+
+impl Explorer {
+    pub fn new(root: &Path, output: &Path) -> Self {
+        Self {
+            root: root.into(),
+            output: output.into(),
+            drawings: RwLock::default(),
+        }
+    }
+
+    pub fn prepare(&self, version: u64) -> Result<Option<String>, Box<dyn Error>> {
+        fs::create_dir_all(&self.output)?;
+        fs::write(self.output.join("index.html"), pf_build::render_explorer())?;
+        self.publish(version, true)
+    }
+
+    pub fn drawing(&self, file: &str) -> Option<Vec<u8>> {
+        let drawing = self.drawings.read().unwrap().get(file)?.clone();
+        let _guard = drawing.rendering.lock().unwrap();
+        let path = self.output.join(file);
+        if let Ok(bytes) = fs::read(&path) {
+            return Some(bytes);
+        }
+        let result = (|| -> Result<Vec<u8>, Box<dyn Error>> {
+            let bytes = fs::read(&drawing.path)?;
+            let (scene, front) = pf_build::part_drawings(&drawing.name, &drawing.aspects, &bytes)?;
+            write(&self.output.join(&drawing.scene), &json!({"scene": scene}))?;
+            write(&self.output.join(&drawing.front), &json!({"front": front}))?;
+            Ok(fs::read(path)?)
+        })();
+        Some(result.unwrap_or_else(|error| {
+            let label = pf_build::part_solid(&drawing.aspects)["file"]
+                .as_str()
+                .unwrap_or(&drawing.name);
+            json!({"error": format!("{label}: {error}")})
+                .to_string()
+                .into_bytes()
+        }))
+    }
 }
 
 /// What the library is made of now: its sheets and the files they read,
@@ -207,48 +257,49 @@ fn datasheets(root: &Path) -> BTreeMap<String, Vec<String>> {
 /// Keep the same database as `pf library build`. An external build only
 /// needs to be read again. Source edits first regenerate the database.
 fn compiled(root: &Path, rebuild: bool) -> Result<database::Compiled, Box<dyn Error>> {
-    let path = database::path(root);
     if rebuild {
-        database::compile(root)?;
+        database::explorer(root)
+    } else {
+        database::read_library(&database::path(root), root)
     }
-    database::read_library(&path, root)
 }
 
-/// Write what the page reads for the library as it is now; the status last,
-/// so a page that sees the new version finds the files it names written.
-pub(crate) fn publish(
-    root: &Path,
-    output: &Path,
-    version: u64,
-    rebuild: bool,
-) -> Result<Option<String>, Box<dyn Error>> {
-    let mut name = None;
-    let status = match compiled(root, rebuild) {
-        Ok(database::Compiled { library, pictures }) => {
-            name = Some(library.name.clone());
-            let mut kept = std::collections::BTreeSet::new();
-            let page = json!({
-                "name": library.name,
-                "database": "out/library.sqlite",
-                "pictures":pictures,
-                "files": library.files,
-                "datasheets": datasheets(root),
-                "footprints": footprints(root, output, &library, &mut kept)?,
-                "solids": solids(root, output, &library, &mut kept)?,
-            });
-            sweep(output, &kept)?;
-            write(&output.join("library.json"), &page)?;
-            write(&output.join("sources.json"), &sources(root, &library))?;
-            json!({"version": version, "state": "ready", "counts": counts(&library)})
-        }
-        Err(error) => json!({
-            "version": version,
-            "state": "failed",
-            "error": error.to_string(),
-        }),
-    };
-    write(&output.join("library-status.json"), &status)?;
-    Ok(name)
+impl Explorer {
+    /// Write what the page reads for the library as it is now; the status last,
+    /// so a page that sees the new version finds the files it names written.
+    pub fn publish(&self, version: u64, rebuild: bool) -> Result<Option<String>, Box<dyn Error>> {
+        let (root, output) = (&self.root, &self.output);
+        let mut drawings = BTreeMap::new();
+        let mut name = None;
+        let status = match compiled(root, rebuild) {
+            Ok(database::Compiled { library, pictures }) => {
+                name = Some(library.name.clone());
+                let mut kept = std::collections::BTreeSet::new();
+                let page = json!({
+                    "name": library.name,
+                    "database": "out/library.sqlite",
+                    "pictures":pictures,
+                    "files": library.files,
+                    "datasheets": datasheets(root),
+                    "footprints": footprints(root, output, &library, &mut kept)?,
+                    "solids": solids(root, &library, &mut drawings),
+                });
+                kept.extend(drawings.keys().cloned());
+                sweep(output, &kept)?;
+                write(&output.join("library.json"), &page)?;
+                write(&output.join("sources.json"), &sources(root, &library))?;
+                json!({"version": version, "state": "ready", "counts": counts(&library)})
+            }
+            Err(error) => json!({
+                "version": version,
+                "state": "failed",
+                "error": error.to_string(),
+            }),
+        };
+        *self.drawings.write().unwrap() = drawings;
+        write(&output.join("library-status.json"), &status)?;
+        Ok(name)
+    }
 }
 
 /// Every file of the library, and every file a name in one leads to, as
@@ -355,18 +406,9 @@ fn footprints(
     Ok(Value::Object(found))
 }
 
-/// The scene of each type in this library that names a solid, by the
-/// type's key, `file.star:Name`: the file beside the page holding the
-/// model placed on what the type's `mount` says carries it, or why there is
-/// none. The file is named by the model file as it is now and by what
-/// places it, so types that share both share one, and a model is
-/// tessellated again only when one of them changed.
-fn solids(
-    root: &Path,
-    output: &Path,
-    library: &Library,
-    kept: &mut std::collections::BTreeSet<String>,
-) -> Result<Value, Box<dyn Error>> {
+/// Register the two drawing URLs without reading or tessellating a model.
+/// Include the type, placement and file metadata in their cache keys.
+fn solids(root: &Path, library: &Library, drawings: &mut BTreeMap<String, Arc<Drawing>>) -> Value {
     let prefix = format!("{}/", library.name);
     let mut found = serde_json::Map::new();
     for file in &library.files {
@@ -404,27 +446,20 @@ fn solids(
             // Keep the projection separate so opening Layout never needs
             // to transfer the whole tessellated model.
             let front = made.replacen("solid-", "solid-front-", 1);
-            if !output.join(&made).exists() || !output.join(&front).exists() {
-                let scene = fs::read(&path)
-                    .map_err(|e| e.to_string())
-                    .and_then(|step| pf_build::part_drawings(&defined.name, aspects, &step));
-                match scene {
-                    Ok((scene, view)) => {
-                        write(&output.join(&made), &json!({"scene": scene}))?;
-                        write(&output.join(&front), &json!({"front": view}))?;
-                    }
-                    Err(error) => {
-                        found.insert(key, json!({"error": format!("{label}: {error}")}));
-                        continue;
-                    }
-                }
-            }
+            let drawing = Arc::new(Drawing {
+                path,
+                name: defined.name.clone(),
+                aspects: aspects.clone(),
+                scene: made.clone(),
+                front: front.clone(),
+                rendering: Mutex::new(()),
+            });
+            drawings.insert(made.clone(), drawing.clone());
+            drawings.insert(front.clone(), drawing);
             found.insert(key, json!({"file": made, "front": front}));
-            kept.insert(front);
-            kept.insert(made);
         }
     }
-    Ok(Value::Object(found))
+    Value::Object(found)
 }
 
 /// Remove what was written beside the page for a file no type names any

@@ -451,7 +451,16 @@ test('projects with multiple libraries switch from the top bar and remember the 
     const picker=page.getByLabel('Select library');
     await picker.selectOption('extra');
     await page.locator('iframe[data-frame="library:extra"]:visible').waitFor();
+    // On startup the design mounts are available before the library catalogue.
+    // Keep the requested library without opening an iframe that would 404.
+    await page.route('**/workspace/state',async route=>{
+      const state=await (await route.fetch()).json();
+      await route.fulfill({json:{...state,revision:0,loadingLibraries:true,libraries:[]}});
+    });
     await page.reload();
+    await page.getByText('Opening libraries…').waitFor();
+    assert.equal(await page.locator('iframe[data-frame^="library:"]').count(),0);
+    await page.unroute('**/workspace/state');
     await page.locator('iframe[data-frame="library:extra"]:visible').waitFor();
     assert.equal(await picker.inputValue(),'extra');
     await picker.selectOption('parts');
