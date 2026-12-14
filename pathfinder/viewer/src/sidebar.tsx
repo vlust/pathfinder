@@ -636,6 +636,20 @@ interface Lines {
   purpose?: string;
 }
 const LINES = ["type", "where", "purpose"] as const;
+function LocatePart() {
+  const part = S.selected.value;
+  if (part.kind !== "instances" || (S.view.value !== "schematic" && S.view.value !== "layout")) return null;
+  const name = localName(part.id);
+  if (S.drawnPart.value === part.id)
+    return <Icon name="locate" label={`Locate ${name} on drawing`} onClick={ctx.locate} />;
+  const record = ctx.merged.instances.get(part.id);
+  if (record?.kind !== "component" || !record.parent) return null;
+  if (S.view.value === "schematic" && record.parent === S.scope.value) {
+    const domains = PF.instanceDomains(ctx.merged, part.id);
+    if (!domains.length || domains.includes(S.shownDomain.value)) return null;
+  }
+  return <Icon name="locate" label={`Locate ${name} in ${record.parent} schematic`} onClick={ctx.locateOnSheet} />;
+}
 function Identity() {
   const one = shown.value;
   if (!one) return null;
@@ -647,6 +661,7 @@ function Identity() {
       <div class="identity-name" data-line="name" title={lines.name || undefined}>
         <span class="identity-title">{lines.name || ""}</span>
         <span class="identity-actions">
+          <LocatePart />
           {one.module ? <FrameToggle record={one.module} /> : null}
           <PFSource.SourceAction />
           <PFComments.CommentAction />

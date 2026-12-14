@@ -23,6 +23,69 @@ test('a rotated part that states no size is drawn at the nominal size and can be
   assert.deepEqual(errors,[]);await page.close();
 });
 
+test('a selected component is named and outlined above both drawings at every zoom',async()=>{
+  const {page,errors}=await open('methalox');
+  const scope='plant/STATION/CAB-1',part=scope+'/F1';
+  await enter(page,scope);
+  const stage=page.locator('#components'),frame=page.locator('#canvas .pick-frame');
+  const locate=page.getByRole('button',{name:'Locate F1 on drawing'});
+  const check=async selector=>{
+    assert.equal(await selectedPath(page),part);
+    assert.equal(await page.locator('#identity .identity-title').textContent(),'F1');
+    assert.equal(await page.locator('#canvas .pick-tag text').textContent(),'F1');
+    const ink=await page.locator('#identity .identity-title').evaluate(node=>getComputedStyle(node).color);
+    assert.deepEqual(await frame.evaluate(node=>{
+      const style=getComputedStyle(node);
+      return [style.stroke,style.vectorEffect,style.pointerEvents,node.parentElement===node.ownerSVGElement.lastElementChild];
+    }),[ink,'non-scaling-stroke','none',true]);
+    const bounds=el=>el.evaluate(node=>node.getBoundingClientRect().toJSON());
+    const drawn=await bounds(page.locator(selector)),outline=await bounds(frame);
+    for(const key of ['x','y','width','height']) assert(Math.abs(drawn[key]-outline[key])<1,JSON.stringify({drawn,outline}));
+    assert(await locate.isVisible());
+  };
+  // Leave the layout zoomed into the opposite corner.
+  await view(page,'layout');
+  for(let n=0;n<6;n++) await page.locator('#zoom-in').click();
+  const away=()=>stage.evaluate(node=>node.scrollTo(node.scrollWidth,node.scrollHeight));
+  await away();
+  await view(page,'schematic');
+  const symbol=`#canvas [data-instance="${part}"] rect.box`;
+  await page.locator(symbol).click();await ready(page);
+  await check(symbol);
+  await view(page,'layout');
+  const body=`#canvas [data-placed="${part}"] rect.panel-part`;
+  await check(body);
+  const visible=()=>frame.evaluate(node=>{
+    const v=document.getElementById('components').getBoundingClientRect(),b=node.getBoundingClientRect();
+    return b.left>=v.left && b.right<=v.right && b.top>=v.top && b.bottom<=v.bottom;
+  });
+  assert(await visible(),'switching drawings reveals the component');
+  await away();assert(!await visible());
+  await locate.click();assert(await visible(),'locate brings the part back after panning');
+  const height=async()=>Math.round((await page.locator('#canvas .pick-tag').boundingBox()).height);
+  const before=await height();
+  await theme(page,'light');await page.locator('#fit').click();
+  await check(body);assert.equal(await height(),before);
+  await view(page,'bom');assert(!await locate.isVisible());
+  await view(page,'layout');
+  await stage.dispatchEvent('click',{button:0});await ready(page);
+  assert.equal(await frame.count(),0);assert(!await locate.isVisible());
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('Locate opens a hidden component’s own schematic only when requested',async()=>{
+  const {page,errors}=await open('methalox');
+  const scope='plant/STATION/CAB-1',part=scope+'/F1';
+  await pick(page,part);
+  assert.equal((await state(page)).scope,'plant');
+  assert.equal(await page.locator('#canvas .picked-part').count(),0);
+  await page.getByRole('button',{name:`Locate F1 in ${scope} schematic`}).click();await ready(page);
+  assert.equal((await state(page)).scope,scope);
+  assert.equal(await selectedPath(page),part);
+  assert.equal(await page.locator('#canvas .pick-tag text').textContent(),'F1');
+  assert.deepEqual(errors,[]);await page.close();
+});
+
 test('a removed cabinet keeps its previous layout',async()=>{
   const {page,errors}=await open('removed-placements');
   await enter(page,'plant/CAB-1');await view(page,'layout');
