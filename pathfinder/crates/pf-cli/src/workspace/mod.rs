@@ -112,8 +112,7 @@ struct DesignState {
 /// One library of the workspace, and its explorer.
 pub(crate) struct Library {
     name: String,
-    root: PathBuf,
-    output: PathBuf,
+    explorer: Arc<explore::Explorer>,
     mount: Arc<Mount>,
     version: AtomicU64,
 }
@@ -130,7 +129,7 @@ pub(crate) struct Workspace {
     editor: Option<String>,
     repo: Option<git::Repo>,
     designs: RwLock<Vec<Arc<Design>>>,
-    libraries: RwLock<Vec<Arc<Library>>>,
+    libraries: RwLock<Option<Vec<Arc<Library>>>>,
     /// What the manifest could not say, where it cannot be read.
     trouble: Mutex<Option<String>>,
     /// What the person chose to compare with, and the commit it names.
@@ -183,7 +182,7 @@ pub fn develop(options: Options) -> Result<(), Box<dyn Error>> {
         sessions: options.sessions,
         editor: options.editor,
         designs: RwLock::new(vec![]),
-        libraries: RwLock::new(vec![]),
+        libraries: RwLock::new(None),
         trouble: Mutex::new(None),
         reference: Mutex::new(options.base),
         base: Mutex::new(None),
@@ -196,27 +195,20 @@ pub fn develop(options: Options) -> Result<(), Box<dyn Error>> {
     // design names the address it is served at.
     let bound = serve::serve_site(&address, workspace.clone())?;
     let _ = workspace.address.set(bound.to_string());
-    workspace.read_manifest();
-    let url = format!("http://{bound}/");
-    eprintln!(
-        "workspace {} serving {url}: {}, {}; Ctrl-C to stop",
-        workspace.project.display(),
-        counted(workspace.designs.read().unwrap().len(), "design"),
-        counted(workspace.libraries.read().unwrap().len(), "library")
-    );
-    if options.browser {
-        show(&url);
+    {
+        let _guard = workspace.manifest_lock.lock().unwrap();
+        let trouble = workspace.mount_designs();
+        let url = format!("http://{bound}/");
+        eprintln!(
+            "workspace {} serving {url}; Ctrl-C to stop",
+            workspace.project.display()
+        );
+        if options.browser {
+            show(&url);
+        }
+        workspace.mount_libraries(trouble);
     }
     workspace.run()
-}
-
-/// `n` things, in the plural where it is not one.
-fn counted(n: usize, thing: &str) -> String {
-    match (n, thing.strip_suffix('y')) {
-        (1, _) => format!("1 {thing}"),
-        (_, Some(stem)) => format!("{n} {stem}ies"),
-        _ => format!("{n} {thing}s"),
-    }
 }
 
 /// Open `url` in the person's browser; where none opens, the address
@@ -270,7 +262,7 @@ fn comparison_libraries(manifest: &Path, root: &Path) -> BTreeMap<String, PathBu
 }
 
 fn track_database(library: &Library, files: &mut BTreeMap<PathBuf, u64>) {
-    let path = pf_build::database::path(&library.root);
+    let path = pf_build::database::path(&library.explorer.root);
     let mut hash = DefaultHasher::new();
     fs::metadata(&path)
         .and_then(|m| m.modified())
@@ -289,7 +281,7 @@ impl Workspace {
     }
 
     fn libraries(&self) -> Vec<Arc<Library>> {
-        self.libraries.read().unwrap().clone()
+        self.libraries.read().unwrap().clone().unwrap_or_default()
     }
 
     pub(crate) fn design(&self, name: &str) -> Option<Arc<Design>> {
@@ -318,6 +310,11 @@ impl Workspace {
     }
 
     fn reload_manifest(&self) {
+        let trouble = self.mount_designs();
+        self.mount_libraries(trouble);
+    }
+
+    fn mount_designs(&self) -> Vec<String> {
         let mut trouble = vec![];
         let named = pf_eval::sources::designs(&self.manifest).unwrap_or_else(|refused| {
             trouble.push(format!("{}: {}", refused.at, refused.message));
@@ -377,6 +374,22 @@ impl Workspace {
                 }),
             }));
         }
+        // A new library can take time to compile. Let open browsers use the
+        // design mounts (including their last good builds) immediately.
+        *self.designs.write().unwrap() = designs;
+        let mut focus = self.focus.lock().unwrap();
+        if focus
+            .as_ref()
+            .is_none_or(|name| self.design(name).is_none())
+        {
+            *focus = self.designs().first().map(|d| d.name.clone());
+        }
+        drop(focus);
+        self.bump();
+        trouble
+    }
+
+    fn mount_libraries(&self, mut trouble: Vec<String>) {
         let roots = pf_eval::library_roots(&self.project.join("_"), &Default::default())
             .unwrap_or_else(|error| {
                 trouble.push(error.to_string());
@@ -385,12 +398,16 @@ impl Workspace {
         let old = self.libraries();
         let mut libraries = vec![];
         for (name, root) in roots {
-            if let Some(kept) = old.iter().find(|l| l.name == name && l.root == root) {
+            if let Some(kept) = old
+                .iter()
+                .find(|l| l.name == name && l.explorer.root == root)
+            {
                 libraries.push(kept.clone());
                 continue;
             }
             let output = self.cache.join(folder("library", &name));
-            let label = match explore::prepare(&root, &output, 0) {
+            let explorer = Arc::new(explore::Explorer::new(&root, &output));
+            let label = match explorer.prepare(0) {
                 Ok(value) => value.unwrap_or_else(|| name.clone()),
                 Err(error) => {
                     trouble.push(format!("library {name:?}: {error}"));
@@ -400,7 +417,7 @@ impl Workspace {
             let local = Local {
                 comments: None,
                 editor: Editor::find(self.editor.as_deref(), &root.join("_"), &output),
-                library: Some(root.clone()),
+                library: Some(explorer.clone()),
                 requests: Some(requests::Store::new(&root, &label, self.sessions.clone())),
                 relay: None,
             };
@@ -410,22 +427,12 @@ impl Workspace {
                     root: output.clone(),
                     local: Some(local),
                 }),
-                root,
-                output,
+                explorer,
                 version: AtomicU64::new(0),
             }));
         }
-        *self.designs.write().unwrap() = designs;
-        *self.libraries.write().unwrap() = libraries;
+        *self.libraries.write().unwrap() = Some(libraries);
         *self.trouble.lock().unwrap() = (!trouble.is_empty()).then(|| trouble.join("\n"));
-        let mut focus = self.focus.lock().unwrap();
-        if focus
-            .as_ref()
-            .is_none_or(|name| self.design(name).is_none())
-        {
-            *focus = self.designs().first().map(|d| d.name.clone());
-        }
-        drop(focus);
         self.bump();
     }
 
@@ -441,7 +448,10 @@ impl Workspace {
             let _ = watch::snapshot(&root, &self.cache, &mut files);
         }
         for library in self.libraries() {
-            files.extend(explore::scan(&library.root, &library.output));
+            files.extend(explore::scan(
+                &library.explorer.root,
+                &library.explorer.output,
+            ));
             track_database(&library, &mut files);
         }
         for manifest in [
@@ -463,8 +473,8 @@ impl Workspace {
         };
         let reference = self.reference.lock().unwrap().clone();
         let base = repo.resolve(&reference);
-        let mut held = self.base.lock().unwrap();
-        if *held == base {
+        // The state endpoint can still report build progress during extraction.
+        if *self.base.lock().unwrap() == base {
             return false;
         }
         if let Some(base) = &base {
@@ -482,8 +492,7 @@ impl Workspace {
                 }
             }
         }
-        *held = base;
-        drop(held);
+        *self.base.lock().unwrap() = base;
         self.refresh_files();
         true
     }
@@ -508,13 +517,23 @@ impl Workspace {
 
     /// Build what changed, for as long as the process runs.
     fn run(&self) -> Result<(), Box<dyn Error>> {
-        self.refresh_base();
         let mut previous = self.scan();
-        // Every design first as it is, so each page has something to show,
-        // then what each is compared with.
-        for design in self.designs() {
-            self.build(&design);
-        }
+        // The current drawings can build while Git prepares the comparison.
+        // Bound simultaneous builds: each holds a design's full 3D scenes.
+        let designs = self.designs();
+        let workers = designs.len().min(3);
+        let queue = Mutex::new(designs.into_iter());
+        thread::scope(|scope| {
+            scope.spawn(|| self.refresh_base());
+            for _ in 0..workers {
+                scope.spawn(|| loop {
+                    let Some(design) = queue.lock().unwrap().next() else {
+                        break;
+                    };
+                    self.build(&design);
+                });
+            }
+        });
         let mut checked = Instant::now();
         loop {
             self.compare_all();
@@ -549,8 +568,10 @@ impl Workspace {
             let touched: Vec<Arc<Library>> = libraries
                 .iter()
                 .filter(|l| {
-                    changed.contains(&pf_build::database::path(&l.root))
-                        || changed.iter().any(|path| path.starts_with(&l.root))
+                    changed.contains(&pf_build::database::path(&l.explorer.root))
+                        || changed
+                            .iter()
+                            .any(|path| path.starts_with(&l.explorer.root))
                 })
                 .cloned()
                 .collect();
@@ -561,15 +582,13 @@ impl Workspace {
                     .any(|path| std.as_ref().is_some_and(|s| path.starts_with(s)));
             let mut published = vec![];
             for library in &touched {
-                let db = pf_build::database::path(&library.root);
+                let db = pf_build::database::path(&library.explorer.root);
                 let rebuild = !db.exists()
                     || changed
                         .iter()
-                        .any(|path| path.starts_with(&library.root) && **path != db);
+                        .any(|path| path.starts_with(&library.explorer.root) && **path != db);
                 let version = library.version.fetch_add(1, Ordering::SeqCst) + 1;
-                if let Err(error) =
-                    explore::publish(&library.root, &library.output, version, rebuild)
-                {
+                if let Err(error) = library.explorer.publish(version, rebuild) {
                     eprintln!("workspace: library {}: {error}", library.name);
                 } else if rebuild {
                     published.push(library);
@@ -801,6 +820,7 @@ impl Workspace {
     /// The workspace as its page reads it.
     fn summary(&self) -> Value {
         let files = self.files.lock().unwrap();
+        let libraries = self.libraries.read().unwrap();
         json!({
             "version": 1,
             "revision": self.revision.load(Ordering::SeqCst),
@@ -827,9 +847,10 @@ impl Workspace {
                     "base": state.base,
                 })
             }).collect::<Vec<_>>(),
-            "libraries": self.libraries().iter().map(|l| json!({
+            "loadingLibraries": libraries.is_none(),
+            "libraries": libraries.iter().flatten().map(|l| json!({
                 "name": l.name,
-                "root": l.root.strip_prefix(&self.project).unwrap_or(&l.root),
+                "root": l.explorer.root.strip_prefix(&self.project).unwrap_or(&l.explorer.root),
                 "version": l.version.load(Ordering::SeqCst),
             })).collect::<Vec<_>>(),
             "sessions": {"t3": self.sessions.t3, "agent": self.sessions.agent},

@@ -2529,7 +2529,23 @@ Plate = part_with(MOUNTING_PLATE, manufacturer = "Acme", mpn = "P-10", solid = S
 
     // A type's solid is seen on what carries it: this one on a plate.
     let solid = &catalogue["solids"]["boxes.star:Box"];
+    let output = fs::read_dir(&library.0)
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|dir| dir.join("library.json").exists())
+        .unwrap();
+    let scene_file = output.join(solid["file"].as_str().unwrap());
+    let front_file = output.join(solid["front"].as_str().unwrap());
+    assert!(
+        !scene_file.exists() && !front_file.exists(),
+        "opening a library should not tessellate every part"
+    );
     let (_, read) = get(&format!("/{}", solid["file"].as_str().unwrap()));
+    assert!(
+        scene_file.is_file() && front_file.is_file(),
+        "one request prepares both views"
+    );
     let kinds: Vec<&Value> = (read["scene"]["items"].as_array().unwrap().iter())
         .map(|item| &item["kind"])
         .collect();

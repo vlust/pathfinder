@@ -1030,8 +1030,10 @@ async function draw(): Promise<void> {
   ) {
     const file = solidOf(found.file, found.type)?.front;
     if (!file) return drawFaces(found);
+    note("Loading front view", found.type.name);
     const read = await loadDrawing({file}).catch((error): Drawings => ({error: String(error)}));
     if (mine !== ticket) return;
+    $("view-note").hidden = true;
     if (!read.front && !facesOf(found.type).length) {
       framing!.clear();
       return note(file, read.error || "No front projection");
@@ -1046,7 +1048,7 @@ async function draw(): Promise<void> {
     framing!.clear();
     return note(found.type.name, beside.error);
   }
-  // Where the server wrote no error, it wrote the file.
+  // The server prepares a solid on its first request.
   const file = beside.file!;
   note(view === "scene" ? "Loading 3D model" : "Loading footprint", found.type.name);
   const read = await loadDrawing({file}).catch((error): Drawings => ({error: String(error)}));
