@@ -368,6 +368,11 @@ pub struct Placed {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub height: Option<f64>,
+    /// Distance from the mounting face to the back of a fitted part, in mm.
+    /// Without a measured seat, its hosts locate it only in the panel view.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub stand_off: Option<f64>,
     /// The placed parts it is fitted into, for a part the layout does not
     /// place because it has no place of its own: a bridge, a jumper bar.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -1231,6 +1236,50 @@ pub fn lands<'a>(
     ))
 }
 
+/// A jumper spans one aligned slot per leg. A shared potential alone
+/// cannot locate it in 3D. Check the physical pitch in rail order, even
+/// when lexical order puts terminal 10 ahead of terminal 2.
+fn jumper_seat(
+    index: &Index<'_>,
+    instance: &Instance,
+    hosts: &[String],
+    placed: &BTreeMap<String, Placed>,
+) -> Option<(f64, f64)> {
+    let part = instance.aspects.get("part")?;
+    if part.get("kind")?.as_str()? != "jumper" || part.get("ways")?.as_u64()? != hosts.len() as u64
+    {
+        return None;
+    }
+    let pitch = dimension(part, "pitch")?;
+    let depth = dimension(part, "depth")?;
+    let mut slots = Vec::new();
+    for host in hosts {
+        let block = &placed[host];
+        let slot = index
+            .instance(host)?
+            .aspects
+            .get("part")?
+            .get("jumper_slot")?;
+        let y = block.at[1] + block.height? / 2.0 - millimetres(slot.get(0))?;
+        let base = millimetres(slot.get(1))? - depth;
+        if base < 0.0 {
+            return None;
+        }
+        slots.push((block.at[0], y, base));
+    }
+    slots.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let &(left, y, base) = slots.first()?;
+    slots
+        .iter()
+        .enumerate()
+        .all(|(i, &(x, at, z))| {
+            (x - left - i as f64 * pitch).abs() < EPSILON
+                && (at - y).abs() < EPSILON
+                && (z - base).abs() < EPSILON
+        })
+        .then_some((y, base))
+}
+
 /// Lay out one plate of the assembly at `path`: its rails packed from the
 /// left in the order they are listed, the parts placed off any rail, its
 /// ducts, and every part fitted into placed ones, a bridge, where its hosts
@@ -1323,6 +1372,7 @@ pub fn plate(
                             offset: Some(left),
                             width,
                             height,
+                            stand_off: None,
                             on: vec![],
                         },
                     );
@@ -1461,6 +1511,7 @@ pub fn plate(
                 offset: None,
                 width,
                 height,
+                stand_off: None,
                 on: vec![],
             },
         );
@@ -1568,10 +1619,14 @@ pub fn plate(
                 .clone()
                 .filter(|r| spans.iter().all(|p| p.rail.as_ref() == Some(r)));
             let (width, height) = size(instance);
+            let seat = rail
+                .as_ref()
+                .and_then(|_| jumper_seat(&index, instance, &hosts, &placed));
             fitted.push((
                 instance.path.clone(),
                 Placed {
-                    at: [(left + right) / 2.0, y],
+                    at: [(left + right) / 2.0, seat.map_or(y, |s| s.0)],
+                    stand_off: seat.map(|s| s.1),
                     rotation: None,
                     rail,
                     offset: None,
