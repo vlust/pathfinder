@@ -47,6 +47,9 @@ test('a board is drawn as it is laid out, its parts named as the sheet names the
   await page.mouse.move(at.x,at.y);
   await page.waitForFunction(()=>!document.getElementById('view-tip').hidden);
   assert.equal(await page.locator('#view-tip .view-tip-title').textContent(),'CH4-T-DRDY');
+  await page.keyboard.press('t');
+  assert.equal(await page.locator('#followed-name').textContent(),'CH4-T-DRDY');
+  assert.equal(await page.locator('#trace').isVisible(),false);
   assert.match(await page.locator('#view-tip').textContent(),/U2 · 1/);
   assert.deepEqual(errors,[]);await page.close();
 });

@@ -48,6 +48,9 @@ pf-split.workspace > pf-split-pane > * { flex:1; min-width:0; }
 @keyframes pf-pulse { 50% { opacity:.25; } }
 @media (prefers-reduced-motion:reduce) { #followed-name::before { animation:none; } }
 #followed button { height:auto; padding:0 10px; border:0; border-left:1px solid #0003; color:var(--on-fill); background:transparent; font:inherit; letter-spacing:0; text-transform:none; }
+#followed button[aria-keyshortcuts]::after { content:attr(aria-keyshortcuts) / ""; margin-left:7px; padding:0 3px; border:1px solid currentColor; border-radius:3px; font-size:10px; opacity:.75; }
+#trace-toggle { min-width:21ch; }
+@media (max-width:760px) { #followed button[aria-keyshortcuts]::after { display:none; } #trace-toggle { min-width:0; } }
 #followed button:hover { color:var(--run-fill); background:var(--on-fill); }
 #freshness { margin-left:auto; }
 #freshness[data-state=ready] .status-mark,#freshness[data-state=unknown] .status-mark { color:var(--ok); }
@@ -771,7 +774,7 @@ button.icon.source-add:hover { color:var(--on-fill); background:var(--run-fill);
 .interruption.added .net-tag-label { fill:var(--added); } .interruption.removed .net-tag-label { fill:var(--removed); } .interruption.changed .net-tag-label { fill:var(--changed); }
 .parent-net { cursor:pointer; }
 .net-tag-tip { fill:none; stroke:var(--muted); stroke-width:max(1px,var(--hairline)); }
-.net-tag-label { fill:var(--muted); font:10px var(--mono); }
+.net-tag-label, .flag-destination { fill:var(--muted); font:10px var(--mono); }
 .parent-net:hover .net-tag-label { text-decoration:underline; }
 .parent-net.highlight .net-tag-tip { stroke:var(--ink); }
 .parent-net.highlight .net-tag-label { fill:var(--ink); }

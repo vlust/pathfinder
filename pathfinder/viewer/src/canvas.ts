@@ -54,6 +54,28 @@ let drawn: {scope: string; view: S.View; domain: S.Domain} | null = null;
 let reveal: {zoom: number; at: {x: number; y: number} | null} | null = null;
 const domainMask = () => PF.DOMAINS.filter((d: S.Domain) => S.shownDomains.value.has(d)).join("+");
 
+// Resolve the innermost mark only when a shortcut is pressed. Hovering
+// alone never changes the drawing, and a redrawn sheet leaves no stale pick.
+export function hoveredTrace() {
+  const canvas = $("canvas");
+  if (!canvas.matches(":hover")) return;
+  for (const mark of [...canvas.querySelectorAll<SVGElement>(":hover")].reverse()) {
+    const target = PFSchematic.traceTargets.get(mark);
+    if (target?.kind === "port") return Actions.portTrace(target.net, target.pins, target.visible);
+    if (target) return Actions.traceOfPick(target.kind, target.id);
+    const data = mark.dataset;
+    const port = data.portId && ctx.merged.ports.get(data.portId);
+    if (port) return Actions.portTrace(port.net, [port.id]);
+    const wire = data.flagConductor || data.conductor || data.wire || data.run || data.placed;
+    if (wire && ctx.merged.conductors.has(wire)) return Actions.traceOfPick("connections", wire);
+    if (data.interruption) return Actions.traceOfPick("nets", data.interruption);
+    const part = data.instance || data.placed || data.onFace;
+    if (part) return Actions.traceOfPick("instances", part);
+  }
+  const net = canvas.querySelector<SVGElement>("#board-hover")?.dataset.net;
+  if (net) return Actions.traceOfPick("nets", net);
+}
+
 /** The drawing's hooks into the page, which every renderer calls back. */
 export function install() {
   ctx.stale = ticket => ticket !== generation;

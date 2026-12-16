@@ -54,6 +54,14 @@ export interface Highlight {
   connections: ReadonlySet<string>;
 }
 
+// Keep the exact projected pins and edges for keyboard tracing. A
+// module pin can stand for several ports or only the visible landings.
+export const traceTargets = new WeakMap<
+  Element,
+  | {kind: "port"; net: string; pins: readonly string[]; visible?: readonly string[]}
+  | {kind: "connections" | "nets"; id: string}
+>();
+
 type Point = {x: number; y: number};
 /** A sheet as it is drawn: every shape placed, every line routed as one
  * orthogonal polyline. */
@@ -212,8 +220,6 @@ const captionOf = (box: DrawnBox) => {
   const {type, purpose} = box.identity!;
   return `${type}${purpose ? ` · ${purpose}` : ""}`;
 };
-// An interruption point: a flag as long as the net's name in it.
-const POINT = {height: 18, y: 9};
 // Where a net goes on from an interruption point: the other functions it
 // is in, an io of the sheet, a part that stands in no function.
 const goesOn = (box: PF.Box) =>
@@ -717,9 +723,14 @@ async function arrange(
     if (box.interruption) {
       const socket = box.sockets[0];
       box.label = short(socket.name, 32);
-      const width = Math.ceil(textWidth(box.label, "net-tag-label")) + 24;
+      const destination = box.continuation?.destination;
+      const width =
+        Math.ceil(
+          Math.max(textWidth(box.label, "net-tag-label"), destination ? textWidth(destination, "flag-destination") : 0),
+        ) + 24;
+      const height = destination ? 32 : 18;
       box.width = width;
-      box.height = POINT.height;
+      box.height = height;
       graphBoxes.push({
         id: box.id,
         frame: box.frame,
@@ -727,8 +738,8 @@ async function arrange(
         clearance: 6,
         shape: sides => ({
           width,
-          height: POINT.height,
-          pins: new Map([[socket.id, {side: sides.get(socket.id)!, at: POINT.y}]]),
+          height,
+          pins: new Map([[socket.id, {side: sides.get(socket.id)!, at: height / 2}]]),
         }),
       });
       continue;
@@ -1199,6 +1210,10 @@ async function render(ctx: SheetContext, ticket: number) {
         if (!at.has(id)) at.set(id, []);
         at.get(id)!.push(...edge.connections);
       }
+    const tracePin = (element: Element, socket: PF.Socket) => {
+      if (socket.nets.length === 1)
+        traceTargets.set(element, {kind: "port", net: socket.nets[0], pins: socket.ports, visible: at.get(socket.id)});
+    };
     const pickSocket = (path: string, socket: PF.Socket) => {
       if (socket.nets.length !== 1) return ctx.pick("instances", path);
       const net = socket.nets[0];
@@ -1292,10 +1307,12 @@ async function render(ctx: SheetContext, ticket: number) {
       (!edge.connections.length && edge.nets.some(id => highlight.nets.has(id)));
     // Open a whole interface first so the reader can pick which pin to
     // follow. A single line selects its own connection or net.
-    const pickEdge = (edge: PF.Edge) => {
-      if (edge.fold) ctx.toggleInterface?.(edge.fold);
-      else if (edge.connections.length) ctx.pick("connections", edge.connections[0]);
-      else ctx.pick("nets", edge.nets[0]);
+    const bindEdge = (group: Element, edge: PF.Edge) => {
+      if (edge.fold) return () => ctx.toggleInterface?.(edge.fold!);
+      const kind = edge.connections.length ? "connections" : "nets";
+      const id = edge.connections[0] ?? edge.nets[0];
+      traceTargets.set(group, {kind, id});
+      return () => ctx.pick(kind, id);
     };
     const focusWire = (edge: PF.Edge, ink: Element[]) => {
       const on = carrying(edge);
@@ -1321,6 +1338,7 @@ async function render(ctx: SheetContext, ticket: number) {
         "data-nets": edge.nets.join(" "),
         ...(route.bridge ? {"data-bridge": route.bridge} : {}),
       });
+      const pickEdge = bindEdge(group, edge);
       const hint = edge.fold ? `Expand ${edge.label} · ${edge.nets.length} nets` : edge.label;
       const ink = svg("g");
       group.appendChild(ink);
@@ -1334,7 +1352,7 @@ async function render(ctx: SheetContext, ticket: number) {
           class: "edge-hit",
           "aria-label": hint,
         });
-        activate(hit, () => pickEdge(edge));
+        activate(hit, pickEdge);
         group.appendChild(hit);
       }
       for (const label of route.labels || []) {
@@ -1342,7 +1360,7 @@ async function render(ctx: SheetContext, ticket: number) {
         if (written.has(place)) continue;
         written.add(place);
         const text = svg("text", {x: label.x, y: label.y + 11, class: "edge-label"}, label.text || short(edge.label));
-        text.addEventListener("click", () => pickEdge(edge));
+        text.addEventListener("click", pickEdge);
         group.appendChild(text);
       }
       // What the line's look says, in words: nothing built on it, a
@@ -1390,7 +1408,7 @@ async function render(ctx: SheetContext, ticket: number) {
         ...(colour?.inks && !edgeState(junction.edge) ? {style: `fill:${colour.inks[0]}`} : {}),
       });
       dot.appendChild(svg("title", {}, "Connected junction"));
-      dot.addEventListener("click", () => pickEdge(junction.edge));
+      dot.addEventListener("click", bindEdge(dot, junction.edge));
       marks.appendChild(dot);
       updates.push(() => {
         const layer = focusWire(junction.edge, [dot]) ? raisedMarks : marks;
@@ -1426,40 +1444,42 @@ async function render(ctx: SheetContext, ticket: number) {
         shape?.classList.toggle("highlight", box.junction ? onSocket : onPort && !symbol && !box.connector);
         art?.classList.toggle("highlight", onPort && box.sockets.length <= 2);
       });
-      // An interruption point: the line ends at a flag that points on, the
-      // net's name in it; where it goes on is said on hover. It is the
-      // net: a click selects it, and it lights with it.
+      // A wire's flag is another way to pick that wire. A shared
+      // logical flag still picks the net.
       if (box.interruption) {
         const p = (placed.ports || [])[0],
-          socket = box.sockets[0];
+          socket = box.sockets[0],
+          wire = box.continuation;
         if (p && shows(socket)) {
           const y = p.y + 3,
             east = p.x + 3 > placed.width / 2,
             w = placed.width,
+            h = placed.height / 2 - 1,
             tip = 9;
           const flag = east
-            ? `M${w},${y - 8} H${tip} L0,${y} L${tip},${y + 8} H${w} Z`
-            : `M0,${y - 8} H${w - tip} L${w},${y} L${w - tip},${y + 8} H0 Z`;
+            ? `M${w},${y - h} H${tip} L0,${y} L${tip},${y + h} H${w} Z`
+            : `M0,${y - h} H${w - tip} L${w},${y} L${w - tip},${y + h} H0 Z`;
+          const anchor = {x: east ? w - 7 : 7, "text-anchor": east ? "end" : "start"};
+          const title = said(
+            socket.name,
+            wire?.destination,
+            `Continues in ${goesOn(box)}`,
+            socket.nets.map(ctx.netLabel).join("\n"),
+          );
           const point = svg("g", {
             class: `interruption ${socket.domain} ${stateOf("nets", socket.nets)}`,
             "data-interruption": box.net,
-            "aria-label": `${socket.name} · continues in ${goesOn(box)}`,
+            ...(wire ? {"data-flag-conductor": wire.conductor} : {}),
+            "aria-label": title,
           });
           point.append(
+            svg("title", {}, title),
             svg("path", {d: flag, class: "interruption-flag"}),
-            svg(
-              "text",
-              {x: east ? w - 7 : 7, y: y + 3.5, "text-anchor": east ? "end" : "start", class: "net-tag-label"},
-              box.label,
-            ),
-            svg(
-              "title",
-              {},
-              `${socket.name}\nContinues in ${goesOn(box)}\n${socket.nets.map(ctx.netLabel).join("\n")}`,
-            ),
+            svg("text", {...anchor, y: y + (wire ? -2.5 : 3.5), class: "net-tag-label"}, box.label),
           );
+          if (wire) point.appendChild(svg("text", {...anchor, y: y + 10, class: "flag-destination"}, wire.destination));
           onPins([socket], point);
-          activate(point, () => ctx.pick("nets", box.net!));
+          activate(point, () => (wire ? ctx.pick("connections", wire.conductor) : ctx.pick("nets", box.net!)));
           group.appendChild(point);
         }
         canvas.appendChild(group);
@@ -1496,6 +1516,7 @@ async function render(ctx: SheetContext, ticket: number) {
               `${socket.name}\nContinues in the parent drawing\n${socket.nets.map(ctx.netLabel).join("\n")}`,
             ),
           );
+          tracePin(tag, socket);
           onPins([socket], tag);
           group.appendChild(tag);
         }
@@ -1544,6 +1565,7 @@ async function render(ctx: SheetContext, ticket: number) {
           "data-join": id,
         });
         const hit = svg("path", {d, class: "edge-hit", "aria-label": `${box.identity!.type} · ${a.name} to ${b.name}`});
+        traceTargets.set(hit, {kind: "nets", id: net});
         activate(hit, () => ctx.pick("instances", path!));
         const join = svg("g");
         join.append(wire, hit);
@@ -1697,7 +1719,10 @@ async function render(ctx: SheetContext, ticket: number) {
         });
         // Select the part and light just the connections at this pin.
         const owner = path;
-        if (owner && (!disclosure || disclosure.open)) activate(row, () => pickSocket(owner, socket));
+        if (owner && (!disclosure || disclosure.open)) {
+          tracePin(row, socket);
+          activate(row, () => pickSocket(owner, socket));
+        }
         row.appendChild(svg("title", {}, `${text}\n${socket.nets.map(ctx.netLabel).join("\n")}`));
         group.appendChild(row);
         if (!symbol && !box.junction)
@@ -1923,6 +1948,7 @@ async function render(ctx: SheetContext, ticket: number) {
             "data-port-id": socket.ports[0] || "",
             "aria-label": socket.ports[0] || `${box.id} ${socket.name}`,
           });
+          tracePin(hit, socket);
           activate(hit, () => pickSocket(path, socket));
           hit.appendChild(svg("title", {}, `${label} · ${socket.name}\n${socket.nets.map(ctx.netLabel).join("\n")}`));
           onPins([socket], band, hit);
