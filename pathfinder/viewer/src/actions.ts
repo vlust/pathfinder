@@ -78,56 +78,54 @@ export function nodeTrace(idx: Index, nets: string[]): Trace | null {
     ...[...ports].map(id => idx.ports.get(id)?.instance),
     ...[...connections].map(id => idx.conductors.get(id)?.cable),
   ]);
-  return {kind: "nets", id: nets[0], snapshot: snapshotOf(idx), nets: lit, ports, connections, instances};
-}
-/** Following one conductor: the wire alone, the ports it lands on and the
- * hardware they are on. */
-export function conductorTrace(idx: Index, id: string): Trace {
-  const one = idx.conductors.get(id);
-  const ports = new Set<string>([one?.a, one?.b].flatMap(end => end?.lands || []));
-  const instances = reachUp(idx, [...[...ports].map(port => idx.ports.get(port)?.instance), one?.cable]);
   return {
-    kind: "connections",
-    directNet: idx.connections.get(id)?.net || one?.a.net || one?.b.net,
-    id,
+    kind: "nets",
+    id: nets[0],
+    rootNets: nets,
+    expanded: true,
     snapshot: snapshotOf(idx),
-    nets: new Set(),
+    nets: lit,
     ports,
-    connections: new Set([id]),
+    connections,
     instances,
   };
+}
+// A local selection lights only its own connections and their two ends.
+// Keep the starting nets separately for an explicit Trace, since lighting
+// those nets now would include other wires on the same circuit.
+function localTrace(
+  idx: Index,
+  rootNets: string[],
+  connections: Set<string>,
+  ports = new Set<string>(),
+  nets = new Set<string>(),
+): Trace {
+  const cables: string[] = [];
+  for (const id of connections) {
+    const one = idx.conductors.get(id);
+    if (!one) continue;
+    if (one.cable) cables.push(one.cable);
+    for (const end of [one.a, one.b]) for (const port of end.lands) ports.add(port);
+  }
+  for (const net of nets) for (const port of PF.portsByNet(idx).get(net) || []) ports.add(port.id);
+  const instances = reachUp(idx, [...cables, ...[...ports].map(port => idx.ports.get(port)?.instance)]);
+  return {kind: "nets", id: rootNets[0], rootNets, snapshot: snapshotOf(idx), nets, ports, connections, instances};
+}
+/** A connection alone, including its landings. */
+export function conductorTrace(idx: Index, id: string): Trace {
+  const one = idx.conductors.get(id);
+  const net = idx.connections.get(id)?.net || one?.a.net || one?.b.net;
+  return {...localTrace(idx, net ? [net] : [], new Set([id])), kind: "connections", id};
+}
+function netTrace(idx: Index, net: string): Trace {
+  return localTrace(idx, [net], new Set(idx.netConnections.get(net)), new Set(), new Set([net]));
 }
 /** One step from a port. A pin can have several conductors. A module
  * boundary can instead name the visible connections on this sheet. */
 export function followPort(net: string, pins: readonly string[], visible?: readonly string[]) {
   const idx = pins.length ? snapshotFor("ports", pins[0]) : snapshotFor("nets", net);
   const connections = new Set(visible ?? pins.flatMap(port => (idx.atPort.get(port) || []).map(at => at.id)));
-  const ports = new Set(pins);
-  const nets = new Set<string>();
-  const cables: string[] = [];
-  if (connections.size) {
-    for (const id of connections) {
-      const one = idx.conductors.get(id);
-      if (!one) continue;
-      if (one.cable) cables.push(one.cable);
-      for (const end of [one.a, one.b]) for (const port of end.lands) ports.add(port);
-    }
-  } else {
-    // A logical pin reaches its own net, stopping at internal joins.
-    nets.add(net);
-    for (const port of PF.portsByNet(idx).get(net) || []) ports.add(port.id);
-  }
-  const instances = reachUp(idx, [...cables, ...[...ports].map(port => idx.ports.get(port)?.instance)]);
-  followed.value = {
-    kind: "nets",
-    id: net,
-    directNet: net,
-    snapshot: snapshotOf(idx),
-    nets,
-    ports,
-    connections,
-    instances,
-  };
+  followed.value = localTrace(idx, [net], connections, new Set(pins), new Set(connections.size ? [] : [net]));
 }
 /** Following a signal: every pin and connection that carries any field of
  * it, and the nets wholly on it. */
@@ -139,46 +137,51 @@ export function signalTrace(idx: Index, id: string): Trace {
   ]);
   return {kind: "signals", id, snapshot: snapshotOf(idx), ...members, instances};
 }
-const isWire = (idx: Index, id: string) => idx.conductors.get(id)?.by === "conductor";
-/** The one node a thing is on, as the nets to follow: a net's, a
- * connection's, or a component's whose every port is on one. */
-function nodeOf(idx: Index, kind: string, path: string): string[] | null {
-  if (kind === "nets") return idx.nets.has(path) ? [path] : null;
-  if (kind === "connections") {
-    const net = idx.connections.get(path)?.net;
-    return net ? [net] : null;
-  }
-  if (kind !== "instances" || idx.instances.get(path)?.kind !== "component") return null;
-  const ports = idx.instancePorts.get(path) || [];
-  const nodes = new Set(
-    ports.map((port: {net?: string; id: string}) =>
-      port.net ? (idx.netNode.get(port.net)?.id ?? port.net) : `unconnected:${port.id}`,
-    ),
-  );
-  return ports.length && nodes.size === 1 && ports[0].net ? [ports[0].net] : null;
-}
-/** What a pick follows: the wire picked, else the one node the thing is
- * on. Nothing for a thing on several nodes, or on none. */
+// A terminal can span several independent levels. Collect the wires at
+// its clamps, without stepping through a jumper or an internal join.
 function traceOfPick(kind: string, id: string): Trace | null | undefined {
   const idx = snapshotFor(kind, id);
-  if (kind === "connections" && isWire(idx, id)) return conductorTrace(idx, id);
-  const nets = nodeOf(idx, kind, id);
-  return nets ? nodeTrace(idx, nets) : undefined;
+  if (kind === "connections") return conductorTrace(idx, id);
+  if (kind === "nets") return netTrace(idx, id);
+  const instance = idx.instances.get(id);
+  if (kind !== "instances" || instance?.kind !== "component") return;
+  const ports = idx.instancePorts.get(id) || [];
+  const part = PF.aspects(instance).part;
+  const terminal =
+    part?.kind === "terminal-block" || (Array.isArray(part?.kinds) && part.kinds.includes("terminal-block"));
+  const nodeOf = (net: string) => idx.netNode.get(net)?.id ?? net;
+  // A device on several nodes still needs a pin selection.
+  if (!terminal && new Set(ports.map(port => nodeOf(port.net))).size !== 1) return;
+  const landed = new Set<string>();
+  const starts = new Map<string, string>();
+  for (const port of ports) {
+    for (const {id} of idx.atPort.get(port.id) || []) {
+      if (terminal && idx.conductors.get(id)?.by !== "conductor") continue;
+      landed.add(id);
+      starts.set(nodeOf(port.net), port.net);
+    }
+  }
+  if (landed.size) return localTrace(idx, [...starts.values()], landed);
+  if (!ports.length) return null;
+  // A block connected only by a jumper has no local wires to light.
+  // Its circuits are still available to Trace.
+  if (terminal) {
+    for (const port of ports) starts.set(nodeOf(port.net), port.net);
+    return localTrace(idx, [...starts.values()], landed);
+  }
+  return localTrace(idx, [ports[0].net], landed, new Set(ports.map(p => p.id)));
 }
 
 // --- Selecting ---------------------------------------------------------------
-/** A selection names one thing; it never moves the drawing. A link in a
- * table row carries the row's node, which is followed. */
+/** A selection names one thing and keeps any linked net local. */
 export function select(kind: SelectionKind, id: string, net: string | null = null) {
   batch(() => {
-    if (kind === "connections" && isWire(snapshotFor(kind, id), id))
-      followed.value = conductorTrace(snapshotFor(kind, id), id);
-    else if (net) followed.value = nodeTrace(snapshotFor("nets", net), [net]);
+    if (kind === "connections") followed.value = conductorTrace(snapshotFor(kind, id), id);
+    else if (net) followed.value = netTrace(snapshotFor("nets", net), net);
     selected.value = {kind, id} as Selection;
   });
 }
-/** A click on a thing in a drawing or the tree: selects it, and follows
- * its node where it is on exactly one. */
+/** A click on a drawing or in the tree selects the item and lights its immediate connections. */
 export function pick(kind: SelectionKind, id: string) {
   batch(() => {
     const trace = traceOfPick(kind, id);
@@ -193,7 +196,7 @@ export function selectAspect(selection: Selection) {
 /** A section of a harness's formboard. */
 export function selectSection(harness: string, id: string, net: string | null = null) {
   batch(() => {
-    if (net) followed.value = nodeTrace(snapshotFor("nets", net), [net]);
+    if (net) followed.value = netTrace(snapshotFor("nets", net), net);
     selected.value = {kind: "section", id, scope: harness};
   });
 }
@@ -214,16 +217,10 @@ export function clearSelection() {
 
 // --- Following ----------------------------------------------------------------
 export function followNet(id: string) {
-  followed.value = nodeTrace(snapshotFor("nets", id), [id]);
+  followed.value = netTrace(snapshotFor("nets", id), id);
 }
-/** Following a connection: a wire alone, else the node it is on. */
 export function followConnection(id: string) {
-  const idx = snapshotFor("connections", id);
-  if (isWire(idx, id)) followed.value = conductorTrace(idx, id);
-  else {
-    const net = idx.connections.get(id)?.net;
-    if (net) followNet(net);
-  }
+  followed.value = conductorTrace(snapshotFor("connections", id), id);
 }
 /** A signal pressed: followed, its part selected and its trace opened. */
 export function followSignal(id: string) {
@@ -248,7 +245,7 @@ export const openTrace = () => {
   if (!trace) return;
   batch(() => {
     const idx = trace.snapshot === "previous" ? indexes.value.old : indexes.value.current;
-    if (idx && trace.directNet) followed.value = nodeTrace(idx, [trace.directNet]) ?? trace;
+    if (idx && !trace.expanded && trace.rootNets?.length) followed.value = nodeTrace(idx, trace.rootNets) ?? trace;
     traceOpen.value = true;
   });
 };

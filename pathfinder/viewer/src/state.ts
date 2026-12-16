@@ -57,8 +57,9 @@ export const NOTHING: Selection = {kind: "none"};
 /** What is followed, and everything it lights: one node named by one of
  * its nets, a port's immediate connections, one conductor, or one signal. */
 export interface Trace {
-  /** The net to expand when Trace is requested from a local highlight. */
-  directNet?: string;
+  /** One starting net per circuit, also used to name a multi-level trace. */
+  rootNets?: string[];
+  expanded?: boolean;
   kind: "nets" | "connections" | "signals";
   id: string;
   snapshot: "current" | "previous";
