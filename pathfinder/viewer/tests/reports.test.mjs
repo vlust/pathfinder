@@ -536,7 +536,9 @@ test('the vehicle harness shows its connectors on the loom and their pinouts in 
   assert.equal(await page.locator('#picture .pin-region').count(),6);
   await page.locator('#tab-panel tr[data-port-id="plant/VEHICLE/W-VEH-1/P4:face.1"] td:first-child').click();await ready(page);
   assert.equal(await selectedPath(page),'plant/VEHICLE/W-VEH-1/P4');
-  assert(await page.locator('#canvas .route-conductor').count()>0,'the followed conductor is exposed along the loom');
+  await page.locator('#trace-open').click();
+  await page.locator('#trace-close').click();await ready(page);
+  assert(await page.locator('#canvas .route-conductor').count()>0,'the traced conductor is exposed along the loom');
   await page.locator('#fit').click();
   await page.screenshot({path:join(root,'out/viewer-methalox-harness.png')});
   assert.deepEqual(errors,[]);await page.close();
