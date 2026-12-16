@@ -69,7 +69,8 @@ export function nodeTrace(idx: Index, nets: string[]): Trace | null {
   for (const net of nets) {
     const node = idx.netNode.get(net);
     for (const n of node?.nets || [net]) lit.add(n);
-    for (const p of node?.ports || []) ports.add(p);
+    if (node) for (const p of node.ports) ports.add(p);
+    else for (const port of PF.portsByNet(idx).get(net) || []) ports.add(port.id);
   }
   for (const net of lit) for (const id of idx.netConnections.get(net) || []) connections.add(id);
   if (!lit.size || !nets[0]) return null;
@@ -87,11 +88,44 @@ export function conductorTrace(idx: Index, id: string): Trace {
   const instances = reachUp(idx, [...[...ports].map(port => idx.ports.get(port)?.instance), one?.cable]);
   return {
     kind: "connections",
+    directNet: idx.connections.get(id)?.net || one?.a.net || one?.b.net,
     id,
     snapshot: snapshotOf(idx),
     nets: new Set(),
     ports,
     connections: new Set([id]),
+    instances,
+  };
+}
+/** One step from a port. A pin can have several conductors. A module
+ * boundary can instead name the visible connections on this sheet. */
+export function followPort(net: string, pins: readonly string[], visible?: readonly string[]) {
+  const idx = pins.length ? snapshotFor("ports", pins[0]) : snapshotFor("nets", net);
+  const connections = new Set(visible ?? pins.flatMap(port => (idx.atPort.get(port) || []).map(at => at.id)));
+  const ports = new Set(pins);
+  const nets = new Set<string>();
+  const cables: string[] = [];
+  if (connections.size) {
+    for (const id of connections) {
+      const one = idx.conductors.get(id);
+      if (!one) continue;
+      if (one.cable) cables.push(one.cable);
+      for (const end of [one.a, one.b]) for (const port of end.lands) ports.add(port);
+    }
+  } else {
+    // A logical pin reaches its own net, stopping at internal joins.
+    nets.add(net);
+    for (const port of PF.portsByNet(idx).get(net) || []) ports.add(port.id);
+  }
+  const instances = reachUp(idx, [...cables, ...[...ports].map(port => idx.ports.get(port)?.instance)]);
+  followed.value = {
+    kind: "nets",
+    id: net,
+    directNet: net,
+    snapshot: snapshotOf(idx),
+    nets,
+    ports,
+    connections,
     instances,
   };
 }
@@ -210,7 +244,13 @@ export function stopFollowing() {
   });
 }
 export const openTrace = () => {
-  if (followed.value) traceOpen.value = true;
+  const trace = followed.value;
+  if (!trace) return;
+  batch(() => {
+    const idx = trace.snapshot === "previous" ? indexes.value.old : indexes.value.current;
+    if (idx && trace.directNet) followed.value = nodeTrace(idx, [trace.directNet]) ?? trace;
+    traceOpen.value = true;
+  });
 };
 export const closeTrace = () => {
   traceOpen.value = false;

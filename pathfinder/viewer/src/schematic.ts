@@ -41,6 +41,7 @@ export interface SheetContext
   projection(): PF.Projection & {domain: string};
   pick(kind: SelectionKind, id: string): void;
   select(kind: SelectionKind, id: string, net?: string | null): void;
+  followPort?: Context["followPort"];
   affected?: ReadonlySet<string>;
   toggleFrame?(path: string): void;
   toggleInterface?(id: string): void;
@@ -1192,10 +1193,26 @@ async function render(ctx: SheetContext, ticket: number) {
     let tracedParts: Set<string>;
     const boundaryNets = new Set<string>();
     const picked = (path?: string) => selected.kind === "instances" && selected.id === path;
-    const lit = (socket: PF.Socket) => socket.nets.some(net => highlight.nets.has(net));
-    const onNets = (nets: string[], ...items: Element[]) => {
+    const at = new Map<string, string[]>();
+    for (const edge of edges)
+      for (const id of [edge.a, edge.b]) {
+        if (!at.has(id)) at.set(id, []);
+        at.get(id)!.push(...edge.connections);
+      }
+    const pickSocket = (path: string, socket: PF.Socket) => {
+      if (socket.nets.length !== 1) return ctx.pick("instances", path);
+      const net = socket.nets[0];
+      if (!ctx.followPort) return ctx.select("instances", path, net);
+      ctx.select("instances", path);
+      ctx.followPort(net, socket.ports, at.get(socket.id));
+    };
+    const lit = (socket: PF.Socket) =>
+      socket.nets.some(net => highlight.nets.has(net)) ||
+      socket.ports.some(port => highlight.ports.has(port)) ||
+      at.get(socket.id)?.some(id => highlight.connections.has(id));
+    const onPins = (pins: PF.Socket[], ...items: Element[]) => {
       updates.push(() => {
-        const on = nets.some(net => highlight.nets.has(net));
+        const on = pins.some(lit);
         for (const item of items) item.classList.toggle("highlight", on);
       });
     };
@@ -1271,7 +1288,8 @@ async function render(ctx: SheetContext, ticket: number) {
     // A line is on the focus when it builds one of the followed nets or is
     // one, and it is the subject when it, or the net it is, was chosen.
     const carrying = (edge: PF.Edge) =>
-      edge.connections.some(id => highlight.connections.has(id)) || edge.nets.some(id => highlight.nets.has(id));
+      edge.connections.some(id => highlight.connections.has(id)) ||
+      (!edge.connections.length && edge.nets.some(id => highlight.nets.has(id)));
     // Open a whole interface first so the reader can pick which pin to
     // follow. A single line selects its own connection or net.
     const pickEdge = (edge: PF.Edge) => {
@@ -1440,7 +1458,7 @@ async function render(ctx: SheetContext, ticket: number) {
               `${socket.name}\nContinues in ${goesOn(box)}\n${socket.nets.map(ctx.netLabel).join("\n")}`,
             ),
           );
-          onNets(socket.nets, point);
+          onPins([socket], point);
           activate(point, () => ctx.pick("nets", box.net!));
           group.appendChild(point);
         }
@@ -1478,7 +1496,7 @@ async function render(ctx: SheetContext, ticket: number) {
               `${socket.name}\nContinues in the parent drawing\n${socket.nets.map(ctx.netLabel).join("\n")}`,
             ),
           );
-          onNets(socket.nets, tag);
+          onPins([socket], tag);
           group.appendChild(tag);
         }
         canvas.appendChild(group);
@@ -1677,13 +1695,9 @@ async function render(ctx: SheetContext, ticket: number) {
           "data-port-id": socket.ports[0] || "",
           "aria-label": socket.ports[0] || `${box.id} ${socket.name}`,
         });
-        // A port is a way in: it selects its part and highlights its node,
-        // so its row is marked.
+        // Select the part and light just the connections at this pin.
         const owner = path;
-        if (owner && (!disclosure || disclosure.open))
-          activate(row, () =>
-            socket.nets.length === 1 ? ctx.select("instances", owner, socket.nets[0]) : ctx.pick("instances", owner),
-          );
+        if (owner && (!disclosure || disclosure.open)) activate(row, () => pickSocket(owner, socket));
         row.appendChild(svg("title", {}, `${text}\n${socket.nets.map(ctx.netLabel).join("\n")}`));
         group.appendChild(row);
         if (!symbol && !box.junction)
@@ -1760,7 +1774,7 @@ async function render(ctx: SheetContext, ticket: number) {
               labelOf(socket),
             ),
           );
-        onNets(socket.nets, row, ...ink);
+        onPins([socket], row, ...ink);
       }
       // The lines of a junction meet on its dot, where its ports are too:
       // the dot, which selects the part, stays on top of them.
@@ -1909,11 +1923,9 @@ async function render(ctx: SheetContext, ticket: number) {
             "data-port-id": socket.ports[0] || "",
             "aria-label": socket.ports[0] || `${box.id} ${socket.name}`,
           });
-          activate(hit, () =>
-            socket.nets.length === 1 ? ctx.select("instances", path, socket.nets[0]) : ctx.pick("instances", path),
-          );
+          activate(hit, () => pickSocket(path, socket));
           hit.appendChild(svg("title", {}, `${label} · ${socket.name}\n${socket.nets.map(ctx.netLabel).join("\n")}`));
-          onNets(socket.nets, band, hit);
+          onPins([socket], band, hit);
           row.appendChild(hit);
         }
         const art = svg("g", {class: `symbol contact-art ${mark("instances", path)}`});
@@ -1955,7 +1967,7 @@ async function render(ctx: SheetContext, ticket: number) {
           label,
         );
         row.append(art, number);
-        onNets(back ? [...face.nets, ...back.nets] : face.nets, row, art, number);
+        onPins(back ? [face, back] : [face], row, art, number);
         group.appendChild(row);
       }
     }

@@ -175,7 +175,8 @@ function portLink(idx: PF.Index, id: string, net: string | null = null, from: st
     event.stopPropagation();
     const face = facesOf(idx, idx.instances.get(port.instance))?.find(one => one.ports.some(p => p.id === id));
     if (face) chooseFace(port.instance, face);
-    ctx.select("instances", port.instance, net);
+    ctx.select("instances", port.instance);
+    if (net && !S.traceOpen.value) ctx.followPort(port.net, [id]);
   };
   return drawn(
     <button class="link" type="button" data-select={port.instance} data-port={id} onClick={open}>
@@ -222,7 +223,7 @@ function endCell(
 function lit(net: string | null | undefined, connection: string | undefined, signal: string | undefined) {
   const {kind, followed, connections, nets} = ctx.highlight;
   if (kind === "signals") return !!signal && signal === followed;
-  if (kind === "connections") return !!connection && connections.has(connection);
+  if (connection && connections.has(connection)) return true;
   return !!net && nets.has(net);
 }
 
@@ -346,7 +347,7 @@ function Grid({
 }
 // One row: each cell holds what it was given, and the whole of what a
 // cell holds is its hover text, as a cell never wraps and may be cut
-// short. A row on a node follows it when pressed.
+// short. A pin row follows the connections at that pin.
 function GridRow({row, columns, grouped}: {row: Row; columns: readonly Column[]; grouped: boolean}) {
   const {net, signal, data = {}} = row;
   const marked = !!(net || signal) && lit(net, data.connection, signal);
@@ -354,7 +355,12 @@ function GridRow({row, columns, grouped}: {row: Row; columns: readonly Column[];
   if (grouped) classes.add("in");
   if (marked) classes.add("highlight");
   if (net) classes.add("net-row");
-  const follow = net ? () => ctx.followNet(net) : undefined;
+  const follow = net
+    ? () => {
+        if (data.portId && !S.traceOpen.value) ctx.followPort(net, [data.portId]);
+        else ctx.followNet(net);
+      }
+    : undefined;
   const keys = (event: KeyboardEvent) => {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
@@ -1064,7 +1070,10 @@ function drawPicture({path, idx, face, laid, view, model, hidden, cut}: Picture)
   }
   if (!view) return;
   canvas.dataset.face = face?.id || view.id;
-  drawPhysical(ctx, canvas, view, path, {domain: face?.domain || null, onPort: port => ctx.followNet(port.net)});
+  drawPhysical(ctx, canvas, view, path, {
+    domain: face?.domain || null,
+    onPort: port => ctx.followPort(port.net, [port.id]),
+  });
   frame.appendChild(canvas);
   // The drawing keeps a margin to the frame, and clear of the chips: its
   // box starts right of them, so a chip never covers a contact.

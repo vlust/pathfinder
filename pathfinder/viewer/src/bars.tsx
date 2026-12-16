@@ -199,7 +199,13 @@ function Followed() {
       <span id="followed-name">
         {trace ? followedLabel() + (trace.snapshot === "previous" ? " (previous build)" : "") : ""}
       </span>
-      <button id="trace-open" type="button" onClick={Actions.openTrace}>
+      <button
+        id="trace-open"
+        type="button"
+        aria-keyshortcuts="T"
+        title={trace?.directNet ? "Trace the full node (T)" : "Open trace (T)"}
+        onClick={Actions.openTrace}
+      >
         Trace
       </button>
       <button id="stop" type="button" onClick={Controls.stopFollowingThing}>
