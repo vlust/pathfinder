@@ -186,9 +186,12 @@ test('a terminal body highlights only its landed conductors until Trace or T',as
   const wires=()=>page.locator('#canvas g[data-connections]:has(.edge.highlight)').evaluateAll(rows=>
     [...new Set(rows.map(r=>r.dataset.connections))].sort());
   assert.deepEqual(await wires(),local.map(c=>c.id).sort());
-  await page.keyboard.press('t');
-  await page.locator('#trace-close').click();await ready(page);
+  await page.keyboard.press('t');await ready(page);
+  assert.equal(await page.locator('#trace').isVisible(),false);
   assert.equal(await count(),node.ports.length);
+  await page.keyboard.press('t');await ready(page);
+  assert.deepEqual(await wires(),local.map(c=>c.id).sort(),'the complete set of landed conductors is restored');
+  await page.keyboard.press('t');
   await body.dispatchEvent('click');await ready(page);
   assert.equal(await count(),ends.size,'picking the same terminal replaces the expanded trace');
   await view(page,'layout');
@@ -202,8 +205,8 @@ test('a terminal body highlights only its landed conductors until Trace or T',as
   assert.equal(await count(),2);
   await pick(page,cabinet+'/X1.N3');
   assert.equal(await count(),0,'no conductor is landed here');
-  await page.keyboard.press('t');
-  await page.locator('#trace-close').click();await ready(page);
+  await page.keyboard.press('t');await ready(page);
+  assert.equal(await page.locator('#trace').isVisible(),false);
   assert.equal(await count(),graph.derived.nodes.find(n=>n.ports.includes(cabinet+'/X1.N3:1')).ports.length,
     'Trace can still follow the jumper');
   assert.deepEqual(errors,[]);await page.close();
@@ -223,8 +226,8 @@ test('a followed net shows each of its wires on the panel, and a picked wire is 
   const local=estimates.filter(e=>direct.some(one=>one.id===e.conductor) && e.route?.length>1);
   assert.deepEqual(await page.locator('#canvas g[data-wire]').evaluateAll(gs=>gs.map(g=>g.dataset.wire).sort()),
     local.map(one=>one.conductor).sort(),'only the wires at the picked port');
-  await page.keyboard.press('t');
-  await page.locator('#trace-close').click();await ready(page);
+  await page.keyboard.press('t');await ready(page);
+  assert.equal(await page.locator('#trace').isVisible(),false);
   // The node W1 is on, through every terminal it crosses.
   const w1net=graph.connections.find(c=>c.id.endsWith('connection:W1')).net;
   const nets=new Set(graph.derived.nodes.find(node=>node.nets.includes(w1net))?.nets || [w1net]);

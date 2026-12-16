@@ -170,7 +170,7 @@ test('a whole mate is one hairline, and opens to selectable pins without losing 
   assert.deepEqual(errors,[]);await page.close();
 });
 
-test('a pin and its wire highlight one step, and Trace or T follows the full node',async()=>{
+test('T toggles the full node in place and Shift+T opens the trace from a pin or wire',async()=>{
   const {page,errors}=await open('one');
   await domain(page,'electrical');
   const graph=await designOf(page), port='plant/TT-101:1';
@@ -182,7 +182,15 @@ test('a pin and its wire highlight one step, and Trace or T follows the full nod
   await page.locator(`#canvas rect.socket[data-port-id="${port}"]`).dispatchEvent('click');await ready(page);
   assert.deepEqual(await lit(),[wire]);
   assert.equal(await count(),2);
-  assert.equal(await page.locator('#trace').isVisible(),false);
+  const toggle=page.locator('#trace-toggle'), dialog=page.locator('#trace');
+  assert.equal(await toggle.textContent(),'Highlight node');
+  await toggle.click();
+  assert.equal(await dialog.isVisible(),false);
+  assert.equal(await count(),node.ports.length);
+  assert.equal(await toggle.textContent(),'Direct only');
+  await toggle.click();
+  assert.deepEqual(await lit(),[wire]);
+  assert.equal(await count(),2);
   await page.locator('#trace-open').click();
   assert.equal(await count(),node.ports.length);
   assert(node.ports.length>2);
@@ -191,19 +199,38 @@ test('a pin and its wire highlight one step, and Trace or T follows the full nod
   assert.deepEqual(await lit(),[wire]);
   assert.equal(await count(),2);
   await page.keyboard.press('t');
-  assert.equal(await page.locator('#trace').isVisible(),true);
+  assert.equal(await dialog.isVisible(),false);
   assert.equal(await count(),node.ports.length);
   assert.equal(await selectedPath(page),'connections:'+wire);
-  await page.locator('#trace-close').click();
+  await page.keyboard.press('t');
+  assert.deepEqual(await lit(),[wire]);
+  assert.equal((await state(page)).followed,wire);
+  await page.keyboard.press('Shift+t');
+  assert.equal(await dialog.isVisible(),true);
+  assert.equal(await count(),node.ports.length);
+  await page.keyboard.press('Escape');
+  assert.equal(await dialog.isVisible(),false);
+  assert.equal(await count(),node.ports.length,'closing the window keeps the highlight');
+  await page.keyboard.press('t');
+  assert.deepEqual(await lit(),[wire]);
+  await page.keyboard.press('Escape');
+  assert.equal(await count(),0);
   // On the unwired side of the terminal the pin follows just its local net.
   await enter(page,'plant/CAB-1');
   const logical='plant/CAB-1/A_RTD:1', net=graph.ports.find(p=>p.id===logical).net;
   await page.locator(`#canvas rect.socket[data-port-id="${logical}"]`).dispatchEvent('click');await ready(page);
   assert.equal(await count(),graph.ports.filter(p=>p.net===net).length);
   assert(await count()<node.ports.length);
+  const direct=await count();
+  await page.keyboard.press('t');
+  assert.equal(await count(),node.ports.length);
+  await page.keyboard.press('t');
+  assert.equal(await count(),direct);
   await browse(page);
   await page.locator('#search').press('t');
-  assert.equal(await page.locator('#search').inputValue(),'t','typing in search leaves the trace closed');
+  await page.locator('#search').press('Shift+T');
+  assert.equal(await count(),direct);
+  assert.equal(await page.locator('#search').inputValue(),'tT','typing in search leaves the trace closed');
   assert.equal(await page.locator('#trace').isVisible(),false);
   assert.deepEqual(errors,[]);await page.close();
 });
@@ -511,9 +538,13 @@ test('a function frames its parts with its doc, and no line crosses a frame',asy
     assert.deepEqual(await lit(),[wire]);
     assert.equal(await flags.evaluateAll(nodes=>nodes.filter(n=>n.classList.contains('highlight')).length),2);
     assert.equal(await page.locator('#canvas g.interruption.highlight').count(),2);
-    await page.keyboard.press('t');
-    await page.locator('#trace-close').click();await ready(page);
+    await page.keyboard.press('t');await ready(page);
+    assert.equal(await page.locator('#trace').isVisible(),false);
     assert((await lit()).length>1);
+    await page.keyboard.press('Shift+t');
+    await page.locator('#trace-close').click();await ready(page);
+    await page.keyboard.press('t');
+    assert.deepEqual(await lit(),[wire]);
   }
   assert.deepEqual(errors,[]);await page.close();
 });

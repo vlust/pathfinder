@@ -200,11 +200,22 @@ function Followed() {
       <span id="followed-name">
         {trace ? followedLabel() + (trace.snapshot === "previous" ? " (previous build)" : "") : ""}
       </span>
+      {!!trace?.rootNets?.length && (
+        <button
+          id="trace-toggle"
+          type="button"
+          aria-keyshortcuts="T"
+          title={trace.direct ? "Show direct connections only (T)" : "Highlight the full node (T)"}
+          onClick={Actions.toggleNode}
+        >
+          {trace.direct ? "Direct only" : "Highlight node"}
+        </button>
+      )}
       <button
         id="trace-open"
         type="button"
-        aria-keyshortcuts="T"
-        title={trace?.rootNets?.length && !trace.expanded ? "Trace the full node (T)" : "Open trace (T)"}
+        aria-keyshortcuts="Shift+T"
+        title="Open trace window (Shift+T)"
         onClick={Actions.openTrace}
       >
         Trace
