@@ -169,6 +169,46 @@ test('a module with no layout of its own is seen in its parent\'s, its parts lit
   assert.deepEqual(errors,[]);await page.close();
 });
 
+test('a terminal body highlights only its landed conductors until Trace or T',async()=>{
+  const {page,errors}=await open('cabinet-io');
+  const graph=JSON.parse(readFileSync(artifact('cabinet-io','design.json'),'utf8'));
+  const cabinet='plant/CAB-IO', block=cabinet+'/X1.L';
+  await enter(page,cabinet);
+  const local=graph.derived.conductors.filter(c=>[...c.a.lands,...c.b.lands].some(p=>p.startsWith(block+':')));
+  const ends=new Set(local.flatMap(c=>[...c.a.lands,...c.b.lands]));
+  const node=graph.derived.nodes.find(n=>n.ports.includes(block+':1'));
+  const count=async()=>Number(await page.locator('#canvas').getAttribute('data-highlighted'));
+  assert(local.length>1 && ends.size<node.ports.length);
+  const body=page.locator(`#canvas g[data-instance="${block}"] rect.box`).first();
+  await body.dispatchEvent('click');await ready(page);
+  assert.equal(await selectedPath(page),block);
+  assert.equal(await count(),ends.size);
+  const wires=()=>page.locator('#canvas g[data-connections]:has(.edge.highlight)').evaluateAll(rows=>
+    [...new Set(rows.map(r=>r.dataset.connections))].sort());
+  assert.deepEqual(await wires(),local.map(c=>c.id).sort());
+  await page.keyboard.press('t');
+  await page.locator('#trace-close').click();await ready(page);
+  assert.equal(await count(),node.ports.length);
+  await body.dispatchEvent('click');await ready(page);
+  assert.equal(await count(),ends.size,'picking the same terminal replaces the expanded trace');
+  await view(page,'layout');
+  await page.locator(`#canvas [data-placed="${block}"] rect.box`).first().dispatchEvent('click');await ready(page);
+  assert.equal(await count(),ends.size);
+  await page.locator('#trace-open').click();
+  await page.locator('#trace-close').click();await ready(page);
+  assert.equal(await count(),node.ports.length);
+  // A jumper joins several blocks. A wire ending on its neighbour stays dim.
+  await pick(page,cabinet+'/X1.N1');
+  assert.equal(await count(),2);
+  await pick(page,cabinet+'/X1.N3');
+  assert.equal(await count(),0,'no conductor is landed here');
+  await page.keyboard.press('t');
+  await page.locator('#trace-close').click();await ready(page);
+  assert.equal(await count(),graph.derived.nodes.find(n=>n.ports.includes(cabinet+'/X1.N3:1')).ports.length,
+    'Trace can still follow the jumper');
+  assert.deepEqual(errors,[]);await page.close();
+});
+
 test('a followed net shows each of its wires on the panel, and a picked wire is followed alone',async()=>{
   const graph=JSON.parse(readFileSync(artifact('cabinet-io','design.json'),'utf8'));
   const {estimates}=graph.derived.arrangements.find(one=>one.assembly==='plant/CAB-IO');
@@ -178,6 +218,13 @@ test('a followed net shows each of its wires on the panel, and a picked wire is 
   // At rest no wire is drawn: the plate is the parts as mounted.
   assert.equal(await page.locator('#canvas g[data-wire]').count(),0);
   await page.locator('.pin-region[data-port-id="plant/CAB-IO/X1.L:1"]').dispatchEvent('click');await ready(page);
+  const pin='plant/CAB-IO/X1.L:1';
+  const direct=graph.derived.conductors.filter(one=>[...one.a.lands,...one.b.lands].includes(pin));
+  const local=estimates.filter(e=>direct.some(one=>one.id===e.conductor) && e.route?.length>1);
+  assert.deepEqual(await page.locator('#canvas g[data-wire]').evaluateAll(gs=>gs.map(g=>g.dataset.wire).sort()),
+    local.map(one=>one.conductor).sort(),'only the wires at the picked port');
+  await page.keyboard.press('t');
+  await page.locator('#trace-close').click();await ready(page);
   // The node W1 is on, through every terminal it crosses.
   const w1net=graph.connections.find(c=>c.id.endsWith('connection:W1')).net;
   const nets=new Set(graph.derived.nodes.find(node=>node.nets.includes(w1net))?.nets || [w1net]);
@@ -207,8 +254,9 @@ test('a followed net shows each of its wires on the panel, and a picked wire is 
   // Only the terminals it lands on stand forward.
   const lands=['a','b'].flatMap(end=>graph.derived.conductors.find(c=>c.id===w1id)[end].lands);
   assert.equal(Number(await page.locator('#canvas').getAttribute('data-highlighted')),lands.length);
-  // A terminal follows its node again.
-  await page.locator('.pin-region[data-port-id="plant/CAB-IO/X1.L:1"]').dispatchEvent('click');await ready(page);
+  // The same trace is available directly from the wire.
+  await page.locator('#trace-open').click();
+  await page.locator('#trace-close').click();await ready(page);
   assert.equal(await page.locator('#canvas g[data-wire]').count(),routed.length);
   // Stopping the trace takes the wires away again.
   await page.keyboard.press('Escape');await ready(page);
@@ -466,7 +514,7 @@ test('offline assembly navigation, highlighting, and search',async()=>{
   assert(await page.locator('#canvas g[data-instance="plant/CAB-1"]').count());
   await follow(page,'plant/CAB-1/A_RTD:1');
   assert.equal(await page.locator('#canvas').getAttribute('data-highlighted'),'10',
-    'one click follows the whole node, across the drawings it reaches');
+    'Trace follows the whole node, across the drawings it reaches');
   assert.equal(await page.locator('#followed').isVisible(),true);
   const geometry=()=>page.evaluate(()=>Object.fromEntries([...document.querySelectorAll('#canvas g[data-instance]')]
     .map(g=>[g.dataset.instance,g.getAttribute('transform')+' '+g.querySelector('rect.box')?.getAttribute('height')])));

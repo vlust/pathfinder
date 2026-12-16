@@ -156,6 +156,9 @@ export async function follow(page,port) {
     }
   }
   await row.locator('td:first-child').click();await ready(page);
+  // These callers follow the whole node beyond the first landing.
+  await page.locator('#trace-open').click();
+  await page.locator('#trace-close').click();await ready(page);
 }
 
 // Select a thing by the search at the browser's head, as a reader finds a

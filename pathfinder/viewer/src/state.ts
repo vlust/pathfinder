@@ -55,8 +55,11 @@ export type SelectionKind = Selection["kind"];
 export const NOTHING: Selection = {kind: "none"};
 
 /** What is followed, and everything it lights: one node named by one of
- * its nets, one conductor alone, or one signal. */
+ * its nets, a port's immediate connections, one conductor, or one signal. */
 export interface Trace {
+  /** One starting net per circuit, also used to name a multi-level trace. */
+  rootNets?: string[];
+  expanded?: boolean;
   kind: "nets" | "connections" | "signals";
   id: string;
   snapshot: "current" | "previous";

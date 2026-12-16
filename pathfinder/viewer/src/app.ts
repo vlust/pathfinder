@@ -99,6 +99,25 @@ document.addEventListener("keydown", event => {
   const target = event.target as Element | null;
   // Esc in the browser puts it away (its popover does), and goes no further.
   if (event.key === "Escape" && !target?.matches?.("input,select,textarea")) Controls.stopFollowingThing();
+  if (
+    event.key.toLowerCase() === "t" &&
+    S.followed.value &&
+    !event.defaultPrevented &&
+    !event.repeat &&
+    !event.isComposing &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey &&
+    !event.shiftKey &&
+    !event
+      .composedPath()
+      .some(
+        el => el instanceof HTMLElement && (el.isContentEditable || el.matches("input,select,textarea,[role=textbox]")),
+      )
+  ) {
+    event.preventDefault();
+    Actions.openTrace();
+  }
   // A slash opens the browser on its search, as in most editors.
   if (event.key === "/" && !target?.matches?.("input,select,textarea") && !event.ctrlKey && !event.metaKey) {
     event.preventDefault();

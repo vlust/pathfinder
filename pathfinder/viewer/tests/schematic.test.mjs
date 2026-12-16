@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {cpSync, readFileSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
-import {setUp, tearDown, root, pf, browser, temp, build, artifact, theme, ready, clickRoute, open, enter, view, domain, selectedPath, follow, pick, sidebar, aboutBlocks, state, hoverOf, drag, watching, commentedProject, faces, side, near, contacts, designOf} from './browser.mjs';
+import {setUp, tearDown, root, pf, browser, temp, build, artifact, theme, ready, clickRoute, open, browse, enter, view, domain, selectedPath, follow, pick, sidebar, aboutBlocks, state, hoverOf, drag, watching, commentedProject, faces, side, near, contacts, designOf} from './browser.mjs';
 
 before(setUp);
 after(tearDown);
@@ -170,6 +170,44 @@ test('a whole mate is one hairline, and opens to selectable pins without losing 
   assert.deepEqual(errors,[]);await page.close();
 });
 
+test('a pin and its wire highlight one step, and Trace or T follows the full node',async()=>{
+  const {page,errors}=await open('one');
+  await domain(page,'electrical');
+  const graph=await designOf(page), port='plant/TT-101:1';
+  const node=graph.derived.nodes.find(n=>n.ports.includes(port));
+  const wire=graph.derived.conductors.find(c=>[...c.a.lands,...c.b.lands].includes(port)).id;
+  const lit=()=>page.locator('#canvas g[data-connections]:has(.edge.highlight)').evaluateAll(rows=>
+    [...new Set(rows.map(r=>r.dataset.connections))]);
+  const count=async()=>Number(await page.locator('#canvas').getAttribute('data-highlighted'));
+  await page.locator(`#canvas rect.socket[data-port-id="${port}"]`).dispatchEvent('click');await ready(page);
+  assert.deepEqual(await lit(),[wire]);
+  assert.equal(await count(),2);
+  assert.equal(await page.locator('#trace').isVisible(),false);
+  await page.locator('#trace-open').click();
+  assert.equal(await count(),node.ports.length);
+  assert(node.ports.length>2);
+  await page.locator('#trace-close').click();
+  await page.locator(`#canvas g[data-connections="${wire}"] .edge-hit`).first().dispatchEvent('click');await ready(page);
+  assert.deepEqual(await lit(),[wire]);
+  assert.equal(await count(),2);
+  await page.keyboard.press('t');
+  assert.equal(await page.locator('#trace').isVisible(),true);
+  assert.equal(await count(),node.ports.length);
+  assert.equal(await selectedPath(page),'connections:'+wire);
+  await page.locator('#trace-close').click();
+  // On the unwired side of the terminal the pin follows just its local net.
+  await enter(page,'plant/CAB-1');
+  const logical='plant/CAB-1/A_RTD:1', net=graph.ports.find(p=>p.id===logical).net;
+  await page.locator(`#canvas rect.socket[data-port-id="${logical}"]`).dispatchEvent('click');await ready(page);
+  assert.equal(await count(),graph.ports.filter(p=>p.net===net).length);
+  assert(await count()<node.ports.length);
+  await browse(page);
+  await page.locator('#search').press('t');
+  assert.equal(await page.locator('#search').inputValue(),'t','typing in search leaves the trace closed');
+  assert.equal(await page.locator('#trace').isVisible(),false);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
 test('drawings show individual conductors, and a click on a conductor selects it',async()=>{
   const {page,errors}=await open('one');
   const label=text=>page.locator('#canvas text.edge-label').filter({hasText:text}).first();
@@ -177,7 +215,7 @@ test('drawings show individual conductors, and a click on a conductor selects it
   assert.equal(await page.locator('#canvas g[data-edge-id]').count(),24,'the mates in, and each conductor into its cable and out to the leads');
   assert.equal(await page.locator('#canvas text.edge-label').count(),0,'neither a mate nor a conductor is labelled: its look says what it is');
   assert.equal(await page.locator('#canvas g[data-instance="plant/W-FIELD-1/X1"] rect.socket').count(),16);
-  // A conductor's row selects that conductor, and highlights its node.
+  // A conductor's row selects and highlights just that conductor.
   await page.locator('#canvas rect.cable-row-hit[data-conductor="plant/W-FIELD-1/connection:W1.7"]').dispatchEvent('click');await ready(page);
   assert.equal(await selectedPath(page),'connections:plant/W-FIELD-1/connection:W1.7');
   assert.equal(await page.locator('#canvas').getAttribute('data-following'),'true');
@@ -473,8 +511,11 @@ test('a net\'s lines branch only at a dot, and meet it square',async()=>{
         if (op==='Q') { eased.push({x:n[0],y:n[1]}); points.push({x:n[0],y:n[1]},{x:n[2],y:n[3]}); }
         else points.push({x:n[0],y:n[1]});
       }
-      // A bridge is one conductor: its comb branches as one net.
-      return {id:group.dataset.edgeId,nets:group.dataset.bridge?[`bridge:${group.dataset.bridge}`]:group.dataset.nets.split(' '),points,eased};
+      // A comb branches as a unit. Independent conductors on the same
+      // circuit can cross without making that crossing a splice.
+      const nets=group.dataset.bridge?[`bridge:${group.dataset.bridge}`]:
+        group.querySelector('.wire-paint')?[group.dataset.edgeId]:group.dataset.nets.split(' ');
+      return {id:group.dataset.edgeId,nets,points,eased};
     });
     const dots=[...document.querySelectorAll('#canvas circle.junction-dot')].filter(dot=>!dot.closest('g[data-instance]'))
       .map(dot=>`${dot.cx.baseVal.value},${dot.cy.baseVal.value}`);
@@ -630,8 +671,7 @@ test('a connector is drawn as its contacts: the wire in on a stub under its name
   const pin=await page.locator('#canvas g[data-instance="plant/W-UMB-1/X1"] path.contact-pin').first().evaluate(one=>parseFloat(getComputedStyle(one).strokeWidth));
   const stub=await page.locator('#canvas g[data-instance="plant/W-UMB-1/X1"] path.contact-stub').first().evaluate(one=>parseFloat(getComputedStyle(one).strokeWidth));
   assert(pin>stub,`a pin's circle is drawn heavier than its stub: ${pin} and ${stub}`);
-  // A contact is followed from either half of its row: the wire's half
-  // lights the node behind it, and its name and both halves.
+  // A contact can be picked from either half. Its name lights with the pin.
   const [first]=(await contacts(page,'plant/W-UMB-1/P1')).filter(row=>row.ports.length===2);
   await page.locator(`#canvas rect.socket[data-port-id="${first.ports[0].port}"]`).dispatchEvent('click');await ready(page);
   const lit=page.locator('#canvas g[data-instance="plant/W-UMB-1/P1"] g.contact.highlight');
