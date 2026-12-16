@@ -126,10 +126,13 @@ function netTrace(idx: Index, net: string): Trace {
 }
 /** One step from a port. A pin can have several conductors. A module
  * boundary can instead name the visible connections on this sheet. */
-export function followPort(net: string, pins: readonly string[], visible?: readonly string[]) {
+export function portTrace(net: string, pins: readonly string[], visible?: readonly string[]) {
   const idx = pins.length ? snapshotFor("ports", pins[0]) : snapshotFor("nets", net);
   const connections = new Set(visible ?? pins.flatMap(port => (idx.atPort.get(port) || []).map(at => at.id)));
-  followed.value = localTrace(idx, [net], connections, new Set(pins), new Set(connections.size ? [] : [net]));
+  return localTrace(idx, [net], connections, new Set(pins), new Set(connections.size ? [] : [net]));
+}
+export function followPort(net: string, pins: readonly string[], visible?: readonly string[]) {
+  followed.value = portTrace(net, pins, visible);
 }
 /** Following a signal: every pin and connection that carries any field of
  * it, and the nets wholly on it. */
@@ -143,7 +146,7 @@ export function signalTrace(idx: Index, id: string): Trace {
 }
 // A terminal can span several independent levels. Collect the wires at
 // its clamps, without stepping through a jumper or an internal join.
-function traceOfPick(kind: string, id: string): Trace | null | undefined {
+export function traceOfPick(kind: string, id: string): Trace | null | undefined {
   const idx = snapshotFor(kind, id);
   if (kind === "connections") return conductorTrace(idx, id);
   if (kind === "nets") return netTrace(idx, id);
@@ -242,6 +245,28 @@ export function stopFollowing() {
   batch(() => {
     followed.value = null;
     traceOpen.value = false;
+  });
+}
+// A second T on the same target must restore its direct connections.
+// Different pins can share both the same net and the same part.
+function sameDirect(a: Trace, b: Trace) {
+  const same = (left: ReadonlySet<string>, right: ReadonlySet<string>) =>
+    left.size === right.size && [...left].every(id => right.has(id));
+  return (
+    a.kind === b.kind &&
+    a.id === b.id &&
+    a.snapshot === b.snapshot &&
+    same(a.connections, b.connections) &&
+    same(a.ports, b.ports)
+  );
+}
+/** Trace under the pointer without changing the inspector selection. */
+export function traceShortcut(hovered: Trace | null | undefined, showWindow: boolean) {
+  batch(() => {
+    const direct = followed.value?.direct;
+    if (hovered?.rootNets?.length && (!direct || !sameDirect(direct, hovered))) followed.value = hovered;
+    if (showWindow) openTrace();
+    else toggleNode();
   });
 }
 /** T switches the highlight in place. A fresh pick replaces both scopes. */

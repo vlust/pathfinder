@@ -54,6 +54,14 @@ export interface Highlight {
   connections: ReadonlySet<string>;
 }
 
+// Keep the exact projected pins and edges for keyboard tracing. A
+// module pin can stand for several ports or only the visible landings.
+export const traceTargets = new WeakMap<
+  Element,
+  | {kind: "port"; net: string; pins: readonly string[]; visible?: readonly string[]}
+  | {kind: "connections" | "nets"; id: string}
+>();
+
 type Point = {x: number; y: number};
 /** A sheet as it is drawn: every shape placed, every line routed as one
  * orthogonal polyline. */
@@ -1202,6 +1210,10 @@ async function render(ctx: SheetContext, ticket: number) {
         if (!at.has(id)) at.set(id, []);
         at.get(id)!.push(...edge.connections);
       }
+    const tracePin = (element: Element, socket: PF.Socket) => {
+      if (socket.nets.length === 1)
+        traceTargets.set(element, {kind: "port", net: socket.nets[0], pins: socket.ports, visible: at.get(socket.id)});
+    };
     const pickSocket = (path: string, socket: PF.Socket) => {
       if (socket.nets.length !== 1) return ctx.pick("instances", path);
       const net = socket.nets[0];
@@ -1295,10 +1307,12 @@ async function render(ctx: SheetContext, ticket: number) {
       (!edge.connections.length && edge.nets.some(id => highlight.nets.has(id)));
     // Open a whole interface first so the reader can pick which pin to
     // follow. A single line selects its own connection or net.
-    const pickEdge = (edge: PF.Edge) => {
-      if (edge.fold) ctx.toggleInterface?.(edge.fold);
-      else if (edge.connections.length) ctx.pick("connections", edge.connections[0]);
-      else ctx.pick("nets", edge.nets[0]);
+    const bindEdge = (group: Element, edge: PF.Edge) => {
+      if (edge.fold) return () => ctx.toggleInterface?.(edge.fold!);
+      const kind = edge.connections.length ? "connections" : "nets";
+      const id = edge.connections[0] ?? edge.nets[0];
+      traceTargets.set(group, {kind, id});
+      return () => ctx.pick(kind, id);
     };
     const focusWire = (edge: PF.Edge, ink: Element[]) => {
       const on = carrying(edge);
@@ -1324,6 +1338,7 @@ async function render(ctx: SheetContext, ticket: number) {
         "data-nets": edge.nets.join(" "),
         ...(route.bridge ? {"data-bridge": route.bridge} : {}),
       });
+      const pickEdge = bindEdge(group, edge);
       const hint = edge.fold ? `Expand ${edge.label} · ${edge.nets.length} nets` : edge.label;
       const ink = svg("g");
       group.appendChild(ink);
@@ -1337,7 +1352,7 @@ async function render(ctx: SheetContext, ticket: number) {
           class: "edge-hit",
           "aria-label": hint,
         });
-        activate(hit, () => pickEdge(edge));
+        activate(hit, pickEdge);
         group.appendChild(hit);
       }
       for (const label of route.labels || []) {
@@ -1345,7 +1360,7 @@ async function render(ctx: SheetContext, ticket: number) {
         if (written.has(place)) continue;
         written.add(place);
         const text = svg("text", {x: label.x, y: label.y + 11, class: "edge-label"}, label.text || short(edge.label));
-        text.addEventListener("click", () => pickEdge(edge));
+        text.addEventListener("click", pickEdge);
         group.appendChild(text);
       }
       // What the line's look says, in words: nothing built on it, a
@@ -1393,7 +1408,7 @@ async function render(ctx: SheetContext, ticket: number) {
         ...(colour?.inks && !edgeState(junction.edge) ? {style: `fill:${colour.inks[0]}`} : {}),
       });
       dot.appendChild(svg("title", {}, "Connected junction"));
-      dot.addEventListener("click", () => pickEdge(junction.edge));
+      dot.addEventListener("click", bindEdge(dot, junction.edge));
       marks.appendChild(dot);
       updates.push(() => {
         const layer = focusWire(junction.edge, [dot]) ? raisedMarks : marks;
@@ -1501,6 +1516,7 @@ async function render(ctx: SheetContext, ticket: number) {
               `${socket.name}\nContinues in the parent drawing\n${socket.nets.map(ctx.netLabel).join("\n")}`,
             ),
           );
+          tracePin(tag, socket);
           onPins([socket], tag);
           group.appendChild(tag);
         }
@@ -1549,6 +1565,7 @@ async function render(ctx: SheetContext, ticket: number) {
           "data-join": id,
         });
         const hit = svg("path", {d, class: "edge-hit", "aria-label": `${box.identity!.type} · ${a.name} to ${b.name}`});
+        traceTargets.set(hit, {kind: "nets", id: net});
         activate(hit, () => ctx.pick("instances", path!));
         const join = svg("g");
         join.append(wire, hit);
@@ -1702,7 +1719,10 @@ async function render(ctx: SheetContext, ticket: number) {
         });
         // Select the part and light just the connections at this pin.
         const owner = path;
-        if (owner && (!disclosure || disclosure.open)) activate(row, () => pickSocket(owner, socket));
+        if (owner && (!disclosure || disclosure.open)) {
+          tracePin(row, socket);
+          activate(row, () => pickSocket(owner, socket));
+        }
         row.appendChild(svg("title", {}, `${text}\n${socket.nets.map(ctx.netLabel).join("\n")}`));
         group.appendChild(row);
         if (!symbol && !box.junction)
@@ -1928,6 +1948,7 @@ async function render(ctx: SheetContext, ticket: number) {
             "data-port-id": socket.ports[0] || "",
             "aria-label": socket.ports[0] || `${box.id} ${socket.name}`,
           });
+          tracePin(hit, socket);
           activate(hit, () => pickSocket(path, socket));
           hit.appendChild(svg("title", {}, `${label} · ${socket.name}\n${socket.nets.map(ctx.netLabel).join("\n")}`));
           onPins([socket], band, hit);

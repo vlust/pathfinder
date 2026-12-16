@@ -170,6 +170,39 @@ test('a whole mate is one hairline, and opens to selectable pins without losing 
   assert.deepEqual(errors,[]);await page.close();
 });
 
+test('hover shortcuts follow the pin or wire under the pointer without a click',async()=>{
+  const {page,errors}=await open('one');
+  await domain(page,'electrical');
+  const graph=await designOf(page), port='plant/TT-101:1';
+  const node=graph.derived.nodes.find(n=>n.ports.includes(port));
+  const wire=graph.derived.conductors.find(c=>[...c.a.lands,...c.b.lands].includes(port)).id;
+  const count=async()=>Number(await page.locator('#canvas').getAttribute('data-highlighted'));
+  const dialog=page.locator('#trace'), before=await state(page);
+  await page.locator(`#canvas rect.socket[data-port-id="${port}"]`).hover({timeout:5000});
+  assert.deepEqual(await state(page),before,'hover alone is passive');
+  await page.keyboard.press('t');
+  assert.equal(await dialog.isVisible(),false);
+  assert.equal(await count(),node.ports.length);
+  assert.equal(await selectedPath(page),before.selected);
+  await page.keyboard.press('t');
+  assert.equal(await count(),2);
+  await page.keyboard.press('Escape');
+  await clickRoute(page,`#canvas g[data-connections="${wire}"] .edge-hit`,{hover:true});
+  await page.keyboard.press('Shift+t');
+  assert.equal(await dialog.isVisible(),true);
+  assert.equal(await count(),node.ports.length);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('t');
+  assert.equal((await state(page)).followed,wire);
+  assert.equal(await count(),2);
+  assert.equal(await selectedPath(page),before.selected);
+  // Off the drawing the original shortcut still works on the last highlight.
+  await page.mouse.move(1,1);
+  await page.keyboard.press('t');
+  assert.equal(await count(),node.ports.length);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
 test('T toggles the full node in place and Shift+T opens the trace from a pin or wire',async()=>{
   const {page,errors}=await open('one');
   await domain(page,'electrical');
@@ -533,6 +566,12 @@ test('a function frames its parts with its doc, and no line crosses a frame',asy
   const flags=page.locator(`#canvas g[data-flag-conductor="${wire}"]`);
   const lit=()=>page.locator('#canvas g[data-connections]:has(.edge.highlight)').evaluateAll(rows=>
     [...new Set(rows.map(r=>r.dataset.connections))].sort());
+  await flags.first().locator('.flag-destination').hover({timeout:5000});
+  await page.keyboard.press('t');
+  assert((await lit()).length>1);
+  await page.keyboard.press('t');
+  assert.deepEqual(await lit(),[wire]);
+  await page.mouse.move(1,1);
   for(const [i,target] of ['.flag-destination','.net-tag-label'].entries()) {
     await flags.nth(i).locator(target).dispatchEvent('click');await ready(page);
     assert.deepEqual(await lit(),[wire]);
