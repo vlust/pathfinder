@@ -822,6 +822,60 @@ test("a part's own nets and anchors orient both ends without changing the projec
   }
 });
 
+// Two cables on one circuit, joined at a feed-through terminal inside a cabinet.
+function feedThrough() {
+  const net='p/net:signal', terminal='p/CAB/X';
+  const port=id=>{const [instance,name]=id.split(':');return {id,instance,name,net,domain:'electrical'};};
+  const component=path=>({path,parent:'p',kind:'component'});
+  return written({instances:[{path:'p',kind:'module'},component('p/A'),component('p/B'),
+      component('p/C1'),component('p/C2'),{path:'p/CAB',parent:'p',kind:'module',io:{signal:net}},
+      {path:terminal,parent:'p/CAB',kind:'component'}],
+    ports:['p/A:1','p/CAB/X:a','p/CAB/X:b','p/B:1'].map(port),
+    nets:[{id:net,owner:'p',name:'signal',domain:'electrical'},
+      {id:'p/CAB/X/net:through',owner:terminal,name:'through',domain:'electrical',ports:['p/CAB/X:a','p/CAB/X:b']}],
+    connections:[connection('C1.1',net,'p/A:1','p/CAB/X:a',{cable:'p/C1',designator:'C1/1'}),
+      connection('C2.1',net,'p/CAB/X:b','p/B:1',{cable:'p/C2',designator:'C2/1'})]});
+}
+
+test('closing a cabinet keeps both cable landings and the join inside the cabinet',async()=>{
+  const idx=PF.index(feedThrough());
+  for(const open of [false,true]) {
+    const sheet=PF.projectSchematic(idx,'p','electrical',new Map([['p/CAB',open]]));
+    const {layout,boxes}=await PFSchematic.arrange(idx,sheet,'p');
+    const box=boxes.find(box=>box.id===(open?'p/CAB/X':'p/CAB'));
+    assert.equal(sheet.edges.length,4,'each core has two ends, with no extra net line');
+    const ends=box.sockets.map(s=>[s.physicalPorts,sheet.edges.find(e=>e.a===s.id||e.b===s.id)?.cable]);
+    assert.deepEqual(ends,[[['p/CAB/X:a'],'p/C1'],[['p/CAB/X:b'],'p/C2']]);
+    assert.deepEqual(box.joins.map(j=>[j.a.id,j.b.id]),[box.sockets.map(s=>s.id)]);
+    assert.deepEqual(layout.junctions,[],'no splice outside the box');
+    if(!open) assert.deepEqual(box.sockets.map(s=>[s.name,s.label]),[['signal','X:a'],['signal','X:b']]);
+  }
+});
+
+test('hidden wiring joins its landings while external wires stay distinct',async()=>{
+  const raw=feedThrough();
+  raw.nets.pop();
+  raw.connections.push(connection('W','p/net:signal','p/CAB/X:a','p/CAB/X:b',{owner:'p/CAB'}));
+  const idx=PF.index(raw);
+  const {boxes,edges}=await PFSchematic.arrange(idx,PF.projectSchematic(idx,'p','electrical'),'p');
+  assert.equal(boxes.find(box=>box.id==='p/CAB').joins.length,1);
+  assert.equal(edges.length,4,'the internal wire stays inside');
+  const inside=PF.projectSchematic(idx,'p/CAB','electrical');
+  assert.equal(inside.boxes.filter(box=>box.boundary).flatMap(box=>box.sockets).length,2,
+    'each external core enters the sheet separately');
+});
+
+test('a shared circuit alone does not establish a physical join inside a cabinet',async()=>{
+  const raw=feedThrough();
+  raw.nets.pop();
+  const idx=PF.index(raw);
+  const {boxes}=await PFSchematic.arrange(idx,PF.projectSchematic(idx,'p','electrical'),'p');
+  const box=boxes.find(box=>box.id==='p/CAB');
+  assert.equal(box.sockets.length,2);
+  assert.deepEqual(box.joins,[]);
+});
+
+
 test('physical endpoint labels resolve through wrappers without replacing circuit identity',()=>{
   const view=PF.projectSchematic(idx,'plant/CAB-1','electrical');
   const strip=view.boxes.find(b=>b.id==='plant/CAB-1/X1');

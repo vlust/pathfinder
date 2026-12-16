@@ -238,6 +238,8 @@ export interface Socket {
   disclosure?: {id: string; name: string; open: boolean};
   physicalName?: string;
   physicalPorts?: string[];
+  /** Landing points connected inside a closed module share this key. */
+  internalGroup?: string;
   // A cable's row: which conductor passes, and at which end.
   row?: string;
   end?: End;
@@ -1607,11 +1609,8 @@ function search(idx: Index, query: string): {kind: Kind; id: string}[] {
       .map(c => ({kind: "connections" as const, id: c.id})),
   ];
 }
-// Leads are the finest physical granularity a drawing can show: one port
-// carrying one net, named as the io records it. A net the module was given
-// at several fields is one lead still, one place to land: it is drawn under
-// the first field and called what its owner calls it, since the module has
-// no one name for it.
+// A module has one logical lead per net, even when several fields name
+// it. The projection separates the physical landings of visible wires.
 const ioLeads = (idx: Index, instance: Instance | null | undefined): IoLead[] => {
   const fields = new Map<string, string[]>();
   for (const [name, net] of Object.entries(ioOf(instance))) {
@@ -1669,8 +1668,8 @@ function portsByNet(idx: Index): Map<string, Port[]> {
   }
   return byNets.get(idx)!;
 }
-function groups(idx: Index): Map<string, string> {
-  if (grouped.has(idx)) return grouped.get(idx)!;
+function groups(idx: Index, closed?: ReadonlyMap<string, string>): Map<string, string> {
+  if (!closed && grouped.has(idx)) return grouped.get(idx)!;
   const root = new Map(idx.design.ports.map(port => [port.id, port.id]));
   const find = (id: string) => {
     while (root.get(id) !== id) id = root.get(id)!;
@@ -1689,8 +1688,17 @@ function groups(idx: Index): Map<string, string> {
   for (const ports of portsByNet(idx).values())
     if (ports.length > 1 && ports.every(port => idx.mounted(port)))
       for (const port of ports.slice(1)) join(ports[0].id, port.id);
+  // In a closed module the viewer also hides the wires between its
+  // parts. Only a path wholly inside the box can join two of its pins.
+  if (closed)
+    for (const one of idx.conductors.values()) {
+      if (one.a.lands.length !== 1 || one.b.lands.length !== 1) continue;
+      const [a, b] = [one.a.lands[0], one.b.lands[0]];
+      const box = lookup(closed, idx.ports.get(a)?.instance);
+      if (box && box === lookup(closed, idx.ports.get(b)?.instance)) join(a, b);
+    }
   const result = new Map([...root.keys()].map(id => [id, find(id)]));
-  grouped.set(idx, result);
+  if (!closed) grouped.set(idx, result);
   return result;
 }
 // What one place made of several ports is called: one name, the range of
@@ -2015,13 +2023,32 @@ function project(idx: Index, scope: string, opened?: Opened | null): Projection 
     const [first, ...others] = [...pieces.values()].map(entry);
     for (const other of others) runs.push({a: first, b: other, nets: [net]});
   }
-  // Every sheet draws alike, whatever is inside the boxes: a drawn place is
-  // one lead, on one net, and a line is one connection, or one net where
-  // nothing is built.
+  // Keep the io lead for net connectivity above. For drawing, distinguish
+  // the actual ports reached by visible conductors on that lead. Internal
+  // wiring and ambiguous flying ends must not create extra pins.
+  const landings = new Map<Lead, Set<string>>();
+  function landing(lead: Lead, one: IndexedConductor | null | undefined, end: End) {
+    if (one?.by !== "conductor" || byId.get(lead.box)?.instance?.kind !== "module") return;
+    const ports = one[end].lands;
+    if (ports.length === 1 && idx.ports.has(ports[0])) return ports[0];
+  }
+  for (const run of runs) {
+    const one = run.connection && idx.conductors.get(run.connection);
+    if (!one) continue;
+    for (const end of ["a", "b"] as const) {
+      const lead = run[end],
+        port = landing(lead, one, end);
+      if (!port) continue;
+      if (!landings.has(lead)) landings.set(lead, new Set());
+      landings.get(lead)!.add(port);
+    }
+  }
+  let internal: Map<string, string> | undefined;
   const sockets = new Map<string, Socket>();
-  function socketOf(lead: Lead): Socket {
+  function socketOf(lead: Lead, port?: string): Socket {
     const box = byId.get(lead.box)!,
-      id = `socket:${lead.box}:${lead.name}`;
+      split = port && (landings.get(lead)?.size || 0) > 1,
+      id = `socket:${lead.box}:${lead.name}${split ? `#${port}` : ""}`;
     if (!sockets.has(id)) {
       const socket: Socket = {
         id,
@@ -2031,6 +2058,11 @@ function project(idx: Index, scope: string, opened?: Opened | null): Projection 
         ports: [],
         domain: idx.nets.get(lead.net)?.domain || "electrical",
       };
+      if (split && !box.boundary) {
+        socket.ports.push(port);
+        internal ??= groups(idx, owner);
+        socket.internalGroup = internal.get(port);
+      }
       sockets.set(id, socket);
       box.sockets.push(socket);
     }
@@ -2048,10 +2080,10 @@ function project(idx: Index, scope: string, opened?: Opened | null): Projection 
     socketOf(b);
   }
   runs.forEach((run, n) => {
-    const a = socketOf(run.a),
-      b = socketOf(run.b),
-      domain = idx.nets.get(run.nets[0])?.domain;
     const one = run.connection ? idx.conductors.get(run.connection) : null;
+    const a = socketOf(run.a, landing(run.a, one, "a")),
+      b = socketOf(run.b, landing(run.b, one, "b")),
+      domain = idx.nets.get(run.nets[0])?.domain;
     const side = run.cable ? (run.b.box === `cable:${run.cable}` ? "#a" : "#b") : "";
     edges.push({
       id: one ? `edge:${one.id}${side}` : `edge:net:${run.nets[0]}#${n}`,
@@ -2092,7 +2124,9 @@ function project(idx: Index, scope: string, opened?: Opened | null): Projection 
       socket.physicalPorts = [...socket.ports];
       continue;
     }
-    const ports = idx.design.ports.filter(p => within(p.instance, path) && socket.nets.includes(p.net));
+    const ports = socket.ports.length
+      ? socket.ports.map(id => idx.ports.get(id)!)
+      : idx.design.ports.filter(p => within(p.instance, path) && socket.nets.includes(p.net));
     socket.physicalPorts = ports.map(p => p.id);
     if (ports.length !== 1) continue; // A fan-out has no single physical endpoint.
     const port = ports[0];

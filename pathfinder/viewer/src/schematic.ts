@@ -554,6 +554,17 @@ async function arrange(
             })
             .filter((join): join is Join => !!join.a && !!join.b && join.a.id !== join.b.id)
         : [];
+    // A closed module keeps the continuity hidden behind its landings.
+    // The same net name alone is no evidence for a link inside this box.
+    if (!box.symbol?.drawn && box.instance?.kind === "module") {
+      const first = new Map<string, PF.Socket>();
+      for (const pin of box.sockets) {
+        if (!pin.internalGroup) continue;
+        const a = first.get(pin.internalGroup);
+        if (a) joins.push({id: `through:${pin.id}`, net: pin.nets[0], a, b: pin});
+        else first.set(pin.internalGroup, pin);
+      }
+    }
     if (joins.length) headerHeight += 12;
     const drawn: DrawnBox = Object.assign(box, {identity, purposeLines, headerHeight, joins});
     drawn.connector = connectorOf(merged, drawn);
@@ -1022,13 +1033,7 @@ async function arrange(
       : {id: frame.id, frame: frame.frame, padding: {top: 52, left: 24, bottom: 24, right: 24}},
   );
   const memoryKey = `${scope}|${projection.domain}|${frames.map(frame => frame.id).join(",")}`;
-  // A wire alone at both its ends: no other line ends on either place.
-  const ending = new Map<string, number>();
-  for (const edge of edges) for (const end of [edge.a, edge.b]) ending.set(end, (ending.get(end) || 0) + 1);
-  const wired = (edge: (typeof edges)[number]) =>
-    edge.connections.some(id => merged.conductors.get(id)?.by === "conductor") &&
-    ending.get(edge.a) === 1 &&
-    ending.get(edge.b) === 1;
+  const wired = (edge: PF.Edge) => edge.connections.some(id => merged.conductors.get(id)?.by === "conductor");
   const drawing = Arrange.arrange({
     direction: hints?.direction || "right",
     boxes: graphBoxes,
@@ -1039,10 +1044,8 @@ async function arrange(
         id: edge.id,
         a: edge.a,
         b: edge.b,
-        // Lines of one net share their runs, as a net drawn is one node; a
-        // wire landed on a point of its own at both ends is a conductor of
-        // its own and runs on its own, never merged with the wire beside it.
-        // Where two lines end on one place they meet there, at its dot.
+        // A logical net may branch along its run. Conductors meet only
+        // at their landings, even when several end on the same pin.
         net:
           bridgeNet.get(edge.id) ||
           (edge.nets.length && !wired(edge) ? `${edge.domain}|${[...edge.nets].sort().join(",")}` : undefined),

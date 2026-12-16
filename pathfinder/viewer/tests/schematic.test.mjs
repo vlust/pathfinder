@@ -473,8 +473,11 @@ test('a net\'s lines branch only at a dot, and meet it square',async()=>{
         if (op==='Q') { eased.push({x:n[0],y:n[1]}); points.push({x:n[0],y:n[1]},{x:n[2],y:n[3]}); }
         else points.push({x:n[0],y:n[1]});
       }
-      // A bridge is one conductor: its comb branches as one net.
-      return {id:group.dataset.edgeId,nets:group.dataset.bridge?[`bridge:${group.dataset.bridge}`]:group.dataset.nets.split(' '),points,eased};
+      // A comb branches as a unit. Independent conductors on the same
+      // circuit can cross without making that crossing a splice.
+      const nets=group.dataset.bridge?[`bridge:${group.dataset.bridge}`]:
+        group.querySelector('.wire-paint')?[group.dataset.edgeId]:group.dataset.nets.split(' ');
+      return {id:group.dataset.edgeId,nets,points,eased};
     });
     const dots=[...document.querySelectorAll('#canvas circle.junction-dot')].filter(dot=>!dot.closest('g[data-instance]'))
       .map(dot=>`${dot.cx.baseVal.value},${dot.cy.baseVal.value}`);
