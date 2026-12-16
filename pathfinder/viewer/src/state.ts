@@ -59,7 +59,8 @@ export const NOTHING: Selection = {kind: "none"};
 export interface Trace {
   /** One starting net per circuit, also used to name a multi-level trace. */
   rootNets?: string[];
-  expanded?: boolean;
+  /** The exact local highlight to restore when leaving a full node. */
+  direct?: Trace;
   kind: "nets" | "connections" | "signals";
   id: string;
   snapshot: "current" | "previous";

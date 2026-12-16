@@ -464,22 +464,42 @@ test('a function frames its parts, and a wire leaving it ends at a point that na
   // W1 stays whole inside the supply; W2 is two halves, each ending at its
   // own frame's point, and both still select W2.
   assert.deepEqual(lines['edge:p/CAB/connection:W1'],['p/CAB/F','p/CAB/G']);
-  assert.deepEqual(lines['edge:p/CAB/connection:W2@a'],['p/CAB/F','point:function:p/CAB#0|p/CAB/net:fused']);
-  assert.deepEqual(lines['edge:p/CAB/connection:W2@b'],['p/CAB/S','point:function:p/CAB#1|p/CAB/net:fused']);
-  assert(sheet.edges.filter(edge=>edge.interrupted).every(edge=>edge.connections[0]==='p/CAB/connection:W2' || edge.nets[0]==='p/net:feed'));
-  const point=id=>sheet.boxes.find(box=>box.id===`point:${id}`);
-  assert.equal(point('function:p/CAB#0|p/CAB/net:fused').frame,'function:p/CAB#0');
-  assert.deepEqual(point('function:p/CAB#0|p/CAB/net:fused').to,[{kind:'function',name:'Door'}]);
-  assert.deepEqual(point('function:p/CAB#1|p/CAB/net:fused').to,[{kind:'function',name:'Supply'}]);
-  assert.equal(point('function:p/CAB#1|p/CAB/net:fused').sockets[0].name,'+24V-F');
-  // The io lands inside the supply: its point says so, and it is not drawn
-  // again at the sheet's edge.
-  assert.deepEqual(point('function:p/CAB#0|p/net:feed').to,[{kind:'io',name:'feed'}]);
+  const point=half=>sheet.boxes.find(box=>box.id===sheet.sockets.get(sheet.edges.find(edge=>edge.id===half).b).box);
+  const a=point('edge:p/CAB/connection:W2@a'), b=point('edge:p/CAB/connection:W2@b');
+  assert.equal(a.frame,'function:p/CAB#0');
+  assert.equal(b.frame,'function:p/CAB#1');
+  assert.deepEqual(a.to,[{kind:'function',name:'Door'}]);
+  assert.deepEqual(b.to,[{kind:'function',name:'Supply'}]);
+  assert.deepEqual(a.continuation,{conductor:'p/CAB/connection:W2',destination:'S:a'});
+  assert.deepEqual(b.continuation,{conductor:'p/CAB/connection:W2',destination:'F:2'});
+  assert.equal(b.sockets[0].name,'+24V-F');
+  // The io lands inside the supply. A logical flag still names the io.
+  const feed=sheet.boxes.find(box=>box.interruption && box.net==='p/net:feed');
+  assert.deepEqual(feed.to,[{kind:'io',name:'feed'}]);
+  assert.equal(feed.continuation,undefined);
   assert(!sheet.boxes.some(box=>box.boundary),'no io box is left with nothing on it');
   // A sheet without functions is drawn as before.
   const plain=functioned();plain.instances[1].aspects={};
   const whole=PF.projectSchematic(PF.index(plain),'p/CAB','electrical');
   assert(!whole.boxes.some(box=>box.interruption) && !whole.edges.some(edge=>edge.interrupted));
+});
+
+test('wires sharing a net get separate flags with local and off-sheet destinations',()=>{
+  const data=functioned(), net='p/CAB/net:fused';
+  data.instances[1].io.out=net;
+  data.instances.push({path:'p/REMOTE',kind:'component',parent:'p',aspects:{},io:{},attributes:{}});
+  data.ports.push({id:'p/REMOTE:1',instance:'p/REMOTE',name:'1',net,domain:'electrical'});
+  data.connections.push(connection('W3',net,'p/REMOTE:1','p/CAB/F:2'));
+  const sheet=PF.projectSchematic(PF.index(data),'p/CAB','electrical');
+  const flags=sheet.boxes.filter(box=>box.frame==='function:p/CAB#0' && box.net===net && box.interruption);
+  assert.deepEqual(flags.map(box=>box.continuation).sort((a,b)=>a.destination.localeCompare(b.destination)),[
+    {conductor:'p/connection:W3',destination:'REMOTE:1'},
+    {conductor:'p/CAB/connection:W2',destination:'S:a'},
+  ]);
+  for(const flag of flags) {
+    const lines=sheet.edges.filter(edge=>edge.b===flag.sockets[0].id);
+    assert.deepEqual(lines.map(edge=>edge.connections),[[flag.continuation.conductor]]);
+  }
 });
 
 test('a cable and a jumper bar stand in the function of the parts they join, and one across two in neither',()=>{
@@ -511,6 +531,9 @@ test('a cable and a jumper bar stand in the function of the parts they join, and
     'the cable inside the supply is not cut at its frame');
   assert(sheet.edges.filter(edge=>edge.connections[0]==='p/CAB/connection:D.1').every(edge=>edge.interrupted),
     'the one across is cut at both frames');
+  const flags=sheet.boxes.filter(box=>box.continuation?.conductor==='p/CAB/connection:D.1');
+  assert.deepEqual(flags.map(box=>box.continuation.destination).sort(),['S:a','S:a','X2:a','X2:a'],
+    'both sides of the cable row keep their own continuations');
   assert.deepEqual(sheet.edges.filter(edge=>edge.nets[0]==='p/CAB/net:bar1').map(ends),[['p/CAB/B','p/CAB/X1']]);
   // A bar the sheet names in another function stays where it is named.
   data.instances[1].aspects.functions[1].parts.push('p/CAB/B');

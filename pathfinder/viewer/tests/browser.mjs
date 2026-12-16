@@ -101,7 +101,7 @@ export async function view(page,name) {
 }
 // An orthogonal route bends, so the centre of its bounding box is usually off
 // the line. Aim at a point on the path itself, the way a reader does.
-export async function clickRoute(page,selector,{count=1}={}) {
+export async function clickRoute(page,selector,{count=1,hover=false}={}) {
   const target=page.locator(selector).first();
   await target.evaluate(node=>node.scrollIntoView({block:'center',inline:'center'}));
   // Where another line crosses this one the click is the other line's, and
@@ -113,7 +113,8 @@ export async function clickRoute(page,selector,{count=1}={}) {
     const parts=[0.5,...Array.from({length:8},(_,n)=>[0.5-(n+1)*0.05,0.5+(n+1)*0.05]).flat()];
     return parts.map(point).find(p=>document.elementFromPoint(p.x,p.y)===node) || point(0.5);
   });
-  await page.mouse.click(at.x,at.y,{clickCount:count});
+  if (hover) await page.mouse.move(at.x,at.y);
+  else await page.mouse.click(at.x,at.y,{clickCount:count});
 }
 // The schematic's one domain, chosen where the scope has both.
 export async function domain(page,name) {
