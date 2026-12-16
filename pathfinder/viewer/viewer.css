@@ -771,7 +771,7 @@ button.icon.source-add:hover { color:var(--on-fill); background:var(--run-fill);
 .interruption.added .net-tag-label { fill:var(--added); } .interruption.removed .net-tag-label { fill:var(--removed); } .interruption.changed .net-tag-label { fill:var(--changed); }
 .parent-net { cursor:pointer; }
 .net-tag-tip { fill:none; stroke:var(--muted); stroke-width:max(1px,var(--hairline)); }
-.net-tag-label { fill:var(--muted); font:10px var(--mono); }
+.net-tag-label, .flag-destination { fill:var(--muted); font:10px var(--mono); }
 .parent-net:hover .net-tag-label { text-decoration:underline; }
 .parent-net.highlight .net-tag-tip { stroke:var(--ink); }
 .parent-net.highlight .net-tag-label { fill:var(--ink); }

@@ -271,6 +271,7 @@ export interface Box {
   cable?: string;
   rows?: CableRow[];
   interruption?: boolean;
+  continuation?: {conductor: string; destination: string};
   net?: string;
   to?: Where[];
   symbol?: PlacedSymbol | null;
@@ -2670,14 +2671,22 @@ function projectTrace(
   attachSymbols(idx, boxes, domain);
   return {boxes, sockets, edges, domain, scope, frames: [...frames.values()]};
 }
-// No line crosses a function's frame. Where one would, each end inside a
-// function, or on the sheet outside every function, runs to an
-// interruption point instead: one per net in each place, which names the
-// net and where it goes on, as a circuit diagram breaks a wire between
-// two pages. The line keeps its connection and its net, so selecting
-// either half selects the wire. An io's tag on the sheet's edge says the
-// same thing as the point inside the function, so an io whose every line
-// ran into functions is not drawn again at the edge.
+// A wire's destination is its far landing, even where a cable row or
+// sheet boundary stands between the two ends. Keep the cabinet name for
+// off-sheet ports. An unresolved flying lead can only name its io.
+function destination(scope: string, end: ConductorEnd): string {
+  const port = end.lands.length === 1 ? end.lands[0] : portAt(end.at);
+  if (!port) return ioAt(end.at) || "free";
+  const path = port.split("/");
+  for (const part of scope.split("/")) {
+    if (path[0] !== part) break;
+    path.shift();
+  }
+  return path.join("/");
+}
+// No line crosses a function's frame. Each interrupted wire gets its own
+// flag at either side of the cut. Only logical continuations share a point
+// by net. A boundary io replaced by flags need not appear a second time.
 function interrupt(
   idx: Index,
   scope: string,
@@ -2712,6 +2721,7 @@ function interrupt(
       kept.push(edge);
       continue;
     }
+    const one = idx.conductors.get(edge.connections[0]);
     ends.forEach((end, i) => {
       const other = ends[1 - i];
       if (end.box.boundary) {
@@ -2720,7 +2730,9 @@ function interrupt(
       }
       const at = i ? fb : fa,
         net = edge.nets[0],
-        key = `${at || ""}|${net}`;
+        half = `${edge.id}@${i ? "b" : "a"}`,
+        wire = one?.by === "conductor" ? one : null,
+        key = wire ? half : `${at || ""}|${net}`;
       if (!points.has(key)) {
         const id = `point:${key}`;
         const socket: Socket = {
@@ -2733,6 +2745,7 @@ function interrupt(
           domain: edge.domain!,
         };
         const point: Box = {id, interruption: true, frame: at, net, to: [], sockets: [socket]};
+        if (wire) point.continuation = {conductor: wire.id, destination: destination(scope, i ? wire.a : wire.b)};
         points.set(key, point);
         goesOn.set(point, new Map());
         boxes.push(point);
@@ -2747,7 +2760,7 @@ function interrupt(
       drawn.add(once);
       kept.push({
         ...edge,
-        id: `${edge.id}@${i ? "b" : "a"}`,
+        id: half,
         a: end.socket.id,
         b: point.sockets[0].id,
         quiet: true,
