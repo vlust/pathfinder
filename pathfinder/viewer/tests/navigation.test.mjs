@@ -180,6 +180,12 @@ test('a terminal body highlights only its landed conductors until Trace or T',as
   const count=async()=>Number(await page.locator('#canvas').getAttribute('data-highlighted'));
   assert(local.length>1 && ends.size<node.ports.length);
   const body=page.locator(`#canvas g[data-instance="${block}"] rect.box`).first();
+  await body.hover({timeout:5000});
+  await page.keyboard.press('t');
+  assert.equal(await count(),node.ports.length);
+  await page.keyboard.press('t');
+  assert.equal(await count(),ends.size);
+  await page.mouse.move(1,1);
   await body.dispatchEvent('click');await ready(page);
   assert.equal(await selectedPath(page),block);
   assert.equal(await count(),ends.size);
@@ -220,6 +226,12 @@ test('a followed net shows each of its wires on the panel, and a picked wire is 
   const plate=await page.locator('#canvas [data-placed]').first().elementHandle();
   // At rest no wire is drawn: the plate is the parts as mounted.
   assert.equal(await page.locator('#canvas g[data-wire]').count(),0);
+  await page.locator('.pin-region[data-port-id="plant/CAB-IO/X1.L:1"]').hover({timeout:5000});
+  await page.keyboard.press('Shift+t');
+  assert.equal(await page.locator('#trace').isVisible(),true);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.mouse.move(1,1);
   await page.locator('.pin-region[data-port-id="plant/CAB-IO/X1.L:1"]').dispatchEvent('click');await ready(page);
   const pin='plant/CAB-IO/X1.L:1';
   const direct=graph.derived.conductors.filter(one=>[...one.a.lands,...one.b.lands].includes(pin));

@@ -1105,6 +1105,9 @@ function hover(event: MouseEvent) {
         layer = document.getElementById("board-hover");
       if (!layer) return;
       layer.replaceChildren();
+      const net = found && found.kind !== "part" && found.node && PF.netOfNode(drawn.ctx.merged, found.node);
+      if (net) layer.dataset.net = net;
+      else delete layer.dataset.net;
       if (!found) {
         hideTip();
         return;
@@ -1185,7 +1188,9 @@ if (boardCanvas) {
   canvas.addEventListener("pointerleave", () => {
     pending = null;
     hideTip();
-    document.getElementById("board-hover")?.replaceChildren();
+    const layer = document.getElementById("board-hover");
+    layer?.replaceChildren();
+    if (layer) delete layer.dataset.net;
   });
 }
 

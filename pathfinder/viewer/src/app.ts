@@ -104,7 +104,6 @@ document.addEventListener("keydown", event => {
   }
   if (
     event.key.toLowerCase() === "t" &&
-    S.followed.value &&
     !event.defaultPrevented &&
     !event.repeat &&
     !event.isComposing &&
@@ -117,9 +116,11 @@ document.addEventListener("keydown", event => {
         el => el instanceof HTMLElement && (el.isContentEditable || el.matches("input,select,textarea,[role=textbox]")),
       )
   ) {
-    event.preventDefault();
-    if (event.shiftKey) Actions.openTrace();
-    else Actions.toggleNode();
+    const hovered = Canvas.hoveredTrace();
+    if (hovered || S.followed.value) {
+      event.preventDefault();
+      Actions.traceShortcut(hovered, event.shiftKey);
+    }
   }
   // A slash opens the browser on its search, as in most editors.
   if (event.key === "/" && !target?.matches?.("input,select,textarea") && !event.ctrlKey && !event.metaKey) {
