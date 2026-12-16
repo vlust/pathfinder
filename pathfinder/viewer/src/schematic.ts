@@ -212,8 +212,6 @@ const captionOf = (box: DrawnBox) => {
   const {type, purpose} = box.identity!;
   return `${type}${purpose ? ` · ${purpose}` : ""}`;
 };
-// An interruption point: a flag as long as the net's name in it.
-const POINT = {height: 18, y: 9};
 // Where a net goes on from an interruption point: the other functions it
 // is in, an io of the sheet, a part that stands in no function.
 const goesOn = (box: PF.Box) =>
@@ -717,9 +715,14 @@ async function arrange(
     if (box.interruption) {
       const socket = box.sockets[0];
       box.label = short(socket.name, 32);
-      const width = Math.ceil(textWidth(box.label, "net-tag-label")) + 24;
+      const destination = box.continuation?.destination;
+      const width =
+        Math.ceil(
+          Math.max(textWidth(box.label, "net-tag-label"), destination ? textWidth(destination, "flag-destination") : 0),
+        ) + 24;
+      const height = destination ? 32 : 18;
       box.width = width;
-      box.height = POINT.height;
+      box.height = height;
       graphBoxes.push({
         id: box.id,
         frame: box.frame,
@@ -727,8 +730,8 @@ async function arrange(
         clearance: 6,
         shape: sides => ({
           width,
-          height: POINT.height,
-          pins: new Map([[socket.id, {side: sides.get(socket.id)!, at: POINT.y}]]),
+          height,
+          pins: new Map([[socket.id, {side: sides.get(socket.id)!, at: height / 2}]]),
         }),
       });
       continue;
@@ -1426,40 +1429,42 @@ async function render(ctx: SheetContext, ticket: number) {
         shape?.classList.toggle("highlight", box.junction ? onSocket : onPort && !symbol && !box.connector);
         art?.classList.toggle("highlight", onPort && box.sockets.length <= 2);
       });
-      // An interruption point: the line ends at a flag that points on, the
-      // net's name in it; where it goes on is said on hover. It is the
-      // net: a click selects it, and it lights with it.
+      // A wire's flag is another way to pick that wire. A shared
+      // logical flag still picks the net.
       if (box.interruption) {
         const p = (placed.ports || [])[0],
-          socket = box.sockets[0];
+          socket = box.sockets[0],
+          wire = box.continuation;
         if (p && shows(socket)) {
           const y = p.y + 3,
             east = p.x + 3 > placed.width / 2,
             w = placed.width,
+            h = placed.height / 2 - 1,
             tip = 9;
           const flag = east
-            ? `M${w},${y - 8} H${tip} L0,${y} L${tip},${y + 8} H${w} Z`
-            : `M0,${y - 8} H${w - tip} L${w},${y} L${w - tip},${y + 8} H0 Z`;
+            ? `M${w},${y - h} H${tip} L0,${y} L${tip},${y + h} H${w} Z`
+            : `M0,${y - h} H${w - tip} L${w},${y} L${w - tip},${y + h} H0 Z`;
+          const anchor = {x: east ? w - 7 : 7, "text-anchor": east ? "end" : "start"};
+          const title = said(
+            socket.name,
+            wire?.destination,
+            `Continues in ${goesOn(box)}`,
+            socket.nets.map(ctx.netLabel).join("\n"),
+          );
           const point = svg("g", {
             class: `interruption ${socket.domain} ${stateOf("nets", socket.nets)}`,
             "data-interruption": box.net,
-            "aria-label": `${socket.name} · continues in ${goesOn(box)}`,
+            ...(wire ? {"data-flag-conductor": wire.conductor} : {}),
+            "aria-label": title,
           });
           point.append(
+            svg("title", {}, title),
             svg("path", {d: flag, class: "interruption-flag"}),
-            svg(
-              "text",
-              {x: east ? w - 7 : 7, y: y + 3.5, "text-anchor": east ? "end" : "start", class: "net-tag-label"},
-              box.label,
-            ),
-            svg(
-              "title",
-              {},
-              `${socket.name}\nContinues in ${goesOn(box)}\n${socket.nets.map(ctx.netLabel).join("\n")}`,
-            ),
+            svg("text", {...anchor, y: y + (wire ? -2.5 : 3.5), class: "net-tag-label"}, box.label),
           );
+          if (wire) point.appendChild(svg("text", {...anchor, y: y + 10, class: "flag-destination"}, wire.destination));
           onPins([socket], point);
-          activate(point, () => ctx.pick("nets", box.net!));
+          activate(point, () => (wire ? ctx.pick("connections", wire.conductor) : ctx.pick("nets", box.net!)));
           group.appendChild(point);
         }
         canvas.appendChild(group);

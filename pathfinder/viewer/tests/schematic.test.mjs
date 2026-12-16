@@ -480,6 +480,7 @@ test('a function frames its parts with its doc, and no line crosses a frame',asy
     });
     const flags=[...document.querySelectorAll('#canvas g.interruption')].map(point=>({
       label:point.querySelector('.net-tag-label').textContent,title:point.querySelector('title').textContent,
+      wire:point.dataset.flagConductor,destination:point.querySelector('.flag-destination')?.textContent,
       lines:point.querySelectorAll('text').length}));
     return {frames,lines,flags};
   });
@@ -488,15 +489,32 @@ test('a function frames its parts with its doc, and no line crosses a frame',asy
   assert.match(drawn.frames[1].doc,/^G1 makes 24 V DC from the mains/);
   assert(drawn.lines.length);
   assert.deepEqual(drawn.lines.filter(line=>line.frames.length!==1).map(line=>line.id),[],'every line stays in one frame');
-  // W5 runs from F1 in the supply to a block in the umbilical: two halves,
-  // each in its own frame, each ending at a flag that says where it goes on.
-  const halves=drawn.lines.filter(line=>line.id.startsWith('edge:plant/STATION/CAB-1/connection:W5@'));
+  // A wire spans two frames. Each half names the other end's physical port.
+  const wire='plant/STATION/CAB-1/connection:W5';
+  const halves=drawn.lines.filter(line=>line.id.startsWith(`edge:${wire}@`));
   assert.equal(halves.length,2);
   assert.notDeepEqual(halves[0].frames,halves[1].frames);
   const fused=drawn.flags.filter(flag=>flag.label==='+24V-F');
   assert(fused.length>=2);
-  assert(fused.every(flag=>flag.lines===1 && /^\+24V-F\nContinues in /.test(flag.title)),JSON.stringify(fused));
+  assert(fused.every(flag=>flag.wire ? flag.lines===2 && flag.destination : flag.lines===1),JSON.stringify(fused));
   assert(fused.some(flag=>/24 V supply/.test(flag.title)));
+  const ends=fused.filter(flag=>flag.wire===wire);
+  assert.equal(ends.length,2);
+  const conductor=(await designOf(page)).derived.conductors.find(c=>c.id===wire);
+  const destinations=[...conductor.a.lands,...conductor.b.lands].map(id=>id.slice('plant/STATION/CAB-1/'.length));
+  assert.deepEqual(ends.map(flag=>flag.destination).sort(),destinations.sort());
+  const flags=page.locator(`#canvas g[data-flag-conductor="${wire}"]`);
+  const lit=()=>page.locator('#canvas g[data-connections]:has(.edge.highlight)').evaluateAll(rows=>
+    [...new Set(rows.map(r=>r.dataset.connections))].sort());
+  for(const [i,target] of ['.flag-destination','.net-tag-label'].entries()) {
+    await flags.nth(i).locator(target).dispatchEvent('click');await ready(page);
+    assert.deepEqual(await lit(),[wire]);
+    assert.equal(await flags.evaluateAll(nodes=>nodes.filter(n=>n.classList.contains('highlight')).length),2);
+    assert.equal(await page.locator('#canvas g.interruption.highlight').count(),2);
+    await page.keyboard.press('t');
+    await page.locator('#trace-close').click();await ready(page);
+    assert((await lit()).length>1);
+  }
   assert.deepEqual(errors,[]);await page.close();
 });
 
