@@ -62,7 +62,11 @@ export function snapshotFor(kind: string, id: string): Index {
 }
 /** Following a node: everything it reaches, wherever it goes, and every
  * connection that builds one of its nets. */
-export function nodeTrace(idx: Index, nets: string[]): Trace | null {
+function nodeTrace(trace: Trace): Trace {
+  const nets = trace.rootNets;
+  if (trace.direct || !nets?.length) return trace;
+  const idx = trace.snapshot === "previous" ? indexes.value.old : indexes.value.current;
+  if (!idx) return trace;
   const lit = new Set<string>(),
     ports = new Set<string>(),
     connections = new Set<string>();
@@ -73,7 +77,7 @@ export function nodeTrace(idx: Index, nets: string[]): Trace | null {
     else for (const port of PF.portsByNet(idx).get(net) || []) ports.add(port.id);
   }
   for (const net of lit) for (const id of idx.netConnections.get(net) || []) connections.add(id);
-  if (!lit.size || !nets[0]) return null;
+  if (!lit.size || !nets[0]) return trace;
   const instances = reachUp(idx, [
     ...[...ports].map(id => idx.ports.get(id)?.instance),
     ...[...connections].map(id => idx.conductors.get(id)?.cable),
@@ -82,8 +86,8 @@ export function nodeTrace(idx: Index, nets: string[]): Trace | null {
     kind: "nets",
     id: nets[0],
     rootNets: nets,
-    expanded: true,
-    snapshot: snapshotOf(idx),
+    direct: trace,
+    snapshot: trace.snapshot,
     nets: lit,
     ports,
     connections,
@@ -240,12 +244,16 @@ export function stopFollowing() {
     traceOpen.value = false;
   });
 }
+/** T switches the highlight in place. A fresh pick replaces both scopes. */
+export function toggleNode() {
+  const trace = followed.value;
+  if (trace) followed.value = trace.direct ?? nodeTrace(trace);
+}
 export const openTrace = () => {
   const trace = followed.value;
   if (!trace) return;
   batch(() => {
-    const idx = trace.snapshot === "previous" ? indexes.value.old : indexes.value.current;
-    if (idx && !trace.expanded && trace.rootNets?.length) followed.value = nodeTrace(idx, trace.rootNets) ?? trace;
+    followed.value = nodeTrace(trace);
     traceOpen.value = true;
   });
 };
