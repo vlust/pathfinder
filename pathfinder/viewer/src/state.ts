@@ -55,8 +55,10 @@ export type SelectionKind = Selection["kind"];
 export const NOTHING: Selection = {kind: "none"};
 
 /** What is followed, and everything it lights: one node named by one of
- * its nets, one conductor alone, or one signal. */
+ * its nets, a port's immediate connections, one conductor, or one signal. */
 export interface Trace {
+  /** The net to expand when Trace is requested from a local highlight. */
+  directNet?: string;
   kind: "nets" | "connections" | "signals";
   id: string;
   snapshot: "current" | "previous";

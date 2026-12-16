@@ -182,6 +182,13 @@ export const ctx = {
   selectAccess: Actions.selectAccess,
   clearSelection: Actions.clearSelection,
   followNet: Actions.followNet,
+  followPort: Actions.followPort,
+  pickPort(id: string) {
+    const port = indexes.value.merged.ports.get(id);
+    if (!port) return;
+    ctx.select("instances", port.instance);
+    Actions.followPort(port.net, [id]);
+  },
   followSignal: Actions.followSignal,
   enter: Actions.enter,
   locateOnSheet: Actions.locateOnSheet,
