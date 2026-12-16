@@ -938,13 +938,15 @@ test('a node highlighted in the drawing marks the selected component\'s rows on 
   let shown=await state(page);
   assert.match(shown.selected,/^connections:/);
   assert.notEqual(shown.followed,'');
-  // Selecting the receptacle again keeps the highlight, since it is on
-  // several nodes, and its rows on the highlighted node are marked.
+  // A mate stays local until the reader asks for the whole node.
   await pick(page,'plant/STATION/CAB-1/X10');
   shown=await state(page);
   assert.equal(shown.selected,'plant/STATION/CAB-1/X10');
   assert.notEqual(shown.followed,'');
   const marked=()=>page.locator('#tab-panel tr.highlight').evaluateAll(rows=>rows.map(one=>one.dataset.portId).sort());
+  assert.deepEqual(await marked(),['plant/STATION/CAB-1/X10:face.1'],'only the selected contact');
+  await page.locator('#trace-open').click();
+  await page.locator('#trace-close').click();await ready(page);
   assert.deepEqual(await marked(),['plant/STATION/CAB-1/X10:face.1','plant/STATION/CAB-1/X10:face.3'],
     'its rows on the node, and only those, are marked: both loop supplies, which the EL3054 feeds from one +24 V');
   // From its wire entry, the backs of the same contacts.

@@ -134,7 +134,7 @@ export const drawing = definePrimitive({
         return change("selected", id, {reason: "imperative"});
       },
       clearSelection: () => change("selected", "", {reason: "imperative"}),
-      /** Follows a net (its whole node), or a connection alone. */
+      /** Follows one net or connection. Open Trace to expand the node. */
       follow(id: string) {
         const kind = kindOf(merged(), id);
         if (kind !== "nets" && kind !== "connections") throw new Error(`"${id}" is not a net or a connection.`);

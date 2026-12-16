@@ -185,6 +185,7 @@ export function followedLabel() {
   const trace = S.followed.value,
     {merged} = S.indexes.value;
   if (!trace) return "";
+  if (trace.rootNets && trace.rootNets.length > 1) return trace.rootNets.map(ctx.netLabel).join(" · ");
   return trace.kind === "connections"
     ? PF.connectionLabel(merged, trace.id)
     : trace.kind === "signals"
@@ -203,7 +204,7 @@ function Followed() {
         id="trace-open"
         type="button"
         aria-keyshortcuts="T"
-        title={trace?.directNet ? "Trace the full node (T)" : "Open trace (T)"}
+        title={trace?.rootNets?.length && !trace.expanded ? "Trace the full node (T)" : "Open trace (T)"}
         onClick={Actions.openTrace}
       >
         Trace
