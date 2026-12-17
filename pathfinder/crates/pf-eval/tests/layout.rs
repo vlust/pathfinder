@@ -1260,6 +1260,40 @@ fn moving_a_whole_product_preserves_its_nested_layout_and_public_interface() {
 }
 
 #[test]
+fn an_exposed_interface_keeps_an_untyped_product_closed_when_its_parts_move() {
+    let design = Project::new(&[
+        (
+            "plant.star",
+            r#"Box = Module("box.star")
+b = Box("B", input = Net("x"))"#,
+        ),
+        (
+            "box.star",
+            r#"input = io(Net)
+j = Component("J1", ports = {"1": input})
+r = Component("R1", ports = {"1": input})"#,
+        ),
+        (
+            "box.layout.star",
+            r#"expose(j)
+Location("INNER", Cabinet, r)"#,
+        ),
+        (
+            "plant.layout.star",
+            r#"Location("BAY", Skid, b)
+System()"#,
+        ),
+    ])
+    .design();
+    let product = design.instance("plant/BAY/B").unwrap();
+    assert!(!product.aspects.contains_key("pf.function"));
+    assert_eq!(
+        product.aspects[pf_aspects::ENTRIES]["input"],
+        "plant/BAY/B/J1:1"
+    );
+}
+
+#[test]
 fn a_shared_view_can_only_follow_existing_interface_nets() {
     let project = |bind: &str, layout: &str| {
         Project::new(&[

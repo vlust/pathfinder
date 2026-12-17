@@ -185,7 +185,7 @@ pub(crate) struct Build {
     /// the ports: one given to no conductor finishes what is derived there.
     at_ports: Vec<(Applied, Vec<String>)>,
     /// The modules whose layout sheet says what they expose, by path.
-    exposing: BTreeSet<String>,
+    pub(crate) exposing: BTreeSet<String>,
     /// Terminations of several ends a layout sheet gave to conductors as
     /// an end, by application id: the port they are on, and the ends given
     /// so far with the line that gave each. They are placed when full.

@@ -1365,7 +1365,7 @@ impl Store {
             mut written,
         } = self.state.into_inner();
         let mut design = build.design;
-        locations.resolve(&mut design, &mut written)?;
+        locations.resolve(&mut design, &mut written, build.exposing)?;
         let order = (design.instances.iter().map(|i| i.path.clone()))
             .chain(design.nets.iter().map(|n| n.id.clone()))
             .collect();

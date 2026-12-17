@@ -359,6 +359,7 @@ impl Locations {
         self,
         design: &mut Design,
         written: &mut BTreeMap<String, Written>,
+        exposing: BTreeSet<String>,
     ) -> Result<(), EvalError> {
         if self.placed.is_empty() {
             return Ok(());
@@ -368,7 +369,13 @@ impl Locations {
         self.routes(design, &mut ids, paths)?;
         Self::nets(design, &mut ids);
         self.rewrite(design, &ids);
-        Self::boundaries(design);
+        // The layout can close a product with expose alone. Keep that
+        // boundary even when the parent placed the product elsewhere.
+        let products = exposing
+            .into_iter()
+            .map(|path| ids.get(&path).cloned().unwrap_or(path))
+            .collect();
+        Self::boundaries(design, &products);
         *written = std::mem::take(written)
             .into_iter()
             .map(|(old, lines)| (ids.remove(&old).unwrap_or(old), lines))
@@ -611,7 +618,7 @@ impl Locations {
         }
     }
 
-    fn boundaries(design: &mut Design) {
+    fn boundaries(design: &mut Design, products: &BTreeSet<String>) {
         // A location has no authored interface. Its boundary is exactly
         // the nets with a port on each side. No wire or terminal is added.
         let mut on = BTreeMap::<_, Vec<_>>::new();
@@ -644,7 +651,7 @@ impl Locations {
             let mut at = i.aspects.get("pf.sheet").and_then(Json::as_str);
             while let Some(path) = at {
                 let sheet = design.instance(path).unwrap();
-                if sheet.aspects.contains_key("assembly") {
+                if products.contains(path) || sheet.aspects.contains_key("assembly") {
                     break;
                 }
                 functions.insert(path.to_owned());
