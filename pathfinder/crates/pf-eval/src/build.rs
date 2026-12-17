@@ -212,7 +212,6 @@ pub(crate) fn check_aspect_name(name: &str) -> anyhow::Result<()> {
         !matches!(
             name,
             "pf.sheet"
-                | "pf.show"
                 | "pf.product"
                 | "pf.function"
                 | "pf.location"

@@ -64,7 +64,6 @@ export interface Aspects {
   "pf.location"?: string;
   "pf.product"?: boolean;
   "pf.entries"?: Record<string, string>;
-  "pf.show"?: Record<string, string[]>;
   part?: Part;
   assembly?: Assembly;
   presentation?: Presentation;
@@ -1823,6 +1822,60 @@ function drawnOpen(idx: Index, path: string, opened?: Opened | null): boolean {
   const draw = shown(instance).draw;
   return draw ? draw === "frame" : !!meta["pf.function"];
 }
+// Only exact io nets carry a device onto a function sheet. Following an
+// entire connected node here would cross connectors, jumpers and products.
+// A product contributes its public fields and hides all its internal parts.
+function sharedDevices(idx: Index, scope: Instance | undefined) {
+  const shared = new Map<string, {signals: Set<string>; references: Set<string>}>();
+  const product = (part: Instance) => aspects(part).assembly || aspects(part)["pf.product"];
+  if (scope?.kind !== "module" || product(scope) || boardOf(idx, scope.path)) return shared;
+  const above = (part: Instance) => idx.instances.get(sheetOf(part) || "");
+  const ancestors = new Set<string>();
+  for (let at = above(scope); at; at = above(at)) {
+    ancestors.add(at.path);
+    if (product(at)) break;
+  }
+  const io = new Set(Object.values(ioOf(scope)));
+  const channels = new Set([...idx.channels.values()].map(channel => channel.instance));
+  // A common reference terminates at the sheet edge. A device reached
+  // on another signal may still need that reference for its channel.
+  const reference = (id: string) => /^(?:pe|gnd|ground|dc[0-9]+v|ac-[ln])(?:-|$)/i.test(idx.nets.get(id)?.class || "");
+  for (const net of io) {
+    if (reference(net)) continue;
+    for (const pin of portsByNet(idx).get(net) || []) {
+      let device = idx.instances.get(pin.instance);
+      if (!device || belongs(idx, device.path, scope.path)) continue;
+      // Walk authoring sheets, never the physical location tree. A card
+      // may have been declared in a sibling infrastructure function.
+      let at = above(device);
+      while (at && !ancestors.has(at.path)) {
+        if (product(at)) device = at;
+        at = above(at);
+      }
+      if (!at) continue;
+      const module = device.kind === "module";
+      if (module && !Object.values(ioOf(device)).includes(net)) continue;
+      const channel = channels.has(device.path) || typeRecord(idx.design, device.type)?.units;
+      if (!channel && (!ancestors.has(sheetOf(device) || "") || idx.nets.get(net)?.domain !== "electrical")) continue;
+      if (!shared.has(device.path)) shared.set(device.path, {signals: new Set(), references: new Set()});
+      shared.get(device.path)!.signals.add(net);
+    }
+  }
+  for (const channel of idx.channels.values()) {
+    const visible = shared.get(channel.instance);
+    if (!visible) continue;
+    const fields = channel.fields.map(field => ({
+      port: field.port,
+      net: field.port ? idx.ports.get(field.port)?.net : field.net,
+    }));
+    if (!fields.some(({net}) => net && visible.signals.has(net))) continue;
+    // Two channels may share a return net on different terminals. Draw
+    // only this channel's terminal and retain the supply flag.
+    for (const {net, port} of fields) if (port && net && io.has(net) && reference(net)) visible.references.add(port);
+  }
+  return shared;
+}
+
 function project(idx: Index, scope: string, opened?: Opened | null): Projection {
   // What stands on this sheet: the scope's children, and the children of
   // every module drawn open, inside its frame.
@@ -1860,21 +1913,9 @@ function project(idx: Index, scope: string, opened?: Opened | null): Projection 
   for (const frame of frames) if (inFunction.has(frame.id)) frame.frame = inFunction.get(frame.id)!;
   for (const [part, id] of inFunction) if (frameOf.has(part)) frameOf.set(part, id);
   const scopeInstance = idx.instances.get(scope);
-  // A shared reference travels down a function only on forwarded io.
-  // Stop at an assembly: its own drawing starts with its own interface.
-  const shared = new Map<string, Set<string>>();
-  const here = new Set(Object.values(ioOf(scopeInstance)));
-  for (let at = scopeInstance; at; at = idx.instances.get(sheetOf(at) || "")) {
-    for (const [path, nets] of Object.entries(aspects(at)["pf.show"] || {})) {
-      const device = idx.instances.get(path);
-      const subset = nets.filter(net => here.has(net));
-      if (!device || !subset.length || shared.has(path) || frameOf.has(path)) continue;
-      children.push(device);
-      shared.set(path, new Set(subset));
-    }
-    if (aspects(at).assembly) break;
-  }
-  const supplied = new Set([...shared.values()].flatMap(nets => [...nets]));
+  const shared = sharedDevices(idx, scopeInstance);
+  for (const path of shared.keys()) children.push(idx.instances.get(path)!);
+  const supplied = new Set([...shared.values()].flatMap(({signals}) => [...signals]));
   // Opening a component shows that component, including its own ports and
   // continuity. An empty child list does not mean the hardware is absent.
   if (!children.length && scopeInstance?.kind === "component") children.push(scopeInstance);
@@ -1921,11 +1962,17 @@ function project(idx: Index, scope: string, opened?: Opened | null): Projection 
     if (box.boundary) leads.push(...boundaryLeads.filter(lead => lead.box === box.id));
     else {
       const visible = shared.get(box.id);
-      const all =
+      const all: Lead[] =
         box.instance!.kind === "component"
           ? componentLeads(idx, box.id)
           : ioLeads(idx, box.instance).map(lead => ({...lead, box: box.id}));
-      leads.push(...all.filter(lead => !visible || visible.has(lead.net)));
+      for (const lead of all) {
+        if (!visible || visible.signals.has(lead.net)) leads.push(lead);
+        else {
+          const ports = lead.ports?.filter(id => visible.references.has(id));
+          if (ports?.length) leads.push({...lead, ports});
+        }
+      }
     }
   }
   // A retained module may have lost io fields in a comparison. Preserve those

@@ -90,36 +90,6 @@ pub(super) fn check(design: &Design) -> Result<(), AspectError> {
                 at = sheet_of(part).and_then(|p| index.instance(p));
             }
         }
-        if let Some(shown) = i.aspects.get("pf.show") {
-            let references = shown
-                .as_object()
-                .filter(|_| i.aspects.contains_key("pf.function"))
-                .ok_or_else(|| fail("pf.show", "expected shared devices on a function"))?;
-            for (path, nets) in references {
-                let part = index
-                    .instance(path)
-                    .filter(|p| p.path != i.path && !p.aspects.contains_key("pf.location"))
-                    .ok_or_else(|| fail("pf.show", "expected another device or product"))?;
-                let nets = nets
-                    .as_array()
-                    .filter(|v| !v.is_empty())
-                    .ok_or_else(|| fail("pf.show", "expected interface nets"))?;
-                for net in nets {
-                    if !i.io.values().any(|id| net == id)
-                        || !(part.io.values().any(|id| net == id)
-                            || design
-                                .ports
-                                .iter()
-                                .any(|p| p.instance == *path && net == &p.net))
-                    {
-                        return Err(fail(
-                            "pf.show",
-                            "a shared circuit must reach both interfaces",
-                        ));
-                    }
-                }
-            }
-        }
         if let Some(product) = i.aspects.get("pf.product") {
             if !module || assembly || product != true || i.aspects.contains_key("pf.function") {
                 return Err(fail(

@@ -1243,21 +1243,6 @@ System()"#,
 }
 
 #[test]
-fn a_shared_view_can_only_follow_existing_interface_nets() {
-    let project = |bind: &str, layout: &str| {
-        Project::new(&[
-        ("plant.star",&format!("F = Module(\"function.star\")\nx = Net()\ny = Net()\nk = Component(\"K\", ports = {{\"1\":x}})\nf = F(\"F\", input = y)\n{bind}")),
-        ("function.star","input = io(Net)"),
-        ("function.layout.star",layout),
-    ])
-    };
-    project("Show(f,k,x)", "").fails("not an io", "plant.star:6");
-    project("Show(f,k,y)", "").fails("does not reach", "plant.star:6");
-    project("Show(f,k,y)", "Cabinet()").fails("product with its own interface", "plant.star:6");
-    project("aspect(\"pf.show\", {})", "").fails("recorded by the evaluator", "plant.star:6");
-}
-
-#[test]
 fn a_sheet_cannot_invent_a_product_boundary_or_reassign_its_entry_ports() {
     for aspect in ["pf.product", "pf.entries", "pf.lands", "pf.io"] {
         Project::new(&[("plant.star", &format!("aspect('{aspect}', {{}})"))])

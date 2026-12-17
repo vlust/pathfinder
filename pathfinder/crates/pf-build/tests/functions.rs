@@ -107,23 +107,6 @@ fn omitting_a_field_core_does_not_make_the_cabinet_wire_across_locations() {
 }
 
 #[test]
-fn a_saved_design_cannot_redirect_a_channel_to_an_unrelated_device() {
-    let mut built = load(&plant(), Default::default(), &[]).unwrap();
-    let feed = built
-        .design
-        .instances
-        .iter_mut()
-        .find(|i| i.path == "plant/Feed")
-        .unwrap();
-    feed.aspects.get_mut("pf.show").unwrap()["plant/CAB/K2"] =
-        serde_json::json!(["plant/net:K2.5"]);
-    assert!(build(built.design, vec![], built.layouts)
-        .unwrap_err()
-        .to_string()
-        .contains("both interfaces"));
-}
-
-#[test]
 fn a_saved_design_cannot_redirect_an_io_to_an_unrelated_pin() {
     let mut built = load(&plant(), Default::default(), &[]).unwrap();
     let feed = built

@@ -851,7 +851,7 @@ function feedThrough() {
   const port=id=>{const [instance,name]=id.split(':');return {id,instance,name,net,domain:'electrical'};};
   const component=path=>({path,parent:'p',kind:'component'});
   return written({instances:[{path:'p',kind:'module'},component('p/A'),component('p/B'),
-      component('p/C1'),component('p/C2'),{path:'p/CAB',parent:'p',kind:'module',io:{signal:net}},
+      component('p/C1'),component('p/C2'),{path:'p/CAB',parent:'p',kind:'module',io:{signal:net},aspects:{assembly:{kind:'cabinet'}}},
       {path:terminal,parent:'p/CAB',kind:'component'}],
     ports:['p/A:1','p/CAB/X:a','p/CAB/X:b','p/B:1'].map(port),
     nets:[{id:net,owner:'p',name:'signal',domain:'electrical'},
@@ -2007,4 +2007,39 @@ test('cross-section packing preserves size ratios, fits the bundle and has no ov
       }
     }
   }
+});
+
+test('a channel on another sheet follows the interface while a common supply stays at the edge',()=>{
+  const design=written({
+    instances:[
+      {path:'p',kind:'module'},
+      {path:'p/infrastructure',parent:'p',kind:'module'},
+      {path:'p/infrastructure/K',parent:'p/infrastructure',kind:'component'},
+      {path:'p/unrelated',parent:'p',kind:'component'},
+      {path:'p/sense',parent:'p',kind:'module',io:{signal:'read',supply:'power'}},
+      {path:'p/sense/X',parent:'p/sense',kind:'component'},
+    ],
+    nets:['read','other','power'].map(id=>({id,owner:'p',domain:'electrical',name:id,...(id==='power'?{class:'dc24v'}:{})})),
+    ports:[['infrastructure/K','1','read'],['infrastructure/K','2','other'],['unrelated','L','power'],['sense/X','A','read'],['sense/X','B','power']].map(
+      ([path,name,net])=>({id:'p/'+path+':'+name,instance:'p/'+path,name,net,domain:'electrical'})),
+    derived:{channels:[{id:'p/infrastructure/K#input',instance:'p/infrastructure/K',name:'input',fields:[{port:'p/infrastructure/K:1'}]}]},
+  });
+  const project=()=>PF.projectSchematic(PF.index(design),'p/sense','electrical');
+  const sheet=project();
+  assert.deepEqual(sheet.boxes.map(b=>b.id).sort(),['@boundary:supply','p/infrastructure/K','p/sense/X']);
+  assert.deepEqual(sheet.boxes.find(b=>b.shared).sockets.flatMap(s=>s.ports),['p/infrastructure/K:1']);
+  for (const [input,pin] of [['1','3'],['2','4']]) {
+    const id='p/infrastructure/K:'+pin;
+    design.ports.push({id,instance:'p/infrastructure/K',name:pin,net:'power',domain:'electrical'});
+    design.derived.channels.push({id:'p/infrastructure/K#ch'+input,instance:'p/infrastructure/K',name:'ch'+input,
+      fields:[{port:'p/infrastructure/K:'+input},{port:id}]});
+  }
+  const supplied=project();
+  assert.deepEqual(supplied.boxes.find(b=>b.shared).sockets.flatMap(s=>s.ports).sort(),['p/infrastructure/K:1','p/infrastructure/K:3']);
+  assert(supplied.boxes.some(b=>b.id==='@boundary:supply'));
+  // Giving the infrastructure its own product boundary stops the projection
+  // at that product, even though its channel still exists in the index.
+  design.instances[1].aspects={'pf.product':true};
+  design.instances[1].io={reading:'read'};
+  assert.deepEqual(project().boxes.map(b=>b.id).sort(),['@boundary:supply','p/infrastructure','p/sense/X']);
 });

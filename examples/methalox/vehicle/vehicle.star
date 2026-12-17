@@ -105,9 +105,3 @@ harness = Harness(name = "W-VEH-1",
     pt101 = pt101, pt101_shell = pt101_shell, tt101 = tt101, tt101_shell = tt101_shell, fv101 = fv101, vv102 = vv102,
     pt201 = pt201, pt201_shell = pt201_shell, tt201 = tt201, tt201_shell = tt201_shell, fv201 = fv201, vv202 = vv202,
     lox = lox, ch4 = ch4, power = power, battery = battery, umbilical = umbilical, structure = structure)
-
-Show(oxygen, harness, pt101, pt101_shell, tt101, tt101_shell, lox.A, lox.B, lox.C, lox.D)
-Show(oxygen, avionics, lox.A, lox.B, lox.C, lox.D)
-
-Show(fuel, harness, pt201, pt201_shell, tt201, tt201_shell, ch4.A, ch4.B, ch4.C, ch4.D)
-Show(fuel, avionics, ch4.A, ch4.B, ch4.C, ch4.D)

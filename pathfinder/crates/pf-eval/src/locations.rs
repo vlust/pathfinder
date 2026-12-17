@@ -26,7 +26,6 @@ use starlark::{
 
 use crate::{
     globals,
-    interfaces::IoValue,
     modules::ModuleValue,
     values::{CableValue, ComponentValue},
     EvalError, Written,
@@ -170,88 +169,6 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             .place(parts, &path, &globals::sheet_line(eval))?;
         Ok(NoneType)
     }
-
-    /// Show a shared device or another module on a function's schematic,
-    /// restricted to the pins or interface fields on the given circuits.
-    /// The circuits must already reach both objects. This connects nothing.
-    ///
-    /// # Arguments
-    ///
-    /// * `sheet`: a child function made with Module.
-    /// * `device`: a component or a module, reached only at its io.
-    /// * `circuits`: the nets or interfaces to show.
-    ///
-    /// Examples:
-    ///
-    /// ```python
-    /// Show(pressure, inputs, loop)
-    /// ```
-    fn Show<'v>(
-        sheet: Value<'v>,
-        device: Value<'v>,
-        #[starlark(args)] circuits: UnpackTuple<Value<'v>>,
-        eval: &mut Evaluator<'v, '_, '_>,
-    ) -> anyhow::Result<NoneType> {
-        let store = globals::store(eval)?;
-        store.require_instance()?;
-        store.schematic_only(|file| format!("Show belongs on the schematic, {file}"))?;
-        let target = sheet
-            .downcast_ref::<ModuleValue>()
-            .ok_or_else(|| anyhow!("Show takes a function module"))?;
-        ensure!(
-            target.assembly.is_none(),
-            "Show belongs on a function; {} is a product with its own interface",
-            target.path
-        );
-        let path = instance(device)?;
-        ensure!(path != target.path, "a sheet cannot show itself");
-        let mut fields = vec![];
-        for value in circuits.items {
-            IoValue::from_value(value)?.fields("", &mut fields);
-        }
-        let nets: BTreeSet<_> = fields.into_iter().map(|(_, net)| net.id).collect();
-        ensure!(!nets.is_empty(), "Show needs a net or interface");
-        let mut state = store.state.borrow_mut();
-        let design = &mut state.build.design;
-        let part = design.instance(&path).unwrap();
-        let reached: BTreeSet<_> = part
-            .io
-            .values()
-            .chain(
-                design
-                    .ports
-                    .iter()
-                    .filter(|p| p.instance == path)
-                    .map(|p| &p.net),
-            )
-            .collect();
-        let host = design.instance(&target.path).unwrap();
-        for net in &nets {
-            ensure!(
-                host.io.values().any(|id| id == net),
-                "{net} is not an io of {}",
-                target.path
-            );
-            ensure!(reached.contains(net), "{net} does not reach {path}");
-        }
-        let host = design
-            .instances
-            .iter_mut()
-            .find(|i| i.path == target.path)
-            .unwrap();
-        host.aspects.insert("pf.function".into(), true.into());
-        let shown = host
-            .aspects
-            .entry("pf.show".into())
-            .or_insert_with(|| json!({}));
-        ensure!(
-            shown.get(&path).is_none(),
-            "{path} is already shown on {}",
-            target.path
-        );
-        shown[&path] = json!(nets);
-        Ok(NoneType)
-    }
 }
 
 impl Locations {
@@ -323,7 +240,7 @@ impl Locations {
             }
         } else {
             // Generated entry ports, leads and terminations.
-            if matches!(key, "pf.show" | pf_aspects::LANDS) {
+            if key == pf_aspects::LANDS {
                 if let Json::Object(old) = std::mem::take(value) {
                     for (mut key, data) in old {
                         reference(&mut key, ids);
