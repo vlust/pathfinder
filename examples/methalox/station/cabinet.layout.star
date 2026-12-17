@@ -72,5 +72,9 @@ Enclosure(C_S6_A_600X600X210,
 
 # Mains lands on X0; the field harness, the umbilical and the EtherCAT cord
 # plug into the wall.
-expose(x0_l, x0_n, x0_pe, x10.face, x11.face, x12.outside, w304)
+bind(mains, L = x0_l.p1, N = x0_n.p1, PE = x0_pe.p1)
+bind(field, x10.face)
+bind(umbilical, x11.face)
+bind(ethercat, x12.outside)
+bind(power, w304)
 Cabinet(name = "CAB-1", wiring = Wiring, layout = Layout)

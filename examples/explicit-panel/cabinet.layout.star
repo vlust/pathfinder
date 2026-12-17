@@ -60,7 +60,9 @@ w1 = HookupWire("W1", f1.p2, x1_p1.p1, gauge = mm2(1.5), colour = RD)
 # --- What the outside lands on -------------------------------------------------
 # Mains lands on X0, the field switches on X2; nothing else of this cabinet
 # is reached from the plant.
-expose(x0_l, x0_n, x0_pe, x2_1, x2_2, x2_3, x2_4)
+bind(mains, L = x0_l.p1, N = x0_n.p1, PE = x0_pe.p1)
+bind(in1, feed = x2_1.p1, sig = x2_2.p1)
+bind(in2, feed = x2_3.p1, sig = x2_4.p1)
 
 # --- Where everything goes -----------------------------------------------------
 # From the top: the mains filter, screwed to the plate above the mains

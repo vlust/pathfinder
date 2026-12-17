@@ -308,16 +308,19 @@ fn a_cable_that_leaves_the_cabinet_says_so_once_and_its_far_ends_are_not_the_cab
     // Exposed, on the cabinet's io: its far ends are leads the outside
     // lands, and the cabinet says nothing of them, end by end; its gland
     // is checked as before.
-    let root = leaving(io, "expose(w2)", None);
+    let root = leaving(io, "bind(a, w2.b1)\nbind(b, w2.b2)", None);
     assert_eq!(far_findings(&root, "cabinet.star"), (vec![], true));
     assert_eq!(
         findings(&root, "gland")[0].message,
         "W2 is 9 mm across, and G20 on the bottom clamps 6 mm to 12 mm"
     );
-    // Two cores that carry one io net out, as two sensor cables carry the
-    // cabinet's 0 V, leave it apart: they do not meet in the cabinet.
-    let root = leaving("a = io(Net)\nb = a\n", "expose(w2)", None);
-    assert_eq!(far_findings(&root, "cabinet.star"), (vec![], true));
+    // Two leads sharing a net require explicit io fields.
+    let root = leaving("a = io(Net)\nb = a\n", "bind(a, w2)", None);
+    let error = pf_build::load(&root.join("cabinet.star"), BTreeMap::new(), &[])
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(error.contains("multiple ports or leads"), "{error}");
     // Left free on purpose, end by end, the same: nothing per end.
     let nets = "a = Net('A')\nb = Net('B')\n";
     let root = leaving(nets, "NotConnected(w2.b1)\nNotConnected(w2.b2)", None);
@@ -342,45 +345,25 @@ fn a_cable_that_leaves_the_cabinet_says_so_once_and_its_far_ends_are_not_the_cab
             ),
         ]
     );
-    // Exposed on nets that are no io of the cabinet, the same: expose(w2)
-    // alone is all a cabinet checked on its own says of a cable that
-    // leaves it.
-    let root = leaving(nets, "expose(w2)", None);
-    assert_eq!(far_findings(&root, "cabinet.star"), (vec![], true));
-    // A sheet above that lands such an end is told, at its line, that the
-    // net is no io of the cabinet, and what the cabinet's schematic says.
-    let root = leaving(
-        nets,
-        "expose(w2)",
-        Some((
-            "load('parts.star', 'Socket')\nCab = Module('cabinet.star')\na = Net('A')\n\
-             cab = Cab(name = 'CAB')\nm1 = Socket('M1', back1 = a)\n",
-            "land(cab.w2.b1, m1.back1)\nSystem(name = 'S')\n",
-        )),
-    );
-    let error = pf_build::load(&root.join("plant.star"), BTreeMap::new(), &[])
+    // A cable cannot leave the cabinet through a private net.
+    let root = leaving(nets, "bind(a, w2.b1)", None);
+    let error = pf_build::load(&root.join("cabinet.star"), BTreeMap::new(), &[])
         .err()
         .unwrap()
         .to_string();
-    assert!(error.contains("plant.layout.star:1"), "{error}");
     assert!(
-        error.contains(
-            "W2/1, end b, leaves CAB on net A, which is no io of CAB: a sheet above reaches an \
-             assembly only through its io, and lands a lead only on the net it leaves on. Declare A an \
-             io in CAB's schematic, `name = io(Net)`, or of its net type, where it says \
-             `name = Net(...)`, and pass CAB the net the port is on"
-        ),
+        error.contains("cabinet.layout.star:5") && error.contains("requires an io"),
         "{error}"
     );
     // The same cabinet sheets, a module of a plant that lands the far ends
     // on its motor: they land there.
     let root = leaving(
         io,
-        "expose(w2)",
+        "bind(a, w2.b1)\nbind(b, w2.b2)",
         Some((
             "load('parts.star', 'Socket')\nCab = Module('cabinet.star')\na = Net('A')\nb = Net('B')\n\
              cab = Cab(name = 'CAB', a = a, b = b)\nm1 = Socket('M1', back1 = a, back2 = b)\n",
-            "land(cab.w2.b1, m1.back1)\nland(cab.w2.b2, m1.back2)\nSystem(name = 'S')\n",
+            "land(cab.a, m1.back1)\nland(cab.b, m1.back2)\nSystem(name = 'S')\n",
         )),
     );
     let built = pf_build::load(&root.join("plant.star"), BTreeMap::new(), &[]).unwrap();

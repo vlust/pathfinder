@@ -275,7 +275,7 @@ x1 = Block("X1", p1 = sig, p2 = sig)
 Card("K1", a = sig)
 "#,
         &format!(
-            "Wire(\"W1\", x9.back1, x1.p1, colour = \"BK\", gauge = mm2(0.5))\nexpose(x9.face1)\n{CABINET}"
+            "Wire(\"W1\", x9.back1, x1.p1, colour = \"BK\", gauge = mm2(0.5))\nbind(sig, x9.face1)\n{CABINET}"
         ),
         "Star()",
     );
@@ -293,7 +293,7 @@ x9 = Socket("X9", face1 = sig, back1 = sig)
 x1 = Block("X1", p1 = sig, p2 = sig)
 Card("K1", a = sig)
 "#,
-        &format!("expose(x9.face1)\n{CABINET}"),
+        &format!("bind(sig, x9.face1)\n{CABINET}"),
         "Star()",
     );
     realize(&mut design).unwrap();
@@ -732,7 +732,7 @@ x2 = Ground("X2", p1 = field, p2 = NotConnected(), foot = rail)
 Card("K1", a = pe)
 Card("K2", a = pe)
 "#,
-        &format!("expose(x2)\n{CABINET}"),
+        &format!("bind(field, x2.p1)\n{CABINET}"),
         "Star()",
     );
     let findings = realize(&mut design).unwrap();
@@ -929,7 +929,7 @@ fn a_board_inside_a_cabinet_is_joined_by_its_copper_not_by_the_policy() {
         format!("{parts}n = io(Net)\nk1 = Card(\"K1\", a = n)\nk2 = Card(\"K2\", a = n)\n"),
     )
     .unwrap();
-    std::fs::write(root.join("board.layout.star"), "expose(k1, k2)\nBoard()\n").unwrap();
+    std::fs::write(root.join("board.layout.star"), "bind(n, k1.a)\nBoard()\n").unwrap();
     std::fs::write(
         root.join("plant.star"),
         format!(
@@ -979,23 +979,27 @@ fn a_net_is_built_through_a_harness_inside_the_assembly() {
     // cards to: K1 and K2 meet only inside it.
     std::fs::write(
         root.join("lead.star"),
-        format!("{parts}n = io(Net)\nx1 = Block(\"X1\", p1 = n, p2 = n)\n"),
+        format!("{parts}n = io(Net)\nother = io(Net)\nx1 = Block(\"X1\", p1 = n, p2 = other)\n"),
     )
     .unwrap();
-    std::fs::write(root.join("lead.layout.star"), "expose(x1)\nHarness()\n").unwrap();
+    std::fs::write(
+        root.join("lead.layout.star"),
+        "bind(n, x1.p1)\nbind(other, x1.p2)\nHarness()\n",
+    )
+    .unwrap();
     std::fs::write(
         root.join("plant.star"),
         format!(
             "{parts}Lead = Module(\"lead.star\")\nrail = Dc24(\"rail\")\n\
-             k1 = Card(\"K1\", a = rail)\nk2 = Card(\"K2\", a = rail)\nw = Lead(name = \"W\", n = rail)\n"
+             k1 = Card(\"K1\", a = rail)\nk2 = Card(\"K2\", a = rail)\nw = Lead(name = \"W\", n = rail, other = rail)\n"
         ),
     )
     .unwrap();
     std::fs::write(
         root.join("plant.layout.star"),
         "load('parts.star', 'Wire')\n\
-         Wire(\"W1\", k1.a, w.x1.p1, gauge = mm2(0.75), colour = \"RD\")\n\
-         Wire(\"W2\", w.x1.p2, k2.a, gauge = mm2(0.75), colour = \"RD\")\n\
+         Wire(\"W1\", k1.a, w.n, gauge = mm2(0.75), colour = \"RD\")\n\
+         Wire(\"W2\", w.other, k2.a, gauge = mm2(0.75), colour = \"RD\")\n\
          Cabinet(name = \"CAB\")\n",
     )
     .unwrap();
@@ -1025,7 +1029,7 @@ fn a_harness_lead_landed_on_a_block_joins_its_contact_and_the_policy_wires_the_r
         ("parts.star", format!("{PARTS}{RAIL}")),
         (
             "harness.star",
-            format!("{parts}rail = io(Dc24)\np1 = Card('P1', a = rail, b = rail)\n"),
+            format!("{parts}rail = io(Dc24)\nsecond = io(Dc24)\np1 = Card('P1', a = rail, b = second)\n"),
         ),
         (
             "harness.layout.star",
@@ -1033,7 +1037,7 @@ fn a_harness_lead_landed_on_a_block_joins_its_contact_and_the_policy_wires_the_r
                 "{parts}load('@pf/colours.star', 'RD')\n\
                  leads = {{'a': Wire('W1', p1.a, colour = RD, gauge = mm2(0.5)), \
                  'b': Wire('W2', p1.b, colour = RD, gauge = mm2(0.5))}}\n\
-                 expose(*leads.values())\nHarness(name = 'W-1')\n"
+                 bind(rail, leads['a'])\nbind(second, leads['b'])\nHarness(name = 'W-1')\n"
             ),
         ),
         (
@@ -1041,7 +1045,7 @@ fn a_harness_lead_landed_on_a_block_joins_its_contact_and_the_policy_wires_the_r
             format!(
                 "{parts}H = Module('harness.star')\nrail = Dc24('rail')\n\
                  x1 = Block('X1', p1 = rail, p2 = rail)\nx2 = Block('X2', p1 = rail, p2 = rail)\n\
-                 h = H(name = 'W-1', rail = rail)\n"
+                 h = H(name = 'W-1', rail = rail, second = rail)\n"
             ),
         ),
         (
@@ -1050,7 +1054,7 @@ fn a_harness_lead_landed_on_a_block_joins_its_contact_and_the_policy_wires_the_r
              load('@pf/colours.star', 'RD', 'WH')\n\
              Policy = WiringPolicy(conductor = Wire, default_gauge = mm2(0.75), colour = {Dc24: RD}, \
              default_colour = WH, strategy = Star())\n\
-             land(h.leads['a'], x1.p1)\nland(h.leads['b'], x2.p1)\nCabinet(name = 'CAB', wiring = Policy)\n"
+             land(h.rail, x1.p1)\nland(h.second, x2.p1)\nCabinet(name = 'CAB', wiring = Policy)\n"
                 .to_owned(),
         ),
     ];

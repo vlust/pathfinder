@@ -270,7 +270,7 @@ fn a_run_end_that_lands_on_no_body_is_a_finding_naming_the_run_and_the_end() {
             "h.layout.star",
             "load('types.star', 'Lead')\n\
              v = Lead('V', z['1'], length = mm(100))\nw = Lead('W', y['1'], length = mm(100))\n\
-             expose(v, w)\nHarness(name = 'H')\n",
+             bind(l, v)\nbind(r, w)\nHarness(name = 'H')\n",
         ),
         (
             "plant.star",
@@ -640,7 +640,7 @@ fn a_harness_plugged_into_another_lands_on_the_joint_between_them() {
     let wire = |la: &str, lb: &str, name: &str| {
         format!(
             "load('types.star', 'Lead')\nLead('W', {la}.back, {lb}.back, length = mm(100))\n\
-             expose({la}.face, {lb}.face)\nHarness(name = '{name}')\n"
+             bind(l, {la}.face)\nbind(r, {lb}.face)\nHarness(name = '{name}')\n"
         )
     };
     let root = project(&[

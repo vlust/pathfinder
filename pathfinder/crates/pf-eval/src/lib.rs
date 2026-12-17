@@ -46,7 +46,7 @@
 //! beside it, `cabinet.layout.star`, says how that is built and connects
 //! nothing: the conductors, cables and tubes between the ports a net joins,
 //! the terminations on their ends, the panel and enclosure, the policies,
-//! the kind call, what the outside reaches (`expose`) and where a lead lands
+//! the kind call, what the outside reaches (`bind`) and where a lead lands
 //! (`land`). Stated in a schematic, each of these stops at its line and
 //! names the layout sheet. The layout sheet is evaluated in the schematic's
 //! scope once for each instance, right after it; what it can call and see
@@ -335,8 +335,7 @@ struct Context {
     /// variable, and that variable's name: what naming by assignment reads.
     assignments: BTreeMap<String, String>,
     called_at: String,
-    /// What its layout sheet exposes, each with the line that says so.
-    exposed: Vec<(build::Exposed, String)>,
+    bindings: layout::Bindings,
 }
 #[derive(ProvidesStaticType)]
 struct Store {
@@ -1037,7 +1036,7 @@ impl Store {
             exports: BTreeMap::new(),
             assignments: BTreeMap::new(),
             called_at: called_at.into(),
-            exposed: vec![],
+            bindings: layout::Bindings::default(),
         })?;
         // A file loaded for its definitions is neither sheet's, even when a
         // layout sheet loads it.
@@ -1081,7 +1080,7 @@ impl Store {
             exports: BTreeMap::new(),
             assignments: assignments(&ast),
             called_at: called_at.into(),
-            exposed: vec![],
+            bindings: layout::Bindings::default(),
         })?;
         let result = (|| {
             // A module instance's type is the file it was made from, and the
@@ -1141,18 +1140,12 @@ impl Store {
             // exposes is all that is reached through it.
             let mut assembly = None;
             if let (Some(layout), Some(scope)) = (&layout, &scope) {
-                let (boundary, own) = self.evaluate_layout(layout, &label, scope, &bound)?;
-                // What the layout sheet itself binds, its conductors and
-                // cables, is reached as the schematic's parts are.
-                parts.extend(own);
-                if let Some((ports, conductors)) = boundary {
-                    let name = self.state.borrow().build.current().name().to_owned();
-                    parts = (parts.iter())
-                        .filter_map(|(part_name, part)| {
-                            Some((part_name.clone(), part.exposed(&name, &ports, &conductors)?))
-                        })
-                        .collect();
-                    assembly = Some(name);
+                let (product, own) = self.evaluate_layout(layout, &label, scope, &bound)?;
+                if product {
+                    assembly = Some(self.state.borrow().build.current().name().to_owned());
+                    parts = own;
+                } else {
+                    parts.extend(own);
                 }
             }
             let contexts = self.contexts.borrow();
@@ -1180,22 +1173,15 @@ impl Store {
     /// Evaluate `layout`, the layout sheet of the instance being evaluated,
     /// in its schematic's scope: `scope`, the schematic frozen, whose own
     /// top-level names are `bound`. `schematic` names it in messages.
-    /// Returns the ports and the conductors it exposes, and the parts it
-    /// binds at its top level.
-    #[allow(clippy::type_complexity)]
+    /// Return the public io of a product, or the layout's own parts
+    /// when the module remains transparent.
     fn evaluate_layout(
         &self,
         layout: &Path,
         schematic: &str,
         scope: &FrozenModule,
         bound: &BTreeMap<String, String>,
-    ) -> Result<
-        (
-            Option<(Vec<String>, Vec<String>)>,
-            BTreeMap<String, modules::Reached>,
-        ),
-        EvalError,
-    > {
+    ) -> Result<(bool, BTreeMap<String, modules::Reached>), EvalError> {
         let filename = layout.to_string_lossy();
         let source = cache::read_to_string(layout)
             .map_err(|e| EvalError::new(filename.as_ref(), format!("cannot read source: {e}")))?;
@@ -1234,6 +1220,11 @@ impl Store {
                     eval.eval_module(ast, &self.globals)
                         .map_err(|e| EvalError::starlark(e, &filename))?;
                 }
+                for (name, at) in &own {
+                    if let Some(value) = module.get(name) {
+                        layout::unreached(value).map_err(|e| EvalError::new(at, e.to_string()))?;
+                    }
+                }
                 Ok((own.keys())
                     .filter_map(|name| {
                         Some((name.clone(), modules::Reached::of(module.get(name)?)?))
@@ -1242,10 +1233,10 @@ impl Store {
             })
         });
         drop(guard);
-        let exposed = {
+        let bindings = {
             let mut contexts = self.contexts.borrow_mut();
             let context = contexts.last_mut().expect("an instance is open");
-            std::mem::take(&mut context.exposed)
+            std::mem::take(&mut context.bindings)
         };
         let own = result?;
         let mut state = self.state.borrow_mut();
@@ -1256,13 +1247,10 @@ impl Store {
             .map_err(|e| EvalError::new(filename.as_ref(), e.to_string()))?;
         // A layout can simply distribute a function's parts. Only the
         // assembly declaration or an explicit interface closes a product.
-        let boundary =
-            if !exposed.is_empty() || state.build.current().aspects.contains_key("assembly") {
-                Some(state.build.expose(&exposed, &format!("{filename}:1:1"))?)
-            } else {
-                None
-            };
-        Ok((boundary, own))
+        if !bindings.ends.is_empty() || state.build.current().aspects.contains_key("assembly") {
+            return Ok((true, bindings.finish(&mut state.build)?));
+        }
+        Ok((false, own))
     }
     /// What a call made while a layout sheet is evaluated may not do: make
     /// a net or put a port on one. `refusal` says why, given the schematic
@@ -1365,7 +1353,7 @@ impl Store {
             mut written,
         } = self.state.into_inner();
         let mut design = build.design;
-        locations.resolve(&mut design, &mut written, build.exposing)?;
+        locations.resolve(&mut design, &mut written, build.products)?;
         let order = (design.instances.iter().map(|i| i.path.clone()))
             .chain(design.nets.iter().map(|n| n.id.clone()))
             .collect();

@@ -274,7 +274,8 @@ load("@pf/colours.star", "BK")
 load("types.star", "Wire")
 w1 = Wire("W1", q1.t, k1.a, colour = BK, gauge = mm2(2.5))
 w2 = Wire("W2", k1.b, x1.p1, colour = BK, gauge = mm2(2.5))
-expose(q1.l, x1.p2)
+bind(supply, q1.l)
+bind(motor, x1.p2)
 Strip(q1, k1, x1)
 "#,
     ),

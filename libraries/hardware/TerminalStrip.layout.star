@@ -2,4 +2,6 @@
 rail, its terminals side by side in position order, spares included, and
 both sides of every used terminal landed on from outside."""
 
-expose(Strip([terminals[p] for p in available]))
+Strip([terminals[p] for p in available])
+bind(a, **{f: terminals[p].a for f, p in assigned.items()})
+bind(b, **{f: terminals[p].b for f, p in assigned.items()})

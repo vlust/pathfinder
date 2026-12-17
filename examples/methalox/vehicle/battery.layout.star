@@ -18,4 +18,4 @@ M22759_16_20_3("W9", k1.x1, j1.backA, length = mm(250))
 M22759_16_20_6("W10", k1.x2, j1.backB, length = mm(250))
 
 # The harness plugs into the wall receptacle.
-expose(j1.face)
+bind(battery, j1.face)

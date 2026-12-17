@@ -143,7 +143,7 @@ skid = Skid(name = "SKID", ecat = ecat)
                 "plant.layout.star",
                 r#""""How the plant is built."""
 load("types.star", "Field")
-Field("WE2", cab.x9.outside, skid.a1.x40, length = mm(10000))
+Field("WE2", cab.ecat, skid.ecat, length = mm(10000))
 System(name = "PLANT")
 "#,
             ),
@@ -160,7 +160,7 @@ x9 = Feedthrough("X9", outside = ecat)
                 r#""""How CAB is built."""
 load("@pf/layout.star", "Panel", "Rail", "Row")
 Panel(Rail(Row(x9)))
-expose(x9.outside)
+bind(ecat, x9.outside)
 Cabinet(name = "CAB")
 "#,
             ),
@@ -170,7 +170,7 @@ Cabinet(name = "CAB")
             ),
             (
                 "skid.layout.star",
-                "\"\"\"How SKID is built.\"\"\"\nexpose(a1.x40)\nSkid(name = \"SKID\")\n",
+                "\"\"\"How SKID is built.\"\"\"\nbind(ecat, a1.x40)\nSkid(name = \"SKID\")\n",
             ),
         ],
     );

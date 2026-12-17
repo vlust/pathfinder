@@ -3,5 +3,5 @@ which the harness plug mates with."""
 load("@hardware/mechanical.star", "CabinetEnclosure")
 
 CabinetEnclosure("ENCLOSURE")
-expose(X10.face)
+bind(x10, X10.face)
 Cabinet(name = "CAB-1")

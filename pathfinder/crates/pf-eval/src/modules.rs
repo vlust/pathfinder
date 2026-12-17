@@ -1,7 +1,7 @@
 use crate::{
     absolute, globals,
     interfaces::{Argument, ArrayType, InterfaceSpec, InterfaceValue, IoValue, TypeSpec},
-    values::{CableValue, ComponentValue, ConductorValue, PortValue},
+    values::{CableValue, ComponentValue, ConductorValue},
     EvalError, Store,
 };
 use allocative::Allocative;
@@ -32,9 +32,8 @@ pub(crate) struct ModuleValue {
     pub path: String,
     #[allocative(skip)]
     pub io: BTreeMap<String, IoValue>,
-    /// What a layout sheet above reaches through it, by the name the
-    /// module's schematic binds: every part of a plain module; of an
-    /// assembly, what its layout sheet exposes, with only its exposed ports.
+    /// A parent layout reaches the parts of a transparent function
+    /// and only the bound io of a product.
     #[allocative(skip)]
     pub parts: BTreeMap<String, Reached>,
     /// The assembly's name, where the module declares a product: a layout
@@ -47,10 +46,7 @@ starlark_simple_value!(ModuleValue);
 #[derive(Debug, Clone)]
 pub(crate) enum Reached {
     Component(ComponentValue),
-    /// A part of an assembly, with what it exposes.
-    Exposed(crate::layout::ExposedPart),
-    /// A module inside an assembly, with what of it the assembly exposes.
-    ExposedModule(crate::layout::ExposedModule),
+    Interface(crate::layout::Bound),
     Cable(CableValue),
     Conductor(ConductorValue),
     Module(ModuleValue),
@@ -64,12 +60,6 @@ impl Reached {
     pub fn of(value: Value) -> Option<Self> {
         if let Some(part) = value.downcast_ref::<ComponentValue>() {
             return Some(Self::Component(part.clone()));
-        }
-        if let Some(part) = value.downcast_ref::<crate::layout::ExposedPart>() {
-            return Some(Self::Exposed(part.clone()));
-        }
-        if let Some(module) = value.downcast_ref::<crate::layout::ExposedModule>() {
-            return Some(Self::ExposedModule(module.clone()));
         }
         // A dict or a list of parts, and nothing else, is reached by key.
         if let Some(dict) = DictRef::from_value(value) {
@@ -93,83 +83,10 @@ impl Reached {
             .map(|module| Self::Module(module.clone()))
     }
 
-    /// What of it the assembly `assembly` exposes: a part with the ports
-    /// among `ports`, a conductor among `conductors`. None when nothing is.
-    pub fn exposed(&self, assembly: &str, ports: &[String], conductors: &[String]) -> Option<Self> {
-        match self {
-            Self::Component(part) => {
-                let pins: BTreeMap<String, PortValue> = (part.pins.iter())
-                    .filter(|(_, port)| ports.contains(&port.id))
-                    .map(|(name, port)| (name.clone(), port.clone()))
-                    .collect();
-                let parameters = (part.parameters.iter())
-                    .filter(|(_, markings)| markings.iter().all(|m| pins.contains_key(m)))
-                    .map(|(name, markings)| (name.clone(), markings.clone()))
-                    .collect();
-                (!pins.is_empty()).then(|| {
-                    Self::Exposed(crate::layout::ExposedPart {
-                        part: ComponentValue {
-                            path: part.path.clone(),
-                            pins,
-                            parameters,
-                        },
-                        assembly: assembly.to_owned(),
-                    })
-                })
-            }
-            // What a child assembly exposes, this one exposes again only
-            // where its own layout sheet says so.
-            Self::Exposed(exposed) => {
-                Self::Component(exposed.part.clone()).exposed(assembly, ports, conductors)
-            }
-            Self::Conductor(conductor) => conductors.contains(&conductor.id).then(|| self.clone()),
-            // A cable is reached for the leads it exposes.
-            Self::Cable(cable) => (cable.conductors.iter())
-                .any(|(_, [a, _])| conductors.contains(&a.id))
-                .then(|| self.clone()),
-            // A module inside it is reached for its parts that are.
-            Self::Module(module) => {
-                let parts: BTreeMap<String, Reached> = (module.parts.iter())
-                    .filter_map(|(name, part)| {
-                        Some((name.clone(), part.exposed(assembly, ports, conductors)?))
-                    })
-                    .collect();
-                (!parts.is_empty()).then(|| {
-                    Self::ExposedModule(crate::layout::ExposedModule {
-                        module: ModuleValue {
-                            parts,
-                            ..module.clone()
-                        },
-                        assembly: assembly.to_owned(),
-                    })
-                })
-            }
-            Self::ExposedModule(exposed) => {
-                Self::Module(exposed.module.clone()).exposed(assembly, ports, conductors)
-            }
-            // What is exposed of them, under the same keys.
-            Self::Dict(parts) => {
-                let parts: BTreeMap<String, Reached> = (parts.iter())
-                    .filter_map(|(key, part)| {
-                        Some((key.clone(), part.exposed(assembly, ports, conductors)?))
-                    })
-                    .collect();
-                (!parts.is_empty()).then_some(Self::Dict(parts))
-            }
-            Self::List(parts) => {
-                let parts: Vec<Reached> = (parts.iter())
-                    .filter_map(|part| part.exposed(assembly, ports, conductors))
-                    .collect();
-                (!parts.is_empty()).then_some(Self::List(parts))
-            }
-        }
-    }
-
     pub(crate) fn alloc<'v>(&self, heap: Heap<'v>) -> Value<'v> {
         match self {
             Self::Component(part) => heap.alloc(part.clone()),
-            Self::Exposed(part) => heap.alloc(part.clone()),
-            Self::ExposedModule(module) => heap.alloc(module.clone()),
+            Self::Interface(bound) => bound.alloc(heap),
             Self::Dict(parts) => heap.alloc(starlark::values::dict::AllocDict(
                 parts
                     .iter()
@@ -189,30 +106,27 @@ impl fmt::Display for ModuleValue {
         write!(f, "module({})", self.path)
     }
 }
-/// A module instance as its parent holds it: what it is, for a requirement
-/// to name. Its io is not read from it: as in Zener, the parent makes every
-/// net and passes it, so it already holds what the child is on.
+/// The parent schematic makes and passes the nets. In layout a product
+/// publishes only the physical endpoints of its io, under those same names.
 #[starlark_value(type = "module_instance")]
 impl<'v> StarlarkValue<'v> for ModuleValue {
-    /// In a layout sheet, a part of a plain module, `m1.q1`, which that
-    /// sheet places and wires; of an assembly, only what it exposes, and
-    /// anything else a value that is the error saying so. In a schematic,
-    /// nothing: it reads nothing off a child.
+    /// A schematic passes nets into its children. Only layout sheets
+    /// read child attributes such as `m1.q1` or `cab.power`.
     fn get_attr(&self, attribute: &str, heap: Heap<'v>) -> Option<Value<'v>> {
         crate::layout::reading()?;
         if let Some(part) = self.parts.get(attribute) {
             return Some(part.alloc(heap));
         }
         let assembly = self.assembly.as_ref()?;
-        let exposes: Vec<&str> = self.parts.keys().map(String::as_str).collect();
+        let names = self.parts.keys().cloned().collect::<Vec<_>>().join(", ");
+        let advice = if names.is_empty() {
+            "It has no bound io".to_owned()
+        } else {
+            format!("Use its bound io ({names})")
+        };
         Some(heap.alloc(crate::layout::Hidden {
             message: format!(
-                "{attribute} of {assembly} is not reached: {assembly} is an assembly, and a layout sheet above it places it whole and reaches only what it exposes, {}",
-                if exposes.is_empty() {
-                    "which is nothing".to_owned()
-                } else {
-                    exposes.join(", ")
-                }
+                "{attribute} of {assembly} is private: a layout sheet above places the assembly whole. {advice}"
             ),
         }))
     }
@@ -669,7 +583,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     ///
     /// It takes a type: `Net`, `Line`, an interface or an array of one. What
     /// of the module the outside lands on is said in its layout sheet, with
-    /// `expose(...)`.
+    /// `bind(...)`.
     ///
     /// Each field is a net. The caller passes it, and the field is that net,
     /// checked against the declared type. An io the caller does not pass
@@ -700,7 +614,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     ) -> anyhow::Result<Value<'v>> {
         let store = globals::store(eval)?;
         store.schematic_only(|schematic| {
-            format!("io is declared in the schematic, {schematic}: a layout sheet says what of it the outside reaches with expose(...)")
+            format!("io is declared in the schematic, {schematic}: a layout sheet says what of it the outside reaches with bind(...)")
         })?;
         let (name, ty, at) = declared("io", first, second, store, eval)?;
         let supplied = declare(store, &name)?;
@@ -711,7 +625,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             )
         })?;
         ensure!(ty.is_io(), "io requires Net, Line, interface, or array");
-        let value = if let Some(value) = &supplied {
+        let mut value = if let Some(value) = &supplied {
             let value = IoValue::from_value(value.alloc(eval.heap(), &store.globals))?;
             if !ty.matches_io(&value) {
                 return Err(EvalError::new(
@@ -742,10 +656,22 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             }
             store.fresh_io(&ty, &pf_ir::escape(&name), true)?
         };
+        value.label_fields(&name);
         ty.classify(&value, eval)?;
         {
             let mut fields = vec![];
             value.fields(&name, &mut fields);
+            let mut contexts = store.contexts.borrow_mut();
+            let bindings = &mut contexts.last_mut().unwrap().bindings;
+            for (field, _) in &fields {
+                ensure!(
+                    bindings
+                        .sites
+                        .insert(field.clone(), (name.clone(), at.clone()))
+                        .is_none(),
+                    "duplicate io field {field}"
+                );
+            }
             let label = ty.label(store);
             let order: Vec<String> = fields.iter().map(|(field, _)| field.clone()).collect();
             let mut state = store.state.borrow_mut();

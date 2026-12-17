@@ -49,8 +49,7 @@ def _whole(item):
     """Refuse a part of an assembly, which is placed with its assembly."""
     if type(item) == "hidden":
         fail(str(item))
-    if type(item) == "exposed_part":
-        fail("%s is placed with its assembly: an assembly is placed whole, so the layout sheet above it places the assembly and lands on what it exposes" % item)
+
 
 def _hardware(value):
     """Whether a value is mounting hardware, a library's type with no

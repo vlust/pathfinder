@@ -493,7 +493,7 @@ const HARNESS: &str = "loop = io(Loop)\nend = io(Loop)\na = Net('a')\nb = Net('b
 
 /// Its layout sheet: a wire on each of its own nets.
 const HARNESS_LAYOUT: &str = "Wire('W1', x1.a, s1.b1)\nWire('W2', x2.a, s2.b1)\n\
-    expose(x1.b, x2.b, s1.b2, s2.b2)\nHarness()\n";
+    bind(loop, p = x1.b, n = x2.b)\nbind(end, p = s1.b2, n = s2.b2)\nHarness()\n";
 
 #[test]
 fn a_harness_built_alone_has_no_signals() {

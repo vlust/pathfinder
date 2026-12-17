@@ -697,14 +697,14 @@ x4 = Block("X4", p1 = supply)
 fn a_conductor_from_outside_lands_on_the_port_its_assembly_exposes() {
     // Its schematic passes the field into X1 first; what is exposed is X2,
     // where a conductor the policy derives from outside lands.
-    let design = exposing("expose(x2)\n").design();
+    let design = exposing("bind(field, x2)\n").design();
     let cab = design.instance("plant/CAB-1").unwrap();
     assert_eq!(
         cab.aspects["pf.entries"],
         serde_json::json!({"field": "plant/CAB-1/X2:1"})
     );
     // A port exposes itself.
-    let design = exposing("expose(x1.p1)\n").design();
+    let design = exposing("bind(field, x1.p1)\n").design();
     let cab = design.instance("plant/CAB-1").unwrap();
     assert_eq!(
         cab.aspects["pf.entries"],
@@ -713,41 +713,20 @@ fn a_conductor_from_outside_lands_on_the_port_its_assembly_exposes() {
 }
 
 #[test]
-fn every_io_net_is_exposed_and_everything_exposed_is_on_an_io_net() {
-    exposing("\nCabinet(name = \"CAB-1\")\n").fails(
-        "io field reaches X1:1, X2:1 inside plant/CAB-1, and nothing on it is exposed",
-        "cabinet.layout.star:1",
-    );
-    // Every part exposed on no io net is said at once, at the first's line,
-    // with the nets its ports are on and the io that would reach it.
-    exposing("\nexpose(x2, x3)\n").fails(
-        "X3 (1 on supply, 2 on supply) is on no io net of plant/CAB-1, and the outside reaches a \
-         module only through its io; plant/CAB-1's io are field. Make the net the outside lands on \
-         an io in the schematic, `supply = io(Net)` where it says `supply = Net(...)`, one io for \
-         each connection the outside makes, or leave X3 out of expose(...). A sheet checked on its \
-         own gets a net for each io it declares, as its parent would pass one",
-        "cabinet.layout.star:4",
-    );
-    exposing("\nexpose(x2, x3, x4)\n").fails(
-        "X3 (1 on supply, 2 on supply) and X4 (1 on supply, 2 on X4.2) are on no io net",
-        "cabinet.layout.star:4",
-    );
-    exposing("\nexpose(x2, x1.p2)\n").fails(
-        "X1:2 is on net supply, which no io of plant/CAB-1 is",
-        "cabinet.layout.star:4",
-    );
-    exposing("\nexpose(supply)\n").fails(
-        "expose takes the parts, ports and conductors with a free end",
-        "cabinet.layout.star:4",
-    );
+fn binding_checks_the_net_at_the_call_and_completeness_at_the_io() {
+    exposing("Cabinet()\n").fails("has no binding", "cabinet.star:3");
+    exposing("bind(field, x3.p1)\n").fails("cannot bind io field", "cabinet.layout.star:3");
+    exposing("bind(field, x1.p2)\n").fails("cannot bind io field", "cabinet.layout.star:3");
+    exposing("bind(supply, x1.p2)\n").fails("requires an io", "cabinet.layout.star:3");
+    exposing("bind(field, x1.p1)\nbind(field, x2.p1)")
+        .fails("already bound", "cabinet.layout.star:4");
+    exposing("bind(field, [x1, x2])").fails("multiple ports", "cabinet.layout.star:3");
+    exposing("expose(x1)").fails("Variable `expose` not found", "cabinet.layout.star:3");
 }
 
 #[test]
-fn a_strip_returns_its_parts_and_they_are_exposed_as_one_group() {
-    // The unit names its parts once: each is exposed by what it has on an
-    // io net, and X3, wholly inside, exposes nothing and is no error. The
-    // field enters at the first of them, X2.
-    let design = exposing("expose(Strip(x2, x1, x3))\n").design();
+fn a_strip_returns_its_parts_and_only_the_chosen_field_is_public() {
+    let design = exposing("bind(field, Strip(x2, x3))\n").design();
     let cab = design.instance("plant/CAB-1").unwrap();
     assert_eq!(
         cab.aspects["pf.entries"],
@@ -755,25 +734,13 @@ fn a_strip_returns_its_parts_and_they_are_exposed_as_one_group() {
     );
     assert_eq!(
         cab.aspects["assembly"]["parts"],
-        serde_json::json!(["plant/CAB-1/X2", "plant/CAB-1/X1", "plant/CAB-1/X3"])
-    );
-    // What is not exposed is still not reached: X1's side on the supply.
-    exposing("expose([x3])\n").fails(
-        "these parts reach nothing on an io net of plant/CAB-1",
-        "cabinet.layout.star:3",
-    );
-    exposing("expose([x2, x1.p1])\n").fails(
-        "a list given to expose is parts and modules read as one group, Strip(...); got port in it",
-        "cabinet.layout.star:3",
+        serde_json::json!(["plant/CAB-1/X2", "plant/CAB-1/X3"])
     );
 }
 
 #[test]
-fn a_strip_given_one_net_on_two_of_its_blocks_reads_as_one_given_it_once() {
-    // A strip made from a count has an io for every block, and its caller
-    // gives the field to two of them. Each io enters where the net is first
-    // exposed, as the one io of a strip written out by hand does.
-    let project = exposing("expose(Strip(x1, x2))\n");
+fn two_fields_of_one_net_keep_their_separate_physical_entries() {
+    let project = exposing("Strip(x1, x2)\nbind(a[0], x1.p1)\nbind(a[1], x2.p1)\n");
     let plant = "\"\"\"A plant.\"\"\"\nload(\"types.star\", \"Block\")\nfield = Net()\n\
         Block(\"X9\", p1 = field)\nModule(\"cabinet.star\")(name = \"CAB-1\", a = [field, field])\n";
     let cabinet =
@@ -786,9 +753,9 @@ fn a_strip_given_one_net_on_two_of_its_blocks_reads_as_one_given_it_once() {
     assert_eq!(cab.io["a[0]"], cab.io["a[1]"]);
     assert_eq!(
         cab.aspects["pf.entries"],
-        serde_json::json!({"a[0]": "plant/CAB-1/X1:1", "a[1]": "plant/CAB-1/X1:1"})
+        serde_json::json!({"a[0]": "plant/CAB-1/X1:1", "a[1]": "plant/CAB-1/X2:1"})
     );
-    let written = exposing("expose(Strip(x1, x2))\n").design();
+    let written = exposing("Strip(x1, x2)\nbind(field, x1.p1)\n").design();
     let ports = |design: &pf_ir::Design| -> Vec<(String, String)> {
         (design.ports.iter())
             .filter(|p| p.net == "plant/net:field")
@@ -807,11 +774,9 @@ fn a_conductor_with_a_free_end_on_an_io_net_is_exposed_by_that_end() {
         fs::write(project.0.join("plant.star"), plant).unwrap();
         project
     };
-    lead("w5 = Wire(\"W5\", x1.p1)\nexpose(w5)\n").design();
-    lead("w5 = Wire(\"W5\", x1.p1, x2.p1)\nexpose(w5)\n").fails(
-        "W5 has no free end for the outside to land",
-        "cabinet.layout.star:4",
-    );
+    lead("w5 = Wire(\"W5\", x1.p1)\nbind(field, w5)\n").design();
+    lead("w5 = Wire(\"W5\", x1.p1, x2.p1)\nbind(field, w5)\n")
+        .fails("W5 has no single free end", "cabinet.layout.star:4");
 }
 
 #[test]
@@ -862,13 +827,13 @@ fn an_error_in_a_layout_sheet_reads_as_one_in_a_schematic() {
 }
 
 #[test]
-fn expose_is_stated_in_a_layout_sheet() {
+fn bind_is_stated_in_a_layout_sheet() {
     let project = Project::new(&[
         ("plant.star", PLANT),
-        ("cabinet.star", &format!("{CABINET}expose(x1)\n")),
+        ("cabinet.star", &format!("{CABINET}bind(x1, x1)\n")),
     ]);
     project.fails(
-        "expose is stated in a layout sheet, cabinet.layout.star",
+        "bind is stated in a layout sheet, cabinet.layout.star",
         "cabinet.star:6",
     );
 }
@@ -904,7 +869,7 @@ m1 = Sub(name = "M1", rail = supply)
         ),
         (
             "cabinet.layout.star",
-            &format!("load(\"@pf/layout.star\", \"Panel\", \"Rail\", \"Row\")\nload(\"types.star\", \"Wire\")\nexpose(x1)\n{cabinet}"),
+            &format!("load(\"@pf/layout.star\", \"Panel\", \"Rail\", \"Row\")\nload(\"types.star\", \"Wire\")\nbind(field, x1.p1)\n{cabinet}"),
         ),
         (
             "sub.star",
@@ -959,7 +924,7 @@ fn a_layout_sheet_states_a_wire_between_two_parts_of_a_plain_module_below_it() {
 #[test]
 fn an_assembly_is_one_component_to_the_layout_sheet_above_it() {
     // The plant reaches what CAB-1 exposes, and lands its own wire there.
-    let design = nested("Wire(\"W1\", x9.p2, cab.x1.p1)\n", "").design();
+    let design = nested("Wire(\"W1\", x9.p2, cab.field)\n", "").design();
     let w1 = (design.connections.iter())
         .find(|c| c.id == "plant/connection:W1")
         .unwrap();
@@ -967,19 +932,10 @@ fn an_assembly_is_one_component_to_the_layout_sheet_above_it() {
         (w1.a.port(), w1.b.port()),
         (Some("plant/X9:2"), Some("plant/CAB-1/X1:1"))
     );
-    // Nothing else of it.
-    let unreached =
-        "x2 of CAB-1 is not reached: CAB-1 is an assembly, and a layout sheet above it places it whole and reaches only what it exposes, x1";
-    nested("Wire(\"W1\", x9.p2, cab.x2.p1)\n", "").fails(unreached, "plant.layout.star:3");
-    nested("Wire(\"W1\", x9.p2, cab.m1.q1.p1)\n", "")
-        .fails("m1 of CAB-1 is not reached", "plant.layout.star:3");
-    // A port of an exposed part that is on no io net is not exposed.
-    nested("\nWire(\"W1\", x9.p2, cab.x1.p2)\n", "").fails(
-        "p2 of X1 of CAB-1 is not reached: CAB-1 exposes X1's p1 only",
-        "plant.layout.star:4",
-    );
-    nested("\nWire(\"W1\", x9.p2, cab.x1[\"2\"])\n", "")
-        .fails("2 of X1 of CAB-1 is not reached", "plant.layout.star:4");
+    for private in ["x2.p1", "m1.q1.p1", "x1.p2", "x1.p1"] {
+        nested(&format!("Wire(\"W1\", x9.p2, cab.{private})\n"), "")
+            .fails("Use its bound io (field)", "plant.layout.star:3");
+    }
 }
 
 #[test]
@@ -993,7 +949,7 @@ fn an_assembly_is_placed_whole() {
         "",
     )
     .fails(
-        "X1 of CAB-1 is placed with its assembly: an assembly is placed whole",
+        "x1 of CAB-1 is private",
         "plant.layout.star:5",
     );
 }
@@ -1046,13 +1002,18 @@ x1 = Block("X1", p1 = field)
 x2 = Block("X2", p1 = aux)
 "#,
         ),
-        ("junction.layout.star", &format!("expose(x1, x2)\n{junction}")),
+        ("junction.layout.star", &format!("bind(field, x1.p1)\nbind(aux, x2.p1)\n{junction}")),
     ])
 }
 
 #[test]
 fn a_lead_an_assembly_exposes_is_landed_by_the_sheet_above() {
-    let design = siblings("land(h.w1, j.x1.p1)\n", "FERRULE_075(w1)\nexpose(w1)\n", "").design();
+    let design = siblings(
+        "land(h.far, j.field)\n",
+        "FERRULE_075(w1)\nbind(far, w1)\n",
+        "",
+    )
+    .design();
     // The lead leaves the harness at its io field, crimped where it is
     // built, and lands where the plant says.
     let w1 = (design.connections.iter())
@@ -1070,8 +1031,8 @@ fn a_lead_an_assembly_exposes_is_landed_by_the_sheet_above() {
     assert_eq!(lead.b.lands, ["plant/JB-1/X1:1"]);
     // A cable exposed is exposed by its leads, each landed by its end.
     let design = siblings(
-        "land(h.w2.b1, j.x1.p1)\n",
-        "w2 = Pair(\"W2\", a1 = x1.p1)\nexpose(w2)\n",
+        "land(h.far, j.field)\n",
+        "w2 = Pair(\"W2\", a1 = x1.p1)\nbind(far, w2)\n",
         "",
     )
     .design();
@@ -1084,18 +1045,18 @@ fn a_lead_an_assembly_exposes_is_landed_by_the_sheet_above() {
 
 #[test]
 fn a_lead_lands_on_its_own_net_once_and_only_where_it_is_exposed() {
-    let exposed = "FERRULE_075(w1)\nexpose(w1)\n";
-    siblings("land(h.w1, j.x2.p1)\n", exposed, "").fails(
+    let exposed = "FERRULE_075(w1)\nbind(far, w1)\n";
+    siblings("land(h.far, j.aux)\n", exposed, "").fails(
         "W1 end b leaves plant/W-1 on net field, and JB-1/X2:1 is on net aux: a layout sheet connects nothing",
         "plant.layout.star:2",
     );
-    siblings("land(h.w1, j.x1.p1)\nland(h.w1, j.x1.p1)\n", exposed, "")
+    siblings("land(h.far, j.field)\nland(h.far, j.field)\n", exposed, "")
         .fails("W1 end b already lands on JB-1/X1:1", "plant.layout.star:3");
     // A lead its harness does not expose is not reached.
-    siblings("land(h.w1, j.x1.p1)\n", "expose(x1)\n", "")
-        .fails("w1 of W-1 is not reached", "plant.layout.star:2");
+    siblings("land(h.w1, j.field)\n", "bind(far, x1.p1)\n", "")
+        .fails("w1 of W-1 is private", "plant.layout.star:2");
     // A free end is finished once, where it is built.
-    siblings("", "FERRULE_075(w1)\nFERRULE_075(w1)\nexpose(w1)\n", "")
+    siblings("", "FERRULE_075(w1)\nFERRULE_075(w1)\nbind(far, w1)\n", "")
         .fails("already has a termination", "harness.layout.star:4");
     let error = siblings("", exposed, "").build("plant.star");
     assert!(
@@ -1131,32 +1092,23 @@ cab = Module("cabinet.star")(name = "CAB-1", field = field)
             ),
         ])
     };
-    let design = project("Wire(\"W1\", x9.p2, cab.m1.q1.p1)\n", "expose(m1)\n").design();
-    let w1 = (design.connections.iter())
-        .find(|c| c.id == "plant/connection:W1")
-        .unwrap();
-    assert_eq!(w1.b.port(), Some("plant/CAB-1/M1/Q1:1"));
-    // Parts a sheet holds in a dict are reached by key.
-    project(
-        "Wire(\"W1\", x9.p2, cab.m1.bank[\"first\"].p1)\n",
-        "expose(m1)\n",
-    )
-    .design();
-    // Q2 is on no io net, so nothing of it is reached; nor is M1 placed.
-    project("\nWire(\"W1\", x9.p2, cab.m1.q2.p1)\n", "expose(m1)\n").fails(
-        "q2 of M1 of CAB-1 is not reached: CAB-1 exposes M1's bank, q1 only",
-        "plant.layout.star:4",
-    );
-    project("\nPanel(Rail(Row(cab.m1)))\n", "expose(m1)\n").fails(
-        "M1 of CAB-1 is placed with its assembly",
-        "plant.layout.star:4",
-    );
-    // A module that reaches nothing on an io net exposes nothing, and
-    // saying it does is an error.
-    project("", "expose(m1, m2)\n").fails(
-        "M2 reaches nothing on an io net of plant/CAB-1",
-        "cabinet.layout.star:1",
-    );
+    for layout in [
+        "bind(field, m1.q1.p1)",
+        "bind(field, m1.bank[\"first\"].p1)",
+    ] {
+        let design = project("Wire(\"W1\", x9.p2, cab.field)\n", layout).design();
+        let w1 = design
+            .connections
+            .iter()
+            .find(|c| c.id == "plant/connection:W1")
+            .unwrap();
+        assert_eq!(w1.b.port(), Some("plant/CAB-1/M1/Q1:1"));
+        project("Wire(\"W1\", x9.p2, cab.m1.q1.p1)", layout)
+            .fails("m1 of CAB-1 is private", "plant.layout.star:3");
+        project("Panel(Rail(Row(cab.m1)))", layout)
+            .fails("m1 of CAB-1 is private", "plant.layout.star:3");
+    }
+    project("", "bind(field, m2.q1.p1)").fails("cannot bind io field", "cabinet.layout.star:1");
 }
 
 #[test]
@@ -1177,16 +1129,14 @@ fn a_group_of_ports_exposes_those_on_an_io_net() {
         ])
     };
     // A wall connector with one cavity used: its face is exposed by it.
-    let design = project("expose(x10.face)\nCabinet()\n").design();
+    let design = project("bind(field, x10.face)\nCabinet()\n").design();
     let cab = design.instance("plant/CAB-1").unwrap();
     assert_eq!(
         cab.aspects["pf.entries"],
         serde_json::json!({"field": "plant/CAB-1/X10:face.1"})
     );
-    project("expose(x10.face, x11.face)\nCabinet()\n").fails(
-        "X11:face reaches nothing on an io net of plant/CAB-1",
-        "cabinet.layout.star:1",
-    );
+    project("bind(field, x11.face)\nCabinet()\n")
+        .fails("cannot bind io field", "cabinet.layout.star:1");
 }
 
 fn distribution(layout: &str) -> Project {
@@ -1210,8 +1160,8 @@ fn a_part_has_one_location_and_one_designation_there() {
     distribution("Location(\"C\", lambda: Net())").fails("schematic", "plant.layout.star:1");
     distribution("Location(\"C\", lambda: None)")
         .fails("needs an assembly kind", "plant.layout.star:1");
-    distribution("Location(\"C\", lambda: expose(a.x1))")
-        .fails("product interface", "plant.layout.star:1");
+    distribution("Location(\"C\", lambda: bind(a.x1, a.x1))")
+        .fails("has no io to bind", "plant.layout.star:1");
 }
 
 #[test]
@@ -1240,13 +1190,12 @@ fn moving_a_whole_product_preserves_its_nested_layout_and_public_interface() {
         Project::new(&[
         ("plant.star","Box = Module(\"box.star\")\nx = Net()\nb = Box(\"B\", input = x)"),
         ("box.star","input = io(Net)\nj = Component(\"J1\", ports = {\"1\": input})\nr = Component(\"R1\", ports = {\"1\": input})"),
-        ("box.layout.star","expose(j)\nLocation(\"INNER\", Cabinet, r)\nCabinet()"),
+        ("box.layout.star","bind(input, j)\nLocation(\"INNER\", Cabinet, r)\nCabinet()"),
         ("plant.layout.star",layout),
     ])
     };
-    project("Location(\"BAY\", Skid, b.r)").fails("places it whole", "plant.layout.star:1");
-    project("Location(\"BAY\", Skid, b.j)")
-        .fails("assembly is placed whole", "plant.layout.star:1");
+    project("Location(\"BAY\", Skid, b.r)").fails("is private", "plant.layout.star:1");
+    project("Location(\"BAY\", Skid, b.j)").fails("is private", "plant.layout.star:1");
     let design = project("Location(\"BAY\", Skid, b)\nSystem()").design();
     assert_eq!(
         design.instance("plant/BAY/B/INNER/R1").unwrap().aspects["pf.sheet"],
@@ -1275,7 +1224,7 @@ r = Component("R1", ports = {"1": input})"#,
         ),
         (
             "box.layout.star",
-            r#"expose(j)
+            r#"bind(input, j)
 Location("INNER", Cabinet, r)"#,
         ),
         (
@@ -1306,6 +1255,14 @@ fn a_shared_view_can_only_follow_existing_interface_nets() {
     project("Show(f,k,y)", "").fails("does not reach", "plant.star:6");
     project("Show(f,k,y)", "Cabinet()").fails("product with its own interface", "plant.star:6");
     project("aspect(\"pf.show\", {})", "").fails("recorded by the evaluator", "plant.star:6");
+}
+
+#[test]
+fn a_sheet_cannot_invent_a_product_boundary_or_reassign_its_entry_ports() {
+    for aspect in ["pf.product", "pf.entries", "pf.lands", "pf.io"] {
+        Project::new(&[("plant.star", &format!("aspect('{aspect}', {{}})"))])
+            .fails("recorded by the evaluator", "plant.star:1");
+    }
 }
 
 #[test]
@@ -1389,4 +1346,111 @@ System()"#,
         assert_eq!(c.owner, "plant/BAY/CAB");
         assert_eq!(c.cable.as_deref(), Some("plant/BAY/CAB/W"));
     }
+}
+
+#[test]
+fn a_bound_interface_matches_by_net_and_lands_by_field_even_when_the_cores_are_reversed() {
+    let project = |layout: &str, pins: &str| {
+        Project::new(&[
+            (
+                "types.star",
+                &format!("{TYPES}\nPower = interface(p = Net, n = Net)\n"),
+            ),
+            (
+                "plant.star",
+                r#"load("types.star", "Power")
+power = Power("supply")
+cab = Module("cab.star")("CAB", supply = power)
+load_box = Module("box.star")("BOX", feed = power)
+"#,
+            ),
+            ("plant.layout.star", layout),
+            (
+                "cab.star",
+                r#"load("types.star", "Block", "Power")
+supply = io(Power)
+x = Block("X1", p1 = supply.n, p2 = supply.p)
+"#,
+            ),
+            (
+                "cab.layout.star",
+                r#"load("types.star", "Pair")
+lead = Pair("W", a1 = x.p1, a2 = x.p2)
+bind(supply, lead)
+Cabinet()"#,
+            ),
+            (
+                "box.star",
+                r#"load("types.star", "Block", "Power")
+feed = io(Power)
+renamed = Block("X2", p1 = feed.p, p2 = feed.n)
+"#,
+            ),
+            ("box.layout.star", pins),
+        ])
+    };
+    let pins = "bind(feed, p = renamed.p1, n = renamed.p2)";
+    let group = "land(cab.supply, load_box.feed)";
+    let design = project(group, pins).design();
+    let expected = serde_json::json!({"plant/CAB/connection:W.1#b":"plant/BOX/X2:2","plant/CAB/connection:W.2#b":"plant/BOX/X2:1"});
+    assert_eq!(
+        design.instance("plant").unwrap().aspects["pf.lands"],
+        expected
+    );
+    let per_core = project(
+        "land(cab.supply.p, load_box.feed.p)\nland(cab.supply.n, load_box.feed.n)",
+        "bind(feed, renamed)",
+    )
+    .design();
+    assert_eq!(
+        per_core.instance("plant").unwrap().aspects["pf.lands"],
+        expected
+    );
+    project(group, "bind(feed, p = renamed.p2, n = renamed.p1)")
+        .fails("cannot bind io feed.p", "box.layout.star:1");
+    project(group, "bind(feed, p = renamed.p1)").fails("io feed.n reaches", "box.star:2");
+    project("land(cab.supply.p, load_box.feed.n)", pins)
+        .fails("a layout sheet connects nothing", "plant.layout.star:1");
+    project("attempt = load_box.renamed", pins)
+        .fails("Use its bound io (feed)", "plant.layout.star:1");
+    project("land(cab.lead.b1, load_box.feed.p)", pins)
+        .fails("Use its bound io (supply)", "plant.layout.star:1");
+}
+
+#[test]
+fn a_schematic_cable_can_use_a_forwarded_pin_or_land_later_on_the_same_net() {
+    let project = |pin: &str, ends: &str, layout: &str| {
+        Project::new(&[
+            ("types.star", TYPES),
+            (
+                "plant.star",
+                &format!(
+                    r#"load("types.star", "Block")
+n = Net()
+j = Block("J", p1 = n, p2 = n)
+f = Module("f.star")("F", input = {pin})
+"#
+                ),
+            ),
+            (
+                "f.star",
+                &format!(
+                    r#"load("types.star", "Pair", "Block")
+input = io(Net)
+x = Block("X", p1 = input, p2 = Net("other"))
+w = Pair("W1", a1 = x.p1, {ends})
+"#
+                ),
+            ),
+            ("f.layout.star", layout),
+        ])
+    };
+    let design = project("j.p2", "b1 = input", "").design();
+    assert_eq!(design.connections[0].b.port(), Some("plant/J:2"));
+    assert_eq!(design.connections[0].owner, "plant");
+    project("n", "b1 = input", "").fails("given a net", "f.star:4");
+    project("j.p1", "", "land(w.b1, x.p2)").fails("different nets", "f.layout.star:1");
+    project("j.p1", "", "NotConnected(w.b1)").design();
+    project("j.p1", "b1 = input", "bind(input, x.p1)\nCabinet()")
+        .fails("reaches outside product", "plant/F/connection:W1.1");
 }

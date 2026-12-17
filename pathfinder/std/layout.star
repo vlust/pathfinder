@@ -158,8 +158,7 @@ def _whole(item):
     not expose is the error that says so."""
     if type(item) == "hidden":
         fail(str(item))
-    if type(item) == "exposed_part":
-        fail("%s is placed with its assembly: an assembly is placed whole, so the layout sheet above it places the assembly and lands on what it exposes" % item)
+
 
 def _parts(items, into):
     for item in items:

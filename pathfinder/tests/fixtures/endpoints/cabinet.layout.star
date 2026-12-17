@@ -1,2 +1,2 @@
-expose(board)
+bind(field, board.field)
 Cabinet()

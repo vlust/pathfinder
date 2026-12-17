@@ -21,5 +21,6 @@ Labels(conductor = TMS_SCE_1_8)
 # --- Where it runs: one section, station to vehicle -----------------------
 Section(x1, p1, mm(8000))
 
-expose(x1.face, p1.face)
+bind(station, x1.face)
+bind(vehicle, p1.face)
 Harness(name = "W-UMB-1")

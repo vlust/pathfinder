@@ -208,7 +208,13 @@ fn end_at(value: Value, shown: &str, end: &str) -> anyhow::Result<EndAt> {
             termination: Some(termination.applied.clone()),
         });
     }
-    if value.downcast_ref::<NetValue>().is_some() {
+    if let Some(net) = value.downcast_ref::<NetValue>() {
+        if let (Some(pin), None) = (&net.pin, crate::layout::reading()) {
+            return Ok(EndAt {
+                ports: vec![pin.clone()],
+                termination: None,
+            });
+        }
         bail!("{shown} is given a net: in a layout sheet a conductor names the two ports it joins, which the schematic put on one net");
     }
     match ports_of(value)? {
@@ -513,9 +519,6 @@ fn state_conductor<'v>(
     });
     let [a, b] = ends;
     let ends = [a?, b?];
-    if cable.is_some() && crate::layout::reading().is_none() {
-        ensure!(ends[0].is_some() == ends[1].is_some(), "{shown}: a schematic cable names both ports of every used core; a free lead belongs in the layout");
-    }
     let mut state = store.state.borrow_mut();
     let ty = type_name(ty, &mut state.build)?;
     let spec = ConductorSpec {

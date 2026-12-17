@@ -124,6 +124,25 @@ fn a_saved_design_cannot_redirect_a_channel_to_an_unrelated_device() {
 }
 
 #[test]
+fn a_saved_design_cannot_redirect_an_io_to_an_unrelated_pin() {
+    let mut built = load(&plant(), Default::default(), &[]).unwrap();
+    let feed = built
+        .design
+        .instances
+        .iter_mut()
+        .find(|i| i.path == "plant/Feed")
+        .unwrap();
+    feed.aspects.insert(
+        pf_aspects::ENTRIES.into(),
+        serde_json::json!({"reading.n":"plant/CAB/K2:5"}),
+    );
+    assert!(build(built.design, vec![], built.layouts)
+        .unwrap_err()
+        .to_string()
+        .contains("internal port on its io net"));
+}
+
+#[test]
 fn an_enclosing_wiring_policy_cannot_supply_a_missing_field_cable() {
     let mut design = load(&plant(), Default::default(), &[]).unwrap().design;
     pf_wiring::restore(&mut design);

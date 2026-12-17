@@ -8,5 +8,5 @@ def wired():
         ThinWire("WIRE", x.back1, length = mm(400))
 
 wired()
-expose(x)
+bind(face, x)
 Cabinet(name = "END")

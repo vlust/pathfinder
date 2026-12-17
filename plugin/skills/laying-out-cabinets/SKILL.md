@@ -128,25 +128,24 @@ different way out: a deeper rail, a cut shaft, another maker's switch.
 **From:** agents designing control cabinets, 11 Dec 2026; the derived
 handle, the owner's door handles, 10 Dec 2026.
 
-### 5. A field cable is a library cable, through a gland, exposed whole
+### 5. A field cable is a library cable, through a gland, bound to an io
 
 ```python
 w11 = H07RN_F_4G2_5("W11", a1 = m1.x1_u.p1, a2 = m1.x1_v.p1, a3 = m1.x1_w.p1, a4 = m1.x1_pe.p1)
-expose(w11, x40.outside)
+bind(motor, w11)
+bind(scada_field, x40.outside)
 Enclosure(a1, bottom = Face(Row(Gland(SKINTOP_ST_M32, w11), x40)))
 ```
 
 - Take a cable type that states its `diameter`. A generic cable states
   none, and its `gland` finding cannot conclude.
-- `expose(w11)` is the whole statement for a cable that leaves the cabinet
-  (authoring-pathfinder, rule 8). Do not expose its terminals one by one
-  and leave the cable out: the gland is then not checked and the cable is
-  not on the bill.
-- What the outside plugs into instead, a feedthrough's outer jack or a
-  panel connector's face, is exposed as that port, `expose(x40.outside)`,
-  and its net is an io of the schematic: `scada_field = io(Link)`, given to
-  the part as `outside = scada_field`. The error names the port and the net
-  where the io is missing.
+- Use the motor interface's nets for the terminals, then bind the free
+  leads as a group. The layout above lands them through `cab.motor`.
+  Keeping the cable in the cabinet layout puts it on the bill and lets
+  the cabinet check its gland.
+- For a feedthrough, declare `scada_field = io(Link)` in the schematic,
+  pass it to the jack as `outside = scada_field` and bind the outside port
+  in the layout. The parent reaches the jack as `cab.scada_field`.
 - A gland goes in an `Enclosure`'s `Face`, never in the `Panel`.
 
 **Why:** a cabinet that exposed its field terminals singly had one gland

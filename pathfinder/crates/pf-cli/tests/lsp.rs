@@ -94,7 +94,7 @@ fn designs_report_no_pathfinder_names_as_undefined() {
         "examples/methalox/plant.star",
         "examples/methalox/station/junction.star",
         "examples/methalox/station/cabinet.star",
-        "examples/methalox/vehicle/harness.star",
+        "examples/methalox/vehicle/pressure.star",
         "examples/methalox/lib/interfaces.star",
         "examples/methalox/lib/policies.star",
         "libraries/hardware/phoenix.star",

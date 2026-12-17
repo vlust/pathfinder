@@ -45,13 +45,6 @@ pub(crate) struct Locations {
 
 fn instance(value: Value) -> anyhow::Result<String> {
     crate::layout::unreached(value)?;
-    ensure!(
-        value.downcast_ref::<crate::layout::ExposedPart>().is_none()
-            && value
-                .downcast_ref::<crate::layout::ExposedModule>()
-                .is_none(),
-        "an assembly is placed whole; its exposed ports are only for landing"
-    );
     if let Some(part) = value.downcast_ref::<ComponentValue>() {
         return Ok(part.path.clone());
     }
@@ -72,7 +65,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     /// Build a physical assembly from parts on this sheet and its sub-sheets.
     /// The layout function runs in the new assembly. Parts it puts on a
     /// Panel or Enclosure belong to it, as do the other members passed here. A module
-    /// with its own layout is placed whole. A location can contain locations.
+    /// that declares a product is placed whole. A location can contain locations.
     ///
     /// # Arguments
     ///
@@ -329,7 +322,7 @@ impl Locations {
                 }
             }
         } else {
-            // Generated entry ports, leads, terminations and shared views.
+            // Generated entry ports, leads and terminations.
             if matches!(key, "pf.show" | pf_aspects::LANDS) {
                 if let Json::Object(old) = std::mem::take(value) {
                     for (mut key, data) in old {
@@ -359,9 +352,28 @@ impl Locations {
         self,
         design: &mut Design,
         written: &mut BTreeMap<String, Written>,
-        exposing: BTreeSet<String>,
+        products: BTreeSet<String>,
     ) -> Result<(), EvalError> {
-        if self.placed.is_empty() {
+        // A functional cable can terminate at an exact pin passed by an
+        // ancestor, even when no Location was needed. Such a run belongs
+        // to the nearest common assembly. A closed product instead ends
+        // at its bindings and leaves landing to its parent.
+        let mut crossing = false;
+        for c in &design.connections {
+            for pin in c.ends().into_iter().filter_map(End::port) {
+                if within(pin, &c.owner) {
+                    continue;
+                }
+                crossing = true;
+                if let Some(product) = products
+                    .iter()
+                    .find(|p| within(&c.owner, p) && !within(pin, p))
+                {
+                    return Err(EvalError::new(&c.id,format!("{} reaches outside product {product}. Bind its lead in the product and land it above", c.name())));
+                }
+            }
+        }
+        if self.placed.is_empty() && !crossing {
             return Ok(());
         }
         let mut ids = BTreeMap::new();
@@ -369,13 +381,13 @@ impl Locations {
         self.routes(design, &mut ids, paths)?;
         Self::nets(design, &mut ids);
         self.rewrite(design, &ids);
-        // The layout can close a product with expose alone. Keep that
+        // The layout can close a product with bind alone. Keep that
         // boundary even when the parent placed the product elsewhere.
-        let products = exposing
+        let products = products
             .into_iter()
             .map(|path| ids.get(&path).cloned().unwrap_or(path))
             .collect();
-        Self::boundaries(design, &products);
+        Self::boundaries(design, &products)?;
         *written = std::mem::take(written)
             .into_iter()
             .map(|(old, lines)| (ids.remove(&old).unwrap_or(old), lines))
@@ -467,7 +479,11 @@ impl Locations {
         let mut routes = BTreeMap::new();
         for c in &design.connections {
             let item = c.cable.as_ref().unwrap_or(&c.id);
-            if self.placed.contains_key(item) {
+            if self.placed.contains_key(item)
+                || design
+                    .instance(&c.owner)
+                    .is_some_and(|i| i.aspects.contains_key("pf.location"))
+            {
                 continue;
             }
             for port in c.ends().into_iter().filter_map(End::port) {
@@ -618,7 +634,7 @@ impl Locations {
         }
     }
 
-    fn boundaries(design: &mut Design, products: &BTreeSet<String>) {
+    fn boundaries(design: &mut Design, products: &BTreeSet<String>) -> Result<(), EvalError> {
         // A location has no authored interface. Its boundary is exactly
         // the nets with a port on each side. No wire or terminal is added.
         let mut on = BTreeMap::<_, Vec<_>>::new();
@@ -644,6 +660,52 @@ impl Locations {
                 }
             }
         }
+        // A lead built on a location's bench can land outside. Preserve
+        // the named destination using the ordinary io and landing records
+        // consumed by routing, termination tables and the system drawing.
+        let mut landed = Vec::new();
+        for location in design
+            .instances
+            .iter()
+            .filter(|i| i.aspects.contains_key("pf.location"))
+        {
+            for c in design
+                .connections
+                .iter_mut()
+                .filter(|c| c.owner == location.path)
+            {
+                for (side, end) in [("a", &mut c.a), ("b", &mut c.b)] {
+                    let End::Port(id) = end else { continue };
+                    if within(id, &location.path) {
+                        continue;
+                    }
+                    let Some((field, _)) = location.io.iter().find(|(_, net)| **net == c.net)
+                    else {
+                        continue;
+                    };
+                    landed.push((
+                        location.parent.clone().unwrap(),
+                        format!("{}#{side}", c.id),
+                        id.clone(),
+                    ));
+                    *end = End::Io(field.clone());
+                }
+            }
+        }
+        for (parent, end, port) in landed {
+            let host = design
+                .instances
+                .iter_mut()
+                .find(|i| i.path == parent)
+                .unwrap();
+            let map = host
+                .aspects
+                .entry(pf_aspects::LANDS.into())
+                .or_insert_with(|| json!({}));
+            map.as_object_mut()
+                .ok_or_else(|| EvalError::new(&parent, "pf.lands must be an object"))?
+                .insert(end, port.into());
+        }
         // A functional module whose hardware was distributed across
         // locations is not another physical body of the system.
         let mut functions = BTreeSet::new();
@@ -664,6 +726,7 @@ impl Locations {
                 i.aspects.remove(pf_aspects::ENTRIES);
             }
         }
+        Ok(())
     }
 }
 

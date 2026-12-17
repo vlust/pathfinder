@@ -130,7 +130,7 @@ def Strip(*parts, **attrs):
     wiring policy derives.
 
     It returns its parts, so a strip whose every block is landed on from
-    outside names them once: `expose(Strip(...))`.
+    outside names them once: `bind(field, Strip(...))`.
 
     Args:
       *parts: its components, or strips inside it, from the left, or
@@ -142,7 +142,7 @@ def Strip(*parts, **attrs):
     Examples:
 
     ```python
-    expose(Strip(t1, t2, t3))
+    bind(field, Strip(t1, t2, t3))
     ```
 
     Returns:

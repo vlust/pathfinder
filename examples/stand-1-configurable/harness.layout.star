@@ -15,5 +15,6 @@ w1 = din_cable(len(ITF.fields))("W1", length = length,
 crimped = [FERRULE_05(w1.b[number]) for number in conductor_map.values()]
 
 # The plug mates with CAB-1's X10; the leads land in JB-1.
-expose(X1.face, w1)
+bind(cab, X1.face)
+bind(jb, w1)
 Harness(name = "W-FIELD-1")

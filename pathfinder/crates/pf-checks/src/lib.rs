@@ -590,13 +590,11 @@ pub fn open(
     // the assembly, a field cable's far end it exposes, is the outside's.
     for connection in &design.connections {
         let meant = |side: &str| {
-            [pf_aspects::NOT_CONNECTED, pf_aspects::LEAVES]
-                .iter()
-                .any(|aspect| {
-                    (connection.aspects.get(*aspect))
-                        .and_then(|o| o.as_array())
-                        .is_some_and(|o| o.iter().any(|e| e.as_str() == Some(side)))
-                })
+            connection
+                .aspects
+                .get(pf_aspects::NOT_CONNECTED)
+                .and_then(|o| o.as_array())
+                .is_some_and(|o| o.iter().any(|e| e.as_str() == Some(side)))
         };
         for (end, side) in [(&connection.a, "a"), (&connection.b, "b")] {
             if *end != pf_ir::End::Free || meant(side) {

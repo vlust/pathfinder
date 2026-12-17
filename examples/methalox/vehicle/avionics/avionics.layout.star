@@ -2,5 +2,7 @@
 The board has its own layout. The internal pigtails still need a
 housing and contact selection before they have a cut list.
 """
-expose(j1.face, j2.face, j3.face)
+bind(lox, j1.face)
+bind(ch4, j2.face)
+bind(power, j3.face)
 Cabinet()

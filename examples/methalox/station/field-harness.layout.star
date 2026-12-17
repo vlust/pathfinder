@@ -8,5 +8,7 @@ w1 = SAC_4P_186_075("W1", a1 = x1.back1, a2 = x1.back2, a3 = x1.back3, a4 = x1.b
 # --- Where it runs: one section, from the plug to its leads at JB-1 -------
 Section(x1, w1.b, mm(12000))
 
-expose(x1.face, w1)
+bind(field, x1.face)
+bind(jb, w1)
+bind(jb2, w1)
 Harness(name = "W-FLD-1")

@@ -3,5 +3,8 @@ from outside, the harness on side a and the field cables on side b."""
 load("@hardware/mechanical.star", "JunctionEnclosure")
 
 JunctionEnclosure("ENCLOSURE")
-expose(X2)
+bind(field, X2.a)
+bind(rtd, X2.b)
+bind(loop, X2.b)
+bind(do, X2.b)
 Cabinet(name = "JB-1")

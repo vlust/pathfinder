@@ -31,54 +31,16 @@
 //! `Presentation`, `Function` and `Channel` refuse too. What is left is how
 //! the schematic is built: conductors, cables and pipes between its ports,
 //! the terminations on their ends, parts without ports, the panel and the
-//! enclosure, the policies, the kind call, `expose` and `land`. A refusal names
+//! enclosure, the policies, the kind call, `bind` and `land`. A refusal names
 //! the call rather than leaving it undefined, so the message can say where
 //! it belongs.
 //!
-//! # What an assembly exposes
+//! # Product interfaces
 //!
-//! `expose(...)` is the layout twin of `io`: the parts, ports and free
-//! conductor ends of this assembly that the outside may land on or mate
-//! with. What each exposes is a set of ports on the assembly's io nets:
-//!
-//! - a part, `x0_l`: its ports that are on an io net, and no other;
-//! - a module inside, `m1`: the ports it reaches on an io net, every part's
-//!   of a plain module, what its own layout sheet exposes of an assembly;
-//! - a group of ports, `x10.face`: those of the group on an io net;
-//! - a port, `x1.p1`, or a parameter over ports, `x1.p`: those, each of
-//!   which has to be on an io net;
-//! - a conductor, `w1`, or a cable: its free end, or each conductor's;
-//! - several parts as one group, as `Strip(...)` returns its own,
-//!   `expose(Strip(t1, t2, t3))`: the ports they have on an io net, a
-//!   spare among them or not.
-//!
-//! Every io net that reaches a port inside needs something exposed on it,
-//! and each item exposed has to expose something: a part, module or group
-//! with nothing on an io net is an error at its line, as is a port on no
-//! io net or a conductor with no free end. A conductor from outside that arrives through an io field
-//! lands on the first port exposed on its net, which replaces, for a
-//! module with a layout sheet, the rule that it lands on the first port
-//! its schematic passed the field into.
-//!
-//! A conductor's free end exposed on an io net is a lead: it leaves the
-//! assembly at that field, finished where it is built, `FERRULE_05(w1.b1)`.
-//! Where it lands is said in the layout sheet above, `land(h.w1.b1,
-//! jb.x2.a)`, since the assembly it leaves and the one it lands in are
-//! siblings and neither sees the other; a lead nobody lands lands where its
-//! net is reached outside.
-//!
-//! # A module in the layout sheet above it
-//!
-//! A module declaring an assembly kind or exposing its interface is a product. A
-//! layout sheet above it sees it as one component: it places it whole, and
-//! reads off it only what it exposes, `cab.x0_l`, with only its exposed
-//! ports; anything else, `cab.k1`, is a value that is the error naming what
-//! the assembly exposes, wherever it is used. A module with neither
-//! declaration is transparent: `m1.q1` is a part the layout sheet above places
-//! and wires as its own, a wire between two of the module's own parts too,
-//! `Wire("W21", m1.q1.t1, m1.k1.l1)`: the sheet that states it names it,
-//! and it is built in the module its net is. A schematic still reads
-//! nothing off a child.
+//! A product layout binds each io that reaches hardware to its exact
+//! port or flying lead. The parent places the product whole and reaches
+//! only these bindings by io name. A transparent function instead lets a
+//! layout above place its parts. A Location groups parts and has no io.
 //!
 //! A conductor names the ports its ends land on, which the schematic put on
 //! one net, and nothing it can be given puts a port on a net
@@ -105,13 +67,13 @@ use starlark::{
         AstModule,
     },
     values::{
-        list::ListRef, none::NoneType, starlark_value, tuple::TupleRef, Heap, NoSerialize,
+        dict::DictRef, list::ListRef, none::NoneType, starlark_value, Heap, NoSerialize,
         ProvidesStaticType, StarlarkPagablePanic, StarlarkValue, Value, ValueLike,
     },
 };
 
 use crate::{
-    build::Exposed,
+    build::Build,
     globals,
     values::{
         CableValue, ComponentValue, ConductorValue, EndValue, ParameterValue, PortGroupValue,
@@ -195,161 +157,13 @@ impl std::fmt::Display for Hidden {
 
 #[starlark_value(type = "hidden")]
 impl<'v> StarlarkValue<'v> for Hidden {
+    fn at(&self, _key: Value<'v>, _heap: Heap<'v>) -> starlark::Result<Value<'v>> {
+        Err(starlark::Error::new_other(anyhow!("{}", self.message)))
+    }
     // Whatever is read off it is not reached either.
     fn get_attr(&self, _attribute: &str, heap: Heap<'v>) -> Option<Value<'v>> {
         Some(heap.alloc(self.clone()))
     }
-}
-
-/// A part of an assembly that its layout sheet exposes, as a layout sheet
-/// above reaches it: its exposed ports, to land on, and nothing else. It
-/// is not placed there: an assembly is placed whole.
-#[derive(Debug, Clone, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
-pub(crate) struct ExposedPart {
-    /// The part with only its exposed ports, and the parameters over them.
-    pub part: ComponentValue,
-    /// The assembly's name, as messages give it.
-    pub assembly: String,
-}
-starlark_simple_value!(ExposedPart);
-
-impl ExposedPart {
-    fn name(&self) -> &str {
-        self.part.path.rsplit('/').next().unwrap_or(&self.part.path)
-    }
-
-    /// What it exposes, by the names a sheet reads them by.
-    fn exposes(&self) -> Vec<String> {
-        let mut names = self.part.parameters.keys().cloned().collect::<Vec<_>>();
-        // A pin a parameter already names is shown by that name.
-        let named: Vec<&String> = self.part.parameters.values().flatten().collect();
-        names.extend(
-            (self.part.pins.keys())
-                .filter(|pin| !named.contains(pin))
-                .cloned(),
-        );
-        names
-    }
-
-    fn hidden(&self, attribute: &str) -> Hidden {
-        Hidden {
-            message: format!(
-                "{attribute} of {self} is not reached: {} exposes {}'s {} only",
-                self.assembly,
-                self.name(),
-                self.exposes().join(", ")
-            ),
-        }
-    }
-}
-
-/// `X1 of CAB-1`.
-impl std::fmt::Display for ExposedPart {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} of {}", self.name(), self.assembly)
-    }
-}
-
-#[starlark_value(type = "exposed_part")]
-impl<'v> StarlarkValue<'v> for ExposedPart {
-    /// An exposed port, or the error naming what is exposed.
-    fn get_attr(&self, attribute: &str, heap: Heap<'v>) -> Option<Value<'v>> {
-        Some(
-            self.part
-                .get_attr(attribute, heap)
-                .unwrap_or_else(|| heap.alloc(self.hidden(attribute))),
-        )
-    }
-
-    fn dir_attr(&self) -> Vec<String> {
-        self.exposes()
-    }
-
-    fn at(&self, index: Value<'v>, heap: Heap<'v>) -> starlark::Result<Value<'v>> {
-        let pin = index.unpack_str().unwrap_or_default();
-        self.part
-            .get_attr(pin, heap)
-            .ok_or_else(|| starlark::Error::new_other(anyhow!("{}", self.hidden(pin))))
-    }
-}
-
-/// A module inside an assembly that its layout sheet exposes, as a layout
-/// sheet above reaches it: the parts of it that are exposed, to land on,
-/// and nothing else. It is not placed there: the assembly is placed whole.
-#[derive(Debug, Clone, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
-pub(crate) struct ExposedModule {
-    /// The module with only its exposed parts.
-    pub module: crate::modules::ModuleValue,
-    /// The assembly's name, as messages give it.
-    pub assembly: String,
-}
-starlark_simple_value!(ExposedModule);
-
-impl ExposedModule {
-    fn name(&self) -> &str {
-        self.module
-            .path
-            .rsplit('/')
-            .next()
-            .unwrap_or(&self.module.path)
-    }
-}
-
-/// `X2 of JB-1`.
-impl std::fmt::Display for ExposedModule {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} of {}", self.name(), self.assembly)
-    }
-}
-
-#[starlark_value(type = "exposed_part")]
-impl<'v> StarlarkValue<'v> for ExposedModule {
-    /// An exposed part of it, or the error naming what is exposed.
-    fn get_attr(&self, attribute: &str, heap: Heap<'v>) -> Option<Value<'v>> {
-        if let Some(part) = self.module.parts.get(attribute) {
-            return Some(part.alloc(heap));
-        }
-        let exposes: Vec<&str> = self.module.parts.keys().map(String::as_str).collect();
-        Some(heap.alloc(Hidden {
-            message: format!(
-                "{attribute} of {self} is not reached: {} exposes {}'s {} only",
-                self.assembly,
-                self.name(),
-                exposes.join(", ")
-            ),
-        }))
-    }
-
-    fn dir_attr(&self) -> Vec<String> {
-        self.module.parts.keys().cloned().collect()
-    }
-}
-
-/// The ports of everything a module reaches: its parts', its exposed
-/// parts', and its modules', all the way down.
-fn ports_within(module: &crate::modules::ModuleValue) -> Vec<String> {
-    use crate::modules::Reached;
-    let mut out = vec![];
-    for part in module.parts.values() {
-        match part {
-            Reached::Component(part) => out.extend(part.pins.values().map(|p| p.id.clone())),
-            Reached::Exposed(part) => out.extend(part.part.pins.values().map(|p| p.id.clone())),
-            Reached::Module(inner) => out.extend(ports_within(inner)),
-            Reached::ExposedModule(inner) => out.extend(ports_within(&inner.module)),
-            Reached::Dict(parts) => out.extend(ports_within(&crate::modules::ModuleValue {
-                parts: parts.clone(),
-                ..module.clone()
-            })),
-            Reached::List(parts) => out.extend(ports_within(&crate::modules::ModuleValue {
-                parts: (parts.iter().enumerate())
-                    .map(|(k, part)| (k.to_string(), part.clone()))
-                    .collect(),
-                ..module.clone()
-            })),
-            Reached::Cable(_) | Reached::Conductor(_) => {}
-        }
-    }
-    out
 }
 
 /// The error `value` is, when it is what an assembly does not expose.
@@ -502,89 +316,279 @@ pub(crate) fn rebinds(
     Ok(())
 }
 
-/// What one value given to `expose` exposes.
-fn exposed(value: Value) -> anyhow::Result<Exposed> {
+#[derive(Debug, Clone)]
+pub(crate) enum Exit {
+    Port(PortValue),
+    Lead(EndValue),
+}
+
+/// A product publishes a tree with the same shape as its declared io.
+/// Leaves are ordinary port and conductor-end handles. No internal part
+/// is reachable through this value.
+#[derive(
+    Debug, Clone, Default, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic,
+)]
+pub(crate) struct Bound {
+    #[allocative(skip)]
+    ends: BTreeMap<String, Exit>,
+}
+starlark_simple_value!(Bound);
+
+impl Bound {
+    pub fn alloc<'v>(&self, heap: Heap<'v>) -> Value<'v> {
+        match self.ends.get("") {
+            Some(Exit::Port(pin)) => heap.alloc(pin.clone()),
+            Some(Exit::Lead(end)) => heap.alloc(end.clone()),
+            None => heap.alloc(self.clone()),
+        }
+    }
+
+    fn child(&self, prefix: &str) -> Option<Bound> {
+        let ends: BTreeMap<_, _> = self
+            .ends
+            .iter()
+            .filter_map(|(name, end)| {
+                let suffix = name.strip_prefix(prefix)?;
+                (suffix.is_empty() || suffix.starts_with(['.', '[']))
+                    .then(|| (suffix.to_owned(), end.clone()))
+            })
+            .collect();
+        (!ends.is_empty()).then_some(Bound { ends })
+    }
+}
+
+impl std::fmt::Display for Bound {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "bound io {:?}", self.ends.keys())
+    }
+}
+
+#[starlark_value(type = "bound_io")]
+impl<'v> StarlarkValue<'v> for Bound {
+    fn get_attr(&self, attribute: &str, heap: Heap<'v>) -> Option<Value<'v>> {
+        Some(self.child(&format!(".{attribute}"))?.alloc(heap))
+    }
+    fn at(&self, key: Value<'v>, heap: Heap<'v>) -> starlark::Result<Value<'v>> {
+        let prefix = key
+            .unpack_str()
+            .map_or_else(|| format!("[{key}]"), |s| format!(".{s}"));
+        self.child(&prefix)
+            .map(|child| child.alloc(heap))
+            .ok_or_else(|| starlark::Error::new_other(anyhow!("no bound field {key} in {self}")))
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Bindings {
+    /// Each flattened io field maps to its declared name and source span.
+    pub sites: BTreeMap<String, (String, String)>,
+    pub ends: BTreeMap<String, Exit>,
+}
+
+impl Bindings {
+    pub fn finish(
+        self,
+        build: &mut Build,
+    ) -> Result<BTreeMap<String, crate::modules::Reached>, EvalError> {
+        let here = build.current().path.clone();
+        let mut entries = serde_json::Map::new();
+        let mut public = BTreeMap::new();
+        for (field, net) in &build.current().io {
+            let (name, site) = &self.sites[field];
+            let Some(exit) = self.ends.get(field) else {
+                if let Some(port) = build
+                    .design
+                    .ports
+                    .iter()
+                    .find(|p| p.net == *net && pf_ir::within(&p.instance, &here))
+                {
+                    return Err(EvalError::new(site,format!("io {field} reaches {} in {here} but has no binding. Use bind({name}, ...) in its layout sheet", port.id)));
+                }
+                continue;
+            };
+            if let Exit::Port(port) = exit {
+                entries.insert(field.clone(), port.id.clone().into());
+            }
+            public
+                .entry(name.to_owned())
+                .or_insert_with(Bound::default)
+                .ends
+                .insert(field[name.len()..].to_owned(), exit.clone());
+        }
+        build.products.insert(here);
+        // Where no kind was declared, retain the explicit product
+        // boundary for readers. A mere layout file can also be transparent.
+        if !build.current().aspects.contains_key("assembly") {
+            build
+                .current_mut()
+                .aspects
+                .insert("pf.product".into(), true.into());
+        }
+        if !entries.is_empty() {
+            build
+                .current_mut()
+                .aspects
+                .insert(pf_aspects::ENTRIES.into(), entries.into());
+        }
+        Ok(public
+            .into_iter()
+            .map(|(name, group)| (name, crate::modules::Reached::Interface(group)))
+            .collect())
+    }
+
+    fn bind(
+        &mut self,
+        build: &mut Build,
+        io: &crate::interfaces::IoValue,
+        target: Value,
+    ) -> anyhow::Result<()> {
+        let mut fields = vec![];
+        io.fields("", &mut fields);
+        let mut exits = vec![];
+        candidates(build, target, &mut exits)?;
+        let mut matched = false;
+        for (_, net) in fields {
+            let field = net
+                .field
+                .ok_or_else(|| anyhow!("bind requires an io declared by this schematic"))?;
+            anyhow::ensure!(
+                build.current().io.get(&field) == Some(&net.id),
+                "{field} is not an io of this module"
+            );
+            let mut found = exits.iter().filter(|(id, _)| *id == net.id);
+            let Some((_, exit)) = found.next() else {
+                // A connector may include spares, and an io may have
+                // unused fields. Completeness is checked at the declaration.
+                if matches!(io, crate::interfaces::IoValue::Net(_))
+                    || build.design.ports.iter().any(|p| {
+                        p.net == net.id && pf_ir::within(&p.instance, &build.current().path)
+                    })
+                {
+                    bail!("cannot bind io {field} on {} to {target}: no port or free lead on that net",net.id);
+                }
+                continue;
+            };
+            anyhow::ensure!(
+                found.next().is_none(),
+                "multiple ports or leads on io {field}: bind the exact port or end"
+            );
+            anyhow::ensure!(
+                !self.ends.contains_key(&field),
+                "io {field} is already bound"
+            );
+            match exit {
+                Exit::Port(pin) => anyhow::ensure!(
+                    pf_ir::within(&pin.component, &build.current().path),
+                    "{} is outside this product",
+                    pin.id
+                ),
+                Exit::Lead(end) => {
+                    let owner = &build
+                        .design
+                        .connections
+                        .iter()
+                        .find(|c| c.id == end.id)
+                        .unwrap()
+                        .owner;
+                    if *owner == build.current().path {
+                        build.bind_lead(&end.id, end.end, &field)?;
+                    } else {
+                        anyhow::ensure!(
+                            pf_ir::within(owner, &build.current().path),
+                            "{} is outside this product",
+                            end.shown
+                        );
+                    }
+                }
+            }
+            self.ends.insert(field, exit.clone());
+            matched = true;
+        }
+        anyhow::ensure!(
+            matched,
+            "cannot bind {target}: no port or free lead on the requested io nets"
+        );
+        Ok(())
+    }
+}
+
+fn candidates(build: &Build, value: Value, out: &mut Vec<(String, Exit)>) -> anyhow::Result<()> {
     unreached(value)?;
-    if let Some(part) = value.downcast_ref::<ComponentValue>() {
-        return Ok(Exposed::Part(part.path.clone()));
-    }
-    // A part a child assembly exposes is exposed again by its ports.
-    if let Some(part) = value.downcast_ref::<ExposedPart>() {
-        return Ok(Exposed::Ports(
-            part.part.pins.values().map(|p| p.id.clone()).collect(),
-        ));
-    }
+    let mut pin = |p: &PortValue| out.push((p.net.id.clone(), Exit::Port(p.clone())));
     if let Some(port) = value.downcast_ref::<PortValue>() {
-        return Ok(Exposed::Ports(vec![port.id.clone()]));
-    }
-    if let Some(parameter) = value.downcast_ref::<ParameterValue>() {
-        return Ok(Exposed::Ports(
-            parameter.ports.iter().map(|p| p.id.clone()).collect(),
-        ));
-    }
-    if let Some(conductor) = value.downcast_ref::<ConductorValue>() {
-        return Ok(Exposed::Conductor(conductor.id.clone()));
-    }
-    if let Some(end) = value.downcast_ref::<EndValue>() {
-        return Ok(Exposed::Conductor(end.id.clone()));
-    }
-    // A port group exposes those of its ports on the io nets, `x10.face`,
-    // as a part does.
-    if let Some(group) = value.downcast_ref::<PortGroupValue>() {
-        return Ok(Exposed::Within(
-            format!("{}:{}", group.component, group.prefix),
-            group.ports.values().map(|p| p.id.clone()).collect(),
-        ));
-    }
-    // A module exposes what it reaches that is on the io nets: a plain
-    // module all of its parts, a child assembly what it exposes.
-    if let Some(module) = value.downcast_ref::<crate::modules::ModuleValue>() {
-        return Ok(Exposed::Within(module.path.clone(), ports_within(module)));
-    }
-    if let Some(module) = value.downcast_ref::<ExposedModule>() {
-        return Ok(Exposed::Within(
-            module.module.path.clone(),
-            ports_within(&module.module),
-        ));
-    }
-    if let Some(cable) = value.downcast_ref::<CableValue>() {
-        return Ok(Exposed::Cable(
-            cable.path.clone(),
-            (cable.conductors.iter())
-                .map(|(_, [a, _])| a.id.clone())
-                .collect(),
-        ));
-    }
-    // Several parts as one group, as `Strip(...)` returns its own: the
-    // ports they reach on the io nets, a part with none among them or not.
-    let several = ListRef::from_value(value)
-        .map(ListRef::content)
-        .or_else(|| TupleRef::from_value(value).map(TupleRef::content));
-    if let Some(parts) = several {
-        let mut ports = vec![];
-        for part in parts {
-            unreached(*part)?;
-            if let Some(part) = part.downcast_ref::<ComponentValue>() {
-                ports.extend(part.pins.values().map(|p| p.id.clone()));
-            } else if let Some(part) = part.downcast_ref::<ExposedPart>() {
-                ports.extend(part.part.pins.values().map(|p| p.id.clone()));
-            } else if let Some(module) = part.downcast_ref::<crate::modules::ModuleValue>() {
-                ports.extend(ports_within(module));
-            } else if let Some(module) = part.downcast_ref::<ExposedModule>() {
-                ports.extend(ports_within(&module.module));
-            } else {
-                bail!(
-                    "a list given to expose is parts and modules read as one group, Strip(...); got {} in it",
-                    part.get_type()
-                )
+        pin(port);
+    } else if let Some(part) = value.downcast_ref::<ComponentValue>() {
+        part.pins.values().for_each(pin);
+    } else if let Some(group) = value.downcast_ref::<PortGroupValue>() {
+        group.ports.values().for_each(pin);
+    } else if let Some(param) = value.downcast_ref::<ParameterValue>() {
+        param.ports.iter().for_each(pin);
+    } else if let Some(parts) = ListRef::from_value(value) {
+        for part in parts.iter() {
+            candidates(build, part, out)?;
+        }
+    } else if let Some(group) = value.downcast_ref::<Bound>() {
+        for exit in group.ends.values() {
+            match exit {
+                Exit::Port(p) => out.push((p.net.id.clone(), exit.clone())),
+                Exit::Lead(end) => lead(build, end, out)?,
             }
         }
-        return Ok(Exposed::Parts(ports));
+    } else if let Some(end) = value.downcast_ref::<EndValue>() {
+        lead(build, end, out)?;
+    } else if let Some(cable) = value.downcast_ref::<CableValue>() {
+        for (_, ends) in &cable.conductors {
+            if let Some(which) = build.free_end(&ends[0].id)? {
+                lead(build, &ends[which], out)?;
+            }
+        }
+    } else if let Some(c) = value.downcast_ref::<ConductorValue>() {
+        let end = build
+            .free_end(&c.id)?
+            .ok_or_else(|| anyhow!("{} has no single free end", c.shown))?;
+        lead(
+            build,
+            &EndValue {
+                id: c.id.clone(),
+                end,
+                domain: c.domain.clone(),
+                shown: c.shown.clone(),
+            },
+            out,
+        )?;
+    } else {
+        bail!(
+            "bind takes a port, a connector, a bound io or a free lead, got {}",
+            value.get_type()
+        );
     }
-    bail!(
-        "expose takes the parts, ports and conductors with a free end that the outside lands on or mates with; got {}",
-        value.get_type()
-    )
+    Ok(())
+}
+
+fn lead(build: &Build, end: &EndValue, out: &mut Vec<(String, Exit)>) -> anyhow::Result<()> {
+    let c = build
+        .design
+        .connections
+        .iter()
+        .find(|c| c.id == end.id)
+        .ok_or_else(|| anyhow!("unknown lead {}", end.shown))?;
+    let at = [&c.a, &c.b][end.end];
+    if c.owner == build.current().path {
+        anyhow::ensure!(
+            build.free_end(&c.id)? == Some(end.end),
+            "{} end {} is not free",
+            end.shown,
+            end.side()
+        );
+    } else {
+        anyhow::ensure!(
+            matches!(at, pf_ir::End::Io(_)),
+            "{} is not a bound lead",
+            end.shown
+        );
+    }
+    out.push((c.net.clone(), Exit::Lead(end.clone())));
+    Ok(())
 }
 
 #[starlark_module]
@@ -593,7 +597,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     /// layout sheet above both, since the assembly the lead leaves and the
     /// one it lands in are siblings, and neither sees the other.
     ///
-    /// The lead is a conductor's free end its own assembly exposes; it
+    /// The lead is a free end bound to an io of its assembly. It
     /// leaves that assembly on an io net, and the port has to be on the
     /// same net, outside it: a layout sheet connects nothing. A lead no
     /// sheet lands lands where its net is reached outside, as a wiring
@@ -601,15 +605,15 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     ///
     /// # Arguments
     ///
-    /// * `lead`: a lead's end, `harness.w1.b1`, or a conductor whose one
-    ///   end is a lead.
-    /// * `on`: a port, or a parameter over ports one net goes on: the first
+    /// * `lead`: a bound cable interface, one field of it or an end of
+    ///   a schematic cable. Groups match by field path and check each net.
+    /// * `on`: a matching bound interface, a port or the first
     ///   of them no lead lands on yet.
     ///
     /// Examples:
     ///
     /// ```python
-    /// land(w_field.w1.b1, jb.x2.t1.a)
+    /// land(cab.power, skid.power)
     /// ```
     fn land<'v>(
         #[starlark(require = pos)] lead: Value<'v>,
@@ -622,13 +626,32 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             format!("land is stated in a layout sheet, {layout}: where a lead lands is how the assemblies are built")
         })?;
         unreached(lead)?;
+        if let Some(leads) = lead.downcast_ref::<Bound>() {
+            unreached(on)?;
+            let ports = on
+                .downcast_ref::<Bound>()
+                .ok_or_else(|| anyhow!("land a lead group on a bound interface"))?;
+            let mut state = store.state.borrow_mut();
+            for (name, source) in &leads.ends {
+                let Exit::Lead(end) = source else {
+                    bail!("{name} is not a lead")
+                };
+                let Some(Exit::Port(pin)) = ports.ends.get(name) else {
+                    bail!("no matching port for lead {name}")
+                };
+                state
+                    .build
+                    .land_lead(&end.id, Some(end.end), std::slice::from_ref(&pin.id))?;
+            }
+            return Ok(NoneType);
+        }
         let (id, which) = if let Some(end) = lead.downcast_ref::<EndValue>() {
             (end.id.clone(), Some(end.end))
         } else if let Some(conductor) = lead.downcast_ref::<ConductorValue>() {
             (conductor.id.clone(), None)
         } else {
             bail!(
-                "land takes a lead, a conductor's end an assembly below exposes, w1.b1; got {}",
+                "land takes a bound lead or a cable end such as w1.b1, got {}",
                 lead.get_type()
             )
         };
@@ -639,74 +662,55 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         Ok(NoneType)
     }
 
-    /// Say what of this assembly the outside may land on or mate with: the
-    /// layout twin of `io`, stated in a layout sheet.
-    ///
-    /// A part exposes its ports on the module's io nets, and no other. A
-    /// module inside exposes the ports it reaches on them: every part's of
-    /// a plain module, what its own layout sheet exposes of an assembly. A
-    /// group of ports, `x10.face`, exposes those of it on an io net. A port,
-    /// or a parameter over ports, exposes itself, and has to be on an io
-    /// net. A conductor or a cable exposes its free ends, as leads: a field
-    /// cable that leaves the cabinet says so once, `expose(w)`, with its
-    /// length, and its far ends are the outside's to land and finish, so
-    /// nothing is said of them here; the cable's own side, its gland, the
-    /// ports it lands on and its part, is checked as any other, whether
-    /// its nets are io or not. A sheet above lands a lead with `land(...)`
-    /// only where it leaves on an io net: the net is passed through the io,
-    /// and landing one on a net no io is, is an error at that line. A list of
-    /// parts is one group, as `Strip(...)` returns its own: the ports they
-    /// have on an io net, whether each part has one or not. A part,
-    /// module or group with nothing on an io net exposes nothing, and is an
-    /// error at its line; so is a conductor with no free end. Every io net
-    /// that reaches a port inside needs something exposed on it. A conductor from
-    /// outside that arrives through an io field lands on the first port
-    /// exposed on its net, and the wiring policy wires onward from there.
-    /// A layout sheet above an assembly reaches only what it exposes.
+    /// Bind an io to the ports or free leads it already reaches.
+    /// Match a group by net, or name the exact port for each field.
     ///
     /// # Arguments
     ///
-    /// * `items`: parts, modules, groups of ports, ports, parameters over
-    ///   ports, conductors and cables with a free end, or lists of parts, of
-    ///   this module.
+    /// * `io`: the declared interface, net or array, or a field of one.
+    /// * `target`: a port, a connector or a cable with flying leads.
+    /// * `kwargs`: individual ports by field name instead of a group.
     ///
     /// Examples:
     ///
     /// ```python
-    /// expose(x0_l, x0_n, x0_pe, x2_1.p1, x10.face, w1)
-    /// expose(Strip(t1, t2, t3))
+    /// bind(mains, L = x0_l.p1, N = x0_n.p1, PE = x0_pe.p1)
+    /// bind(field, x10.face)
+    /// bind(power, w304)
     /// ```
-    fn expose<'v>(
-        #[starlark(args)] items: starlark::values::tuple::UnpackTuple<Value<'v>>,
+    fn bind<'v>(
+        #[starlark(require = pos)] io: Value<'v>,
+        #[starlark(require = pos)] target: Option<Value<'v>>,
+        #[starlark(kwargs)] kwargs: Value<'v>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<NoneType> {
         let store = globals::store(eval)?;
         store.require_instance()?;
-        store.layout_only(|layout| {
-            format!("expose is stated in a layout sheet, {layout}: what of an assembly the outside reaches is how it is built")
-        })?;
-        let at = globals::sheet_line(eval);
-        if store
-            .state
-            .borrow()
-            .build
-            .current()
-            .aspects
-            .contains_key("pf.location")
-        {
-            bail!("a location groups parts; expose the product interface on its own layout sheet");
-        }
-        let items = (items.items.into_iter())
-            .map(exposed)
-            .collect::<anyhow::Result<Vec<_>>>()?;
-        if items.is_empty() {
-            return Err(anyhow!("expose takes at least one part, port or conductor"));
+        store.layout_only(|layout| format!("bind is stated in a layout sheet, {layout}"))?;
+        let mut state = store.state.borrow_mut();
+        if state.build.current().aspects.contains_key("pf.location") {
+            bail!("a location groups parts and has no io to bind");
         }
         let mut contexts = store.contexts.borrow_mut();
-        let context = contexts.last_mut().expect("an instance is open");
-        context
-            .exposed
-            .extend(items.into_iter().map(|item| (item, at.clone())));
+        let bindings = &mut contexts.last_mut().unwrap().bindings;
+        let io = crate::interfaces::IoValue::from_value(io)?;
+        let args = DictRef::from_value(kwargs).unwrap();
+        if let Some(target) = target {
+            anyhow::ensure!(args.is_empty(), "bind takes either a group or named fields");
+            bindings.bind(&mut state.build, &io, target)?;
+        } else {
+            let crate::interfaces::IoValue::Bundle(bundle) = io else {
+                bail!("bind requires a port or lead")
+            };
+            anyhow::ensure!(!args.is_empty(), "bind requires a port or lead");
+            for (name, target) in args.iter() {
+                let field = bundle
+                    .fields
+                    .get(name.unpack_str().unwrap())
+                    .ok_or_else(|| anyhow!("unknown io field {name}"))?;
+                bindings.bind(&mut state.build, field, target)?;
+            }
+        }
         Ok(NoneType)
     }
 }

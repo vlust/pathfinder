@@ -21,5 +21,13 @@ Panel(
 
 # Mains lands on X0, each switch and valve on point 1 of its blocks of X2
 # and X3.
-expose(*(mains_strip + [block for blocks in switches + valves for block in blocks]))
+bind(mains, mains_strip)
+bind(in1, switches[0])
+bind(in2, switches[1])
+bind(in3, switches[2])
+bind(in4, switches[3])
+bind(out1, valves[0])
+bind(out2, valves[1])
+bind(out3, valves[2])
+bind(out4, valves[3])
 Cabinet(name = "CAB-RL", wiring = ControlWiring, layout = ControlLayout)

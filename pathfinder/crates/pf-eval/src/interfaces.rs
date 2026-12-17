@@ -60,6 +60,24 @@ impl IoValue {
         }
     }
 
+    /// Label the local copy. Passing it to a child makes another copy
+    /// with the child's field names, without changing net identity.
+    pub fn label_fields(&mut self, name: &str) {
+        match self {
+            Self::Net(net) => net.field = Some(name.into()),
+            Self::Bundle(bundle) => {
+                for (field, value) in &mut bundle.fields {
+                    value.label_fields(&format!("{name}.{field}"));
+                }
+            }
+            Self::Array(values) => {
+                for (i, value) in values.iter_mut().enumerate() {
+                    value.label_fields(&format!("{name}[{i}]"));
+                }
+            }
+        }
+    }
+
     /// Every net this connection is made of, by its field path under `name`:
     /// `x10.loop_p`, `rtd[0].p`. A module's io is recorded this way, each
     /// field its own net.
@@ -104,7 +122,10 @@ impl IoValue {
         }
         // A port connects at its net: passing `x.a` is connecting to x's port a.
         if let Some(port) = value.downcast_ref::<PortValue>() {
-            return Ok(Self::Net(port.net.clone()));
+            return Ok(Self::Net(NetValue {
+                pin: Some(port.id.clone()),
+                ..port.net.clone()
+            }));
         }
         if let Some(bundle) = value.downcast_ref::<BundleValue>() {
             return Ok(Self::Bundle(bundle.clone()));

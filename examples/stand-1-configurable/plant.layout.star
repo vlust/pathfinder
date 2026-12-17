@@ -13,24 +13,14 @@ Tube("L-004", fv.b, tank.N1, length = mm(800), pn = bar(40))
 Tube("L-005", tank.N4, vv.a, length = mm(500), pn = bar(40))
 Tube("L-006", vv.b, vent.port, length = mm(3000), pn = bar(40), dn = DN(10))
 
-def terminal(field):
-    """The terminal of JB-1's strip a field is allocated."""
-    return jb.X2.used[assigned[field]]
-
-# A field cable from each part, conductor 1 on the first circuit.
-def cable(name, length, a1, a2, first, second):
-    return TwoCore05(name, length = length, a1 = a1, a2 = a2,
-        b1 = terminal(first).b, b2 = terminal(second).b)
-
-probe_cables = [cable("W101" if i == 0 else "W%d" % (104 + i), mm(2500),
-    probes[i]["1"], probes[i]["2"], "rtd%d_p" % (i + 1), "rtd%d_n" % (i + 1))
+probe_cables = [TwoCore05("W101" if i == 0 else "W%d" % (104 + i), length = mm(2500),
+    a1 = probes[i]["1"], a2 = probes[i]["2"], b1 = jb.rtd[i].p, b2 = jb.rtd[i].n)
     for i in range(n_probes)]
-w102 = cable("W102", mm(2000), pt["1"], pt["2"], "loop_p", "loop_n")
-w103 = cable("W103", mm(2000), fv.A1, fv.A2, "fill_out", "fill_ret")
-w104 = cable("W104", mm(3000), vv.A1, vv.A2, "vent_out", "vent_ret")
+w102 = TwoCore05("W102", length = mm(2000), a1 = pt["1"], a2 = pt["2"], b1 = jb.loop.p, b2 = jb.loop.n)
+w103 = TwoCore05("W103", length = mm(2000), a1 = fv.A1, a2 = fv.A2, b1 = jb.do[0].out, b2 = jb.do[0].ret)
+w104 = TwoCore05("W104", length = mm(3000), a1 = vv.A1, a2 = vv.A2, b1 = jb.do[1].out, b2 = jb.do[1].ret)
 
-# Each of the harness's leads on side a of its field's terminal.
-landed = [land(harness.w1.b[number], terminal(field).a) for field, number in assigned.items()]
+land(harness.jb, jb.field)
 
 Frame("FRAME")
 System(name = "STAND-1")

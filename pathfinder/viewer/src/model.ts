@@ -62,6 +62,8 @@ export interface Aspects {
   "pf.sheet"?: string;
   "pf.function"?: boolean;
   "pf.location"?: string;
+  "pf.product"?: boolean;
+  "pf.entries"?: Record<string, string>;
   "pf.show"?: Record<string, string[]>;
   part?: Part;
   assembly?: Assembly;
@@ -884,7 +886,8 @@ function accessOf(design: Built, derived: Partial<Derived>, byPath: ReadonlyMap<
   for (const group of [...groups.values()].sort((a, b) => depth(b) - depth(a))) {
     const chosen = group.fields.map(one => {
       const ports = one.inside.map(id => portOf.get(id)).filter(Boolean);
-      return {one, port: ports[0] || null};
+      const entry = aspects(byPath.get(group.scope))["pf.entries"]?.[one.full];
+      return {one, port: (entry && portOf.get(entry)) || ports[0] || null};
     });
     const reached = chosen.filter((one): one is {one: Reached; port: Port} => !!one.port);
     const every = (test: (port: Port) => boolean) => reached.length > 0 && reached.every(({port}) => test(port));

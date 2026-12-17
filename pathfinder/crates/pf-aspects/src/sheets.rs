@@ -1,6 +1,6 @@
 //! Two views of one set of instances. Hardware lives under its physical
 //! parent. A moved part also records the sheet that authored it.
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use pf_ir::{Boundary, Design, Instance, InstanceKind};
 use serde_json::Value;
@@ -45,6 +45,7 @@ pub fn function_boundaries(design: &Design, boundaries: &mut [Boundary]) {
 /// Check both trees and all references again when reading a saved design.
 pub(super) fn check(design: &Design) -> Result<(), AspectError> {
     let index = design.index();
+    let ports: HashMap<_, _> = design.ports.iter().map(|p| (p.id.as_str(), p)).collect();
     for i in &design.instances {
         let fail = |key: &str, why: &str| AspectError::new(key, why).on(&i.path);
         let module = i.kind == InstanceKind::Module;
@@ -116,6 +117,31 @@ pub(super) fn check(design: &Design) -> Result<(), AspectError> {
                             "a shared circuit must reach both interfaces",
                         ));
                     }
+                }
+            }
+        }
+        if let Some(product) = i.aspects.get("pf.product") {
+            if !module || assembly || product != true || i.aspects.contains_key("pf.function") {
+                return Err(fail(
+                    "pf.product",
+                    "expected a product with a bound interface",
+                ));
+            }
+        }
+        if let Some(entries) = i.aspects.get(crate::ENTRIES) {
+            let entries = entries
+                .as_object()
+                .filter(|_| module)
+                .ok_or_else(|| fail(crate::ENTRIES, "expected an io field to port map"))?;
+            for (field, entry) in entries {
+                let port = entry.as_str().and_then(|id| ports.get(id));
+                if !port.is_some_and(|p| {
+                    pf_ir::within(&p.instance, &i.path) && i.io.get(field) == Some(&p.net)
+                }) {
+                    return Err(fail(
+                        crate::ENTRIES,
+                        "an entry must be an internal port on its io net",
+                    ));
                 }
             }
         }

@@ -130,7 +130,7 @@ fn a_modules_layout_sheet_is_read_with_its_sheet_and_not_as_a_file_of_its_own() 
         ),
         (
             "modules/strip.layout.star",
-            "\"\"\"How the strip is built.\"\"\"\nexpose(Strip(x1))\n",
+            "\"\"\"How the strip is built.\"\"\"\nStrip(x1)\nbind(a, x1.p1)\n",
         ),
     ]);
     let root = library.0.to_string_lossy().into_owned();
@@ -141,7 +141,7 @@ fn a_modules_layout_sheet_is_read_with_its_sheet_and_not_as_a_file_of_its_own() 
     // A layout sheet with no sheet beside it is still read, and says so.
     fs::write(
         library.0.join("modules/orphan.layout.star"),
-        "\"\"\"Nothing beside it.\"\"\"\nexpose(Strip(x1))\n",
+        "\"\"\"Nothing beside it.\"\"\"\nStrip(x1)\nbind(a, x1.p1)\n",
     )
     .unwrap();
     let (report, passed) = pf_build::check_library(&library.0, &root).unwrap();

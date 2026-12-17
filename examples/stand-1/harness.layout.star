@@ -23,5 +23,6 @@ FERRULE_05(w1.b7)
 FERRULE_05(w1.b8)
 
 # The plug mates with CAB-1's X10; the leads land in JB-1.
-expose(X1.face, w1)
+bind(cab, X1.face)
+bind(jb, w1)
 Harness(name = "W-FIELD-1")

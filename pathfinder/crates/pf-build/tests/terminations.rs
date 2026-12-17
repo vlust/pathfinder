@@ -271,7 +271,7 @@ fn a_twin_ferrule_at_a_port_takes_the_two_conductors_derived_there_and_counts_ot
                 ("harness.star", "end = io(Net)\nk = Card('K', a = end)\n"),
                 (
                     "harness.layout.star",
-                    "l = Wire('L', k.a)\nexpose(l)\nHarness()\n",
+                    "l = Wire('L', k.a)\nbind(end, l)\nHarness()\n",
                 ),
                 (
                     "plant.star",
@@ -826,7 +826,7 @@ fn a_net_the_cabinets_io_names_is_wired_inside_it_from_where_the_field_enters() 
             ),
             (
                 "cabinet.layout.star",
-                "expose(x1.p1)\nCabinet(name = 'CAB', wiring = Policy)\n",
+                "bind(feed, x1.p1)\nCabinet(name = 'CAB', wiring = Policy)\n",
             ),
             (
                 "plant.star",
@@ -879,7 +879,7 @@ fn a_harness_lead_and_a_derived_cabinet_wire_at_one_port_share_its_twin_ferrule(
             ("harness.star", "end = io(Net)\nk = Card('K', a = end)\n"),
             (
                 "harness.layout.star",
-                "l3 = Wire('L3', k.a)\nexpose(l3)\nHarness(name = 'H1')\n",
+                "l3 = Wire('L3', k.a)\nbind(end, l3)\nHarness(name = 'H1')\n",
             ),
             (
                 "cabinet.star",
@@ -887,7 +887,7 @@ fn a_harness_lead_and_a_derived_cabinet_wire_at_one_port_share_its_twin_ferrule(
             ),
             (
                 "cabinet.layout.star",
-                "TWIN(x1.p1)\nexpose(x1.p1)\nCabinet(name = 'CAB', wiring = Policy)\n",
+                "TWIN(x1.p1)\nbind(feed, x1.p1)\nCabinet(name = 'CAB', wiring = Policy)\n",
             ),
             (
                 "plant.star",

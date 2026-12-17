@@ -307,3 +307,23 @@ fn walk(dir: &Path) -> Vec<std::path::PathBuf> {
     }
     out
 }
+
+#[test]
+fn methalox_products_bind_their_public_io_even_without_a_parent() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../examples/methalox");
+    let options = pf_eval::EvaluateOptions {
+        project_root: Some(root.clone()),
+        ..Default::default()
+    };
+    for file in [
+        "station/station.star",
+        "station/cabinet.star",
+        "vehicle/vehicle.star",
+        "vehicle/avionics/avionics.star",
+    ] {
+        let design = pf_eval::evaluate_with_options(&root.join(file), &options)
+            .unwrap_or_else(|e| panic!("{file}: {e}"));
+        design.validate().unwrap();
+        pf_aspects::check(&design).unwrap();
+    }
+}

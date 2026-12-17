@@ -14,5 +14,8 @@ Panel(
     ),
     Duct(CD_40X60_CUS))
 
-expose(x1_1, x1_2, x1_3, x1_4)
+bind(field, p = x1_1.p1, n = x1_2.p1)
+bind(field2, p = x1_3.p1, n = x1_4.p1)
+bind(pt301, p = x1_1.p2, n = x1_2.p2)
+bind(pt302, p = x1_3.p2, n = x1_4.p2)
 Cabinet(name = "JB-1", layout = Layout)

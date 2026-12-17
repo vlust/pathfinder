@@ -170,7 +170,7 @@ x2_1 = PT_2_5("X2.1", p1 = in1.feed, p2 = fused, purpose = "switch 1 feed")
   sheet built on its own gets a net for every io.
 - Each parameter takes one value, never a list. A splice is a part with a
   port for each end, joined by its own net, as a terminal is.
-- A conductor, a cable, a tube, a termination, a `Panel`, a policy or a
+- A loose wire, a tube, a termination, a `Panel`, a policy or a
   kind call in a schematic stops the build at its line and names the layout
   sheet it belongs in.
 - For a connector shared across sheets, name the interface fields after
@@ -181,7 +181,10 @@ x2_1 = PT_2_5("X2.1", p1 = in1.feed, p2 = fused, purpose = "switch 1 feed")
   the back, as in `backA = w1.c1` on the harness and `backA = board.p_p`
   in the box. The schematic draws a whole point-to-point electrical
   interface between modules as one line. Click the line to see each pin.
-  The harness sheet always shows the individual conductors.
+  Put the plug and the cable in the function that uses them. Pass a
+  shared connector's actual pins through the interface when the cable
+  needs those pins for its far end. See methalox's vehicle and pressure
+  sheets. Its harness layout collects the parts and states the loose wires.
 
 **Why:** "The schematic should be able to create the full net list." With
 one way to connect, a net is read in one file, and a connection made by
@@ -196,7 +199,7 @@ is built, by naming the ports it joins:
 
 ```python
 HookupWire("W1", f1.p2, x1_p1.p1, gauge = mm2(1.5), colour = RD)
-TwoCore05("W101", length = mm(2500), a1 = tt.p, a2 = tt.n, b1 = jb.x2.t7.b, b2 = jb.x2.t8.b)
+TwoCore05("W101", length = mm(2500), a1 = tt.p, a2 = tt.n, b1 = jb.temperature.p, b2 = jb.temperature.n)
 Tube("L-001", gn2.port, hv.a, length = mm(1500), pn = bar(250))
 ```
 
@@ -206,16 +209,17 @@ Tube("L-001", gn2.port, hv.a, length = mm(1500), pn = bar(250))
 - Every cable is a cable type from a library, generic ones too
   (`TwoCore05`, `din_cable(n)` where the count is configuration): the
   library numbers and colours its conductors, the sheet never does. It
-  names each conductor's ends by side, `a1 = tt.p, b1 = jb.x2.t7.b`, since a
+  names each conductor's ends by side, `a1 = tt.p, b1 = jb.temperature.p`, since a
   cable cannot be turned round conductor by conductor.
 - A cable's end is a value: `w1.b1` where the sheet knows the conductor,
   `w1.b[number]` where its configuration names it. A name the cable type
   does not have stops the build at that line. Never build an end's name
   from a string (`getattr(w1, "b" + number)`): the owner chose the lookup by
   value on pull request 40, 18 Nov 2026.
-- An end that names no port is free: a lead. `expose(w1)` sends a harness's
-  leads out, and the layout sheet above says where each lands,
-  `land(harness.w1.b1, jb.x2.t1.a)`. `NotConnected(w1.bS)` says an end is
+- An end that names no port is a free lead. Bind a product's outgoing
+  leads in its layout with `bind(power, w1)`. Land them in the parent
+  layout with `land(cab.power, skid.power)` or by field with
+  `land(cab.power.us, skid.power.us)`. `NotConnected(w1.bS)` says an end is
   free on purpose, a screen cut back, where the other end lands. A core
   that lands at neither end is a spare: leave it out of the cable's call,
   with no `NotConnected`, and the cable's record lists it. A core landed at
@@ -264,7 +268,13 @@ ends on it.
 landing rules from 17 and 18 Nov 2026, issue 39 (step 5, feature 7) and
 pull request 40.
 
-### 8. A job on the sheet is a function; a module is a job fitted again, or too big to frame
+### 8. Give a function its own sheet and place its parts by assembly
+
+A `Module` gets its own schematic. Nest sheets for subfunctions even when
+there is just one of each. Put a shared part in a common parent or an
+infrastructure sheet. Use its channels in the functions that need them.
+The viewer follows the io nets to draw the relevant pins of that same
+part on each sheet. See the two pumps and the EL3054 in pump-station.
 
 A sheet that does more than one job frames each with a `Function`, where an
 engineer would draw a boundary on the schematic: the incoming supply, the
@@ -284,41 +294,28 @@ that leaves it ends at a flag that names the net and the functions it
 continues in. The top level then reads as the framed functions and the few
 modules beside them.
 
-A job becomes a module for one of two reasons:
+The physical boundary depends on what gets built together.
 
-- It is there more than once, or would be fitted again as a whole (rule 2):
-  `MotorFeeder(name = "M1", ...)` and `MotorFeeder(name = "M2", ...)`, one
-  sheet whose parts keep their names in each, `M1/Q1` and `M2/Q1`.
-- It is too large to read inside a frame, even used once: a field terminal
-  strip of dozens of blocks, `FieldTerminals(name = "FIELD", ...)`. Its
-  interface reads as the job's two sides, the field's signals out and the
-  cards' in, and the sheet shows one box where the frame showed a wall of
-  blocks.
+- Place parts from several functions in a `Location`, for example
+  `Location("CAB", control)` with a `Panel` in `control`. A harness
+  that just routes several circuits is a location too. Collect the plugs,
+  splices and cables from the sheets in its layout. A location gets no
+  schematic and binds no interface.
+- When the function itself is built as a unit, give it its own layout
+  and place it whole. It can contain other products with their own
+  layouts. Declare where each io leaves the product in that layout.
 
-Any other job that is on this sheet once is a function, not a module.
+```python
+bind(mains, L = x0_l.p1, N = x0_n.p1, PE = x0_pe.p1)
+bind(field, x10.face)
+bind(power, w304)
+```
 
-A module is one of two things to the layout above it:
-
-- A plain module, a schematic with no layout sheet, is transparent. The
-  layout sheet above reaches its parts as values, `m1.q1`, places them in
-  its `Panel`, `Row(x1, x2, m1.q1)`, and wires them with the rest of the
-  assembly: wire numbers are unique per assembly, so `M1` and `M2` never
-  both have a `W1`.
-- A module with its own layout sheet is a sub-assembly, built and placed
-  whole: a cabinet, a harness, a junction box. Its kind call says so. The
-  layout above reaches only what its layout sheet exposes: parts,
-  `expose(x0_l, x2_1)`; a group of ports, `expose(X1.face)`; one port,
-  `expose(fuse.p1)`; a cable's leads, `expose(w1)`; a module, `expose(cab,
-  skid)`. Expose the parts or ports the outside lands on, never a net.
-- A field cable that leaves the cabinet is one statement: `expose(w2)`.
-  Its far ends are the outside's: the cabinet reports nothing per core
-  there, and still checks its own side (the gland, the landing on its
-  terminals, the cable's part), whether the nets it carries out are io or
-  not: a cabinet sheet needs nothing more. A plant sheet that lands a far
-  end, `land(cab.w2.b1, m1.back1)`, needs that end's net to be an io of
-  the cabinet's schematic, `m1_u = io(AcL)`, passed the plant's net; one
-  that is not is an error at the `land` line, naming the end, its net and
-  what the cabinet's schematic declares.
+A binding connects nothing. Each port or free lead must already be on
+the io's net. A group matches by net. Pick the exact port if there is
+more than one candidate. Every io field reaching a part inside the unit
+needs a binding. The parent uses only the io names, such as `cab.field`
+and `cab.power`.
 
 A job that is fitted again is a plain module unless it is also one
 physical unit. A motor feeder is a function: its switchgear stands with the
@@ -327,8 +324,8 @@ cabinet, so the cabinet's layout sheet places its parts, `Row(m1.q1, m1.k1,
 m2.q1, m2.k1)`, and states its repeated wires with a `def` called once per
 feeder. Make a sub-assembly only where the job and the unit are the same
 thing, a terminal strip: it states `Strip(...)` and is placed whole,
-`Row(x3)`. Where every part of the unit is landed on from outside, name them
-once, `expose(Strip(t1, t2, t3))`. Its blocks read as terminals of
+`Row(x3)`. Bind the two sides of `blocks = Strip(t1, t2, t3)` with
+`bind(a, blocks)` and `bind(b, blocks)`. Its blocks read as terminals of
 the strip on the plate and in the tables, `X3:1`.
 
 A library may ship modules for circuits a cabinet needs again and again:
@@ -427,7 +424,7 @@ The layout sheet, `<sheet>.layout.star`, with none for a plain module:
 4. The conductors, cables, tubes and cords it states, each between the ports it
    joins, with their terminations; then the terminations stated on a port
    alone.
-5. What the outside reaches, `expose(...)`, and where the leads of a
+5. Where each io leaves, `bind(...)`, and where the leads of a
    sub-assembly below land, `land(...)`.
 6. The `Panel`, which names every part it places, and the enclosure; for a
    rack, its `Elevation` (`@pf/rack.star`), as `examples/rack-19` states it.

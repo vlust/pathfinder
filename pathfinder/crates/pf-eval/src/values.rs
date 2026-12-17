@@ -15,12 +15,20 @@ use crate::globals;
 
 // These immutable handles contain no Starlark heap references. Heap paging is
 // not enabled by this embedding; the design is exported through the IR instead.
-#[derive(
-    Debug, Clone, PartialEq, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic,
-)]
+#[derive(Debug, Clone, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
 pub(crate) struct NetValue {
     pub id: String,
     pub domain: String,
+    /// The exact pin passed into an interface, if any. This is a landing
+    /// for a cable, never part of the net's identity.
+    pub pin: Option<String>,
+    /// Field of the current module's io. Two fields may carry the same net.
+    pub field: Option<String>,
+}
+impl PartialEq for NetValue {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id && self.domain == other.domain
+    }
 }
 starlark_simple_value!(NetValue);
 

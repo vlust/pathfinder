@@ -27,12 +27,16 @@ NotConnected(w302.b1)
 # (blue) its -, pin 4 (black) the case, which is cut back at JB-1: the case
 # is earthed through the process connection.
 w311 = SAC_3P_50_PUR_M12FS("W311", length = mm(5000),
-    a1 = w311_s.back1, a3 = w311_s.back3, a4 = w311_s.back4, b1 = jb.x1_1.p2, b3 = jb.x1_2.p2)
+    a1 = w311_s.back1, a3 = w311_s.back3, a4 = w311_s.back4, b1 = jb.pt301.p, b3 = jb.pt301.n)
 w312 = SAC_3P_50_PUR_M12FS("W312", length = mm(5000),
-    a1 = w312_s.back1, a3 = w312_s.back3, a4 = w312_s.back4, b1 = jb.x1_3.p2, b3 = jb.x1_4.p2)
+    a1 = w312_s.back1, a3 = w312_s.back3, a4 = w312_s.back4, b1 = jb.pt302.p, b3 = jb.pt302.n)
 NotConnected(w311.b4)
 NotConnected(w312.b4)
 
 # The umbilical's hoses land on the tees; the field harness's leads in JB-1.
-expose(t301.p2, t302.p2, jb, a1.x40, w304_s)
+bind(field, jb.field)
+bind(field2, jb.field2)
+bind(fill, lox = t301.p2, ch4 = t302.p2)
+bind(ethercat, a1.x40)
+bind(power, w304_s)
 Skid(name = "SKID-1")

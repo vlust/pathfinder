@@ -41,7 +41,7 @@ HookupWire("W1", f1.p2, x1_p1.p1, gauge = mm2(1.5), colour = RD)
 
 # --- What the outside lands on -------------------------------------------------
 # The mains cord, on Q0 at the rear.
-expose(q0)
+bind(mains, q0)
 
 # --- Where everything goes -----------------------------------------------------
 # Each unit from the lowest unit it takes. The panel's first rail mount

@@ -14,5 +14,6 @@ Tube("L-204", vv202_valve.b, lch4_vent.port, length = mm(400), pn = bar(40))
 
 Place(oxygen.pressure.sensor, oxygen.temperature.sensor,
       fuel.pressure.sensor, fuel.temperature.sensor)
-expose(qd101.umbilical, qd201.umbilical, harness)
+bind(fill, lox = qd101.umbilical, ch4 = qd201.umbilical)
+bind(umbilical, harness.umbilical)
 System(name = "VEHICLE")

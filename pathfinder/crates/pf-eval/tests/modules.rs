@@ -979,7 +979,8 @@ fb = Ferrule("FB", tip = B, crimp = w)
 const LEAD_LAYOUT: &str = r#"
 load("types.star", "Wire")
 Wire("W", fa.crimp, fb.crimp, length = length)
-expose(fa.tip, fb.tip)
+bind(A, fa.tip)
+bind(B, fb.tip)
 "#;
 
 #[test]
@@ -1126,7 +1127,7 @@ const ONE_LEAD: &str = "load('types.star', 'Open')\n\
      y = Open('Y', ports = {'1': x})\n";
 const ONE_LEAD_LAYOUT: &str = "load('types.star', 'Wire')\n\
      w = Wire('W', y['1'], length = mm(100))\n\
-     expose(w)\n";
+     bind(x, w)\n";
 
 #[test]
 fn a_lead_nobody_lands_lands_where_its_net_is_reached() {
@@ -1168,7 +1169,7 @@ fn two_modules_each_with_a_lead_on_a_net_of_the_other_build() {
             "m.layout.star",
             "load('types.star', 'Wire')\n\
              w = Wire('W', c['1'], length = mm(100))\n\
-             expose(w, t)\n",
+             bind(theirs, w)\nbind(mine, t)\n",
         ),
         (
             "plant.star",
@@ -1225,7 +1226,7 @@ fn a_lead_leaves_on_the_interface_field_its_net_is() {
             "load('types.star', 'Pair')\nload('@pf/terminations.star', 'Bare')\n\
              w = Pair('W', length = mm(1000), a1 = c['1'], a2 = c['2'])\n\
              Bare(w.b2)\n\
-             expose(w)\n",
+             bind(l, w)\n",
         ),
         (
             "plant.star",
