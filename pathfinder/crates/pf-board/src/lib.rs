@@ -82,8 +82,8 @@ pub struct Generic {
 }
 
 /// The directory of the Zener package of the board a sheet describes,
-/// beside the sheet: `vehicle/flight-computer.star` gives
-/// `vehicle/flight-computer.pcb`.
+/// beside the sheet: `vehicle/avionics/flight-computer.star` gives
+/// `vehicle/avionics/flight-computer.pcb`.
 pub fn package_dir(sheet: &str) -> String {
     format!("{}.pcb", sheet.strip_suffix(".star").unwrap_or(sheet))
 }

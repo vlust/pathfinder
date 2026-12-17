@@ -733,6 +733,7 @@ button.icon.source-add:hover { color:var(--on-fill); background:var(--run-fill);
 .contact-number.highlight { fill:var(--ink-strong); }
 /* A module drawn open: a frame its parts stand in, quieter than a card. */
 .frame { fill:transparent; stroke:var(--frame); stroke-width:max(1px,var(--hairline)); stroke-dasharray:6 4; cursor:pointer; }
+.location-frame { stroke:var(--ink-muted, var(--muted)); stroke-dasharray:10 3 2 3; }
 .frame.selected { stroke:var(--ink-strong); stroke-dasharray:none; }
 .frame-toggle { cursor:pointer; }
 .frame-toggle-box { fill:var(--paper); }

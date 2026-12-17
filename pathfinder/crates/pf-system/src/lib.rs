@@ -288,7 +288,19 @@ pub fn derive(
 ) -> (System, Vec<Finding>) {
     let index = design.index();
     let children: Vec<&Instance> = (design.instances.iter())
-        .filter(|i| i.parent.as_deref() == Some(system))
+        .filter(|i| {
+            if i.aspects.contains_key("pf.function") {
+                return false;
+            }
+            let mut parent = i.parent.as_deref();
+            while let Some(sheet) = parent
+                .and_then(|p| index.instance(p))
+                .filter(|p| p.aspects.contains_key("pf.function"))
+            {
+                parent = sheet.parent.as_deref();
+            }
+            parent == Some(system)
+        })
         .collect();
     let cables: BTreeSet<&str> = (design.connections.iter())
         .filter_map(|c| c.cable.as_deref())

@@ -99,6 +99,7 @@ mod globals;
 mod interfaces;
 pub mod kicad;
 pub mod layout;
+mod locations;
 mod modules;
 pub mod navigation;
 pub mod sources;
@@ -313,6 +314,7 @@ pub struct EvaluateOptions {
     pub config: Attributes,
 }
 struct State {
+    locations: locations::Locations,
     build: Build,
     diagnostics: Vec<Diagnostic>,
     /// Where a sheet stated each module's aspect, by "instance: aspect", so
@@ -629,6 +631,7 @@ pub fn globals() -> Globals {
         .with(globals::definitions)
         .with(modules::definitions)
         .with(layout::definitions)
+        .with(locations::definitions)
         .with(units::definitions)
         .build()
 }
@@ -887,6 +890,7 @@ impl Store {
         let prelude = roots.std_root.join(PRELUDE);
         let store = Store {
             state: RefCell::new(State {
+                locations: Default::default(),
                 build,
                 diagnostics: vec![],
                 aspect_sites: BTreeMap::new(),
@@ -1137,18 +1141,19 @@ impl Store {
             // exposes is all that is reached through it.
             let mut assembly = None;
             if let (Some(layout), Some(scope)) = (&layout, &scope) {
-                let (ports, conductors, own) =
-                    self.evaluate_layout(layout, &label, scope, &bound)?;
+                let (boundary, own) = self.evaluate_layout(layout, &label, scope, &bound)?;
                 // What the layout sheet itself binds, its conductors and
                 // cables, is reached as the schematic's parts are.
                 parts.extend(own);
-                let name = self.state.borrow().build.current().name().to_owned();
-                parts = (parts.iter())
-                    .filter_map(|(part_name, part)| {
-                        Some((part_name.clone(), part.exposed(&name, &ports, &conductors)?))
-                    })
-                    .collect();
-                assembly = Some(name);
+                if let Some((ports, conductors)) = boundary {
+                    let name = self.state.borrow().build.current().name().to_owned();
+                    parts = (parts.iter())
+                        .filter_map(|(part_name, part)| {
+                            Some((part_name.clone(), part.exposed(&name, &ports, &conductors)?))
+                        })
+                        .collect();
+                    assembly = Some(name);
+                }
             }
             let contexts = self.contexts.borrow();
             let context = contexts.last().unwrap();
@@ -1184,7 +1189,13 @@ impl Store {
         schematic: &str,
         scope: &FrozenModule,
         bound: &BTreeMap<String, String>,
-    ) -> Result<(Vec<String>, Vec<String>, BTreeMap<String, modules::Reached>), EvalError> {
+    ) -> Result<
+        (
+            Option<(Vec<String>, Vec<String>)>,
+            BTreeMap<String, modules::Reached>,
+        ),
+        EvalError,
+    > {
         let filename = layout.to_string_lossy();
         let source = cache::read_to_string(layout)
             .map_err(|e| EvalError::new(filename.as_ref(), format!("cannot read source: {e}")))?;
@@ -1243,8 +1254,15 @@ impl Store {
         }
         (state.build.finish_layout())
             .map_err(|e| EvalError::new(filename.as_ref(), e.to_string()))?;
-        let (ports, conductors) = state.build.expose(&exposed, &format!("{filename}:1:1"))?;
-        Ok((ports, conductors, own))
+        // A layout can simply distribute a function's parts. Only the
+        // assembly declaration or an explicit interface closes a product.
+        let boundary =
+            if !exposed.is_empty() || state.build.current().aspects.contains_key("assembly") {
+                Some(state.build.expose(&exposed, &format!("{filename}:1:1"))?)
+            } else {
+                None
+            };
+        Ok((boundary, own))
     }
     /// What a call made while a layout sheet is evaluated may not do: make
     /// a net or put a port on one. `refusal` says why, given the schematic
@@ -1338,14 +1356,16 @@ impl Store {
     }
     fn finish(self, filename: &str) -> Result<Evaluation, EvalError> {
         let State {
+            locations,
             build,
             diagnostics,
             aspect_sites,
             sheets,
             layouts,
-            written,
+            mut written,
         } = self.state.into_inner();
         let mut design = build.design;
+        locations.resolve(&mut design, &mut written)?;
         let order = (design.instances.iter().map(|i| i.path.clone()))
             .chain(design.nets.iter().map(|n| n.id.clone()))
             .collect();

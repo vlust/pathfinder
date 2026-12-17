@@ -18,6 +18,7 @@ stated for the coupler's RJ45 sockets. The E-bus that carries the terminals'
 own communication is internal to the block and is not a connection at all.
 """
 load("@pf/ratings.star", "DC")
+load("@pf/drawing.star", "symbol")
 load("@pf/power.star", "Power", "Consumer", "FuseLimit", "Outputs", "PowerContact", "RailEnd", "RailLoad", "RailSupply", "ReturnPath")
 load("@pf/components.star", "Channel", "ComponentType", "Jack", "Pin")
 load("@pf/network.star", "FAST_ETHERNET", "M8_A", "RJ45")
@@ -65,7 +66,7 @@ _POINT = Landing(
 
 def _terminal(mpn, parent, values, points, doc, datasheet, contacts = True,
               nets = [], housing = _HOUSING, order = _READING_ORDER, does = {}, channels = {},
-              bus = None, passive = False, power = []):
+              bus = None, passive = False, power = [], units = None):
     """One EtherCAT Terminal: its own points, plus the contacts it draws on.
 
     `points` maps a parameter to the terminal point it lands on, which is
@@ -79,7 +80,7 @@ def _terminal(mpn, parent, values, points, doc, datasheet, contacts = True,
              for parameter, point in points.items()}
     return ComponentType("beckhoff." + mpn, parent = parent,
         aspects = Power(RailLoad("E-bus", bus, typical = True, passive = passive), *power),
-        pins = ports | channels | (_power_contacts() if contacts else {}),
+        pins = ports | channels | (_power_contacts() if contacts else {}), units = units,
         # The width is the housing's, which is what the terminal takes of
         # the rail.
         part = Part(**(values | ({"ebus_current": bus} if bus != None else {}) | {"manufacturer": "Beckhoff", "mpn": mpn,
@@ -207,6 +208,13 @@ EL2008 = _terminal("EL2008", IO_MODULE, {"signal": "digital", "direction": "outp
 #   point: 1=Input 1  2=+24 V  3=Input 3  4=+24 V
 #          5=Input 2  6=+24 V  7=Input 4  8=+24 V
 #   The four +24 V points are internally connected to each other.
+_LOOPS = [(1, "2", "1"), (2, "4", "5"), (3, "6", "3"), (4, "8", "7")]
+_LoopInput = symbol("beckhoff.EL3054.input", size = (96, 64),
+    anchors = {"supply": (0, 14), "input": (0, 50)},
+    draw = [{"d": "M12 0 H96 V64 H12 Z", "fill": "surface"}, "M0 14 H22 M0 50 H22"],
+    text = [{"text": "+24 V", "at": (30, 14), "align": "start"},
+            {"text": "4–20 mA", "at": (30, 50), "align": "start"}])
+
 EL3054 = _terminal("EL3054", IO_MODULE, {"signal": "analog", "direction": "input"},
     {"in1": "1", "in2": "5", "in3": "3", "in4": "7",
      "supply1": "2", "supply2": "4", "supply3": "6", "supply4": "8"},
@@ -215,7 +223,8 @@ EL3054 = _terminal("EL3054", IO_MODULE, {"signal": "analog", "direction": "input
            {"supply%d" % n: "+24 V supply beside input %d, at most 1 A" % n for n in range(1, 5)},
     # Each loop is supplied from its supply point and returns into its input.
     channels = {"ch%d" % n: Channel(Loop420, p = supply, n = point, doc = "input %d, 4 to 20 mA" % n)
-                for n, supply, point in [(1, "2", "1"), (2, "4", "5"), (3, "6", "3"), (4, "8", "7")]},
+                for n, supply, point in _LOOPS},
+    units = {"ch%d" % n: _LoopInput(supply = supply, input = point) for n, supply, point in _LOOPS},
     datasheet = "https://www.beckhoff.com/en-en/products/i-o/ethercat-terminals/el3xxx-analog-input/el3054.html",
     # One net, five points: the +24 V power contact and the four supply points.
     nets = [{"name": "supply", "ports": ["+24 V", "2", "4", "6", "8"]}],

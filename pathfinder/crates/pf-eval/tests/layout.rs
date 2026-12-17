@@ -1188,3 +1188,171 @@ fn a_group_of_ports_exposes_those_on_an_io_net() {
         "cabinet.layout.star:1",
     );
 }
+
+fn distribution(layout: &str) -> Project {
+    Project::new(&[
+        (
+            "plant.star",
+            "F = Module(\"function.star\")\na = F(\"A\")\nb = F(\"B\")\n",
+        ),
+        ("function.star", CABINET),
+        ("plant.layout.star", layout),
+    ])
+}
+
+#[test]
+fn a_part_has_one_location_and_one_designation_there() {
+    distribution("Location(\"C\", Cabinet, a.x1)\nPlace(a.x1)")
+        .fails("already placed in plant/C", "plant.layout.star:2");
+    distribution("Location(\"C\", Cabinet, a.x1, b.x1)")
+        .fails("plant/C/X1 would name two parts", "plant.layout.star:1");
+    distribution("Location(\"C\", Cabinet, a, a.x1)").fails("placed whole", "plant.layout.star:1");
+    distribution("Location(\"C\", lambda: Net())").fails("schematic", "plant.layout.star:1");
+    distribution("Location(\"C\", lambda: None)")
+        .fails("needs an assembly kind", "plant.layout.star:1");
+    distribution("Location(\"C\", lambda: expose(a.x1))")
+        .fails("product interface", "plant.layout.star:1");
+}
+
+#[test]
+fn a_layout_can_distribute_a_function_without_closing_a_product() {
+    let project = Project::new(&[
+        ("plant.star", "F = Module(\"function.star\")\nf = F(\"F\")"),
+        ("function.star", CABINET),
+        ("function.layout.star", "Location(\"JB\", Cabinet, x1)"),
+        (
+            "plant.layout.star",
+            "Location(\"FIELD\", Skid, f.x2)\nSystem()",
+        ),
+    ]);
+    let design = project.design();
+    for path in ["plant/F/JB/X1", "plant/FIELD/X2"] {
+        assert_eq!(
+            design.instance(path).unwrap().aspects["pf.sheet"],
+            "plant/F"
+        );
+    }
+}
+
+#[test]
+fn moving_a_whole_product_preserves_its_nested_layout_and_public_interface() {
+    let project = |layout: &str| {
+        Project::new(&[
+        ("plant.star","Box = Module(\"box.star\")\nx = Net()\nb = Box(\"B\", input = x)"),
+        ("box.star","input = io(Net)\nj = Component(\"J1\", ports = {\"1\": input})\nr = Component(\"R1\", ports = {\"1\": input})"),
+        ("box.layout.star","expose(j)\nLocation(\"INNER\", Cabinet, r)\nCabinet()"),
+        ("plant.layout.star",layout),
+    ])
+    };
+    project("Location(\"BAY\", Skid, b.r)").fails("places it whole", "plant.layout.star:1");
+    project("Location(\"BAY\", Skid, b.j)")
+        .fails("assembly is placed whole", "plant.layout.star:1");
+    let design = project("Location(\"BAY\", Skid, b)\nSystem()").design();
+    assert_eq!(
+        design.instance("plant/BAY/B/INNER/R1").unwrap().aspects["pf.sheet"],
+        "plant/BAY/B"
+    );
+    assert_eq!(
+        design.instance("plant/BAY/B").unwrap().io["input"],
+        "plant/net:x"
+    );
+    assert!(design.instance("plant/BAY/B/J1").is_some());
+}
+
+#[test]
+fn a_shared_view_can_only_follow_existing_interface_nets() {
+    let project = |bind: &str, layout: &str| {
+        Project::new(&[
+        ("plant.star",&format!("F = Module(\"function.star\")\nx = Net()\ny = Net()\nk = Component(\"K\", ports = {{\"1\":x}})\nf = F(\"F\", input = y)\n{bind}")),
+        ("function.star","input = io(Net)"),
+        ("function.layout.star",layout),
+    ])
+    };
+    project("Show(f,k,x)", "").fails("not an io", "plant.star:6");
+    project("Show(f,k,y)", "").fails("does not reach", "plant.star:6");
+    project("Show(f,k,y)", "Cabinet()").fails("product with its own interface", "plant.star:6");
+    project("aspect(\"pf.show\", {})", "").fails("recorded by the evaluator", "plant.star:6");
+}
+
+#[test]
+fn placement_rewrites_handles_only_including_inside_custom_aspects() {
+    let design = Project::new(&[
+        (
+            "plant.star",
+            r#"x = Component("X", ports = {"1":None})
+aspect("example.view", {"caption": "plant/X", "ref": [x, x["1"]]})
+"#,
+        ),
+        ("plant.layout.star", "Location(\"C\", Cabinet, x)"),
+    ])
+    .design();
+    assert_eq!(
+        design.instance("plant").unwrap().aspects["example.view"],
+        serde_json::json!({"caption":"plant/X","ref":["plant/C/X","plant/C/X:1"]})
+    );
+}
+
+#[test]
+fn a_symbol_unit_maps_every_anchor_to_one_declared_physical_pin() {
+    let project = |units: &str| {
+        Project::new(&[(
+            "plant.star",
+            &format!(
+                r#"load("@pf/components.star", "ComponentType")
+load("@pf/symbols.star", "Coil")
+Relay = ComponentType("test.Relay", pins = ["1", "2"], units = {units})
+Relay("K1")"#
+            ),
+        )])
+    };
+    project(r#"{"coil": Coil(A1 = "1", A2 = "3")}"#)
+        .fails("not one of this component's ports", "plant.star:3");
+    project(r#"{"coil": Coil(A1 = "1", A2 = "1")}"#)
+        .fails("distinct, declared pins", "plant.star:3");
+    project(r#"{"coil": Coil(A1 = "1", A2 = "2"), "other": Coil(A1 = "2", A2 = "1")}"#)
+        .fails("select the same pins", "plant.star:3");
+}
+
+#[test]
+fn a_cable_between_parts_in_one_nested_location_stays_with_them() {
+    let project = |ends: &str| {
+        Project::new(&[
+            ("types.star", TYPES),
+            ("plant.star", "F = Module(\"function.star\")\nf = F(\"F\")"),
+            (
+                "function.star",
+                &format!(
+                    r#"load("types.star", "Block", "Pair")
+x = Net()
+y = Net()
+a = Block("A", p1 = x, p2 = y)
+b = Block("B", p1 = x, p2 = y)
+lead = Pair("W", {ends})"#
+                ),
+            ),
+            (
+                "plant.layout.star",
+                r#"def bay():
+    Location("CAB", Cabinet, f.a, f.b)
+    Skid()
+Location("BAY", bay)
+System()"#,
+            ),
+        ])
+    };
+    project("a1 = a.p1").fails("both ports", "function.star:6");
+    let design = project("a1 = a.p1, b1 = b.p1, a2 = a.p2, b2 = b.p2").design();
+    assert_eq!(
+        design.instance("plant/BAY/CAB").unwrap().aspects["pf.location"],
+        "BAY.CAB"
+    );
+    assert_eq!(
+        design.instance("plant/BAY/CAB/W").unwrap().aspects["pf.sheet"],
+        "plant/F"
+    );
+    assert_eq!(design.connections.len(), 2);
+    for c in &design.connections {
+        assert_eq!(c.owner, "plant/BAY/CAB");
+        assert_eq!(c.cable.as_deref(), Some("plant/BAY/CAB/W"));
+    }
+}

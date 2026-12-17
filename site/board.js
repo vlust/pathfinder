@@ -1,5 +1,5 @@
 /* The flight computer A1 of the methalox pilot, as `pf build` read it back from
-   examples/methalox/vehicle/flight-computer.pcb/layout/flight-computer.kicad_pcb
+   examples/methalox/vehicle/avionics/flight-computer.pcb/layout/flight-computer.kicad_pcb
    at commit e08f436: the outline, the copper of each layer with its net, the
    parts by their name in the sheet. Coordinates in mm from the board's corner;
    the inner planes' fills are simplified to 0.06 mm. */

@@ -484,9 +484,11 @@ fn state_conductor<'v>(
     let shown = designator.unwrap_or(&name).to_owned();
     let store = store(eval)?;
     store.require_instance()?;
-    store.layout_only(|layout| {
-        format!("{shown} is a {by}: it is stated in the layout sheet, {layout}, between the ports it joins; a schematic passes the net it carries")
-    })?;
+    if cable.is_none_or(|value| value.is_none()) {
+        store.layout_only(|layout| {
+            format!("{shown} is a {by}: it is stated in the layout sheet, {layout}, between the ports it joins; a schematic passes the net it carries")
+        })?;
+    }
     ensure!(
         !by.trim().is_empty(),
         "{shown}: by says what builds it, such as {}",
@@ -501,6 +503,7 @@ fn state_conductor<'v>(
     };
     let cable = cable_path(cable, &name, eval)?;
     let attributes = record(attributes, "attributes", false)?;
+    let stated_aspects = aspects;
     let aspects = record(aspects, "aspects", true)?;
     let at = sheet_line(eval);
     let ends = [("a", ends[0]), ("b", ends[1])].map(|(side, end)| {
@@ -510,6 +513,9 @@ fn state_conductor<'v>(
     });
     let [a, b] = ends;
     let ends = [a?, b?];
+    if cable.is_some() && crate::layout::reading().is_none() {
+        ensure!(ends[0].is_some() == ends[1].is_some(), "{shown}: a schematic cable names both ports of every used core; a free lead belongs in the layout");
+    }
     let mut state = store.state.borrow_mut();
     let ty = type_name(ty, &mut state.build)?;
     let spec = ConductorSpec {
@@ -523,6 +529,7 @@ fn state_conductor<'v>(
         aspects,
     };
     let (id, shown) = state.build.state_between(spec, ends, &at)?;
+    state.locations.record(&id, stated_aspects);
     Ok(eval.heap().alloc(ConductorValue { id, shown, domain }))
 }
 
@@ -797,6 +804,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             }
         }
         let attributes = record(attributes, "attributes", false)?;
+        let stated_aspects = aspects;
         let aspects = record(aspects, "aspects", true)?;
         let mut port_nets = BTreeMap::new();
         if let Some(ports) = ports.filter(|v| !v.is_none()) {
@@ -915,6 +923,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         if let Some(lines) = sheet_lines(eval) {
             state.written.insert(built.path.clone(), lines);
         }
+        state.locations.record(&built.path, stated_aspects);
         if !ends.is_empty() {
             return Ok(eval.heap().alloc(CableValue {
                 shown: name.to_owned(),
@@ -1130,6 +1139,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
                 format!("{call} is the schematic's, {schematic}: it says what the parts are and do, not how they are built")
             })?;
         }
+        let stated = value;
         let value = metadata(value, 0, true)
             .with_context(|| format!("aspect {name:?} must be JSON data"))?;
         // How the module is built is stated in its layout sheet; std's
@@ -1155,6 +1165,12 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             .map_or_else(|| location(eval), ToString::to_string);
         let mut state = store.state.borrow_mut();
         let path = state.build.current_mut().path.clone();
+        if name == "requirements"
+            && matches!(check, Some("panel" | "enclosure"))
+            && state.build.current().aspects.contains_key("pf.location")
+        {
+            state.locations.fit(&path, stated)?;
+        }
         // An appended item keeps its own line too, `name#n`, so an error
         // about one `Function(...)` among several points at that one.
         if append {
@@ -1162,9 +1178,12 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
                 Some(serde_json::Value::Array(items)) => items.len(),
                 _ => 0,
             };
+            state.locations.track(&path, name, stated, format!("/{at}"));
             state
                 .aspect_sites
                 .insert(format!("{path}: {name}#{at}"), site.clone());
+        } else {
+            state.locations.track(&path, name, stated, String::new());
         }
         state.aspect_sites.insert(format!("{path}: {name}"), site);
         let instance = state.build.current_mut();

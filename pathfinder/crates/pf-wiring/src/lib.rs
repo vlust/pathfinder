@@ -662,23 +662,43 @@ pub fn realize_locked(
     // Each net, in the assemblies that wire it: its owner, where the owner
     // is in an assembly with a policy, or else each assembly with a policy
     // below the owner that holds some of its ports, for the ports it holds.
+    // A location is a workshop boundary even when its enclosing
+    // assembly supplies the policy. Split work before planning any wire.
+    let locations: Vec<_> = design
+        .instances
+        .iter()
+        .filter(|i| i.aspects.contains_key("pf.location"))
+        .collect();
     let mut scopes: Vec<(&pf_ir::Net, String, Vec<&Port>)> = vec![];
     for net in &design.nets {
         if net.domain != "electrical" || net.origin.is_some() {
             continue;
         }
         let ports = on.get(net.id.as_str()).cloned().unwrap_or_default();
-        if policies.contains_key(&net.owner) && in_assembly(&net.owner) {
-            let ports = ports
-                .into_iter()
-                .filter(|p| !on_board(p, &net.owner))
-                .collect();
-            scopes.push((net, net.owner.clone(), ports));
-            continue;
-        }
         let mut by: BTreeMap<String, Vec<&Port>> = BTreeMap::new();
+        let local = policies.contains_key(&net.owner) && in_assembly(&net.owner);
         for port in ports {
-            if let Some(module) = wired_by(port, &net.owner) {
+            if on_board(port, &net.owner) {
+                continue;
+            }
+            let location = locations
+                .iter()
+                .filter(|i| {
+                    pf_ir::within(&port.instance, &i.path) && !pf_ir::within(&net.owner, &i.path)
+                })
+                .max_by_key(|i| i.path.len());
+            let module = if let Some(location) = location {
+                if policies.contains_key(&location.path) {
+                    Some(location.path.clone())
+                } else {
+                    wired_by(port, &location.path)
+                }
+            } else if local {
+                Some(net.owner.clone())
+            } else {
+                wired_by(port, &net.owner)
+            };
+            if let Some(module) = module {
                 by.entry(module).or_default().push(port);
             }
         }

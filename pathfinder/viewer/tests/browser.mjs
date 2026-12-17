@@ -539,6 +539,7 @@ const BUILDS=[
   // The reference cabinet.
   [['panel'],()=>make(ex('explicit-panel'),'panel')],
   [['methalox'],()=>make(ex('methalox'),'methalox')],
+  [['pump-station'],()=>make(ex('pump-station'),'pump-station')],
   // A small board laid out but for one connection, read back from its
   // KiCad file.
   [['board'],()=>make(join(root,'pathfinder/tests/fixtures/board/plant.star'),'board')],

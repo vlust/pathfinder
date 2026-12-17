@@ -1658,7 +1658,7 @@ def ComponentType(type_name, parent = None, kind = None, pins = {}, ports = {}, 
                   representations = [], mating = None, model = None, draw = None,
                   aspects = {}, construction = [], foot = None, opens = [],
                   landing = {}, accessories = {}, footprint = None, solid = None, mount = None, shown = [],
-                  fitted = [], fittings = {}):
+                  fitted = [], fittings = {}, units = None):
     """Define a component type: a library record and the constructor that makes
     one component of it.
 
@@ -1738,6 +1738,10 @@ def ComponentType(type_name, parent = None, kind = None, pins = {}, ports = {}, 
       datasheet: an http(s) link to the manufacturer's page, or
         `Datasheet(...)`: the link, the day its values were read, and what
         it does not state.
+      units: named partial symbols such as {"coil": Coil, "contact": NO}.
+        On a sheet sharing only those ports, the matching unit replaces
+        the whole symbol. Each anchor reaches one distinct physical pin.
+        The full device keeps its own drawing and every port.
       symbol: how a schematic draws it: one `symbol`, one per lens, or
         `symbol_by(...)`, chosen by an attribute. A symbol read from KiCad,
         `KicadSymbol(...)`, has a pin for each of the type's pins and none
@@ -1834,6 +1838,8 @@ def ComponentType(type_name, parent = None, kind = None, pins = {}, ports = {}, 
         remark = lambda markings: [moved.get(m, m) for m in markings]
         if symbol == None:
             symbol = _remarked_symbol(inherited["symbol"], moved)
+        if units == None:
+            units = _remarked_symbol(inherited.get("units"), moved)
         if not nets:
             nets = [remark(net) if type(net) == "list" else net | {"ports": remark(net["ports"])} for net in inherited["nets"]]
         if purpose == None:
@@ -2051,6 +2057,30 @@ def ComponentType(type_name, parent = None, kind = None, pins = {}, ports = {}, 
     if used:
         record["symbols"] = {use["name"]: use["definition"]
                              for uses in [used] + [uses for _, uses in choices] for use in uses.values()}
+    if units != None:
+        if type(units) != "dict":
+            fail(type_name + ": units maps unit names to symbols")
+        views_by_unit = {}
+        selected = {}
+        for unit, drawing in units.items():
+            if type(unit) != "string" or not unit.strip():
+                fail(type_name + ": a symbol unit needs a name")
+            uses = symbol_uses(drawing, declared_ports)
+            for view, use in uses.items():
+                pins_of_unit = [use["anchors"].get(a, a) for a in use["definition"]["anchors"]]
+                if not pins_of_unit or len({pin: True for pin in pins_of_unit if pin in declared_ports}) != len(pins_of_unit):
+                    fail("%s: unit %s needs distinct, declared pins for its anchors" % (type_name, unit))
+                key = (view, tuple(sorted(pins_of_unit)))
+                if key in selected:
+                    fail("%s: units %s and %s select the same pins" % (type_name, selected[key], unit))
+                selected[key] = unit
+                symbols = record.setdefault("symbols", {})
+                if use["name"] in symbols and symbols[use["name"]] != use["definition"]:
+                    fail("%s: conflicting drawings named %s" % (type_name, use["name"]))
+                symbols[use["name"]] = use["definition"]
+            views_by_unit[unit] = _drawn_as(uses)
+        if views_by_unit:
+            record["units"] = views_by_unit
     if shown:
         record["shown"] = list(shown)
     if views:
@@ -2094,7 +2124,7 @@ def ComponentType(type_name, parent = None, kind = None, pins = {}, ports = {}, 
     # the type fixes.
     base_part = ({"kind": kinds[-1], "kinds": list(kinds)} | stated_part) if kinds else None
     inheritable = {"pf": "declaration", "name": type_name, "kinds": kinds, "lineage": tree["lineage"], "places": places,
-            "fields": fields, "part": stated_part, "symbol": symbol, "nets": nets, "purpose": purpose,
+            "fields": fields, "part": stated_part, "symbol": symbol, "units": units, "nets": nets, "purpose": purpose,
             "construction": construction, "foot": foot, "opens": opens, "landing": landing, "draw": draw,
             "model": model, "footprint": footprint, "shown": shown, "mount": mount, "used": used,
             "unread": sources.get("sourced", {}).get("unread", {})}

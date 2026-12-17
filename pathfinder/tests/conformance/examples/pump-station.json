@@ -1,0 +1,291 @@
+{
+  "boundaries": [
+    {
+      "field": "X101%2E1.1",
+      "inside": [
+        "plant/CAB/X101.1:1"
+      ],
+      "module": "plant/CAB",
+      "outside": [
+        "plant/SKID-1/PT-101:1"
+      ]
+    },
+    {
+      "field": "X101%2E2.1",
+      "inside": [
+        "plant/CAB/X101.2:1"
+      ],
+      "module": "plant/CAB",
+      "outside": [
+        "plant/SKID-1/PT-101:2"
+      ]
+    },
+    {
+      "field": "X201%2E1.1",
+      "inside": [
+        "plant/CAB/X201.1:1"
+      ],
+      "module": "plant/CAB",
+      "outside": [
+        "plant/SKID-2/PT-201:1"
+      ]
+    },
+    {
+      "field": "X201%2E2.1",
+      "inside": [
+        "plant/CAB/X201.2:1"
+      ],
+      "module": "plant/CAB",
+      "outside": [
+        "plant/SKID-2/PT-201:2"
+      ]
+    },
+    {
+      "field": "reading.n",
+      "inside": [
+        "plant/CAB/X101.2:2"
+      ],
+      "module": "plant/Feed",
+      "outside": [
+        "plant/CAB/K2:1"
+      ]
+    },
+    {
+      "field": "reading.p",
+      "inside": [
+        "plant/CAB/X101.1:2"
+      ],
+      "module": "plant/Feed",
+      "outside": [
+        "plant/CAB/K2:2"
+      ]
+    },
+    {
+      "field": "reading.n",
+      "inside": [
+        "plant/CAB/X101.2:2"
+      ],
+      "module": "plant/Feed/Pressure",
+      "outside": [
+        "plant/CAB/K2:1"
+      ]
+    },
+    {
+      "field": "reading.p",
+      "inside": [
+        "plant/CAB/X101.1:2"
+      ],
+      "module": "plant/Feed/Pressure",
+      "outside": [
+        "plant/CAB/K2:2"
+      ]
+    },
+    {
+      "field": "tap",
+      "inside": [
+        "plant/SKID-1/PT-101:process"
+      ],
+      "module": "plant/Feed/Pressure",
+      "outside": [
+        "plant/SKID-1/HV-101:b"
+      ]
+    },
+    {
+      "field": "reading.n",
+      "inside": [
+        "plant/CAB/X201.2:2"
+      ],
+      "module": "plant/Return",
+      "outside": [
+        "plant/CAB/K2:5"
+      ]
+    },
+    {
+      "field": "reading.p",
+      "inside": [
+        "plant/CAB/X201.1:2"
+      ],
+      "module": "plant/Return",
+      "outside": [
+        "plant/CAB/K2:4"
+      ]
+    },
+    {
+      "field": "reading.n",
+      "inside": [
+        "plant/CAB/X201.2:2"
+      ],
+      "module": "plant/Return/Pressure",
+      "outside": [
+        "plant/CAB/K2:5"
+      ]
+    },
+    {
+      "field": "reading.p",
+      "inside": [
+        "plant/CAB/X201.1:2"
+      ],
+      "module": "plant/Return/Pressure",
+      "outside": [
+        "plant/CAB/K2:4"
+      ]
+    },
+    {
+      "field": "tap",
+      "inside": [
+        "plant/SKID-2/PT-201:process"
+      ],
+      "module": "plant/Return/Pressure",
+      "outside": [
+        "plant/SKID-2/HV-201:b"
+      ]
+    },
+    {
+      "field": "PT-101.1",
+      "inside": [
+        "plant/SKID-1/PT-101:1"
+      ],
+      "module": "plant/SKID-1",
+      "outside": [
+        "plant/CAB/X101.1:1"
+      ]
+    },
+    {
+      "field": "PT-101.2",
+      "inside": [
+        "plant/SKID-1/PT-101:2"
+      ],
+      "module": "plant/SKID-1",
+      "outside": [
+        "plant/CAB/X101.2:1"
+      ]
+    },
+    {
+      "field": "PT-201.1",
+      "inside": [
+        "plant/SKID-2/PT-201:1"
+      ],
+      "module": "plant/SKID-2",
+      "outside": [
+        "plant/CAB/X201.1:1"
+      ]
+    },
+    {
+      "field": "PT-201.2",
+      "inside": [
+        "plant/SKID-2/PT-201:2"
+      ],
+      "module": "plant/SKID-2",
+      "outside": [
+        "plant/CAB/X201.2:1"
+      ]
+    }
+  ],
+  "carried": [
+    "plant/CAB/K2:1 carries plant/SKID-1/PT-101#loop n",
+    "plant/CAB/K2:2 carries plant/SKID-1/PT-101#loop p",
+    "plant/CAB/K2:4 carries plant/SKID-2/PT-201#loop p",
+    "plant/CAB/K2:5 carries plant/SKID-2/PT-201#loop n",
+    "plant/CAB/X101.1:1 carries plant/SKID-1/PT-101#loop p",
+    "plant/CAB/X101.1:2 carries plant/SKID-1/PT-101#loop p",
+    "plant/CAB/X101.2:1 carries plant/SKID-1/PT-101#loop n",
+    "plant/CAB/X101.2:2 carries plant/SKID-1/PT-101#loop n",
+    "plant/CAB/X101.2:jumper carries plant/SKID-1/PT-101#loop n",
+    "plant/CAB/X201.1:1 carries plant/SKID-2/PT-201#loop p",
+    "plant/CAB/X201.1:2 carries plant/SKID-2/PT-201#loop p",
+    "plant/CAB/X201.2:1 carries plant/SKID-2/PT-201#loop n",
+    "plant/CAB/X201.2:2 carries plant/SKID-2/PT-201#loop n",
+    "plant/CAB/X201.2:jumper carries plant/SKID-2/PT-201#loop n",
+    "plant/CAB/connection:W3 carries plant/SKID-1/PT-101#loop n",
+    "plant/CAB/connection:W4 carries plant/SKID-1/PT-101#loop p",
+    "plant/CAB/connection:W5 carries plant/SKID-2/PT-201#loop p",
+    "plant/CAB/connection:W6 carries plant/SKID-2/PT-201#loop n",
+    "plant/SKID-1/PT-101:1 carries plant/SKID-1/PT-101#loop p",
+    "plant/SKID-1/PT-101:2 carries plant/SKID-1/PT-101#loop n",
+    "plant/SKID-2/PT-201:1 carries plant/SKID-2/PT-201#loop p",
+    "plant/SKID-2/PT-201:2 carries plant/SKID-2/PT-201#loop n",
+    "plant/connection:W101.1 carries plant/SKID-1/PT-101#loop p",
+    "plant/connection:W101.2 carries plant/SKID-1/PT-101#loop n",
+    "plant/connection:W201.1 carries plant/SKID-2/PT-201#loop p",
+    "plant/connection:W201.2 carries plant/SKID-2/PT-201#loop n"
+  ],
+  "channels": [
+    "plant/CAB/K2#ch1 Loop420, shows plant/SKID-1/PT-101#loop",
+    "plant/CAB/K2#ch2 Loop420, shows plant/SKID-2/PT-201#loop",
+    "plant/CAB/K2#ch3 Loop420, shows nothing",
+    "plant/CAB/K2#ch4 Loop420, shows nothing"
+  ],
+  "nodes": [
+    [
+      "plant/CAB/K1:+24 V",
+      "plant/CAB/K1:Up +24 V",
+      "plant/CAB/K1:Us +24 V",
+      "plant/CAB/K2:+24 V",
+      "plant/CAB/K2:2",
+      "plant/CAB/K2:4",
+      "plant/CAB/K2:6",
+      "plant/CAB/K2:8",
+      "plant/CAB/X101.1:1",
+      "plant/CAB/X101.1:2",
+      "plant/CAB/X101.1:jumper",
+      "plant/CAB/X201.1:1",
+      "plant/CAB/X201.1:2",
+      "plant/CAB/X201.1:jumper",
+      "plant/SKID-1/PT-101:1",
+      "plant/SKID-2/PT-201:1"
+    ],
+    [
+      "plant/CAB/K1:0 V",
+      "plant/CAB/K1:Up 0 V",
+      "plant/CAB/K1:Us 0 V",
+      "plant/CAB/K2:0 V"
+    ],
+    [
+      "plant/CAB/K1:PE"
+    ],
+    [
+      "plant/CAB/K1:X1"
+    ],
+    [
+      "plant/CAB/K1:X2"
+    ],
+    [
+      "plant/CAB/K2:1",
+      "plant/CAB/X101.2:1",
+      "plant/CAB/X101.2:2",
+      "plant/CAB/X101.2:jumper",
+      "plant/SKID-1/PT-101:2"
+    ],
+    [
+      "plant/CAB/K2:3"
+    ],
+    [
+      "plant/CAB/K2:5",
+      "plant/CAB/X201.2:1",
+      "plant/CAB/X201.2:2",
+      "plant/CAB/X201.2:jumper",
+      "plant/SKID-2/PT-201:2"
+    ],
+    [
+      "plant/CAB/K2:7"
+    ],
+    [
+      "plant/SKID-1/HV-101:a"
+    ],
+    [
+      "plant/SKID-1/HV-101:b",
+      "plant/SKID-1/PT-101:process"
+    ],
+    [
+      "plant/SKID-2/HV-201:a"
+    ],
+    [
+      "plant/SKID-2/HV-201:b",
+      "plant/SKID-2/PT-201:process"
+    ]
+  ],
+  "signals": [
+    "plant/SKID-1/PT-101#loop PT-101 Loop420, shown by plant/CAB/K2#ch1",
+    "plant/SKID-2/PT-201#loop PT-201 Loop420, shown by plant/CAB/K2#ch2"
+  ]
+}

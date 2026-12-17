@@ -3,8 +3,8 @@ which nets have a plane, and what the router is told. Running it places
 every part and routes the board again:
 
     pf zen examples/methalox/plant.star
-    pcb layout --no-open examples/methalox/vehicle/flight-computer.pcb/flight-computer.zen
-    python3 examples/methalox/vehicle/flight-computer.layout.py
+    pcb layout --no-open examples/methalox/vehicle/avionics/flight-computer.pcb/flight-computer.zen
+    python3 examples/methalox/vehicle/avionics/flight-computer.layout.py
 
 The positions are the decisions; the tracks follow from them and from
 `boardkit`, the tool of the laying-out-boards skill, which says why each

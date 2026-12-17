@@ -21,7 +21,7 @@ use std::{
 
 use serde_json::{json, Value};
 
-const EXAMPLES: [&str; 12] = [
+const EXAMPLES: [&str; 13] = [
     "stand-1",
     "stand-1-configurable",
     "cabinet-io",
@@ -31,6 +31,7 @@ const EXAMPLES: [&str; 12] = [
     "validation-review",
     "layout-placements",
     "methalox",
+    "pump-station",
     "relay-cabinet",
     "explicit-panel",
     "rack-19",

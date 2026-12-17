@@ -227,6 +227,9 @@ const goesOn = (box: PF.Box) =>
 // A function's frame: its name at the top and its doc under it, wrapped to
 // a measure the frame is made wide enough for, before its parts.
 const FUNCTION = {measure: 64, line: 14, head: 40};
+function productName(box: PF.Box) {
+  return `${box.product ? "-" : ""}${localName(box.instance!.path)}${box.unit ? ` · ${box.unit}` : ""}`;
+}
 function functionFrame(frame: DrawnFrame): Arrange.Frame {
   const lines: string[] = [];
   const {name, doc} = frame.function!;
@@ -751,7 +754,7 @@ async function arrange(
       const instance = box.instance!;
       const value = instance.kind === "component" ? PF.valueOf(merged, instance) : "";
       const caption = [
-        short(localName(instance.path), 32),
+        short(productName(box), 32),
         ...(value ? [short(value, 38)] : box.purposeLines.length ? [] : [box.identity!.type]),
         ...box.purposeLines,
       ];
@@ -794,7 +797,7 @@ async function arrange(
     // Its name and type stand above it, as a symbol's do.
     const connector = box.connector;
     if (connector) {
-      const caption = [short(localName(box.instance!.path), 32), box.identity!.type, ...box.purposeLines];
+      const caption = [short(productName(box), 32), box.identity!.type, ...box.purposeLines];
       box.captionLines = caption;
       const captionWidth =
         Math.ceil(Math.max(...caption.map((line, i) => textWidth(line, i ? "node-subtitle" : "node-title")))) + 6;
@@ -1263,6 +1266,25 @@ async function render(ctx: SheetContext, ticket: number) {
         canvas.appendChild(group);
         continue;
       }
+      if (job?.location) {
+        const path = job.location;
+        const group = svg("g", {
+          transform: `translate(${frame.x},${frame.y})`,
+          "data-location": path,
+          "data-open": path,
+        });
+        const rect = svg("rect", {width: frame.width, height: frame.height, class: "frame location-frame"});
+        activate(rect, () => ctx.pick("instances", path));
+        updates.push(() => rect.classList.toggle("selected", picked(path)));
+        group.append(
+          rect,
+          svg("text", {x: 16, y: 24, class: "node-title"}, `+${localName(path)}`),
+          svg("text", {x: 16, y: 39, class: "node-subtitle"}, PF.identity(merged.instances.get(path)).type),
+          svg("title", {}, path),
+        );
+        canvas.appendChild(group);
+        continue;
+      }
       const path = frame.frame!,
         instance = merged.instances.get(path),
         identity = PF.identity(instance);
@@ -1426,6 +1448,7 @@ async function render(ctx: SheetContext, ticket: number) {
         transform: `translate(${placed.x},${placed.y})`,
         "data-instance": box.id,
         "data-symbol": symbol ? box.symbol!.name : "",
+        ...(box.unit ? {"data-unit": box.unit} : {}),
         ...(box.instance?.kind === "module" && !box.boundary ? {"data-open": path} : {}),
       });
       let shape: SVGElement | null = null,
@@ -1436,7 +1459,9 @@ async function render(ctx: SheetContext, ticket: number) {
         // through a different boundary must leave this one dim.
         const onPort = box.boundary
           ? box.sockets.some(socket => socket.nets.some(net => boundaryNets.has(net)))
-          : !!path && tracedParts.has(path);
+          : box.shared
+            ? box.sockets.some(lit)
+            : !!path && tracedParts.has(path);
         const onSocket = box.sockets.some(lit);
         const on = chosen || onPort || onSocket || box.joins.some(join => highlight.nets.has(join.net));
         group.classList.toggle("on-trace", on);
@@ -1543,7 +1568,7 @@ async function render(ctx: SheetContext, ticket: number) {
       // Any module can be drawn open in place. Its control goes on last,
       // over the head band a highlight fills.
       const opener =
-        ctx.toggleFrame && box.instance?.kind === "module" && !box.boundary
+        ctx.toggleFrame && box.instance?.kind === "module" && !box.boundary && !box.shared
           ? toggle(ctx, path!, false, placed.width - 26, 8)
           : null;
       // Pins of one node share their spine, so a followed or changed link
@@ -1626,7 +1651,7 @@ async function render(ctx: SheetContext, ticket: number) {
           svg(
             "text",
             {x: 12, y: 24, class: "node-title"},
-            short(box.boundary ? `${box.field} · to parent` : localName(path!), 28),
+            short(box.boundary ? `${box.field} · to parent` : productName(box), 28),
           ),
           svg(
             "text",

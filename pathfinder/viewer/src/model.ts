@@ -59,6 +59,10 @@ export type DeclaredIo = {at?: number; fields?: string[]; type?: string};
 // JSON under a name; `aspects` reads them as these.
 export interface Aspects {
   "pf.io"?: Record<string, DeclaredIo>;
+  "pf.sheet"?: string;
+  "pf.function"?: boolean;
+  "pf.location"?: string;
+  "pf.show"?: Record<string, string[]>;
   part?: Part;
   assembly?: Assembly;
   presentation?: Presentation;
@@ -75,6 +79,7 @@ export interface TypeRecord {
   // The attributes a circuit diagram writes beside the symbol, by name.
   shown?: string[];
   symbols?: Record<string, JsonValue>;
+  units?: Record<string, Record<string, SymbolUse>>;
   representations?: Record<string, JsonValue>;
   construction?: string[];
   // The ports a conductor lands on, each with what it takes; the viewer
@@ -275,11 +280,15 @@ export interface Box {
   net?: string;
   to?: Where[];
   symbol?: PlacedSymbol | null;
+  shared?: boolean;
+  unit?: string;
+  product?: boolean;
 }
 // A frame on a drawing: a module drawn open, or a function of a sheet.
 export interface Frame {
   id: string;
   instance?: Instance;
+  location?: string;
   function?: {name: string; doc: string | null; host: string; parts: string[]};
   frame: string | null;
 }
@@ -581,11 +590,32 @@ function placeSymbol(symbol: SymbolChoice | null, sockets: Socket[]): PlacedSymb
 // Each box takes the drawing of the one domain its sheet shows: a part in
 // both domains is drawn with that domain's art and never the other's.
 function attachSymbols(idx: Index, boxes: Box[], domain: string) {
-  for (const box of boxes)
+  for (const box of boxes) {
+    // Match all the visible pins. A partial overlap must never hide an
+    // extra pin, and a whole-device view keeps the whole-device symbol.
+    if (box.shared) {
+      const units = typeRecord(idx.design, box.instance?.type)?.units;
+      for (const [unit, views] of Object.entries(units || {})) {
+        const view = views[domain] ? domain : "default";
+        const use = views[view];
+        if (!use) continue;
+        const def = symbolDef(idx.design, box.instance, use);
+        if (!def || Object.keys(def.anchors).length !== box.sockets.length) continue;
+        const symbol = placeSymbol({view, def, name: use.name, bindings: use.anchors || {}}, box.sockets);
+        if (!symbol?.drawn) continue;
+        box.symbol = symbol;
+        box.unit = unit;
+        break;
+      }
+      if (box.unit) continue;
+      const full = symbolFor(idx, box.instance, domain);
+      if (full?.def && Object.keys(full.def.anchors).length !== box.sockets.length) continue;
+    }
     box.symbol =
       box.boundary || box.junction || box.cable || box.interruption
         ? null
         : placeSymbol(symbolFor(idx, box.instance, domain), box.sockets);
+  }
   return boxes;
 }
 function anchorSide(def: {width: number; height: number}, x: number, y: number): Side {
@@ -646,10 +676,32 @@ function presentationSides(idx: Index, boxes: Box[], edges: Edge[], _sockets?: u
     }
   return sides;
 }
+// Assembly ancestry is kept on the instance. Its authoring sheet can be
+// elsewhere. The same canonical path is used in both drawings.
+export function sheetOf(one: Instance | undefined) {
+  return aspects(one)["pf.sheet"] ?? one?.parent ?? null;
+}
+export function onSheet(idx: Index, parent: string, one: Instance) {
+  if (aspects(idx.instances.get(parent))["pf.location"]) return one.parent === parent;
+  return !aspects(one)["pf.location"] && sheetOf(one) === parent;
+}
+function belongs(idx: Index, path: string, host: string) {
+  if (aspects(idx.instances.get(host))["pf.location"]) return within(path, host);
+  for (let at: string | null = path; at; at = sheetOf(idx.instances.get(at))) {
+    if (at === host) return true;
+  }
+  return false;
+}
 function instanceDomains(idx: Index, path: string): Domain[] {
   const nets = Object.values(ioOf(idx.instances.get(path)));
   const domains = new Set([
-    ...idx.design.ports.filter(p => within(p.instance, path)).map(p => p.domain),
+    ...idx.design.ports
+      .filter(
+        p =>
+          within(p.instance, path) ||
+          (aspects(idx.instances.get(path))["pf.function"] && belongs(idx, p.instance, path)),
+      )
+      .map(p => p.domain),
     ...nets.map(n => idx.nets.get(n)?.domain),
   ]);
   return DOMAINS.filter(domain => domains.has(domain));
@@ -1772,7 +1824,7 @@ function project(idx: Index, scope: string, opened?: Opened | null): Projection 
     children: Instance[] = [],
     frameOf = new Map<string, string | null>();
   const stand = (parent: string, frame: string | null) => {
-    for (const one of idx.design.instances.filter(i => i.parent === parent && !carries(idx, i.path))) {
+    for (const one of idx.design.instances.filter(i => onSheet(idx, parent, i) && !carries(idx, i.path))) {
       if (drawnOpen(idx, one.path, opened)) {
         frames.push({id: one.path, instance: one, frame});
         stand(one.path, one.path);
@@ -1802,12 +1854,29 @@ function project(idx: Index, scope: string, opened?: Opened | null): Projection 
   for (const frame of frames) if (inFunction.has(frame.id)) frame.frame = inFunction.get(frame.id)!;
   for (const [part, id] of inFunction) if (frameOf.has(part)) frameOf.set(part, id);
   const scopeInstance = idx.instances.get(scope);
+  // A shared reference travels down a function only on forwarded io.
+  // Stop at an assembly: its own drawing starts with its own interface.
+  const shared = new Map<string, Set<string>>();
+  const here = new Set(Object.values(ioOf(scopeInstance)));
+  for (let at = scopeInstance; at; at = idx.instances.get(sheetOf(at) || "")) {
+    for (const [path, nets] of Object.entries(aspects(at)["pf.show"] || {})) {
+      const device = idx.instances.get(path);
+      const subset = nets.filter(net => here.has(net));
+      if (!device || !subset.length || shared.has(path) || frameOf.has(path)) continue;
+      children.push(device);
+      shared.set(path, new Set(subset));
+    }
+    if (aspects(at).assembly) break;
+  }
+  const supplied = new Set([...shared.values()].flatMap(nets => [...nets]));
   // Opening a component shows that component, including its own ports and
   // continuity. An empty child list does not mean the hardware is absent.
   if (!children.length && scopeInstance?.kind === "component") children.push(scopeInstance);
   // One boundary box per io group, so a harness can leave the sheet at both
   // ends instead of folding every lead back into a single off-page box.
-  const boundaryLeads = (scopeInstance?.kind === "component" ? [] : ioLeads(idx, scopeInstance)).map(
+  const boundaryLeads = (
+    scopeInstance?.kind === "component" ? [] : ioLeads(idx, scopeInstance).filter(lead => !supplied.has(lead.net))
+  ).map(
     (lead): Lead => ({
       ...lead,
       box: `@boundary:${lead.field}`,
@@ -1824,7 +1893,9 @@ function project(idx: Index, scope: string, opened?: Opened | null): Projection 
   );
   const owner = new Map<string, string>();
   for (const child of children)
-    for (const i of idx.design.instances) if (within(i.path, child.path)) owner.set(i.path, child.path);
+    for (const i of idx.design.instances)
+      if (within(i.path, child.path) || (aspects(child)["pf.function"] && belongs(idx, i.path, child.path)))
+        owner.set(i.path, child.path);
   // A part its type draws as a connection, a tee, is no box: its ports
   // meet at one point, as lines do, and it carries no name.
   const boxes = children.map(
@@ -1833,6 +1904,7 @@ function project(idx: Index, scope: string, opened?: Opened | null): Projection 
       instance,
       sockets: [],
       frame: frameOf.get(instance.path),
+      ...(shared.has(instance.path) ? {shared: true} : {}),
       ...(instance.kind === "component" && shown(instance).draw === "connection" ? {junction: true} : {}),
     }),
   );
@@ -1841,12 +1913,18 @@ function project(idx: Index, scope: string, opened?: Opened | null): Projection 
   const leads: Lead[] = [];
   for (const box of boxes) {
     if (box.boundary) leads.push(...boundaryLeads.filter(lead => lead.box === box.id));
-    else if (box.instance!.kind === "component") leads.push(...componentLeads(idx, box.id));
-    else leads.push(...ioLeads(idx, box.instance).map(lead => ({...lead, box: box.id})));
+    else {
+      const visible = shared.get(box.id);
+      const all =
+        box.instance!.kind === "component"
+          ? componentLeads(idx, box.id)
+          : ioLeads(idx, box.instance).map(lead => ({...lead, box: box.id}));
+      leads.push(...all.filter(lead => !visible || visible.has(lead.net)));
+    }
   }
   // A retained module may have lost io fields in a comparison. Preserve those
   // ports using actual cross-boundary net memberships.
-  for (const box of boxes.filter(b => !b.boundary && b.instance?.kind === "module")) {
+  for (const box of boxes.filter(b => !b.boundary && !b.shared && b.instance?.kind === "module")) {
     const exposed = new Set(leads.filter(lead => lead.box === box.id).map(lead => lead.net));
     for (const port of idx.design.ports.filter(p => within(p.instance, box.id))) {
       if (exposed.has(port.net)) continue;
@@ -1939,7 +2017,7 @@ function project(idx: Index, scope: string, opened?: Opened | null): Projection 
     // leads arrive, and the cable stays outside. One inside a box drawn
     // closed here, a harness's own cable, is that box's: its conductors
     // leave the box as lines, and the cable is drawn where it is, inside.
-    if (one.cable && within(one.cable, scope) && one.cable !== scope && !owner.has(one.cable)) {
+    if (one.cable && belongs(idx, one.cable, scope) && one.cable !== scope && !owner.has(one.cable)) {
       // A free end has no line on its side; the box is the other end of
       // each line that is drawn.
       const free = (end: End) => one[end]?.at === "free";
@@ -2127,15 +2205,53 @@ function project(idx: Index, scope: string, opened?: Opened | null): Projection 
     }
     const ports = socket.ports.length
       ? socket.ports.map(id => idx.ports.get(id)!)
-      : idx.design.ports.filter(p => within(p.instance, path) && socket.nets.includes(p.net));
+      : idx.design.ports.filter(
+          p =>
+            (aspects(box.instance)["pf.function"] ? belongs(idx, p.instance, path) : within(p.instance, path)) &&
+            socket.nets.includes(p.net),
+        );
     socket.physicalPorts = ports.map(p => p.id);
     if (ports.length !== 1) continue; // A fan-out has no single physical endpoint.
     const port = ports[0];
+    if (box.shared) {
+      // Only link two public contacts if their actual hidden conductors
+      // and the continuity of the parts inside form a path between them.
+      internal ??= groups(idx, owner);
+      socket.internalGroup = internal.get(port.id);
+    }
+    if (!within(port.instance, path)) continue;
     const endpoint = port.instance === path ? port.name : `${port.instance.slice(path.length + 1)}:${port.name}`;
     socket.physicalName = endpoint;
     socket.label = endpoint;
   }
   joinFunctions(idx, boxes, sockets, edges, frames);
+  // A location encloses continuous wires. Unlike a page break it never
+  // interrupts a run, and its header leads to the actual assembly.
+  if (!aspects(scopeInstance)["pf.location"] && !boardOf(idx, scope)) {
+    const locations = new Map<string, Frame>();
+    for (const box of boxes) {
+      if (!box.instance || box.boundary || box.cable || (!box.shared && !aspects(box.instance)["pf.sheet"])) continue;
+      // A product seen at its public interface already has its own
+      // enclosing box. Only a separate physical parent needs a frame.
+      box.product = true;
+      let location: Instance | undefined = aspects(box.instance).assembly
+        ? idx.instances.get(box.instance.parent || "")
+        : box.instance;
+      if (
+        box.shared &&
+        location?.path === sheetOf(box.instance) &&
+        !aspects(location)["pf.location"] &&
+        box.instance.kind === "module"
+      )
+        continue;
+      while (location && !aspects(location).assembly) location = idx.instances.get(location.parent || "");
+      if (!location || location.path === scope || aspects(location).assembly?.kind === "board") continue;
+      const id = `location:${box.frame || scope}#${location.path}`;
+      if (!locations.has(id)) locations.set(id, {id, location: location.path, frame: box.frame ?? null});
+      box.frame = id;
+    }
+    frames.push(...locations.values());
+  }
   // An io group with nothing attached in this drawing, such as an unused
   // screen, would render as an empty off-page box.
   return {boxes: boxes.filter(box => !(box.boundary || box.junction) || box.sockets.length), sockets, edges, frames};
@@ -2406,7 +2522,11 @@ function projectSchematic(
     .filter(
       box =>
         box.sockets.length ||
-        (!box.boundary && !box.junction && !box.cable && instanceDomains(idx, box.instance!.path).includes(domain)),
+        (!box.boundary &&
+          !box.shared &&
+          !box.junction &&
+          !box.cable &&
+          instanceDomains(idx, box.instance!.path).includes(domain)),
     );
   const edges = interrupt(
     idx,

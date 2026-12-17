@@ -348,7 +348,8 @@ fn layout_of(
     layouts: &Layouts,
     assembly: &pf_ir::Instance,
 ) -> Result<Option<(pf_cabinet::solve::Solved, String)>, BuildError> {
-    let sheet = assembly.ty.as_deref().unwrap_or_default();
+    let sheet = files::layout_sheet(assembly);
+    let sheet = sheet.as_str();
     if let Some(layout) = layouts.placements.get(sheet) {
         let pinned = (layout.clone(), layouts.parts.clone());
         return Ok(Some((pinned, layout_name(sheet))));
@@ -504,7 +505,11 @@ pub fn build_for(
     let positions = place(&design, &layouts)?;
     let mut findings =
         pf_wiring::realize_locked(&mut design, &positions, &locks).map_err(BuildError::Wiring)?;
-    let pf_ir::Derived { nodes, boundaries } = design.derive().map_err(BuildError::Ir)?;
+    let pf_ir::Derived {
+        nodes,
+        mut boundaries,
+    } = design.derive().map_err(BuildError::Ir)?;
+    pf_aspects::function_boundaries(&design, &mut boundaries);
     findings.extend(finish(&mut design, &locks)?);
     findings.extend(inputs(&mut design, &layouts, &mut diagnostics));
     findings.extend(flow::findings(&design, &layouts.flows));
@@ -647,7 +652,8 @@ fn said_once(design: &Design, findings: &mut Vec<Finding>) {
 fn locks_held(design: &Design, layouts: &Layouts) -> BTreeMap<String, (String, pf_wiring::Lock)> {
     let mut locks = BTreeMap::new();
     for module in (design.instances.iter()).filter(|i| i.kind == pf_ir::InstanceKind::Module) {
-        let sheet = module.ty.as_deref().unwrap_or_default();
+        let sheet = files::layout_sheet(module);
+        let sheet = sheet.as_str();
         if let Some(lock) = layouts.locks.get(sheet) {
             locks.insert(module.path.clone(), (lock_name(sheet), lock.clone()));
         }
@@ -888,7 +894,8 @@ fn measure_harnesses(
     let mut harnesses = vec![];
     let mut findings = vec![];
     for harness in taken(design, AssemblyCrate::Harness) {
-        let sheet = harness.ty.as_deref().unwrap_or_default();
+        let sheet = files::layout_sheet(harness);
+        let sheet = sheet.as_str();
         let file = formboard_name(sheet);
         // A sheet that states its sections makes its own board; the file
         // beside it only pins nodes.
@@ -1154,8 +1161,9 @@ pub fn load_with_libraries(
         let writes = |ty: &str, sheet: &Path| {
             let mut writes: Vec<Writes> = (evaluated.written.iter())
                 .filter_map(|(path, written)| {
-                    let parent = evaluated.instance(path)?.parent.as_deref()?;
-                    let name = path.strip_prefix(parent)?.strip_prefix('/')?;
+                    let part = evaluated.instance(path)?;
+                    let parent = pf_aspects::sheet_of(part)?;
+                    let name = part.name();
                     (evaluated.instance(parent)?.ty.as_deref() == Some(ty)
                         && canonical(&written.file) == sheet)
                         .then(|| Writes {
@@ -1314,7 +1322,12 @@ pub fn locks(
         else {
             continue;
         };
-        let name = lock_name(&sheet.file_name().unwrap_or_default().to_string_lossy());
+        let name = lock_name(
+            &Path::new(&files::layout_sheet(module))
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy(),
+        );
         written
             .entry(sheet.with_file_name(name))
             .or_insert_with(|| pf_wiring::lock_of(&built.design, &module.path));

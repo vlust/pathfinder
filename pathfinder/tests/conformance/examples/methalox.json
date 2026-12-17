@@ -2585,6 +2585,470 @@
       ]
     },
     {
+      "field": "loop.n",
+      "inside": [
+        "plant/VEHICLE/PT-201:face.2"
+      ],
+      "module": "plant/VEHICLE/LCH4 monitoring",
+      "outside": [
+        "plant/VEHICLE/W-VEH-1/P8:face.2"
+      ]
+    },
+    {
+      "field": "loop.p",
+      "inside": [
+        "plant/VEHICLE/PT-201:face.1"
+      ],
+      "module": "plant/VEHICLE/LCH4 monitoring",
+      "outside": [
+        "plant/VEHICLE/W-VEH-1/P8:face.1"
+      ]
+    },
+    {
+      "field": "pressure_input.n",
+      "inside": [],
+      "module": "plant/VEHICLE/LCH4 monitoring",
+      "outside": [
+        "plant/VEHICLE/AV-1/J2:face.B",
+        "plant/VEHICLE/W-VEH-1/P2:face.B"
+      ]
+    },
+    {
+      "field": "pressure_input.p",
+      "inside": [],
+      "module": "plant/VEHICLE/LCH4 monitoring",
+      "outside": [
+        "plant/VEHICLE/AV-1/J2:face.A",
+        "plant/VEHICLE/W-VEH-1/P2:face.A"
+      ]
+    },
+    {
+      "field": "pt_shell",
+      "inside": [
+        "plant/VEHICLE/PT-201:shell"
+      ],
+      "module": "plant/VEHICLE/LCH4 monitoring",
+      "outside": [
+        "plant/VEHICLE/W-VEH-1/P8:shell"
+      ]
+    },
+    {
+      "field": "rtd.n",
+      "inside": [
+        "plant/VEHICLE/TT-201:face.2"
+      ],
+      "module": "plant/VEHICLE/LCH4 monitoring",
+      "outside": [
+        "plant/VEHICLE/W-VEH-1/P9:face.2"
+      ]
+    },
+    {
+      "field": "rtd.p",
+      "inside": [
+        "plant/VEHICLE/TT-201:face.1"
+      ],
+      "module": "plant/VEHICLE/LCH4 monitoring",
+      "outside": [
+        "plant/VEHICLE/W-VEH-1/P9:face.1"
+      ]
+    },
+    {
+      "field": "tap",
+      "inside": [
+        "plant/VEHICLE/PT-201:process"
+      ],
+      "module": "plant/VEHICLE/LCH4 monitoring",
+      "outside": [
+        "plant/VEHICLE/TK-201:N2"
+      ]
+    },
+    {
+      "field": "temperature_input.n",
+      "inside": [],
+      "module": "plant/VEHICLE/LCH4 monitoring",
+      "outside": [
+        "plant/VEHICLE/AV-1/J2:face.D",
+        "plant/VEHICLE/W-VEH-1/P2:face.D"
+      ]
+    },
+    {
+      "field": "temperature_input.p",
+      "inside": [],
+      "module": "plant/VEHICLE/LCH4 monitoring",
+      "outside": [
+        "plant/VEHICLE/AV-1/J2:face.C",
+        "plant/VEHICLE/W-VEH-1/P2:face.C"
+      ]
+    },
+    {
+      "field": "tt_shell",
+      "inside": [
+        "plant/VEHICLE/TT-201:shell"
+      ],
+      "module": "plant/VEHICLE/LCH4 monitoring",
+      "outside": [
+        "plant/VEHICLE/W-VEH-1/P9:shell"
+      ]
+    },
+    {
+      "field": "well",
+      "inside": [
+        "plant/VEHICLE/TT-201:well"
+      ],
+      "module": "plant/VEHICLE/LCH4 monitoring",
+      "outside": [
+        "plant/VEHICLE/TK-201:well1"
+      ]
+    },
+    {
+      "field": "at_box.n",
+      "inside": [],
+      "module": "plant/VEHICLE/LCH4 monitoring/Pressure",
+      "outside": [
+        "plant/VEHICLE/AV-1/J2:face.B",
+        "plant/VEHICLE/W-VEH-1/P2:face.B"
+      ]
+    },
+    {
+      "field": "at_box.p",
+      "inside": [],
+      "module": "plant/VEHICLE/LCH4 monitoring/Pressure",
+      "outside": [
+        "plant/VEHICLE/AV-1/J2:face.A",
+        "plant/VEHICLE/W-VEH-1/P2:face.A"
+      ]
+    },
+    {
+      "field": "loop.n",
+      "inside": [
+        "plant/VEHICLE/PT-201:face.2"
+      ],
+      "module": "plant/VEHICLE/LCH4 monitoring/Pressure",
+      "outside": [
+        "plant/VEHICLE/W-VEH-1/P8:face.2"
+      ]
+    },
+    {
+      "field": "loop.p",
+      "inside": [
+        "plant/VEHICLE/PT-201:face.1"
+      ],
+      "module": "plant/VEHICLE/LCH4 monitoring/Pressure",
+      "outside": [
+        "plant/VEHICLE/W-VEH-1/P8:face.1"
+      ]
+    },
+    {
+      "field": "shell",
+      "inside": [
+        "plant/VEHICLE/PT-201:shell"
+      ],
+      "module": "plant/VEHICLE/LCH4 monitoring/Pressure",
+      "outside": [
+        "plant/VEHICLE/W-VEH-1/P8:shell"
+      ]
+    },
+    {
+      "field": "tap",
+      "inside": [
+        "plant/VEHICLE/PT-201:process"
+      ],
+      "module": "plant/VEHICLE/LCH4 monitoring/Pressure",
+      "outside": [
+        "plant/VEHICLE/TK-201:N2"
+      ]
+    },
+    {
+      "field": "at_box.n",
+      "inside": [],
+      "module": "plant/VEHICLE/LCH4 monitoring/Temperature",
+      "outside": [
+        "plant/VEHICLE/AV-1/J2:face.D",
+        "plant/VEHICLE/W-VEH-1/P2:face.D"
+      ]
+    },
+    {
+      "field": "at_box.p",
+      "inside": [],
+      "module": "plant/VEHICLE/LCH4 monitoring/Temperature",
+      "outside": [
+        "plant/VEHICLE/AV-1/J2:face.C",
+        "plant/VEHICLE/W-VEH-1/P2:face.C"
+      ]
+    },
+    {
+      "field": "rtd.n",
+      "inside": [
+        "plant/VEHICLE/TT-201:face.2"
+      ],
+      "module": "plant/VEHICLE/LCH4 monitoring/Temperature",
+      "outside": [
+        "plant/VEHICLE/W-VEH-1/P9:face.2"
+      ]
+    },
+    {
+      "field": "rtd.p",
+      "inside": [
+        "plant/VEHICLE/TT-201:face.1"
+      ],
+      "module": "plant/VEHICLE/LCH4 monitoring/Temperature",
+      "outside": [
+        "plant/VEHICLE/W-VEH-1/P9:face.1"
+      ]
+    },
+    {
+      "field": "shell",
+      "inside": [
+        "plant/VEHICLE/TT-201:shell"
+      ],
+      "module": "plant/VEHICLE/LCH4 monitoring/Temperature",
+      "outside": [
+        "plant/VEHICLE/W-VEH-1/P9:shell"
+      ]
+    },
+    {
+      "field": "well",
+      "inside": [
+        "plant/VEHICLE/TT-201:well"
+      ],
+      "module": "plant/VEHICLE/LCH4 monitoring/Temperature",
+      "outside": [
+        "plant/VEHICLE/TK-201:well1"
+      ]
+    },
+    {
+      "field": "loop.n",
+      "inside": [
+        "plant/VEHICLE/PT-101:face.2"
+      ],
+      "module": "plant/VEHICLE/LOX monitoring",
+      "outside": [
+        "plant/VEHICLE/W-VEH-1/P4:face.2"
+      ]
+    },
+    {
+      "field": "loop.p",
+      "inside": [
+        "plant/VEHICLE/PT-101:face.1"
+      ],
+      "module": "plant/VEHICLE/LOX monitoring",
+      "outside": [
+        "plant/VEHICLE/W-VEH-1/P4:face.1"
+      ]
+    },
+    {
+      "field": "pressure_input.n",
+      "inside": [],
+      "module": "plant/VEHICLE/LOX monitoring",
+      "outside": [
+        "plant/VEHICLE/AV-1/J1:face.B",
+        "plant/VEHICLE/W-VEH-1/P1:face.B"
+      ]
+    },
+    {
+      "field": "pressure_input.p",
+      "inside": [],
+      "module": "plant/VEHICLE/LOX monitoring",
+      "outside": [
+        "plant/VEHICLE/AV-1/J1:face.A",
+        "plant/VEHICLE/W-VEH-1/P1:face.A"
+      ]
+    },
+    {
+      "field": "pt_shell",
+      "inside": [
+        "plant/VEHICLE/PT-101:shell"
+      ],
+      "module": "plant/VEHICLE/LOX monitoring",
+      "outside": [
+        "plant/VEHICLE/W-VEH-1/P4:shell"
+      ]
+    },
+    {
+      "field": "rtd.n",
+      "inside": [
+        "plant/VEHICLE/TT-101:face.2"
+      ],
+      "module": "plant/VEHICLE/LOX monitoring",
+      "outside": [
+        "plant/VEHICLE/W-VEH-1/P5:face.2"
+      ]
+    },
+    {
+      "field": "rtd.p",
+      "inside": [
+        "plant/VEHICLE/TT-101:face.1"
+      ],
+      "module": "plant/VEHICLE/LOX monitoring",
+      "outside": [
+        "plant/VEHICLE/W-VEH-1/P5:face.1"
+      ]
+    },
+    {
+      "field": "tap",
+      "inside": [
+        "plant/VEHICLE/PT-101:process"
+      ],
+      "module": "plant/VEHICLE/LOX monitoring",
+      "outside": [
+        "plant/VEHICLE/TK-101:N2"
+      ]
+    },
+    {
+      "field": "temperature_input.n",
+      "inside": [],
+      "module": "plant/VEHICLE/LOX monitoring",
+      "outside": [
+        "plant/VEHICLE/AV-1/J1:face.D",
+        "plant/VEHICLE/W-VEH-1/P1:face.D"
+      ]
+    },
+    {
+      "field": "temperature_input.p",
+      "inside": [],
+      "module": "plant/VEHICLE/LOX monitoring",
+      "outside": [
+        "plant/VEHICLE/AV-1/J1:face.C",
+        "plant/VEHICLE/W-VEH-1/P1:face.C"
+      ]
+    },
+    {
+      "field": "tt_shell",
+      "inside": [
+        "plant/VEHICLE/TT-101:shell"
+      ],
+      "module": "plant/VEHICLE/LOX monitoring",
+      "outside": [
+        "plant/VEHICLE/W-VEH-1/P5:shell"
+      ]
+    },
+    {
+      "field": "well",
+      "inside": [
+        "plant/VEHICLE/TT-101:well"
+      ],
+      "module": "plant/VEHICLE/LOX monitoring",
+      "outside": [
+        "plant/VEHICLE/TK-101:well1"
+      ]
+    },
+    {
+      "field": "at_box.n",
+      "inside": [],
+      "module": "plant/VEHICLE/LOX monitoring/Pressure",
+      "outside": [
+        "plant/VEHICLE/AV-1/J1:face.B",
+        "plant/VEHICLE/W-VEH-1/P1:face.B"
+      ]
+    },
+    {
+      "field": "at_box.p",
+      "inside": [],
+      "module": "plant/VEHICLE/LOX monitoring/Pressure",
+      "outside": [
+        "plant/VEHICLE/AV-1/J1:face.A",
+        "plant/VEHICLE/W-VEH-1/P1:face.A"
+      ]
+    },
+    {
+      "field": "loop.n",
+      "inside": [
+        "plant/VEHICLE/PT-101:face.2"
+      ],
+      "module": "plant/VEHICLE/LOX monitoring/Pressure",
+      "outside": [
+        "plant/VEHICLE/W-VEH-1/P4:face.2"
+      ]
+    },
+    {
+      "field": "loop.p",
+      "inside": [
+        "plant/VEHICLE/PT-101:face.1"
+      ],
+      "module": "plant/VEHICLE/LOX monitoring/Pressure",
+      "outside": [
+        "plant/VEHICLE/W-VEH-1/P4:face.1"
+      ]
+    },
+    {
+      "field": "shell",
+      "inside": [
+        "plant/VEHICLE/PT-101:shell"
+      ],
+      "module": "plant/VEHICLE/LOX monitoring/Pressure",
+      "outside": [
+        "plant/VEHICLE/W-VEH-1/P4:shell"
+      ]
+    },
+    {
+      "field": "tap",
+      "inside": [
+        "plant/VEHICLE/PT-101:process"
+      ],
+      "module": "plant/VEHICLE/LOX monitoring/Pressure",
+      "outside": [
+        "plant/VEHICLE/TK-101:N2"
+      ]
+    },
+    {
+      "field": "at_box.n",
+      "inside": [],
+      "module": "plant/VEHICLE/LOX monitoring/Temperature",
+      "outside": [
+        "plant/VEHICLE/AV-1/J1:face.D",
+        "plant/VEHICLE/W-VEH-1/P1:face.D"
+      ]
+    },
+    {
+      "field": "at_box.p",
+      "inside": [],
+      "module": "plant/VEHICLE/LOX monitoring/Temperature",
+      "outside": [
+        "plant/VEHICLE/AV-1/J1:face.C",
+        "plant/VEHICLE/W-VEH-1/P1:face.C"
+      ]
+    },
+    {
+      "field": "rtd.n",
+      "inside": [
+        "plant/VEHICLE/TT-101:face.2"
+      ],
+      "module": "plant/VEHICLE/LOX monitoring/Temperature",
+      "outside": [
+        "plant/VEHICLE/W-VEH-1/P5:face.2"
+      ]
+    },
+    {
+      "field": "rtd.p",
+      "inside": [
+        "plant/VEHICLE/TT-101:face.1"
+      ],
+      "module": "plant/VEHICLE/LOX monitoring/Temperature",
+      "outside": [
+        "plant/VEHICLE/W-VEH-1/P5:face.1"
+      ]
+    },
+    {
+      "field": "shell",
+      "inside": [
+        "plant/VEHICLE/TT-101:shell"
+      ],
+      "module": "plant/VEHICLE/LOX monitoring/Temperature",
+      "outside": [
+        "plant/VEHICLE/W-VEH-1/P5:shell"
+      ]
+    },
+    {
+      "field": "well",
+      "inside": [
+        "plant/VEHICLE/TT-101:well"
+      ],
+      "module": "plant/VEHICLE/LOX monitoring/Temperature",
+      "outside": [
+        "plant/VEHICLE/TK-101:well1"
+      ]
+    },
+    {
       "field": "battery.A",
       "inside": [
         "plant/VEHICLE/W-VEH-1/P12:face.A"

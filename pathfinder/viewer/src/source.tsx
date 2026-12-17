@@ -39,6 +39,7 @@ import {type Context, ctx as context, offered} from "./context.ts";
 import type {Comment, Instance, Sheet} from "./design.gen.ts";
 import {Icon, Picture} from "./pictures.tsx";
 import * as S from "./state.ts";
+import {sheetOf as author} from "./model.ts";
 import {$} from "./ui.ts";
 
 /** What Source reads of the page it is drawn in: the viewer's state, or
@@ -50,7 +51,7 @@ export type SourceContext = Pick<Context, "scope" | "sources" | "redraw" | "fini
 /** Of the build, Source reads only which type each instance is, and it
  * picks only instances. */
 interface Reads {
-  readonly merged: {readonly instances: ReadonlyMap<string, Pick<Instance, "type">>};
+  readonly merged: {readonly instances: ReadonlyMap<string, Pick<Instance, "type" | "aspects">>};
   pick(kind: "instances", id: string): void;
   reportState(scope: string, view: "source"): S.SourceState;
 }
@@ -504,7 +505,10 @@ function SourceLine({drawn, n, picked}: {drawn: Drawn; n: number; picked: boolea
           // the count says how many more.
           <span class="source-writes">
             {made.slice(0, 4).map(name => {
-              const path = `${ctx.scope}/${name}`;
+              const path =
+                [...ctx.merged.instances].find(
+                  ([id, part]) => part.aspects?.["pf.sheet"] === ctx.scope && id.endsWith(`/${name}`),
+                )?.[0] ?? `${ctx.scope}/${name}`;
               return (
                 <button
                   class="link source-instance"
@@ -687,8 +691,9 @@ function render(ctx: SourceContext, ticket: number) {
   // The part selected in the open module, whose lines are marked.
   const chosen = ctx.selected;
   const selected =
-    chosen?.kind === "instances" && chosen.id.startsWith(`${ctx.scope}/`)
-      ? chosen.id.slice(ctx.scope.length + 1)
+    chosen?.kind === "instances" &&
+    (chosen.id.startsWith(`${ctx.scope}/`) || ctx.merged.instances.get(chosen.id)?.aspects?.["pf.sheet"] === ctx.scope)
+      ? chosen.id.split("/").at(-1)
       : null;
   const about = (n: number) => {
     if (!selected) return false;
@@ -754,12 +759,13 @@ function render(ctx: SourceContext, ticket: number) {
  * is in that make it. */
 function writtenAt(ctx: Context, path: string) {
   const record = ctx.merged.instances.get(path);
-  if (!record?.parent) return null;
-  const sheet = sheetOf(ctx, record.parent),
-    name = path.slice(record.parent.length + 1);
+  const scope = author(record);
+  if (!scope) return null;
+  const sheet = sheetOf(ctx, scope),
+    name = path.split("/").at(-1);
   for (const one of [sheet, layoutOf(ctx, sheet)]) {
     const at = one?.writes?.find(written => written.name === name);
-    if (one && at) return {scope: record.parent, file: one.file, from: at.from, to: at.to};
+    if (one && at) return {scope, file: one.file, from: at.from, to: at.to};
   }
   return null;
 }

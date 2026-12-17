@@ -12,5 +12,7 @@ Tube("L-202", tk201.N1, fv201_valve.b, length = mm(300), pn = bar(40), dn = DN(1
 Tube("L-203", tk201.N4, vv202_valve.a, length = mm(200), pn = bar(40))
 Tube("L-204", vv202_valve.b, lch4_vent.port, length = mm(400), pn = bar(40))
 
+Place(oxygen.pressure.sensor, oxygen.temperature.sensor,
+      fuel.pressure.sensor, fuel.temperature.sensor)
 expose(qd101.umbilical, qd201.umbilical, harness)
 System(name = "VEHICLE")

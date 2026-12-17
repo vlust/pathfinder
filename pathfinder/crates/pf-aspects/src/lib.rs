@@ -30,7 +30,9 @@ mod landing;
 mod mating;
 mod mounting;
 mod network;
+mod sheets;
 mod signals;
+pub use sheets::{function_boundaries, sheet_of};
 mod terminations;
 mod wired;
 mod words;
@@ -353,7 +355,7 @@ fn functions(design: &Design) -> Result<(), AspectError> {
             }
             for part in &function.parts {
                 let child = design.instances.iter().find(|one| one.path == *part);
-                if child.and_then(|one| one.parent.as_deref()) != Some(instance.path.as_str()) {
+                if child.and_then(sheet_of) != Some(instance.path.as_str()) {
                     return fail(format!(
                         "function {:?} frames {part}, which is not one of this module's parts",
                         function.name
@@ -387,6 +389,7 @@ where
 /// first one that does not read is. The kernel never looks; a build that
 /// wants loud failures calls this.
 pub fn check(design: &Design) -> Result<(), AspectError> {
+    sheets::check(design)?;
     for instance in &design.instances {
         aspect::<Part>(instance, "part")?;
         if aspect::<Assembly>(instance, "assembly")?.is_some()

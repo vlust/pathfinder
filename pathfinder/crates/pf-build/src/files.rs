@@ -264,6 +264,21 @@ pub fn lock_name(sheet: &str) -> String {
     beside(sheet, pf_wiring::LOCK_SUFFIX)
 }
 
+/// A sheet can build several locations. A cabinet within the plant
+/// has its own plant.CAB.layout.json and plant.CAB.wiring.lock.json.
+/// Repeated instances of that plant still use the same files.
+pub(crate) fn layout_sheet(instance: &pf_ir::Instance) -> String {
+    let sheet = instance.ty.as_deref().unwrap_or_default();
+    match instance
+        .aspects
+        .get("pf.location")
+        .and_then(serde_json::Value::as_str)
+    {
+        Some(local) => beside(sheet, &format!(".{local}.star")),
+        None => sheet.to_owned(),
+    }
+}
+
 /// Read the layout file beside each sheet that has one: a formboard for a
 /// sheet built as a harness, a layout for a cabinet. A sheet without one is
 /// not an error; a file beside a sheet whose kind no crate lays out that way
@@ -272,10 +287,14 @@ pub fn layouts(evaluated: &pf_eval::Evaluation) -> Result<Layouts, BuildError> {
     let mut layouts = Layouts::default();
     let design = &evaluated.design;
     let beside = |instance: &pf_ir::Instance, suffix: &str| {
-        let (sheet, path) = evaluated.sheets.get_key_value(instance.ty.as_ref()?)?;
-        let name = beside(&path.file_name()?.to_string_lossy(), suffix);
+        let path = evaluated.sheets.get(instance.ty.as_ref()?)?;
+        let sheet = layout_sheet(instance);
+        let name = beside(
+            &std::path::Path::new(&sheet).file_name()?.to_string_lossy(),
+            suffix,
+        );
         let file = path.with_file_name(name);
-        cache::is_file(&file).then(|| (sheet.clone(), file))
+        cache::is_file(&file).then_some((sheet, file))
     };
     for module in (design.instances.iter()).filter(|i| i.kind == pf_ir::InstanceKind::Module) {
         let kind = kind_of(module);

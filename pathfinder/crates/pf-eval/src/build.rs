@@ -205,6 +205,10 @@ fn check_name(what: &str, value: &str) -> anyhow::Result<()> {
 }
 
 pub(crate) fn check_aspect_name(name: &str) -> anyhow::Result<()> {
+    ensure!(
+        !matches!(name, "pf.sheet" | "pf.show" | "pf.function" | "pf.location"),
+        "{name} is recorded by the evaluator"
+    );
     let namespaced = name
         .split_once('.')
         .is_some_and(|(library, rest)| !library.is_empty() && !rest.is_empty());

@@ -246,7 +246,7 @@ const viewer: Workspace.Viewer = {
   select(kind, id) {
     const {merged} = S.indexes.value;
     const owner = S.owner(merged, kind as PF.Kind, id);
-    const scope = kind === "instances" ? merged.instances.get(id)?.parent : owner;
+    const scope = kind === "instances" ? PF.sheetOf(merged.instances.get(id)) : owner;
     batch(() => {
       if (scope && scope !== S.scope.value && merged.instances.has(scope)) Actions.enter(scope);
       if (!REPORTS_SHOWN.has(S.view.value)) Actions.setView("schematic");

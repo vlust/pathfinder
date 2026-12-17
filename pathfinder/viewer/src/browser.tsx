@@ -136,9 +136,15 @@ function Tree() {
     if (!children.has(parent)) children.set(parent, []);
     children.get(parent)!.push(i);
   }
+  // Functions first. Keep each physical assembly available as a second
+  // way in, with its nested assemblies under it.
+  const rank = (one: Instance) => (PF.aspects(one)["pf.function"] ? 0 : PF.aspects(one)["pf.location"] ? 2 : 1);
+  for (const list of children.values()) list.sort((a, b) => rank(a) - rank(b));
   function branch(instance: Instance) {
     const path = instance.path,
-      assembly = PF.aspects(instance).assembly;
+      assembly = PF.aspects(instance).assembly,
+      byFunction = PF.aspects(instance)["pf.function"],
+      prefix = byFunction ? "=" : PF.aspects(instance)["pf.location"] ? "+" : "";
     const descendants = children.get(path) || [];
     const isExpanded = expanded.has(path),
       choose = `Open ${path}`,
@@ -185,8 +191,12 @@ function Tree() {
               // drawing is.
               aria-current={path === scope ? "location" : undefined}
             >
-              <span class="tree-name">{localName(path)}</span>
+              <span class="tree-name">
+                {prefix}
+                {localName(path)}
+              </span>
               <Badge kind="instances" id={path} />
+              {byFunction ? <span class="tree-kind">function</span> : null}
               {assembly?.kind ? <span class="tree-kind">{assembly.kind}</span> : null}
             </button>
           </pf-tree-label>

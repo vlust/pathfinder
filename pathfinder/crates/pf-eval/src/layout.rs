@@ -69,12 +69,12 @@
 //!
 //! # A module in the layout sheet above it
 //!
-//! A module that has a layout sheet is an assembly, built as one unit. A
+//! A module declaring an assembly kind or exposing its interface is a product. A
 //! layout sheet above it sees it as one component: it places it whole, and
 //! reads off it only what it exposes, `cab.x0_l`, with only its exposed
 //! ports; anything else, `cab.k1`, is a value that is the error naming what
-//! the assembly exposes, wherever it is used. A module without a layout
-//! sheet is transparent: `m1.q1` is a part the layout sheet above places
+//! the assembly exposes, wherever it is used. A module with neither
+//! declaration is transparent: `m1.q1` is a part the layout sheet above places
 //! and wires as its own, a wire between two of the module's own parts too,
 //! `Wire("W21", m1.q1.t1, m1.k1.l1)`: the sheet that states it names it,
 //! and it is built in the module its net is. A schematic still reads
@@ -686,6 +686,16 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             format!("expose is stated in a layout sheet, {layout}: what of an assembly the outside reaches is how it is built")
         })?;
         let at = globals::sheet_line(eval);
+        if store
+            .state
+            .borrow()
+            .build
+            .current()
+            .aspects
+            .contains_key("pf.location")
+        {
+            bail!("a location groups parts; expose the product interface on its own layout sheet");
+        }
         let items = (items.items.into_iter())
             .map(exposed)
             .collect::<anyhow::Result<Vec<_>>>()?;

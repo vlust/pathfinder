@@ -100,7 +100,8 @@ def cable(name, conductors, length, ends = {}, record = None, part = None, purpo
     `w.a1` is conductor 1's end on side A, `w.b1` its end on side B, and
     `w.a["1"]` the same end by the conductor's id.
 
-    A cable is stated in a layout sheet. It cannot be turned round
+    A function can state a cable between ports on its nets. A layout
+    can also state cables and expose free leads. A cable cannot be turned round
     conductor by conductor, so every `a` end is at the same end of the
     jacket. A conductor neither of whose ends lands is spare: it is no
     connection, and the cable's part record lists it. A conductor is
@@ -127,7 +128,8 @@ def cable(name, conductors, length, ends = {}, record = None, part = None, purpo
         ends = {"1": (x1.p, x2.p)})
     ```
     """
-    layout_only("%s is a cable" % name, ", between the ports its conductors join; a schematic passes the nets they carry")
+    if not ends:
+        layout_only("%s is a cable" % name, ", between the ports its conductors join; a schematic passes the nets they carry")
     for id in list(conductors) + list(ends):
         if id not in conductors:
             fail("%s: no {built} %s".format(built = _BUILT) % (name, id))
@@ -268,7 +270,6 @@ def CableType(type_name, conductors, pairs = {}, screens = {}, jacket = "", pare
         if describe:
             return {"name": type_name, "makes": "cable", "aspects": {"part": stated}, "type": record} | \
                    ({"made_by": made} if made else {})
-        layout_only("%s is a cable" % name, ", between the ports its conductors join; a schematic passes the nets they carry")
         if length != None and (not hasattr(length, "unit") or length.unit != "mm" or length.value <= 0):
             fail(type_name + ": length must be positive mm, or left out for the harness to derive")
         # Each end is given the port it lands on.

@@ -530,7 +530,7 @@ test('the inspector shows only the populated identity lines, in order',async()=>
   assert.deepEqual(text('plant/STATION/CAB-1/K4'),['K4','Io module · Beckhoff EL3054','plant / STATION / CAB-1','PT-301 and PT-302 loops']);
   assert.deepEqual(text('plant/VEHICLE/FV-101'),['FV-101','Solenoid valve · Moog 54X135','plant / VEHICLE','LOX fill valve']);
   assert.deepEqual(text('plant/VEHICLE/TK-101'),['TK-101','Vessel','plant / VEHICLE','LOX tank']);
-  assert.deepEqual(text('plant/VEHICLE/AV-1'),['AV-1','Avionics box · vehicle/avionics.star','plant / VEHICLE','']);
+  assert.deepEqual(text('plant/VEHICLE/AV-1'),['AV-1','Avionics box · vehicle/avionics/avionics.star','plant / VEHICLE','']);
   assert.equal(text('plant/STATION/CAB-1')[1],'Control cabinet · station/cabinet.star');
   assert.equal(await page.locator('#identity .identity-kind').count(),0,'an assembly\'s kind is its type, not a tag');
   assert.deepEqual(text('section S1').slice(0,3),['S1','Harness section','plant / VEHICLE / W-VEH-1']);

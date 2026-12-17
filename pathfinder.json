@@ -7,6 +7,7 @@
     "harnessing": "examples/harnessing/plant.star",
     "layout-placements": "examples/layout-placements/plant.star",
     "methalox": "examples/methalox/plant.star",
+    "pump-station": "examples/pump-station/plant.star",
     "relay-cabinet": "examples/relay-cabinet/plant.star",
     "stand-1": "examples/stand-1/plant.star",
     "stand-1-configurable": "examples/stand-1-configurable/plant.star",

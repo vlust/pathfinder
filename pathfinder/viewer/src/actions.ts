@@ -306,7 +306,7 @@ export function locateOnSheet() {
   const part = selected.value;
   if (part.kind !== "instances") return;
   const idx = indexes.value.merged;
-  const parent = idx.instances.get(part.id)?.parent;
+  const parent = PF.sheetOf(idx.instances.get(part.id));
   if (!parent) return;
   const domains = PF.instanceDomains(idx, part.id);
   batch(() => {
@@ -351,16 +351,16 @@ export function toggleFrame(path: string) {
 }
 /** The modules standing on this sheet that can be drawn open in place. */
 export const sheetModules = () =>
-  indexes.value.merged.design.instances.filter(one => one.parent === scope.value && one.kind === "module");
+  indexes.value.merged.design.instances.filter(
+    one => PF.onSheet(indexes.value.merged, scope.value, one) && one.kind === "module",
+  );
 /** The modules drawn closed on this sheet, by how deep they stand. */
 export function closedLevels() {
   const {merged} = indexes.value;
-  const children = new Map<string | null, {path: string; parent: string | null}[]>();
-  for (const one of merged.design.instances)
-    if (one.kind === "module") children.set(one.parent, [...(children.get(one.parent) || []), one]);
   const levels: {path: string}[][] = [];
   const walk = (parent: string, depth: number) => {
-    for (const one of children.get(parent) || []) {
+    for (const one of merged.design.instances) {
+      if (one.kind !== "module" || !PF.onSheet(merged, parent, one)) continue;
       if (PF.drawnOpen(merged, one.path, opened.value)) walk(one.path, depth + 1);
       else (levels[depth] ||= []).push(one);
     }

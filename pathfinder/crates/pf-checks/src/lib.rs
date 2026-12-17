@@ -391,6 +391,28 @@ pub fn open(
                 .push(port.id.as_str());
         }
     }
+    // Two single pins in different locations would each pass the
+    // local check. Check the entire crossing too, using the same actual
+    // landings, mates and internal joins. Never supply the missing wire.
+    let crossings: BTreeSet<_> = design
+        .instances
+        .iter()
+        .filter(|i| i.aspects.contains_key("pf.location"))
+        .flat_map(|i| i.io.values())
+        .collect();
+    for net in design.nets.iter().filter(|n| crossings.contains(&n.id)) {
+        let key = (net.id.as_str(), net.owner.clone());
+        through.remove(&key);
+        on.insert(
+            key,
+            design
+                .ports
+                .iter()
+                .filter(|p| p.net == net.id)
+                .map(|p| p.id.as_str())
+                .collect(),
+        );
+    }
     // Every pair of ports a connection joins: its two port ends, or a
     // flying lead's port and where it lands.
     let lands: HashMap<&str, [&Vec<String>; 2]> = (conductors.iter())

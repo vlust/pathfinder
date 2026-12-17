@@ -37,7 +37,7 @@ pub(crate) struct ModuleValue {
     /// assembly, what its layout sheet exposes, with only its exposed ports.
     #[allocative(skip)]
     pub parts: BTreeMap<String, Reached>,
-    /// The assembly's name, where the module has a layout sheet: a layout
+    /// The assembly's name, where the module declares a product: a layout
     /// sheet above places it whole and reaches only `parts`.
     pub assembly: Option<String>,
 }
