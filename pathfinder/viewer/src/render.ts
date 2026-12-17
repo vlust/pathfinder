@@ -65,7 +65,7 @@ type Failed = {error: string};
 
 const merged = () => S.indexes.value.merged;
 /** A schematic is a module's own sheet. */
-const hasSheet = (path: string) => merged().instances.get(path)?.kind === "module";
+const hasSheet = (path: string) => merged().instances.get(path)?.kind === "module" && offered("schematic", path);
 const isAssembly = (path: string) => !!PF.aspects(merged().instances.get(path)).assembly;
 /** The scope itself, then every assembly and every module with a sheet of
  * its own inside it, in the build's order. */
@@ -249,8 +249,7 @@ function showBlock(shot: Shot): (Rect & {clip: Rect; wanted: {width: number; hei
  * and how large the drawing has to be for the cut to fit. */
 export async function show(shot: Shot): Promise<Rect | Failed> {
   if (!merged().instances.has(shot.scope)) return {error: `${shot.scope} is not an instance of this design.`};
-  if (shot.view !== "schematic" && !offered(shot.view, shot.scope))
-    return {error: `${S.VIEWS[shot.view]} is not offered for ${shot.scope}.`};
+  if (!offered(shot.view, shot.scope)) return {error: `${S.VIEWS[shot.view]} is not offered for ${shot.scope}.`};
   const remeasure = await loadFonts();
   batch(() => {
     S.theme.value = "light";

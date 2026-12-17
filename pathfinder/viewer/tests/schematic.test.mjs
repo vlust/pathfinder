@@ -136,12 +136,13 @@ test('authored documentation reaches the About tab',async()=>{
 test('a whole mate is one hairline, and opens to selectable pins without losing the trace',async()=>{
   const {page,errors}=await open('methalox');
   await domain(page,'electrical');
+  await enter(page,'plant/STATION');
   const links=page.locator('#canvas path.interface-link.mated-link');
-  assert.equal(await links.count(),2,'one mate at each end of the umbilical');
-  const station='#canvas [data-instance="plant/W-UMB-1"] [data-interface="station"]';
+  assert.equal(await links.count(),1,'the uplink to the umbilical');
+  const station='#canvas [data-instance="plant/STATION/CAB-1"] [data-interface="umbilical"]';
   const toggle=page.locator(station);
   assert.equal(await toggle.getAttribute('aria-expanded'),'false');
-  const group=page.locator('#canvas g[data-edge-id]').filter({has:page.locator('.edge-hit[aria-label*="station"]')});
+  const group=page.locator('#canvas g[data-edge-id]').filter({has:page.locator('.edge-hit[aria-label*="umbilical"]')});
   const members=(await group.getAttribute('data-connections')).split(' ');
   assert.equal(members.length,6);
   const width=()=>links.first().evaluate(line=>parseFloat(getComputedStyle(line).strokeWidth)*line.getScreenCTM().a);
@@ -150,23 +151,24 @@ test('a whole mate is one hairline, and opens to selectable pins without losing 
   await page.mouse.move(target.x+5,target.y+5);await page.mouse.wheel(0,-350);
   await page.waitForFunction(()=>parseFloat(document.getElementById('canvas').style.getPropertyValue('--sheet-zoom'))>1);
   assert(Math.abs(await width()-1)<0.01,'zooming keeps the collapsed line quiet');
-  await clickRoute(page,'#canvas .edge-hit[aria-label*="station"]');await ready(page);
+  await clickRoute(page,'#canvas .edge-hit[aria-label*="umbilical"]');await ready(page);
   assert.equal(await selectedPath(page),'','the group never selects an arbitrary member');
-  assert.equal(await links.count(),1);
+  assert.equal(await links.count(),0);
   assert.equal(await toggle.getAttribute('aria-expanded'),'true');
   const member=id=>`#canvas g[data-connections="${id}"] .edge-hit`;
   for (const id of members) assert.equal(await page.locator(member(id)).count(),1);
   await clickRoute(page,member(members[3]));await ready(page);
   assert.equal(await selectedPath(page),'connections:'+members[3]);
   await toggle.press('Enter');await ready(page);
-  assert.equal(await links.count(),2);
+  assert.equal(await links.count(),1);
   assert.equal(await group.locator('path.interface-link.selected.highlight').count(),1);
   assert.equal(await selectedPath(page),'connections:'+members[3]);
   await toggle.click();await ready(page);
   assert.equal(await page.locator('#canvas path.mated-link.selected').count(),1);
-  await enter(page,'plant/W-UMB-1');
+  await enter(page,'plant');
   assert.equal(await page.locator('#canvas .interface-link').count(),0);
-  assert.equal(await page.locator('#canvas g[data-edge-id]').count(),18,'six wires and both sets of contacts');
+  const umbilical=page.locator('#canvas g[data-edge-id]:is([data-connections*="plant/W-UMB-1/"],[data-connections*="plant/connection:mate."])');
+  assert.equal(await umbilical.count(),18,'six wires and both sets of contacts');
   assert.deepEqual(errors,[]);await page.close();
 });
 
@@ -629,7 +631,7 @@ test('a net\'s lines branch only at a dot, and meet it square',async()=>{
     }
     return [...found].sort();
   };
-  for (const scope of ['plant/STATION/CAB-1','plant/VEHICLE/W-VEH-1','plant']) {
+  for (const scope of ['plant/STATION/CAB-1','plant/VEHICLE/LOX monitoring/Pressure','plant']) {
     await enter(page,scope);
     const {lines,dots}=await read();
     assert.deepEqual([...new Set(dots)].sort(),branches(lines),`${scope}: a dot where the net branches, and only there`);
@@ -722,7 +724,7 @@ test('one port is the same port in the mating face, the wire entry, and the sche
 
 test('a connector is drawn as its contacts: the wire in on a stub under its name, and the contact, a pin\'s circle or a socket\'s cup',async()=>{
   const {page,errors}=await open('methalox');
-  await enter(page,'plant/W-UMB-1');await domain(page,'electrical');
+  await enter(page,'plant');await domain(page,'electrical');
   const design=await designOf(page);
   const widthOf=path=>page.locator(`#canvas g[data-instance="${path}"] rect.box`).first().evaluate(one=>one.width.baseVal.value);
   // The station's insert X1 has pins, the vehicle's plug P1 sockets.

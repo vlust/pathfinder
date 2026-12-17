@@ -276,7 +276,7 @@ test('the electrical schematic draws wires in their insulation colour and never 
     document.body.appendChild(probe);const colour=getComputedStyle(probe).color;probe.remove();return colour;});
   const strokes=()=>page.locator('#canvas :is(path.edge,path.wire-paint,.junction-dot)').evaluateAll(nodes=>
     nodes.map(one=>{const style=getComputedStyle(one);return one.tagName==='circle' ? style.fill : style.stroke;}));
-  for (const scope of ['plant','plant/STATION/CAB-1','plant/VEHICLE/W-VEH-1']) {
+  for (const scope of ['plant','plant/STATION/CAB-1','plant/VEHICLE/LOX monitoring/Pressure']) {
     if (scope!=='plant') await enter(page,scope);
     assert.equal(await page.locator('#canvas').getAttribute('data-domains'),'electrical');
     const drawn=await strokes();
@@ -312,7 +312,7 @@ test('no view draws a legend: each mark the legend explained says what it is whe
   // The harness's loom: a bundle says it is one.
   await enter(page,'plant/VEHICLE/W-VEH-1');await none('W-VEH-1 layout');
   assert.match(await hoverOf(page,'.route-casing'),/Harness bundle/);
-  await view(page,'schematic');await none('W-VEH-1 schematic');
+  assert.equal(await page.locator('#canvas').getAttribute('data-view'),'layout');
   assert.deepEqual(errors,[]);await page.close();
   // A cable on its own, which stand-1's top level has between its bodies.
   const cabled=await open('explicit');
@@ -449,12 +449,12 @@ test('a wire, a core, a terminal on one node and a net in a table highlight it i
   await highlighted('a net in a table','.panel-part.highlight');
   // A conductor of a cable, in the harness's drawing; the harness's Layout
   // exposes it.
-  await enter(page,'plant/VEHICLE/W-VEH-1');
+  await enter(page,'plant/VEHICLE/LOX monitoring/Pressure');
   await clickRoute(page,'#canvas g[data-connections="plant/VEHICLE/W-VEH-1/connection:W1.1"] .edge-hit');await ready(page);
   assert.equal(await selectedPath(page),'connections:plant/VEHICLE/W-VEH-1/connection:W1.1');
   const core=await state(page);
   assert.equal(core.followed,'plant/VEHICLE/W-VEH-1/connection:W1.1','a conductor is followed on its own');
-  await view(page,'layout');
+  await enter(page,'plant/VEHICLE/W-VEH-1');
   assert.equal((await state(page)).followed,core.followed,'the highlight stays in Layout');
   assert(await page.locator('#canvas .route-conductor').count()>0,'the loom exposes the conductor');
   await page.keyboard.press('Escape');await ready(page);

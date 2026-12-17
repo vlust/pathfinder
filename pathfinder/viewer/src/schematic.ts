@@ -204,7 +204,7 @@ function textWidth(text: string, cls: string): number {
   if (!measured.has(key)) {
     if (!ruler?.isConnected) {
       ruler = svg("svg", {class: "text-ruler", "aria-hidden": "true"});
-      document.body.appendChild(ruler);
+      (document.querySelector(".workspace") ?? document.body).appendChild(ruler);
     }
     const node = svg("text", {class: cls}, text);
     ruler.appendChild(node);
@@ -1636,6 +1636,10 @@ async function render(ctx: SheetContext, ticket: number) {
         captionAbove();
         group.appendChild(svg("title", {}, said(path!, captionOf(box), null, CHANGES[mark("instances", path!)])));
       } else if (box.cable) {
+        if (box.product)
+          group.append(
+            svg("text", {class: "node-title", x: placed.width / 2, y: 14, "text-anchor": "middle"}, productName(box)),
+          );
         group.append(svg("title", {}, said(path!, box.identity!.type, null, CHANGES[mark("instances", path!)])));
       } else if (!box.junction) {
         // A selected header fills the space just inside the frame.

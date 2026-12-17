@@ -649,12 +649,13 @@ function LocatePart() {
   if (S.drawnPart.value === part.id)
     return <Icon name="locate" label={`Locate ${name} on drawing`} onClick={ctx.locate} />;
   const record = ctx.merged.instances.get(part.id);
-  if (record?.kind !== "component" || !record.parent) return null;
-  if (S.view.value === "schematic" && record.parent === S.scope.value) {
+  const sheet = PF.sheetOf(record);
+  if (record?.kind !== "component" || !sheet || PF.aspects(ctx.merged.instances.get(sheet))["pf.location"]) return null;
+  if (S.view.value === "schematic" && sheet === S.scope.value) {
     const domains = PF.instanceDomains(ctx.merged, part.id);
     if (!domains.length || domains.includes(S.shownDomain.value)) return null;
   }
-  return <Icon name="locate" label={`Locate ${name} in ${record.parent} schematic`} onClick={ctx.locateOnSheet} />;
+  return <Icon name="locate" label={`Locate ${name} in ${sheet} schematic`} onClick={ctx.locateOnSheet} />;
 }
 function Identity() {
   const one = shown.value;
@@ -688,7 +689,11 @@ const facts = (...values: (string | null | undefined)[]) => values.filter(Boolea
 // reader orders or opens it. A part is its maker and part number (else
 // its model or series); a module the sheet that makes it.
 function typeLine(record: Instance, kind = PF.identity(record).type) {
-  if (record.kind === "module") return facts(kind, record.type);
+  if (record.kind === "module")
+    return facts(
+      kind,
+      PF.aspects(record)["pf.location"] ? record.type?.replace(/\.star$/, ".layout.star") : record.type,
+    );
   const part = PF.aspects(record).part || {};
   const product = [part.mpn, part.model, part.designation, part.series].find(
     value => typeof value === "string" && value,
@@ -700,7 +705,13 @@ function typeLine(record: Instance, kind = PF.identity(record).type) {
 // as it is there only on a Schematic: the others stay put.
 function FrameToggle({record}: {record: Instance}) {
   const scope = S.scope.value;
-  if (S.view.value !== "schematic" || record.path === scope || !PF.within(record.path, scope)) return null;
+  if (
+    PF.aspects(record)["pf.location"] ||
+    S.view.value !== "schematic" ||
+    record.path === scope ||
+    !PF.within(record.path, scope)
+  )
+    return null;
   const open = ctx.drawnOpen(record.path);
   return (
     <Icon
@@ -1994,7 +2005,7 @@ function module(idx: PF.Index, record: Instance): Shown {
       aboutTab({
         project: {...projectOf(record), rows: contents(idx, path)},
         attributes: attributeRows(record),
-        part: partOf(idx, record),
+        part: PF.aspects(record)["pf.location"] ? {} : partOf(idx, record),
         partTitle: "The sheet",
       }),
       findingsTab(path),

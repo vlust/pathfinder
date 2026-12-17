@@ -1,6 +1,6 @@
 import type {Context} from "./context.ts";
 import type {Harness, Formboard} from "./design.gen.ts";
-import type {Index, LoomPoint} from "./model.ts";
+import {aspects, type Index, type LoomPoint} from "./model.ts";
 import {$, button, el, localName, svg} from "./ui.ts";
 
 type Pt = [number, number];
@@ -32,7 +32,9 @@ function download(idx: Index, harness: Harness, sheet: string, pins: Pins) {
 export function positions(ctx: Pick<Context, "redraw">, idx: Index, harness: Harness, points: LoomPoint[]) {
   const state: Arrangement = arrangements.get(harness) ?? {editing: false, pins: new Map(), undo: []};
   arrangements.set(harness, state);
-  const sheet = idx.instances.get(harness.assembly)?.type;
+  const owner = idx.instances.get(harness.assembly);
+  const local = aspects(owner)["pf.location"];
+  const sheet = local ? owner?.type?.replace(/\.star$/, () => `.${local}.star`) : owner?.type;
   const host = $("view-controls");
   const controls = el("div", undefined, "loom-tools");
   const toggle = button(state.editing ? "Done" : "Arrange", () => {

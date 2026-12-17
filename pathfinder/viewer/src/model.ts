@@ -683,7 +683,7 @@ export function sheetOf(one: Instance | undefined) {
   return aspects(one)["pf.sheet"] ?? one?.parent ?? null;
 }
 export function onSheet(idx: Index, parent: string, one: Instance) {
-  if (aspects(idx.instances.get(parent))["pf.location"]) return one.parent === parent;
+  if (aspects(idx.instances.get(parent))["pf.location"]) return false;
   return !aspects(one)["pf.location"] && sheetOf(one) === parent;
 }
 function belongs(idx: Index, path: string, host: string) {
@@ -1877,6 +1877,7 @@ function sharedDevices(idx: Index, scope: Instance | undefined) {
 }
 
 function project(idx: Index, scope: string, opened?: Opened | null): Projection {
+  if (aspects(idx.instances.get(scope))["pf.location"]) return {boxes: [], sockets: new Map(), edges: [], frames: []};
   // What stands on this sheet: the scope's children, and the children of
   // every module drawn open, inside its frame.
   const frames: Frame[] = [],
@@ -2287,7 +2288,13 @@ function project(idx: Index, scope: string, opened?: Opened | null): Projection 
   if (!aspects(scopeInstance)["pf.location"] && !boardOf(idx, scope)) {
     const locations = new Map<string, Frame>();
     for (const box of boxes) {
-      if (!box.instance || box.boundary || box.cable || (!box.shared && !aspects(box.instance)["pf.sheet"])) continue;
+      if (
+        !box.instance ||
+        box.boundary ||
+        (box.cable && !aspects(idx.instances.get(box.instance.parent || ""))["pf.location"]) ||
+        (!box.shared && !aspects(box.instance)["pf.sheet"])
+      )
+        continue;
       // A product seen at its public interface already has its own
       // enclosing box. Only a separate physical parent needs a frame.
       box.product = true;

@@ -236,20 +236,19 @@ test('a module from a library opens like any other: in place, from a drawing and
   assert.deepEqual(errors,[]);await page.close();
 });
 
-test('a harness\'s own cables are drawn inside it, and not on the sheet above',async()=>{
+test('a harness location has a layout and its cables are drawn on their functions',async()=>{
   const {page,errors}=await open('methalox');
   const H='plant/VEHICLE/W-VEH-1';
   await enter(page,'plant/VEHICLE');
   await domain(page,'electrical');
   const cables=()=>page.locator('#canvas g[data-instance^="cable:"]').evaluateAll(gs=>gs.map(g=>g.dataset.instance).sort());
-  const top=await cables();
-  assert(!top.some(id=>id.startsWith(`cable:${H}/`)),`no harness cable on the vehicle's sheet: ${top}`);
-  // The harness's conductors still leave it as lines: the ground lead.
+  assert.deepEqual(await cables(),['W1','W11','W12','W2','W27'].map(one=>`cable:${H}/${one}`));
   assert(await page.locator(`#canvas g[data-connections="${H}/connection:W29"]`).count()>0);
   await enter(page,H);
-  assert.deepEqual(await cables(),['W1','W11','W12','W2','W27'].map(one=>`cable:${H}/${one}`));
-  // The cordsets of the skid's own sheet are drawn on it.
-  await enter(page,'plant/STATION/SKID-1');
+  assert.equal((await state(page)).view,'layout');
+  assert.equal(await page.locator('#view-choices ui-toggle[value="schematic"][disabled]').count(),1);
+  assert.ok(await page.locator('#canvas [data-section]').count());
+  await enter(page,'plant/STATION/SKID-1');await view(page,'schematic');
   assert((await cables()).includes('cable:plant/STATION/SKID-1/W301'));
   assert.deepEqual(errors,[]);await page.close();
 });
@@ -326,57 +325,35 @@ test('a pin followed anywhere is traced through the system Layout: along the leg
   assert.deepEqual(errors,[]);await page.close();
 });
 
-test('a harness\'s box groups its ports by connector, each group facing what it plugs into',async()=>{
+test('a location frames the real plugs and cables on the sheet that uses them',async()=>{
   const {page,errors}=await open('methalox');
-  const sides=async harness=>page.locator(`#canvas g[data-instance="${harness}"] rect.socket`).evaluateAll((rects,id)=>{
-    const box=document.querySelector(`#canvas g[data-instance="${id}"] rect.box`).getBBox();
-    return rects.map(rect=>({name:rect.dataset.portId.split(':').slice(-1)[0]||rect.dataset.portId,
-      side:+rect.getAttribute('x')-box.x<box.width/2?'WEST':'EAST',y:+rect.getAttribute('y')}));
-  },harness);
-  const centre=async path=>page.locator(`#canvas g[data-instance="${path}"] rect.box`).first().evaluate(r=>{const b=r.getBoundingClientRect();return b.x+b.width/2;});
-  // The umbilical: the station's end on one side, the vehicle's on the other,
-  // each facing its neighbour.
-  await enter(page,'plant');await domain(page,'electrical');
-  const umbilical=await sides('plant/W-UMB-1');
-  const [station,vehicle,harness]=[await centre('plant/STATION'),await centre('plant/VEHICLE'),await centre('plant/W-UMB-1')];
-  assert(station<harness&&harness<vehicle,'the umbilical stands between what it joins');
-  assert.deepEqual(umbilical.map(one=>one.side).sort(),['EAST','WEST']);
-  for (const end of ['station','vehicle']) {
-    await page.locator(`#canvas [data-instance="plant/W-UMB-1"] [data-interface="${end}"]`).click();
-    await ready(page);
+  await domain(page,'electrical');
+  for(const [scope,name,parts] of [['plant','W-UMB-1',['X1','P1']],['plant/STATION','W-FLD-1',['X1','cable:W1']]]) {
+    await enter(page,scope);
+    const path=scope+'/'+name;
+    assert.equal(await page.locator(`#canvas g[data-instance="${path}"]`).count(),0);
+    const frame=await page.locator(`#canvas g[data-location="${path}"]`).boundingBox();
+    for(const part of parts) {
+      const id=(part.startsWith('cable:')?'cable:':'')+path+'/'+part.split(':').at(-1);
+      const box=await page.locator(`#canvas g[data-instance="${id}"] rect.box`).first().boundingBox();
+      assert.ok(box.x>=frame.x && box.x+box.width<=frame.x+frame.width,id);
+      assert.ok(box.y>=frame.y && box.y+box.height<=frame.y+frame.height,id);
+    }
   }
-  const expanded=await sides('plant/W-UMB-1');
-  assert.equal(expanded.length,12);
-  assert.equal(expanded.filter(one=>one.side==='WEST').length,6,JSON.stringify(expanded));
-  // The field harness: its plug's mating side toward the cabinet, its wires
-  // toward the skid.
-  await enter(page,'plant/STATION');
-  const field=await page.locator('#canvas g[data-instance="plant/STATION/W-FLD-1"] .socket-label').evaluateAll(labels=>labels.map(label=>({
-    text:label.textContent,anchor:label.getAttribute('text-anchor')})));
-  const faceSide=new Set(field.filter(one=>one.text==='X1 · field ×4').map(one=>one.anchor));
-  const backSide=new Set(field.filter(one=>one.text.includes('back')).map(one=>one.anchor));
-  assert.equal(faceSide.size,1);assert.equal(backSide.size,1);
-  assert.notDeepEqual([...faceSide],[...backSide],JSON.stringify(field));
-  // A harness that splits: a row is left free between two connectors.
-  await enter(page,'plant/VEHICLE');
-  const split=await sides('plant/VEHICLE/W-VEH-1');
-  const busiest=split.sort((a,b)=>b.y-a.y)[0].side;
-  const rows=split.filter(one=>one.side===busiest).map(one=>one.y).sort((a,b)=>a-b);
-  const steps=new Set(rows.slice(1).map((y,i)=>Math.round(y-rows[i])));
-  assert.deepEqual([...steps].sort(),[24,48],'rows a step apart, and two steps between groups');
   assert.deepEqual(errors,[]);await page.close();
 });
 
 test('a connector is read across: its mate toward what it meets, its wires on the other side',async()=>{
   const {page,errors}=await open('methalox');
-  await enter(page,'plant/W-UMB-1');await domain(page,'electrical');
+  await enter(page,'plant');await domain(page,'electrical');
   const centre=path=>page.locator(`#canvas g[data-instance="${path}"] rect.box`).first().evaluate(r=>{const b=r.getBoundingClientRect();return b.x+b.width/2;});
-  // The station's insert X1, then the wires, then the vehicle's plug P1:
-  // each connector's wires come in on the side the other one stands.
+  // The harness frame may stack the plugs. Both sets of contacts keep
+  // a common wire side and face the two products they mate with.
   const [x1,p1]=[await contacts(page,'plant/W-UMB-1/X1'),await contacts(page,'plant/W-UMB-1/P1')];
-  assert(await centre('plant/W-UMB-1/X1')<await centre('plant/W-UMB-1/P1'));
-  assert.deepEqual([...new Set(x1.map(one=>one.wire))],['EAST'],JSON.stringify(x1));
-  assert.deepEqual([...new Set(p1.map(one=>one.wire))],['WEST'],JSON.stringify(p1));
+  for (const [part,mate,rows] of [['X1','STATION',x1],['P1','VEHICLE',p1]]) {
+    const right=await centre('plant/'+mate)>await centre('plant/W-UMB-1/'+part);
+    assert.deepEqual([...new Set(rows.map(one=>one.wire))],[right?'WEST':'EAST']);
+  }
   // A contact is one row: the port its wire lands on and its mating port
   // stand on it together, the wire's half of the row first. The plug's
   // shell is on its face with nothing behind it: a row of one port.
@@ -421,7 +398,7 @@ test('a splice on the board shows the ends entering each side, and each part say
 
 test('printing an assembly gives whole A3 pages with a title block: the pilot harness and cabinet',async()=>{
   // Each is printed from its own tab: a browser fires beforeprint once a tab.
-  for (const [id,count,sheet,first] of [['plant/VEHICLE/W-VEH-1',8,'vehicle/harness.star','Harness layout'],
+  for (const [id,count,sheet,first] of [['plant/VEHICLE/W-VEH-1',8,'vehicle/vehicle.layout.star','Harness layout'],
     ['plant/STATION/CAB-1',8,'station/cabinet.star','Mounting plate']]) {
     const {page,errors}=await open('methalox');
     await enter(page,id);
@@ -524,7 +501,7 @@ test('arranging a breakout saves only its position and leaves the cut dimensions
   const promise=page.waitForEvent('download');
   await controls.getByText('Download positions').click();
   const download=await promise;
-  assert.equal(download.suggestedFilename(),'harness.formboard.json');
+  assert.equal(download.suggestedFilename(),'vehicle.W-VEH-1.formboard.json');
   const pins=JSON.parse(readFileSync(await download.path(),'utf8'));
   assert.equal(pins.units,'mm');
   assert.deepEqual(Object.keys(pins.nodes),['B1']);

@@ -30,7 +30,7 @@ test('distributed functions open with their cables and locations inside, and can
   } finally {await page.close();}
 });
 
-test('each pump sees its two physical pins of one K2, the cabinet sees the complete card',async()=>{
+test('each pump sees its two physical pins of one K2, the parent sees the complete card',async()=>{
   const {page,errors}=await open('pump-station');
   page.setDefaultTimeout(15000);
   try {
@@ -57,7 +57,7 @@ test('each pump sees its two physical pins of one K2, the cabinet sees the compl
     await page.locator('.source-line.picked .source-instance[data-instance="plant/CAB/X201.1"]').click();
     await page.waitForFunction(()=>document.querySelector('#canvas').dataset.view==='schematic');
     assert.equal(await selectedPath(page),'plant/CAB/X201.1');
-    await enter(page,'plant/CAB');await domain(page,'electrical');
+    await enter(page,'plant');await domain(page,'electrical');
     assert.equal(await page.locator(device(card)).count(),1);
     assert.equal(await page.locator(device(card)).getAttribute('data-unit'),null);
     assert.ok((await pins(page,card)).length>=8);
@@ -78,8 +78,10 @@ test('vehicle pressure follows only the matching harness cores to the two wall c
     await enter(page,vehicle+'LOX monitoring/Pressure');
     await domain(page,'electrical');
     assert.deepEqual(await page.locator('#canvas g[data-instance]').evaluateAll(gs=>gs.map(g=>g.dataset.instance).sort()),
-      [av,vehicle+'PT-101',harness]);
-    assert.equal(await page.locator(device(harness)+' [data-join^="through:"]').count(),2);
+      ['cable:'+harness+'/W1',av,vehicle+'PT-101',harness+'/P1',harness+'/P4']);
+    assert.equal(await page.locator('#canvas g[data-location="'+harness+'"]').count(),1);
+    assert.deepEqual(await pins(page,harness+'/P1'),['back.A','back.B','face.A','face.B'].map(pin=>harness+'/P1:'+pin));
+    assert.equal(await page.locator(device('cable:'+harness+'/W1')+' .node-title').textContent(),'-W1');
     const wall=page.locator(device(av));
     const text=await wall.textContent();
     assert.match(text,/J1:face.A/);assert.match(text,/J1:face.B/);
@@ -88,6 +90,23 @@ test('vehicle pressure follows only the matching harness cores to the two wall c
     await page.waitForFunction(path=>document.querySelector('#canvas').dataset.scope===path,av);
     await ready(page);
     assert.equal(await page.locator(device(av+'/A1')).count(),1);
+    assert.deepEqual(errors,[]);
+  } finally {await page.close();}
+});
+
+test('both valve functions use the same return splice and show their own leg and the common leg',async()=>{
+  const {page,errors}=await open('methalox');
+  try {
+    const harness='plant/VEHICLE/W-VEH-1', splice=harness+'/SP1';
+    for (const [sheet,leg,cavity,wires] of [['fill','B1','E',[3,4,7]],['vent','B2','F',[5,6,7]]]) {
+      await enter(page,'plant/VEHICLE/LOX '+sheet);
+      await domain(page,'electrical');
+      assert.deepEqual(await pins(page,splice),[splice+':A',splice+':'+leg]);
+      const plug=harness+'/P1';
+      assert.deepEqual(await pins(page,plug),['back.'+cavity,'back.G','face.'+cavity,'face.G'].map(pin=>plug+':'+pin));
+      const ids=await page.locator('#canvas g[data-connections]').evaluateAll(gs=>gs.map(g=>g.dataset.connections));
+      assert.deepEqual(ids.filter(id=>id.startsWith(harness+'/connection:W')).sort(),wires.map(n=>harness+'/connection:W'+n));
+    }
     assert.deepEqual(errors,[]);
   } finally {await page.close();}
 });

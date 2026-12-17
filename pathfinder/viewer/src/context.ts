@@ -214,6 +214,7 @@ export type Context = typeof ctx;
  * where the scope has a layout to draw, 3D where the build made a scene,
  * Source where its sheet was kept. */
 export function offered(name: View, path = scope.value, entering = false) {
+  if (name === "schematic") return !PF.aspects(indexes.value.merged.instances.get(path))["pf.location"];
   if (name === "source") return PFSource.available(ctx, path);
   if (name === "scene") return PFScene.available(indexes.value.merged, path);
   if (name !== "layout") return true;

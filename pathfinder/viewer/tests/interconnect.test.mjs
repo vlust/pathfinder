@@ -142,13 +142,9 @@ test('the expanded overview draws one line per connection, named by its designat
   // The station's sheet, where the field harness's conductors are lines.
   await enter(page,'plant/STATION');
   await domain(page,'electrical');
-  // The cabinet meets the field harness and the parent umbilical at
-  // two whole mates. Opening them restores every original contact.
-  assert.equal(await page.locator('#canvas .interface-link.mated-link').count(),2);
-  for (const name of ['field','umbilical']) {
-    await page.locator(`#canvas [data-instance="plant/STATION/CAB-1"] [data-interface="${name}"]`).click();
-    await ready(page);
-  }
+  // The field plug is drawn pin by pin. Only the parent interface collapses.
+  assert.equal(await page.locator('#canvas .interface-link.mated-link').count(),1);
+  await page.locator('#canvas [data-instance="plant/STATION/CAB-1"] [data-interface="umbilical"]').click();await ready(page);
   assert.equal(await page.locator('#canvas .interface-link.mated-link').count(),0);
   const drawn=await page.locator('#canvas g[data-edge-id]').evaluateAll(groups=>groups.map(group=>({
     connections:group.dataset.connections?group.dataset.connections.split(' '):[],
@@ -297,9 +293,9 @@ test('a card draws each place once, joins straight across one grid of rows, and 
   assert.deepEqual(errors,[]);await page.close();
 });
 
-test('in the harness Schematic each cable is one box its conductors pass through, in the cable\'s order',async()=>{
+test('in the vehicle Schematic each cable is one box its conductors pass through, in the cable\'s order',async()=>{
   const {page,errors}=await open('methalox');
-  await enter(page,'plant/VEHICLE/W-VEH-1');
+  await enter(page,'plant/VEHICLE');
   const H='plant/VEHICLE/W-VEH-1';
   const id=(cable,n)=>`${H}/connection:${cable}.${n}`;
   for (const cable of ['W1','W2','W11','W12','W27']) {
@@ -307,8 +303,8 @@ test('in the harness Schematic each cable is one box its conductors pass through
     assert(box,`${cable} is a box`);
     assert.deepEqual(box.rows.map(row=>row.name),['1','2','S'],`${cable}: one row per conductor, the screen last`);
     assert.deepEqual(box.rows.map(row=>row.id),['1','2','S'].map(n=>id(cable,n)));
-    // The box has no head: what the cable is, the inspector says.
-    assert.deepEqual(box.head,[],`${cable}: no head`);
+    // A cable authored in a function carries its designator here too.
+    assert.deepEqual(box.head,['-'+cable]);
     // Every conductor runs in on one side and out on the other; the screen
     // is dashed, the pair marked.
     for (const row of box.rows.filter(row=>row.name!=='S')) assert.deepEqual(row.lines,['#a','#b'],`${cable}/${row.name}`);
@@ -329,7 +325,7 @@ test('in the harness Schematic each cable is one box its conductors pass through
   assert.deepEqual(w27.rows.at(-1).lines,['#a','#b']);
   const ends=await designOf(page).then(design=>{
     const idx=PF.index(design);
-    const view=PF.project(idx,H);
+    const view=PF.project(idx,'plant/VEHICLE');
     const box=id=>view.sockets.get(id).box;
     const far=edge=>[box(edge.a),box(edge.b)].find(one=>!one.startsWith('cable:'));
     const edge=id=>view.edges.find(one=>one.id===id);
@@ -337,16 +333,8 @@ test('in the harness Schematic each cable is one box its conductors pass through
     return [far(edge(`edge:${H}/connection:W1.S#a`)),far(edge(`edge:${H}/connection:W27.S#a`)),
       far(edge(`edge:${H}/connection:W27.S#b`)),[box(lead.a),box(lead.b)].sort()];
   });
-  assert.deepEqual(ends,[`${H}/P4`,`${H}/SP3`,`${H}/P3`,['@boundary:structure',`${H}/SP3`]]);
-  // On the vehicle's sheet the lead arrives at the structure's ground stud,
-  // a conductor like every other lead from the harness.
-  const stud=await designOf(page).then(design=>{
-    const idx=PF.index(design);
-    const view=PF.project(idx,'plant/VEHICLE');
-    const line=view.edges.find(edge=>edge.connections.includes(`${H}/connection:W29`));
-    return line && [view.sockets.get(line.a).box,view.sockets.get(line.b).box].sort();
-  });
-  assert.deepEqual(stud,['plant/VEHICLE/GND-1',H]);
+  assert.deepEqual(ends,[`${H}/P4`,`${H}/SP3`,`${H}/P3`,['plant/VEHICLE/GND-1',`${H}/SP3`]]);
+  await enter(page,'plant/VEHICLE/LOX monitoring/Pressure');
   // A click on the box selects the cable; on a row, or on a line, the conductor.
   await page.locator(`#canvas g[data-instance="cable:${H}/W1"] rect.box`).dispatchEvent('click');await ready(page);
   assert.equal(await selectedPath(page),`${H}/W1`);
@@ -377,10 +365,7 @@ test('in the harness Schematic each cable is one box its conductors pass through
   assert.deepEqual(errors,[]);await page.close();
 });
 
-// A module's Io table shows what is built at each field, the screen's
-// ground lead too: W29 runs from SP3 to the io it leaves at, and lands on
-// the structure's stud, which names it from the other side.
-test('a module\'s Io table names the conductor built at each screen field, from both sides',async()=>{
+test('a harness has no functional io and the ground stud names its actual wire',async()=>{
   const {page,errors}=await open('methalox');
   const rows=async(path,select)=>{
     await pick(page,path);
@@ -389,16 +374,14 @@ test('a module\'s Io table names the conductor built at each screen field, from 
       .map(row=>['pin','via','to'].map(col=>row.querySelector(`[data-col=${col}]`).textContent.trim())
         .concat(row.querySelector('.via-mark')?.dataset.via||null)),select);
   };
-  assert.deepEqual(await rows('plant/VEHICLE/W-VEH-1','[data-io="structure"]'),[['structure','W29 GN','GND-1.PE','wire']]);
+  assert.deepEqual(await rows('plant/VEHICLE/W-VEH-1','[data-io]'),[]);
   assert.deepEqual(await rows('plant/VEHICLE/GND-1','[data-port-id]'),[['PE','W29 GN','W-VEH-1/SP3.B','wire']]);
-  // A screen terminated in a backshell is mated through the device's shell.
-  assert.deepEqual(await rows('plant/VEHICLE/W-VEH-1','[data-io="pt101_shell"]'),[['pt101_shell','','PT-101.shell','mate']]);
   assert.deepEqual(errors,[]);await page.close();
 });
 
 test('no line runs through the name of a parent net',async()=>{
   const {page,errors}=await open('methalox');
-  for (const scope of ['plant/VEHICLE/W-VEH-1','plant/STATION/CAB-1','plant/STATION/SKID-1/JB-1','plant']) {
+  for (const scope of ['plant/VEHICLE/LOX monitoring/Pressure','plant/STATION/CAB-1','plant/STATION/SKID-1/JB-1','plant']) {
     await enter(page,scope);
     const through=await page.evaluate(()=>{
       const canvas=document.getElementById('canvas');
@@ -418,10 +401,8 @@ test('no line runs through the name of a parent net',async()=>{
     });
     assert.deepEqual(through,[],scope);
   }
-  // W27's screen and W29 meet on SP3's pin, and W29 runs on to its tag.
-  await enter(page,'plant/VEHICLE/W-VEH-1');
-  const tag=page.locator('#canvas g.parent-net').filter({hasText:'structure'});
-  assert.equal(await tag.count(),1);
+  await enter(page,'plant/VEHICLE');
+  assert.equal(await page.locator('#canvas g[data-instance="plant/VEHICLE/GND-1"]').count(),1);
   assert.deepEqual(errors,[]);await page.close();
 });
 
@@ -701,7 +682,7 @@ test('a module drawn open is a frame on its parent sheet, and its toggle opens o
   assert.equal(await frame.count(),0);
   assert.equal(await page.locator('#canvas g[data-instance="plant/VEHICLE/BAT-1"] rect.box').count(),1,'closed, it is a box');
   assert.equal(await page.locator('#canvas g[data-instance="plant/VEHICLE/BAT-1/K1"]').count(),0);
-  assert.equal(await page.locator('#canvas [data-instance="plant/VEHICLE/BAT-1"] [data-interface="battery"]').count(),1);
+  assert.ok(await page.locator('#canvas [data-instance="plant/VEHICLE/BAT-1"] .socket-label').count()>1);
   assert.deepEqual(await state(page),before,'no selection, no scope, no view changed');
   assert.equal(readFileSync(artifact('methalox','design.json'),'utf8'),designBefore,'and no file');
   // And one click opens it again.

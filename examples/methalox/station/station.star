@@ -4,11 +4,12 @@ on the skid. A system of its own: the cabinet and the skid are its bodies,
 and the field harness runs between them.
 """
 load("@hardware/interfaces.star", "Loop420")
+load("@hardware/heavycon.star", "Heavycon", "HC_STA_B10_HLFD", "HC_B10_I_UT_M")
+load("@hardware/phoenix.star", "SAC_4P_186_075")
 load("//lib/interfaces.star", "Ac230", "Dc0", "Dc24", "Fill", "SkidAtCabinet", "SkidPower", "UmbilicalAtStation")
 
 Cabinet = Module("cabinet.star")
 Skid = Module("skid.star")
-FieldHarness = Module("field-harness.star")
 
 mains = io(Ac230)
 umbilical = io(UmbilicalAtStation)
@@ -30,5 +31,14 @@ power = SkidPower(gndp = Dc0("W304.gndp"), gnds = Dc0("W304.gnds"), fe = mains.P
 
 cab = Cabinet(name = "CAB-1", mains = mains, field = wall, umbilical = umbilical,
     ethercat = ethercat, power = power)
-FieldHarness(name = "W-FLD-1", field = wall, jb = jb, jb2 = jb2)
 skid = Skid(name = "SKID-1", field = jb, field2 = jb2, fill = fill, ethercat = ethercat, power = power)
+
+# X1 mates with CAB-1 X10. Both loops use the same PUR cable to JB-1.
+# Its screw insert takes the 0.75 mm² cores. The far ends land on the
+# terminals exposed by the skid.
+x1 = Heavycon("X1", housing = HC_STA_B10_HLFD, insert = HC_B10_I_UT_M,
+    face = wall,
+    back1 = jb.p, back2 = jb.n, back3 = jb2.p, back4 = jb2.n,
+    back5 = NotConnected(), back6 = NotConnected(), back7 = NotConnected(), back8 = NotConnected(),
+    back9 = NotConnected(), back10 = NotConnected(), backPE = NotConnected(), purpose = "to CAB-1 X10")
+w1 = SAC_4P_186_075("W1", a1 = x1.back1, a2 = x1.back2, a3 = x1.back3, a4 = x1.back4)

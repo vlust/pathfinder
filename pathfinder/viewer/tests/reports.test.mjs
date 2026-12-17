@@ -592,15 +592,15 @@ test('the overview groups a mated interface and keeps the individual conductors 
   const labels=await page.locator('#canvas .edge-label').allTextContents();
   // The field harness's plug is mated to the cabinet's X10, and the cabinet's
   // X11 to the umbilical; the harness's conductors leave it as lines named
-  // by what they are on hover, and its cable is drawn inside it.
+  // by what they are on hover, and the cable stands beside the plug.
   assert(!labels.includes('mated'),'a mate is said by its dashes');
-  assert.equal(await page.locator('#canvas g[data-instance="cable:plant/STATION/W-FLD-1/W1"]').count(),0);
+  assert.equal(await page.locator('#canvas g[data-instance="cable:plant/STATION/W-FLD-1/W1"]').count(),1);
   const titles=await page.locator('#canvas g[data-edge-id] > title').allTextContents();
   assert(titles.some(t=>t.startsWith('W1/1'))&&titles.some(t=>t.startsWith('W1/4')),'a harness conductor is named on its line');
   assert(!labels.some(label=>/W1\/|connections|Loop420|Umbilical/.test(label)));
-  const harness=await page.locator('[data-instance="plant/STATION/W-FLD-1"] .socket-label').allTextContents();
+  const harness=await page.locator('[data-instance="plant/STATION/W-FLD-1/X1"] .contact').allTextContents();
   const skid=await page.locator('[data-instance="plant/STATION/SKID-1"] .socket-label').allTextContents();
-  assert(harness.includes('X1 · field ×4')&&skid.includes('JB-1/X1.1:1'),'the mate names the plug and the individual pin names its part');
+  assert(harness.length>=4&&skid.includes('JB-1/X1.1:1'),'the mate names the plug and the individual pin names its part');
   assert(![...harness,...skid].some(label=>['jb','jb2','field','field2'].includes(label)),'individual conductors keep their physical labels');
   assert.deepEqual(errors,[]);await page.close();
 });

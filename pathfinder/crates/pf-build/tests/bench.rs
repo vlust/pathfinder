@@ -22,7 +22,7 @@ fn a_harness_prints_its_cut_list_its_termination_tables_its_labels_and_its_bill(
     let bench = pf_build::bench(&built);
     let harness = assembly(&bench, "plant/VEHICLE/W-VEH-1");
     assert_eq!(harness["kind"], "harness");
-    assert_eq!(harness["sheet"], "vehicle/harness.star");
+    assert_eq!(harness["sheet"], "vehicle/vehicle.layout.star");
     let lead = &harness["leads"]["plant/VEHICLE/W-VEH-1/connection:W29#b"];
     assert_eq!(lead["parts"][0]["stud"], "M5");
     assert!(!harness["drawing"].to_string().contains("/net:"));
@@ -206,4 +206,44 @@ fn work_survives_without_a_formboard_and_edits_invalidate_only_the_changed_assem
             link
         )["revision"]
     );
+}
+
+#[test]
+fn three_location_harnesses_keep_their_own_bench_and_the_functions_keep_their_parts() {
+    let built = pilot();
+    let bench = pf_build::bench(&built);
+    let instance = |id: &str| built.design.instance(id).unwrap();
+    for (id, sheet) in [
+        ("plant/W-UMB-1", "plant.layout.star"),
+        ("plant/STATION/W-FLD-1", "station/station.layout.star"),
+        ("plant/VEHICLE/W-VEH-1", "vehicle/vehicle.layout.star"),
+    ] {
+        assert!(instance(id).aspects.contains_key("pf.location"));
+        assert!(!instance(id).aspects.contains_key("pf.io"));
+        assert_eq!(assembly(&bench, id)["sheet"], sheet);
+        assert!(assembly(&bench, id)["cutlist"]
+            .as_array()
+            .is_some_and(|cuts| !cuts.is_empty()));
+    }
+    for id in [
+        "plant/VEHICLE/PT-101",
+        "plant/VEHICLE/W-VEH-1/P4",
+        "plant/VEHICLE/W-VEH-1/W1",
+    ] {
+        assert_eq!(
+            instance(id).aspects["pf.sheet"],
+            "plant/VEHICLE/LOX monitoring/Pressure"
+        );
+    }
+    let station = instance("plant/STATION");
+    assert_eq!(
+        station.aspects["pf.entries"]["mains.PE"],
+        "plant/STATION/CAB-1/X0.PE:1"
+    );
+    for core in 1..=5 {
+        assert_eq!(
+            station.aspects["pf.lands"][format!("plant/STATION/CAB-1/connection:W304.{core}#a")],
+            format!("plant/STATION/SKID-1/W304.S:back.{core}")
+        );
+    }
 }

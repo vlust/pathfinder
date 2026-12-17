@@ -208,8 +208,15 @@ pub(crate) fn bench_entries(built: &Built) -> Vec<serde_json::Value> {
             }
         }
         serde_json::json!({"assembly": path, "failed": failed,
-            "name": instance.and_then(|i| i.aspects.get("assembly")).and_then(|a| a.get("name")),
-            "sheet": instance.and_then(|i| i.ty.as_deref())})
+        "name": instance.and_then(|i| i.aspects.get("assembly")).and_then(|a| a.get("name")),
+        "sheet": instance.and_then(|i| {
+            let sheet = i.ty.as_deref()?;
+            if i.aspects.contains_key("pf.location") {
+                pf_eval::layout::layout_sheet_of(std::path::Path::new(sheet))
+            } else {
+                Some(sheet.into())
+            }
+        })})
     };
     let mut cuts = BTreeMap::<_, Vec<_>>::new();
     if let serde_json::Value::Array(rows) = cutlist(built) {

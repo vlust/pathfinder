@@ -588,11 +588,9 @@ test('a harness says what each of its wires is for, without leaving it',async()=
   row=await pinRow(page,'plant/VEHICLE/W-VEH-1/P6:back.A');
   assert.deepEqual([row.via,row.name,row.signal],['wire','W3 OG',['FV-101out']]);
   assert.deepEqual((await pinRow(page,'plant/VEHICLE/W-VEH-1/P6:back.B')).name,'W4 BU');
-  // The harness's io: each tap grouped, its signal on each field.
+  // The location has no functional io. Its plugs and sections carry signals.
   await pick(page,'plant/VEHICLE/W-VEH-1');
-  const [electrical]=await pinout(page);
-  assert.deepEqual(electrical.groups.find(one=>one.title==='fv101').rows,['fv101.out','fv101.ret']);
-  assert.deepEqual(await page.locator('#tab-panel tr[data-io="fv101.out"] [data-col=signal] .sig').allTextContents(),['FV-101out']);
+  assert.deepEqual(await pinout(page),[]);
   // A section of it: the wires it carries, each with its signal; the
   // return's node is shared with the four other DigitalOut24V returns.
   await enter(page,'plant/VEHICLE/W-VEH-1');await view(page,'layout');
@@ -868,12 +866,13 @@ test('the trace is also a drawing: only what is on it, in the modules it crosses
   assert.deepEqual(await state(page),{...before,scope:'plant/STATION/CAB-1',selected:'plant/STATION/CAB-1/X11'});
   assert(await page.locator('#trace').evaluate(dialog=>dialog.open),'the trace stays open');
   assert.equal(await opens.isDisabled(),true,'its module is the one open');
-  // A module selected on the trace opens as itself.
+  // An assembly selected on the trace opens its layout.
   await page.locator('#trace-canvas g[data-frame="plant/W-UMB-1"] rect.frame').first().dispatchEvent('click');await ready(page);
   assert.equal((await state(page)).selected,'plant/W-UMB-1');
   await opens.click();await ready(page);
   assert.equal((await state(page)).scope,'plant/W-UMB-1');
-  await enter(page,'plant');
+  assert.equal((await state(page)).view,'layout');
+  await enter(page,'plant');await view(page,'schematic');
   // A wire clicked is followed alone, as its link in the table follows it.
   const wire='plant/STATION/CAB-1/connection:WC3';
   await page.locator(`#trace-canvas g[data-connections="${wire}"] .edge-hit`).first().dispatchEvent('click');await ready(page);
@@ -930,10 +929,8 @@ test('a node highlighted in the drawing marks the selected component\'s rows on 
   const row=page.locator('#tab-panel tr[data-port-id="plant/STATION/CAB-1/X10:face.1"]');
   const net=await row.getAttribute('data-net');
   assert.equal(await row.evaluate(one=>one.classList.contains('highlight')),false);
-  // Open the field interface, then select the mate on the first pin.
+  // The field plug is already drawn contact by contact.
   const link=page.locator(`#canvas g[data-edge-id][data-nets~="${net}"] .edge-hit`);
-  await link.dispatchEvent('click');await ready(page);
-  assert.equal((await state(page)).selected,'plant/STATION/CAB-1/X10');
   await link.dispatchEvent('click');await ready(page);
   let shown=await state(page);
   assert.match(shown.selected,/^connections:/);

@@ -297,7 +297,11 @@ export function enter(path: string) {
   batch(() => {
     scope.value = path;
     selected.value = NOTHING;
-    if (!offered(view.value, path, true)) view.value = lastDrawing.value = "schematic";
+    if (!offered(view.value, path, true)) {
+      if (offered("schematic", path)) view.value = lastDrawing.value = "schematic";
+      else if (offered("layout", path, true)) view.value = lastDrawing.value = "layout";
+      else view.value = "bom";
+    }
   });
 }
 /** Locate a component outside the current drawing on its own sheet.
