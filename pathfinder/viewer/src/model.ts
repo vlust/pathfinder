@@ -1806,16 +1806,19 @@ function componentLeads(idx: Index, path: string): ComponentLead[] {
 // line from one piece of it to each other piece. A cable is no box; its
 // conductors are the lines.
 // Whether a module is drawn open on its parent's sheet: a frame with its
-// children inside, rather than a closed box to enter. Its sheet states the
-// default, `Presentation(draw = FRAME)`; the reader may open or close
-// one box, which `opened` says, and nothing is written back. An assembly
-// is a body of its own and is drawn closed unless the reader opens it.
+// children inside. Show distributed functions across their locations by
+// default. A sheet may choose BOX or FRAME, and the reader may override
+// either in place. Products stay closed until the reader opens them.
 // Where a module's sheet lives, the project or a library, changes nothing
 // here: a library's module is opened and entered like any other.
 function drawnOpen(idx: Index, path: string, opened?: Opened | null): boolean {
   const instance = idx.instances.get(path);
   if (instance?.kind !== "module") return false;
-  return opened?.has(path) ? opened.get(path)! : !aspects(instance).assembly && shown(instance).draw === "frame";
+  if (opened?.has(path)) return opened.get(path)!;
+  const meta = aspects(instance);
+  if (meta.assembly) return false;
+  const draw = shown(instance).draw;
+  return draw ? draw === "frame" : !!meta["pf.function"];
 }
 function project(idx: Index, scope: string, opened?: Opened | null): Projection {
   // What stands on this sheet: the scope's children, and the children of
@@ -2005,7 +2008,11 @@ function project(idx: Index, scope: string, opened?: Opened | null): Projection 
   function cableBox(path: string): Box {
     const id = `cable:${path}`;
     if (!byId.has(id)) {
-      const box: Box = {id, instance: idx.instances.get(path), cable: path, sockets: [], rows: cableRows(idx, path)};
+      // A cable spanning locations still belongs inside its open function.
+      const instance = idx.instances.get(path);
+      const sheet = sheetOf(instance);
+      const frame = sheet && framed.has(sheet) ? sheet : null;
+      const box: Box = {id, instance, frame, cable: path, sockets: [], rows: cableRows(idx, path)};
       boxes.push(box);
       byId.set(id, box);
     }

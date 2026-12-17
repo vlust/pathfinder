@@ -210,8 +210,7 @@ FLUIDIC = {"pf": "lens", "lens": "fluidic"}
 `OVERVIEW`."""
 NETWORK = {"pf": "lens", "lens": "network"}
 
-"""How a parent draws a module: closed, as a box, which is what a module is
-unless it says otherwise. `Presentation(draw = BOX)`."""
+"""Draw the module closed on its parent sheet. `Presentation(draw = BOX)`."""
 BOX = {"pf": "draw", "draw": "box"}
 """Open, its children on the parent's sheet inside a frame; see `BOX`."""
 FRAME = {"pf": "draw", "draw": "frame"}
@@ -228,11 +227,11 @@ def Presentation(kind = None, purpose = None, lens = None, draw = None, symbol =
       purpose: what this one is for; it may be computed from config.
       lens: the drawing it opens on: `OVERVIEW`, `ELECTRICAL`, `FLUIDIC` or
         `NETWORK`.
-      draw: how a parent draws it: `BOX`, closed, which is what a module is
-        unless it says otherwise; `FRAME`, open, its children standing on the
-        parent's sheet inside a frame, for a module that is not an assembly;
-        or `CONNECTION`. A set of crimped lead ends stays a place with
-        `draw = BOX`.
+      draw: choose `BOX` for a closed module, `FRAME` to show its children
+        inside a frame on the parent's sheet, or `CONNECTION`. Functions
+        with shared devices or parts placed by an enclosing layout open as
+        frames by default. Other modules default to boxes. Assemblies always
+        start closed. The reader can open or close them on the drawing.
       symbol: the symbol the module is drawn as, its anchors on its io.
 
     Examples:

@@ -10,6 +10,26 @@ const device=path=>'#canvas g[data-instance="'+path+'"]';
 const pins=async (page,path)=>page.locator(device(path)+' [data-port-id]').evaluateAll(
   rows=>rows.map(row=>row.dataset.portId).sort());
 
+test('distributed functions open with their cables and locations inside, and can be collapsed',async()=>{
+  const {page,errors}=await open('pump-station');
+  try {
+    await domain(page,'electrical');
+    for (const [pump,n,tag] of [['Feed',1,101],['Return',2,201]]) {
+      const frame=page.locator(`#canvas g[data-frame="plant/${pump}/Pressure"]`);
+      const cable=page.locator(device('cable:plant/W'+tag));
+      const [outer,inner]=await Promise.all([frame.boundingBox(),cable.boundingBox()]);
+      assert.ok(inner.x>=outer.x && inner.x+inner.width<=outer.x+outer.width);
+      assert.ok(inner.y>=outer.y && inner.y+inner.height<=outer.y+outer.height);
+      assert.equal(await page.locator(`#canvas g[data-location="plant/SKID-${n}"]`).count(),1);
+    }
+    assert.equal(await page.locator(device(card)).count(),1);
+    await page.locator('#collapse-all').click();
+    await page.locator(device('plant/Feed')).waitFor();
+    assert.equal(await page.locator('#canvas g[data-frame]').count(),0);
+    assert.deepEqual(errors,[]);
+  } finally {await page.close();}
+});
+
 test('each pump sees its two physical pins of one K2, the cabinet sees the complete card',async()=>{
   const {page,errors}=await open('pump-station');
   page.setDefaultTimeout(15000);
